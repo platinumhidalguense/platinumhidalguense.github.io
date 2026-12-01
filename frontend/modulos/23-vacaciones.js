@@ -1,11 +1,25 @@
 /* ---------- VACACIONES Y PERMISOS ---------- */
-/* Cuenta días HÁBILES (lunes a sábado; excluye domingos) entre dos fechas ISO,
-   inclusivo. Las vacaciones se cuentan en días laborales, no en días naturales. */
-function diasHabilesVac(d1,d2){
-  const a=new Date(d1+'T12:00'), b=new Date(d2+'T12:00'); if(isNaN(a)||isNaN(b)||b<a)return 0;
-  let n=0; for(const d=new Date(a); d<=b; d.setDate(d.getDate()+1)){ if(d.getDay()!==0)n++; }
-  return n;
+/* Días LABORABLES de un periodo de vacaciones o permiso (art. 76 LFT: las vacaciones se otorgan en días laborables).
+   No cuentan el descanso semanal (domingo por defecto, arts. 69 y 73) ni los días de descanso obligatorio del art. 74
+   (1 ene, primer lunes de febrero, tercer lunes de marzo, 1 may, 16 sep, tercer lunes de noviembre, 25 dic, 1 oct de
+   transmisión del Ejecutivo y jornadas electorales federales), tomados del calendario legal único de 94
+   (PLATINUM_JORNADA.descansosObligatorios). Devuelve el conteo y cada día excluido con su fundamento. */
+function detalleDiasVac(d1,d2,opciones){
+  const o=opciones||{},ds=Number.isInteger(o.descanso_semanal)?o.descanso_semanal:0,J=window.PLATINUM_JORNADA;
+  const valida=x=>/^\d{4}-\d\d-\d\d$/.test(x||''),a=new Date(d1+'T12:00:00Z'),b=new Date(d2+'T12:00:00Z');
+  if(!valida(d1)||!valida(d2)||isNaN(a)||isNaN(b)||b<a)return {dias:0,excluidos:[],calendario:!!J};
+  const oblig=new Map();
+  if(J)for(let y=a.getUTCFullYear();y<=b.getUTCFullYear();y++)for(const x of J.descansosObligatorios(y,o.electorales))oblig.set(x.fecha,x);
+  const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'],excluidos=[];let dias=0;
+  for(const d=new Date(a);d<=b;d.setUTCDate(d.getUTCDate()+1)){
+   const f=d.toISOString().slice(0,10),dow=d.getUTCDay(),x=oblig.get(f);
+   if(dow===ds){excluidos.push({fecha:f,motivo:'Descanso semanal ('+DIAS[dow]+')',fundamento:'Arts. 69 y 73 LFT'});continue;}
+   if(x){excluidos.push({fecha:f,motivo:'Descanso obligatorio: '+x.motivo,fundamento:x.fundamento});continue;}
+   dias++;
+  }
+  return {dias,excluidos,calendario:!!J};
 }
+function diasHabilesVac(d1,d2,opciones){return detalleDiasVac(d1,d2,opciones).dias;}
 /* Vacaciones NO acumulativas: se toma el derecho del AÑO EN CURSO según la
    antigüedad (calculada por ANIVERSARIO exacto desde la fecha de alta, no por
    365.25 — así no falla en casos de frontera, que era la diferencia con las 3
@@ -119,6 +133,7 @@ function openVacForm(trabId){
         <div><label>Al</label><input id="vc-d2" type="date" value="${today()}" onchange="vcDias()"></div>
         <div><label>Días</label><input id="vc-dias" type="number" min="1" value="1"></div>
       </div>
+      <p id="vc-detalle" class="fhint" role="status" aria-live="polite"></p>
       <div style="margin-top:10px"><label>Notas</label><input id="vc-notas" placeholder="Motivo, folio de incapacidad IMSS..."></div>
       <div class="sect" style="margin-top:18px">Historial (${regs.length})</div>
       ${regs.slice(0,10).map(v=>`<div class="kv"><b>${esc(v.tipo)}</b><span>${fmtD(v.fecha_inicio)} – ${fmtD(v.fecha_fin)} · ${v.dias} día(s) ${v.notas?'· '+esc(v.notas):''} <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="quitarVac('${v.id}','${trabId}')">Quitar</button></span></div>`).join('')||'<div class="kv"><b>—</b><span>Sin registros.</span></div>'}
@@ -129,12 +144,14 @@ function openVacForm(trabId){
     </div>`,'md');
 }
 function vcDias(){
-  const d1=$('vc-d1').value,d2=$('vc-d2').value,tipo=$('vc-tipo')?$('vc-tipo').value:'';
+  const d1=$('vc-d1').value,d2=$('vc-d2').value,tipo=$('vc-tipo')?$('vc-tipo').value:'',det=$('vc-detalle');
+  if(det)det.textContent='';
   if(d1&&d2&&d2>=d1){
-    // vacaciones y permisos: días hábiles (lun-sáb). Incapacidad: naturales (IMSS).
-    $('vc-dias').value=(tipo==='INCAPACIDAD')
-      ?Math.round((new Date(d2+'T12:00')-new Date(d1+'T12:00'))/86400000)+1
-      :diasHabilesVac(d1,d2);
+    // Incapacidad: días naturales (IMSS). Vacaciones y permisos: días laborables, sin descanso semanal ni art. 74.
+    if(tipo==='INCAPACIDAD'){$('vc-dias').value=Math.round((new Date(d2+'T12:00')-new Date(d1+'T12:00'))/86400000)+1;return;}
+    const r=detalleDiasVac(d1,d2);$('vc-dias').value=r.dias;
+    if(det)det.innerHTML=`<b>${r.dias} día(s) laborable(s)</b> (art. 76 LFT).`+(r.excluidos.length?' No cuentan: '+r.excluidos.map(x=>esc(fmtD(x.fecha)+' — '+x.motivo+' ('+x.fundamento+')')).join(' · ')+'.':'')
+      +(r.calendario?'':' <b>Sin calendario de descansos obligatorios: revisa días festivos.</b>');
   }
 }
 async function saveVac(trabId){
@@ -142,6 +159,10 @@ async function saveVac(trabId){
   const tipo=$('vc-tipo').value, d1=$('vc-d1').value, d2=$('vc-d2').value, dias=parseInt($('vc-dias').value);
   if(!d1||!d2||d2<d1){toast('Revisa las fechas.','err');return;}
   if(!dias||dias<1){toast('Indica los días.','err');return;}
+  if(tipo!=='INCAPACIDAD'){
+    const r=detalleDiasVac(d1,d2);
+    if(dias>r.dias&&!confirm(`El periodo tiene ${r.dias} día(s) laborable(s) (sin descanso semanal ni descansos obligatorios del art. 74 LFT) y vas a registrar ${dias}. ¿Registrar ${dias} de todos modos?`))return;
+  }
   if(tipo==='VACACIONES'){
     const s=saldoVac(w);
     if(dias>s.saldo&&!confirm(`Está pidiendo ${dias} días y su saldo es ${s.saldo}. ¿Registrar de todos modos?`))return;
