@@ -1,8 +1,8 @@
 {
   "version": "2026-12-01.1",
-  "entry": "assets/platinum-app.d39072ca38eadc51.js",
-  "sha256": "d39072ca38eadc51ad28c1375418dbef87935cbe6cfa6a4c315a0eea07c5a1dd",
-  "integrity": "sha384-e2M0ARkKW7CZdV2vKPm3ZrQbUSGURWovedb5pBpdbIVeqwMc2Jr4cOnAinErTuW7",
+  "entry": "assets/platinum-app.7b88f8fd6b22356d.js",
+  "sha256": "7b88f8fd6b22356d6896a06ae16239281a4f5f26f7b3eb374dd99dab8e3536f5",
+  "integrity": "sha384-fiDHIgFeE3M6iPyJXgM4bmLbQyVqRpmlUcD+60Z1LfXa+89kM7ti9b34hZcPnWQw",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -142,7 +142,7 @@
     },
     {
       "path": "frontend/modulos/34-dashboard-respaldos.js",
-      "sha256": "d0abc57aac67f4f8804992453468e7bdea4d4f14466c9ad045bca4f8f8a961f7"
+      "sha256": "a32668eb174e0b5864fc061a2a6e23776ef65cdc03066f3b3d041c214d15f8ff"
     },
     {
       "path": "frontend/modulos/35-centro-control.js",

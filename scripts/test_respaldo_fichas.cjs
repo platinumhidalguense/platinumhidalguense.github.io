@@ -26,9 +26,10 @@ const B=(fecha,motivo)=>({tipo:'BAJA',fecha,motivo}),R=fecha=>({tipo:'REINGRESO'
 const movs=trab.filter(w=>w.id!=='j2').map(w=>({trabajador_id:w.id,ingreso:w.fecha_alta,movimientos:
  w.id==='a3'?[B('2026-05-10','RENUNCIA'),R('2026-06-01'),B('2026-08-15','ABANDONO'),R('2026-09-01'),B('2026-10-10',null),R('2026-10-20'),B('2026-11-20','RENUNCIA VOLUNTARIA')]:
  w.id==='j90'?[R('2026-07-01')]:[]}));
-let rpcFalla=null;
+let rpcFalla=null,rpcFallaUnaVez=null;
 function rpc(nombre){consultas.push({rpc:nombre});
  if(nombre!=='respaldo_movimientos_laborales')return Promise.resolve({data:null,error:{message:'RPC no permitida: '+nombre}});
+ if(rpcFallaUnaVez){const m=rpcFallaUnaVez;rpcFallaUnaVez=null;return Promise.resolve({data:null,error:{message:m}});}
  return Promise.resolve(rpcFalla?{data:null,error:{message:rpcFalla}}:{data:JSON.parse(JSON.stringify(movs)),error:null});}
 const consultas=[];
 function q(tabla){const st={tabla,filtros:[],orden:null,rango:null,campos:null};const api={
@@ -97,5 +98,15 @@ const tick=async(k=40)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r
  box.sb={from:q,rpc};rpcFalla='canceling statement due to statement timeout';
  await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
  ok(descargas.length===antes&&/No se generó el respaldo: No se pudieron leer las fechas de ingreso, bajas y reingresos: canceling statement/.test(document.getElementById('rf-estado').textContent),'error de movimientos sin archivo parcial: '+document.getElementById('rf-estado').textContent);
+ // Primera lectura en frío agota el tiempo: un reintento y el respaldo sale completo.
+ rpcFalla=null;rpcFallaUnaVez='canceling statement due to statement timeout';const llamadas=consultas.filter(c=>c.rpc).length;
+ await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
+ ok(descargas.length===antes+1&&consultas.filter(c=>c.rpc).length===llamadas+2,'timeout en frío: un solo reintento y descarga completa');
+ const re=XLSX.read(XLSX.write(descargas[descargas.length-1].wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ eq(XLSX.utils.sheet_to_json(re.Sheets['ADMINISTRATIVOS SUR ESTE'],{defval:'',raw:false})[0]['Baja 4'],'20/11/2026','tras el reintento conserva todas las bajas');
+ // Otro error (permisos) no se reintenta.
+ rpcFallaUnaVez='permission denied for function';const ll2=consultas.filter(c=>c.rpc).length;
+ await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
+ ok(descargas.length===antes+1&&consultas.filter(c=>c.rpc).length===ll2+1&&/permission denied/.test(document.getElementById('rf-estado').textContent),'error de permisos: sin reintento ni descarga');
  console.log('PASS respaldo de trabajadores (fichas): '+n+' comprobaciones; 1,205 fichas ficticias en 3 hojas, sólo padrón y movimientos (4 bajas / 3 reingresos detallados).');
 })().catch(e=>{console.error(e);process.exit(1);});

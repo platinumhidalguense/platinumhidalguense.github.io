@@ -508,13 +508,21 @@ function rfLibro(obras,trabajadores,cuadrillas,movimientos){
   }
   return {wb,resumen,nCiclos,columnas:centros.length?wb.Sheets[wb.SheetNames[0]]:null};
 }
+/* Fechas de ingreso/bajas/reingresos. La primera lectura en frío del historial puede acercarse al límite de tiempo del
+   servidor; si se agota, se reintenta una sola vez (lectura idempotente). */
+async function rfMovimientos(){
+  const leer=()=>Promise.resolve(sb.rpc('respaldo_movimientos_laborales')).catch(err=>({error:err}));
+  let r=await leer();
+  if(r?.error&&/timeout|tiempo de espera|57014/i.test(String(r.error.message||r.error.code||'')))r=await leer();
+  return r;
+}
 async function rfDatos(){
   const uid=USER?.id;
   const [o,t,c,m]=await Promise.all([
    fetchAllRows(()=>sb.from('obras').select('id,nombre,empresa_codigo,registro_patronal')),
    fetchAllRows(()=>sb.from('trabajadores').select(RF_COLUMNAS_TRAB).eq('eliminado',false)),
    fetchAllRows(()=>sb.from('cuadrillas').select('id,nombre')),
-   Promise.resolve(sb.rpc('respaldo_movimientos_laborales')).catch(err=>({error:err}))]);
+   rfMovimientos()]);
   const e=[o,t,c].find(r=>r.error||!Array.isArray(r.data));
   if(e)throw Error('No se pudo leer el padrón: '+(e.error?.message||'respuesta incompleta'));
   if(m?.error||!Array.isArray(m?.data))throw Error('No se pudieron leer las fechas de ingreso, bajas y reingresos: '+(m?.error?.message||'respuesta incompleta'));
