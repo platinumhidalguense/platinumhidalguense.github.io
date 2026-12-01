@@ -130,7 +130,7 @@ const movimientos=[
  $('f-nombres').value='ALTA FICTICIA';await c.saveWorker(null);
  assert.equal(escrituras.at(-1).update.estatus,'PENDIENTE');assert.equal(escrituras.at(-1).update.cp,'01234');assert.match($('modals').textContent,/Abrir ficha/);
  c.closeModal();c.openForm(null);await paso();await paso();
- for(const [k,v] of Object.entries({primer_apellido:'PRUEBA',nombres:'ALTA COMPLETA',contratista:'CONTRATISTA',puesto:'AYUDANTE',sal_semanal:'2400',curp:'FICT000111MMCRRSA2',rfc:'FICT000111AB2',nss:'11111111111',telefono:'5555555555',correo:'prueba@example.test'}))$('f-'+k).value=v;
+ for(const [k,v] of Object.entries({primer_apellido:'PRUEBA',nombres:'ALTA COMPLETA',contratista:'CONTRATISTA',puesto:'AYUDANTE',sal_semanal:'2400',curp:'FICT000111MMCRRSA2',rfc:'FICT000111AB2',nss:'11110001119',telefono:'5555555555',correo:'prueba@example.test'}))$('f-'+k).value=v;
  await c.saveWorker(null);assert.equal(escrituras.at(-1).update.estatus,'ACTIVO');assert.equal(guardas,0);
  c.closeModal();editar=false;c.openForm(null);assert(!$('worker-form-body'));
  let terminarLectura,abiertas=[];
