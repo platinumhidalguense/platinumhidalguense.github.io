@@ -420,8 +420,124 @@ function exportReporteEjecutivo(){
   toast('Reporte ejecutivo generado (con fórmulas en vivo), listo para la junta.','ok');
 }
 
-/* ---------- RESPALDO COMPLETO ---------- */
-async function exportRespaldo(porCorreo){
-  if(!window.PLATINUM_RESPALDO){toast('No se cargó el respaldo de trabajadores. Recarga la plataforma.','err');return;}
-  return window.PLATINUM_RESPALDO.abrir({porCorreo:!!porCorreo});
+/* ---------- RESPALDO DE TRABAJADORES (fichas) ----------
+   Un Excel con una hoja por centro de trabajo, una fila por trabajador y una columna por dato visible en su ficha.
+   Sólo lee centros, trabajadores, cuadrillas y las fechas de ingreso/bajas/reingresos (RPC respaldo_movimientos_laborales,
+   que devuelve únicamente fechas y motivo de baja): no lee acuses, recibos, XML, pagos ni documentos. El estado del
+   expediente documental (INE, CURP, …) sale del propio registro del trabajador. El respaldo integral sigue disponible en
+   window.PLATINUM_RESPALDO para auditoría. */
+const RF_TEXTO=new Set(['CURP','RFC','NSS','C.P.','Teléfono','Cuenta','CLABE','Número de tarjeta','Registro patronal','Teléfono del beneficiario']);
+const RF_DINERO=new Set(['SD','SDI (SBC)','Salario del periodo','Monto de finiquito']);
+const RF_COLUMNAS_TRAB='id,obra_id,no_trab,estatus,primer_apellido,segundo_apellido,nombres,curp,rfc,nss,fecha_nacimiento,genero,estado_civil,escolaridad,nacionalidad,edo_nacimiento,direccion,cp,telefono,correo,beneficiario,benef_parentesco,benef_telefono,benef_porcentaje,contratista,id_cuadrilla,puesto,funciones,turno,area,tipo_contrato,fecha_fin_contrato,semana_ingreso,fecha_alta,fecha_reingreso,fecha_baja,motivo_baja,monto_finiquito,periodo_pago,sd,sdi,sal_semanal,forma_pago,banco,cuenta,clabe,num_tarjeta,movimiento_imss,fecha_mov_imss,registro_patronal,prima_rt,docs,observaciones,pendiente_manual,motivo_pendiente,drive_link,creado_por,actualizado_por,updated_at';
+/* Ciclos laborales: cada baja abre una pareja «Baja n / Motivo de baja n / Reingreso n»; un reingreso sin baja previa
+   (captura incompleta) ocupa su propia pareja con la baja vacía. Sin datos del servidor se usa lo que muestra la ficha. */
+function rfCiclos(w,mov){
+  let ev=Array.isArray(mov?.movimientos)?mov.movimientos.slice():null;
+  if(!ev){ev=[];if(w.fecha_baja)ev.push({tipo:'BAJA',fecha:w.fecha_baja,motivo:w.motivo_baja});if(w.fecha_reingreso)ev.push({tipo:'REINGRESO',fecha:w.fecha_reingreso});}
+  ev.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||(a.tipo==='BAJA'?-1:1));
+  const ciclos=[];
+  for(const e of ev){
+   if(e.tipo==='BAJA'){ciclos.push({baja:e.fecha,motivo:e.motivo||'',reingreso:''});continue;}
+   const u=ciclos[ciclos.length-1];
+   if(u&&!u.reingreso)u.reingreso=e.fecha;else ciclos.push({baja:'',motivo:'',reingreso:e.fecha});
+  }
+  return {ingreso:mov?.ingreso||w.fecha_alta||'',ciclos};
+}
+function rfHistorialTexto(m){
+  const f=v=>v?fmtD(v):'';
+  return [m.ingreso?'Ingreso '+f(m.ingreso):'',...m.ciclos.flatMap(c=>[c.baja?'Baja '+f(c.baja)+(c.motivo?' ('+c.motivo+')':''):'',c.reingreso?'Reingreso '+f(c.reingreso):''])].filter(Boolean).join(' · ');
+}
+function rfFila(w,obra,cuad,mov,nCiclos){
+  const f=v=>v?fmtD(v):'',seguro=(fn,alt)=>{try{return fn();}catch(e){return alt;}};
+  const contrato=seguro(()=>camposContratoTrabajador(w,obra),{tipo_contrato:w.tipo_contrato,fecha_fin_contrato:w.fecha_fin_contrato});
+  return [
+   ['Número',w.no_trab],['Apellido paterno',w.primer_apellido],['Apellido materno',w.segundo_apellido],['Nombre(s)',w.nombres],['Estatus',w.estatus],
+   ['CURP',w.curp],['RFC',w.rfc],['NSS',w.nss],['Fecha de nacimiento',f(w.fecha_nacimiento)],['Edad',w.fecha_nacimiento?seguro(()=>edad(w.fecha_nacimiento),''):''],
+   ['Género',w.genero],['Estado civil',w.estado_civil],['Escolaridad',w.escolaridad],['Nacionalidad',w.nacionalidad],['Estado de nacimiento',w.edo_nacimiento],
+   ['Domicilio',w.direccion],['C.P.',w.cp],['Teléfono',w.telefono],['Correo',w.correo],
+   ['Beneficiario',w.beneficiario],['Parentesco del beneficiario',w.benef_parentesco],['Teléfono del beneficiario',w.benef_telefono],['Porcentaje del beneficiario',w.benef_porcentaje],
+   ['Razón social',obra?.empresa_codigo],['Centro de trabajo',obra?.nombre],['Contratista',w.contratista],['Cuadrilla',cuad?.nombre],
+   ['Puesto',seguro(()=>puestoNombre(w),w.puesto)||w.puesto],['Funciones',w.funciones],['Turno',w.turno],['Área',w.area],
+   ['Tipo de contrato',contrato.tipo_contrato],['Fin de contrato',f(contrato.fecha_fin_contrato)],['Semana de ingreso',w.semana_ingreso],
+   ['Fecha de ingreso',f(mov.ingreso)],
+   ...Array.from({length:nCiclos},(_,i)=>{const c=mov.ciclos[i]||{};return [['Baja '+(i+1),f(c.baja)],['Motivo de baja '+(i+1),c.motivo||''],['Reingreso '+(i+1),f(c.reingreso)]];}).flat(),
+   ['Bajas registradas',mov.ciclos.filter(c=>c.baja).length],['Reingresos registrados',mov.ciclos.filter(c=>c.reingreso).length],
+   ['Historial de ingresos y bajas',rfHistorialTexto(mov)],['Monto de finiquito',w.monto_finiquito],
+   ['Periodicidad de pago',w.periodo_pago||'SEMANAL'],['SD',w.sd],['SDI (SBC)',w.sdi],['Salario del periodo',w.sal_semanal],
+   ['Forma de pago',w.forma_pago],['Banco',w.banco],['Cuenta',w.cuenta],['CLABE',w.clabe],['Número de tarjeta',w.num_tarjeta],
+   ['Movimiento IMSS',w.movimiento_imss||'SIN MOVIMIENTO'],['Fecha del movimiento IMSS',f(w.fecha_mov_imss)],
+   ['Registro patronal',(w.registro_patronal&&String(w.registro_patronal).trim())||obra?.registro_patronal],['Prima RT',w.prima_rt??obra?.prima_rt],
+   ['Observaciones',w.observaciones],['Pendiente',w.estatus==='PENDIENTE'?(w.motivo_pendiente||(w.pendiente_manual?'PAUSADO MANUALMENTE':'DATOS POR CAPTURAR')):''],
+   ['Carpeta en Drive',w.drive_link],['Capturado por',w.creado_por],['Última modificación',[w.actualizado_por,w.updated_at?fmtD(String(w.updated_at).slice(0,10)):''].filter(Boolean).join(' · ')]
+  ];
+}
+function rfNombreHoja(nombre,usados){
+  let base=String(nombre||'CENTRO').replace(/[\[\]:*?\/\\]/g,' ').replace(/\s+/g,' ').trim().slice(0,31)||'CENTRO',n=base,i=2;
+  while(usados.has(n.toUpperCase())){const suf=' ('+i++ +')';n=base.slice(0,31-suf.length)+suf;}
+  usados.add(n.toUpperCase());return n;
+}
+/* Arma el libro: centros ordenados por razón social y nombre; trabajadores por número. Columnas del expediente
+   documental = claves del campo docs de los trabajadores (estado capturado en la ficha). Las parejas de baja/reingreso
+   llegan hasta el máximo de ciclos de todo el respaldo (mínimo 1), iguales en todas las hojas. */
+function rfLibro(obras,trabajadores,cuadrillas,movimientos){
+  const porObra=new Map(),cuads=new Map((cuadrillas||[]).map(c=>[c.id,c])),docs=[...new Set(trabajadores.flatMap(w=>Object.keys(w.docs&&typeof w.docs==='object'?w.docs:{})))].sort((a,b)=>a.localeCompare(b,'es'));
+  for(const w of trabajadores){if(!porObra.has(w.obra_id))porObra.set(w.obra_id,[]);porObra.get(w.obra_id).push(w);}
+  const movs=new Map((movimientos||[]).map(m=>[m.trabajador_id,m])),ciclos=new Map(trabajadores.map(w=>[w.id,rfCiclos(w,movs.get(w.id))]));
+  const nCiclos=Math.max(1,...[...ciclos.values()].map(m=>m.ciclos.length));
+  const centros=obras.filter(o=>porObra.has(o.id)).sort((a,b)=>String(a.empresa_codigo).localeCompare(String(b.empresa_codigo))||String(a.nombre).localeCompare(String(b.nombre),'es'));
+  const wb=XLSX.utils.book_new(),usados=new Set(),resumen=[];
+  const encabezado={font:{bold:true,color:{rgb:'FFFFFF'},name:'Calibri',sz:10},fill:{fgColor:{rgb:'1F3657'}},alignment:{wrapText:true,vertical:'center',horizontal:'center'},border:{bottom:{style:'thin',color:{rgb:'FFFFFF'}}}};
+  for(const o of centros){
+   const lista=porObra.get(o.id).slice().sort((a,b)=>(Number(a.no_trab)||1e9)-(Number(b.no_trab)||1e9)||fullName(a).localeCompare(fullName(b),'es'));
+   const filas=lista.map(w=>{const d=w.docs&&typeof w.docs==='object'?w.docs:{};return rfFila(w,o,cuads.get(w.id_cuadrilla),ciclos.get(w.id),nCiclos).concat(docs.map(k=>['Expediente: '+k,d[k]??'']));});
+   const cols=filas[0].map(x=>x[0]),ws={};
+   cols.forEach((c,j)=>{ws[XLSX.utils.encode_cell({r:0,c:j})]={t:'s',v:c,s:encabezado};});
+   filas.forEach((fila,i)=>fila.forEach(([c,v],j)=>{
+    const ref=XLSX.utils.encode_cell({r:i+1,c:j});
+    if(v===null||v===undefined||v===''){ws[ref]={t:'s',v:''};return;}
+    if(RF_DINERO.has(c)||c==='Prima RT'||c==='Porcentaje del beneficiario'){const n=Number(v);ws[ref]=Number.isFinite(n)?{t:'n',v:n,z:c==='Prima RT'?'0.00000':'#,##0.00'}:{t:'s',v:String(v)};return;}
+    if(c==='Número'||c==='Edad'||c==='Bajas registradas'||c==='Reingresos registrados'){const n=Number(v);ws[ref]=Number.isFinite(n)?{t:'n',v:n,z:'0'}:{t:'s',v:String(v)};return;}
+    ws[ref]={t:'s',v:String(v),...(RF_TEXTO.has(c)?{z:'@'}:{})};
+   }));
+   ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(1,filas.length),c:cols.length-1}});
+   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:filas.length,c:cols.length-1}})};
+   ws['!cols']=cols.map(c=>({wch:/Historial de ingresos/.test(c)?60:/Domicilio|Observaciones|Funciones|Beneficiario$|Centro|Puesto|Carpeta|modificación/.test(c)?38:/Motivo de baja/.test(c)?24:/Nombre|Apellido|Correo|Contratista|Cuadrilla/.test(c)?22:/CURP|CLABE|RFC/.test(c)?20:14}));
+   ws['!rows']=[{hpt:30}];
+   const hoja=rfNombreHoja(o.nombre,usados);XLSX.utils.book_append_sheet(wb,ws,hoja);
+   resumen.push({hoja,centro:o.nombre,empresa:o.empresa_codigo,trabajadores:lista.length,activos:lista.filter(w=>w.estatus==='ACTIVO').length});
+  }
+  return {wb,resumen,nCiclos,columnas:centros.length?wb.Sheets[wb.SheetNames[0]]:null};
+}
+async function rfDatos(){
+  const uid=USER?.id;
+  const [o,t,c,m]=await Promise.all([
+   fetchAllRows(()=>sb.from('obras').select('id,nombre,empresa_codigo,registro_patronal')),
+   fetchAllRows(()=>sb.from('trabajadores').select(RF_COLUMNAS_TRAB).eq('eliminado',false)),
+   fetchAllRows(()=>sb.from('cuadrillas').select('id,nombre')),
+   Promise.resolve(sb.rpc('respaldo_movimientos_laborales')).catch(err=>({error:err}))]);
+  const e=[o,t,c].find(r=>r.error||!Array.isArray(r.data));
+  if(e)throw Error('No se pudo leer el padrón: '+(e.error?.message||'respuesta incompleta'));
+  if(m?.error||!Array.isArray(m?.data))throw Error('No se pudieron leer las fechas de ingreso, bajas y reingresos: '+(m?.error?.message||'respuesta incompleta'));
+  if(USER?.id!==uid)throw Error('Cambió la sesión; no se descargó el respaldo.');
+  return {obras:o.data,trabajadores:t.data,cuadrillas:c.data,movimientos:m.data};
+}
+async function exportRespaldo(){
+  modal(`<div class="m-head"><h2>Respaldo de trabajadores</h2><button class="x" onclick="closeModal()">×</button></div>
+   <div class="m-body"><p>Un Excel con <b>una hoja por centro de trabajo</b> y una fila por trabajador (activos, pendientes y bajas). Cada columna es un dato de su ficha: número, nombre, CURP, RFC, NSS, domicilio, beneficiario, puesto, fecha de ingreso y <b>cada baja y reingreso</b> (todas las veces, con su motivo), SD, SDI, salario del periodo, cuenta, CLABE, banco, IMSS y el estado de su expediente documental.</p>
+   <p class="fhint">Sólo lee el padrón (centros, trabajadores, cuadrillas) y las fechas de sus movimientos laborales. No abre acuses, recibos, XML ni otros archivos.</p>
+   <p id="rf-estado" class="fhint" role="status" aria-live="polite"></p></div>
+   <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="rf-generar" onclick="generarRespaldoFichas()">⬇ Generar Excel</button></div>`,'md');
+}
+async function generarRespaldoFichas(){
+  const b=$('rf-generar'),estado=$('rf-estado');if(!b||b.disabled)return;
+  b.disabled=true;estado.textContent='Leyendo el padrón de trabajadores…';
+  try{
+    const d=await rfDatos();
+    if(!d.trabajadores.length)throw Error('No hay trabajadores en los centros a los que tienes acceso.');
+    estado.textContent='Armando el Excel…';
+    const {wb,resumen}=rfLibro(d.obras,d.trabajadores,d.cuadrillas,d.movimientos);
+    await dl(wb,`RESPALDO_TRABAJADORES_${today()}.xlsx`);
+    if($('rf-estado')===estado)estado.innerHTML=`<b>Respaldo descargado:</b> ${d.trabajadores.length} trabajadores en ${resumen.length} hojas (${resumen.map(r=>esc(r.hoja)+' '+r.trabajadores).join(' · ')}).`;
+  }catch(e){if($('rf-estado')===estado)estado.textContent='No se generó el respaldo: '+e.message;}
+  finally{if(b.isConnected)b.disabled=false;}
 }
