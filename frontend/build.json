@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-01.3",
-  "entry": "assets/platinum-app.d5051ed7b71741a5.js",
-  "sha256": "d5051ed7b71741a5c764aa16ac894378928c2f80d04941ff25f364afdca8de44",
-  "integrity": "sha384-DYqueACCZIPJAmfaHX+lbmrBHh/U54CmYzaH4sXIWGBcutwN4/vo0z1/TePSi2ow",
+  "version": "2026-12-01.4",
+  "entry": "assets/platinum-app.d77aee7bdabb51e8.js",
+  "sha256": "d77aee7bdabb51e89fd3bcd881b21a441d89a50ac9cc92d154a017ff15776f59",
+  "integrity": "sha384-njFRM/cY3FfpHI5Wox+GyHrnuD9zVEZLTAWACyLI0WXyyBlO65iZtJZs4kWSYLpa",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "23f0cdf3e3b3585ff18a8ca2fb1c1f00d8510b844d1b814f710ed764e6525011"
+      "sha256": "bcbc8a0cc62c28923ab09ca678daffc2e6cca690b6a75ef594b1dc7aa2dd907d"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -106,7 +106,7 @@
     },
     {
       "path": "frontend/modulos/25-validaciones-cfdi.js",
-      "sha256": "1ba61c38a5e45f69a09a637600ddbcbd762bc251621ce2cf27bbac7f4541ab5e"
+      "sha256": "63fd82bfeda9c1faedd9c5766c117176d1d69aecbab1b796dc83e208777d0ffb"
     },
     {
       "path": "frontend/modulos/26-prestaciones-anuales.js",

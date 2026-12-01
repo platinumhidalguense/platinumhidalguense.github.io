@@ -43,9 +43,15 @@ async function checkidConsulta(id,tipo){
     const reg=(r.regimenFiscal&&r.regimenFiscal.regimenesFiscales)||'';
     if(reg)li.push(`<b>Régimen fiscal:</b> ${/605/.test(reg)?`<b style="color:var(--green)">✔ ${esc(reg)}</b>`:`<b style="color:var(--amber)">${esc(reg)} — no es 605</b>`}`);
     if(r.curp&&r.curp.exitoso)li.push(`<b>CURP:</b> ${esc(r.curp.curp||'')} · ${esc([r.curp.nombres,r.curp.primerApellido,r.curp.segundoApellido].filter(Boolean).join(' '))} · ${esc(r.curp.entidad||'')}`);
+    window._CKNSS=null;
     if(r.nss&&r.nss.exitoso){
-      const coincide=w.nss&&r.nss.nss===w.nss;
-      li.push(`<b>NSS oficial:</b> ${esc(r.nss.nss||'')} ${w.nss?(coincide?'<b style="color:var(--green)">✔ coincide con la base</b>':`<b style="color:var(--red)">⚠ difiere (base: ${esc(w.nss)})</b>`):'<span style="color:var(--mut)">(sin NSS en la base para comparar)</span>'}`);
+      const oficial=String(r.nss.nss||'').trim(),coincide=w.nss&&oficial===String(w.nss).trim();
+      li.push(`<b>NSS oficial:</b> ${esc(oficial)} ${w.nss?(coincide?'<b style="color:var(--green)">✔ coincide con la base</b>':`<b style="color:var(--red)">⚠ difiere (base: ${esc(w.nss)})</b>`):'<span style="color:var(--mut)">(sin NSS en la base para comparar)</span>'}`);
+      // El NSS oficial se obtuvo con la CURP de la ficha: se puede aplicar a la ficha con confirmación.
+      if(oficial&&!coincide&&tipo!=='rfc'){
+        window._CKNSS={id:w.id,nss:oficial,anterior:String(w.nss||'').trim(),curp:w.curp};
+        li.push(`<button class="btn dark" style="margin-top:4px" onclick="actualizarNssCheckid()">✔ Usar el NSS oficial ${esc(oficial)} en la ficha</button>`);
+      }
     }
     if(r.estado69o69B&&r.estado69o69B.exitoso)li.push(r.estado69o69B.conProblema?'<b style="color:var(--red)">⚠ APARECE EN LISTAS 69/69-B DEL SAT — revisar antes de contratar</b>':'<b style="color:var(--green)">✔ Sin problema en listas 69/69-B del SAT</b>');
     // v.9: comparar el NOMBRE de la base contra el oficial (RENAPO por CURP, o SAT).
@@ -100,6 +106,30 @@ async function actualizarNombreRenapo(){
   const {data}=await sb.from('trabajadores').select('*').eq('id',n.id).single();
   if(data){const i=WORKERS.findIndex(x=>x.id===n.id);if(i>=0)WORKERS[i]=data;}
   window._CKNOM=null;
+  closeModal();
+  if(typeof openDetail==='function')openDetail(n.id);
+}
+
+/* NSS oficial (IMSS vía CheckID, consultado con la CURP de la ficha). Sólo escribe el NSS, con confirmación, si el
+   número es válido (11 dígitos y dígito verificador) y no pertenece a otra persona del centro. Concurrencia: sólo
+   actualiza si el NSS de la ficha sigue siendo el que se mostró. */
+async function actualizarNssCheckid(){
+  const n=window._CKNSS;if(!n||!n.id){toast('No hay un NSS oficial para aplicar.','err');return;}
+  const w=WORKERS.find(x=>x.id===n.id);
+  if(!w||String(w.nss||'').trim()!==n.anterior||String(w.curp||'')!==String(n.curp||'')){toast('La ficha cambió; vuelve a consultar CheckID.','err');return;}
+  if(!/^\d{11}$/.test(n.nss)||(typeof nssDigitoOk==='function'&&!nssDigitoOk(n.nss))){toast('El NSS devuelto no es válido; no se aplicó.','err');return;}
+  const otro=typeof nssDeOtraPersona==='function'?nssDeOtraPersona({nss:n.nss,curp:w.curp},w.id):null;
+  if(otro){toast(`El NSS ${n.nss} ya está en la ficha de #${otro.no_trab??'—'} ${fullName(otro)}; revisa esa ficha primero.`,'err');return;}
+  if(!confirm(`¿Actualizar el NSS de ${fullName(w)}?\n\nNSS oficial (IMSS, por CURP ${w.curp}): ${n.nss}\nAntes: ${n.anterior||'(vacío)'}`))return;
+  markWrite();
+  let q=sb.from('trabajadores').update({nss:n.nss}).eq('id',n.id);
+  q=n.anterior?q.eq('nss',n.anterior):q.or('nss.is.null,nss.eq.');
+  const {data,error}=await q.select('*');
+  if(error){toast('Error al actualizar el NSS: '+error.message,'err');return;}
+  if(!Array.isArray(data)||data.length!==1){toast('La ficha cambió o no tienes permiso; no se actualizó el NSS.','err');return;}
+  const i=WORKERS.findIndex(x=>x.id===n.id);if(i>=0)WORKERS[i]=data[0];
+  window._CKNSS=null;
+  toast('NSS actualizado conforme al IMSS (CheckID).','ok');
   closeModal();
   if(typeof openDetail==='function')openDetail(n.id);
 }
