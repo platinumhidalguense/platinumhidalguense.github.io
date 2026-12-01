@@ -55,6 +55,9 @@ preparar([good,{...good,id:'futuro',no_trab:8,fecha_alta:'2026-10-26'},{...good,
 assert.deepEqual(Array.from(box.window._NA,w=>w.id),['ficticio']);
 box.window._NA_OBRA='otra';assert.equal(box.noiPrepararAltas(true),null);
 preparar([good,{...good,id:'dupe',no_trab:8}]);assert.equal(box.noiPrepararAltas(false),null,'NSS repetido');
+{const m=box.messages[box.messages.length-1].m;assert(/#8 .*NSS 00123456789 repetido con #7 /.test(m)&&!/otra persona/.test(m),'NSS repetido nombra al otro trabajador: '+m);}
+preparar([good,{...good,id:'otra',no_trab:8,curp:'HETY021217HHGRLHA2',nombres:'OTRA PERSONA'}]);assert.equal(box.noiPrepararAltas(false),null,'NSS de otra persona');
+{const m=box.messages[box.messages.length-1].m;assert(/NSS 00123456789 repetido con #7 .*otra persona, CURP distinta.*corrige el NSS en la ficha/.test(m),'otra persona con el mismo NSS: indica cómo resolverlo: '+m);}
 preparar([good]);els['na-0'].checked=false;assert.equal(box.noiPrepararAltas(true),null);
 els['na-0'].checked=true;els['na-d1'].value='2026-10-26';assert.equal(box.noiPrepararAltas(true),null);els['na-d1'].value='2026-10-19';
 box.openAltasNOI();assert(box.modalHtml.includes('id="na-excel"'));assert(box.modalHtml.includes('id="na-txt"'));assert(box.modalHtml.includes('Trabajadores NUEVOS'));

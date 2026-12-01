@@ -39,11 +39,12 @@ function noiPrepararAltas(excel){
   if(!noiFechaValida(d1)||!noiFechaValida(d2)||d1>d2){toast('Revisa el rango de fechas de las altas.','err');return null;}
   const sel=naSel();
   if(!sel.length){toast('No hay trabajadores seleccionados.','err');return null;}
-  const problemas=[],nssVistos=new Set(),numeros=new Set();
+  const problemas=[],nssVistos=new Map(),numeros=new Set();
   for(const w of sel){
     const errores=noiProblemasAlta(w,excel),nss=String(w.nss||'').trim();
     if(w.obra_id!==OBRA.id||w.eliminado||w.fecha_alta<d1||w.fecha_alta>d2)errores.push('trabajador fuera del centro/rango seleccionado');
-    if(nssVistos.has(nss))errores.push('NSS repetido en la selección');nssVistos.add(nss);
+    if(nss&&nssVistos.has(nss)){const o=nssVistos.get(nss);errores.push(`NSS ${nss} repetido con #${o.no_trab??'—'} ${fullName(o)}`+(o.curp&&w.curp&&String(o.curp).toUpperCase()!==String(w.curp).toUpperCase()?' (otra persona, CURP distinta): corrige el NSS en la ficha de quien no le corresponda o quítalo de la selección':''));}
+    else if(nss)nssVistos.set(nss,w);
     if(excel&&numeros.has(Number(w.no_trab)))errores.push('número de trabajador repetido');numeros.add(Number(w.no_trab));
     if(errores.length)problemas.push('#'+(w.no_trab??'—')+' '+fullName(w)+': '+errores.join(', '));
   }

@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-01.2",
-  "entry": "assets/platinum-app.93a0352566ea381a.js",
-  "sha256": "93a0352566ea381a0accbd6ffc4834110fb55ee3fc49c6dce475e9fab07128cb",
-  "integrity": "sha384-7DId/X338sHvkDzOkSLkXZKMBrgnJhomqv7z0tSAJx0lyFGuni+rkijUJfgtuVpw",
+  "version": "2026-12-01.3",
+  "entry": "assets/platinum-app.d5051ed7b71741a5.js",
+  "sha256": "d5051ed7b71741a5c764aa16ac894378928c2f80d04941ff25f364afdca8de44",
+  "integrity": "sha384-DYqueACCZIPJAmfaHX+lbmrBHh/U54CmYzaH4sXIWGBcutwN4/vo0z1/TePSi2ow",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "3536b5f6c251dea8a9486eaf347c5b96f43313dccdb5c19fa661e513f0298696"
+      "sha256": "23f0cdf3e3b3585ff18a8ca2fb1c1f00d8510b844d1b814f710ed764e6525011"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -26,7 +26,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "c4b4b13480b9e84e366b266a00bc5fd80ba079d5eb89dc531a1e61edfa38e95c"
+      "sha256": "cc875f44310dbf691da2b1e00e5dfe3f63c9d3b33a9f9e5870d5201868c9d9c1"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -186,7 +186,7 @@
     },
     {
       "path": "frontend/modulos/45-exportacion-altas-noi.js",
-      "sha256": "e0aad4ccec55dbefc971d5d8d1981edcc982c8005278a7eeb8d23a85afd81ef8"
+      "sha256": "09b1c827cdcbb7dfa1e37db042e72052bc1d5dd634c31bd9adeaff3c2d73f710"
     },
     {
       "path": "frontend/modulos/46-papeles-prestaciones.js",

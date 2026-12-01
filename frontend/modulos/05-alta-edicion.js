@@ -640,6 +640,19 @@ function collectForm(){
   if(OBRA?.empresa_codigo==='PLATINUM')Object.assign(out,camposContratoTrabajador(out,OBRA));
   return out;
 }
+/* NSS del IMSS: 11 dígitos; el último es verificador (módulo 10, mismo algoritmo de Luhn). Posiciones 5–6 = año de
+   nacimiento en la gran mayoría de los casos (hay excepciones reales: sólo se advierte). */
+function nssDigitoOk(nss){
+  if(!/^\d{11}$/.test(String(nss||'')))return false;
+  let s=0;for(let i=0;i<10;i++){let d=Number(nss[i]);if(i%2===1){d*=2;if(d>9)d-=9;}s+=d;}
+  return (10-s%10)%10===Number(nss[10]);
+}
+/* Otra persona (CURP distinta) con el mismo NSS en el padrón cargado. Registros sin CURP (históricos) no bloquean. */
+function nssDeOtraPersona(w,editId,personal=WORKERS){
+  const nss=String(w.nss||'').trim(),curp=String(w.curp||'').trim().toUpperCase();
+  if(!nss||!curp)return null;
+  return (personal||[]).find(x=>x.id!==editId&&!x.eliminado&&String(x.nss||'').trim()===nss&&x.curp&&String(x.curp).trim().toUpperCase()!==curp)||null;
+}
 function validateWorker(w,editId){
   // errs = BLOQUEAN el guardado (datos con formato inválido, duplicados).
   // warns = solo ADVIERTEN; el usuario puede guardar de todos modos (casos
@@ -650,6 +663,13 @@ function validateWorker(w,editId){
   chk('curp',!w.curp||RX.curp.test(w.curp),'CURP inválida (deben ser 18 caracteres con formato oficial).');
   chk('rfc',!w.rfc||RX.rfc.test(w.rfc),'RFC inválido (12-13 caracteres).');
   chk('nss',!w.nss||RX.nss.test(w.nss),'NSS inválido (deben ser 11 dígitos).');
+  if(w.nss&&RX.nss.test(w.nss)){
+    if(!nssDigitoOk(w.nss)){valMark('nss',false);errs.push('NSS inválido: el dígito verificador (último dígito) no corresponde. Revisa el número contra el acuse o la constancia del IMSS.');}
+    const otro=nssDeOtraPersona(w,editId);
+    if(otro){valMark('nss',false);errs.push(`El NSS ${w.nss} ya pertenece a otra persona: #${otro.no_trab??'—'} ${fullName(otro)} (CURP ${otro.curp}). Cada persona tiene un NSS único; revisa el acuse o la constancia del IMSS.`);}
+    else if(w.curp&&RX.curp.test(w.curp)&&w.nss.slice(4,6)!==w.curp.slice(4,6))
+      warns.push(`El NSS indica año de nacimiento ${w.nss.slice(4,6)} y la CURP ${w.curp.slice(4,6)}. Puede ser correcto (hay excepciones), pero verifica que el NSS sea de esta persona.`);
+  }
   chk('clabe',!w.clabe||RX.clabe.test(w.clabe),'CLABE inválida (deben ser 18 dígitos).');
   chk('cp',!w.cp||RX.cp.test(w.cp),'C.P. inválido (5 dígitos).');
   chk('telefono',!w.telefono||RX.tel.test(w.telefono),'Teléfono inválido (10 dígitos).');
