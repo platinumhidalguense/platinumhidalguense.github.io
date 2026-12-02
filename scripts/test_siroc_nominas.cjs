@@ -41,9 +41,9 @@ const p53=disp.find(r=>r[0]===53);eq(p53.slice(6,9),[2400.26,785.28,3185.54],'pr
 const con=hoja(caja.proyLibro(u,'CONTRATISTA',meta));
 ok(!con[2].includes('PREVISIÓN SOCIAL')&&!con.flat().includes(785.28),'contratista: sin previsión');
 eq(con.find(r=>r[0]===53)[6],2400.26,'contratista: #53 con su costo sin previsión');
-// 4) «Por contratista» (meta.sinPrevision): tampoco en su dispersión.
+// 4) «Por contratista» (03/12, a petición del usuario): la dispersión conserva la previsión aunque se pida otra marca.
 const pc=hoja(caja.proyLibro(u,'DISPERSION',{...meta,sinPrevision:true}));
-ok(!pc[2].includes('PREVISIÓN SOCIAL')&&!pc.flat().includes(785.28),'por contratista: sin previsión');
+ok(pc[2].includes('PREVISIÓN SOCIAL')&&pc.flat().includes(785.28),'por contratista: conserva la previsión');
 // 5) Centro no configurado: conserva el comportamiento anterior (previsión en ambas presentaciones).
 const otro={...u,filas:u.filas.map(x=>({...x,w:{...x.w,obra_id:'x'}}))};
 ok(hoja(caja.proyLibro(otro,'CONTRATISTA',meta))[2].includes('PREVISIÓN SOCIAL'),'otro centro: sin cambios');

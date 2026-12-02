@@ -326,6 +326,14 @@ async function openProyContratista(){
     if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA}).catch(e=>toast(e.message,'err'));
   }catch(e){toast(e.message,'err');}
 }
+/* «Por contratista» abarca varios centros y cada uno numera sus semanas desde su inicio. El periodo elegido se
+   traduce a la semana del centro de cada trabajador semanal (isoWeekDe con la fecha inicial); quincenales y centros
+   sin número resoluble conservan la clave elegida. */
+function pcSemanaTrabajador(w,sem,desde){
+  if((w?.periodo_pago||'SEMANAL')!=='SEMANAL'||!/^\d{4}-\d\d-\d\d$/.test(String(desde||'')))return sem;
+  const obra=(typeof OBRAS!=='undefined'&&Array.isArray(OBRAS)?OBRAS:[]).find(o=>o.id===w.obra_id);if(!obra)return sem;
+  try{const n=isoWeekDe(obra,new Date(desde+'T12:00'));return Number.isInteger(n)&&n>0?'S'+n:sem;}catch(e){return sem;}
+}
 async function exportProyContratista(eleccion){
   if(window._PROY_EXPORTANDO)return;
   const cts=(window._PCCT||[]).filter((c,i)=>$('pc-ct-'+i)?.checked);
@@ -354,7 +362,9 @@ async function exportProyContratista(eleccion){
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
     previo={DESC,DIFS,FINTRANS};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;
     const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[];
-    const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits)}));
+    // Cada trabajador con la semana de SU centro para las fechas elegidas (diferenciales, incidencias y créditos).
+    const semDe=w=>pcSemanaTrabajador(w,sem,d1);
+    const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits,semDe)}));
     DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;previo=null;
     // Primero validar y construir TODOS; un desglose incompleto no deja un lote parcial.
     for(const c of modelos){
@@ -369,7 +379,7 @@ async function exportProyContratista(eleccion){
       const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${rot} · ${rangoTexto(d1,d2)}`,
         sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}`,
         pie:`${rot.replace(/^SEMANA/,'Semana')} · ${fmtD(d1)} – ${fmtD(d2)} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
-      for(const d of destinos)libros.push({wb:proyLibro(m,d,{...meta,sinPrevision:true}),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rot.replace(/\s+/g,'')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
+      for(const d of destinos)libros.push({wb:proyLibro(m,d,meta),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rot.replace(/\s+/g,'')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
       registros.push(...proyAuditoria(m,destinos));
     }
     if(!libros.length)throw Error('No hay personal para esos contratistas y fechas.');

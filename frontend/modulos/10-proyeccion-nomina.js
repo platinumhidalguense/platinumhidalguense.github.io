@@ -272,12 +272,16 @@ function proyFiniquito(w,audits){
     costo:redondearCentavos(neto+credito),neto,items,fuente:a?'FINIQUITO APLICADO':'NETO GUARDADO SIN CRÉDITO',
     pago:'CHEQUE'};
 }
-function proyModelo(act,fins,sem,audits=[]){
+/* semDe (opcional): semana propia del centro de cada trabajador. Con varios centros («Por contratista») el mismo
+   periodo tiene un número distinto en cada uno (p. ej. S35 en ADMON SEMANAL = S36 en INFONAVIT); diferenciales,
+   incidencias y créditos se guardan con el número de su centro. */
+function proyModelo(act,fins,sem,audits=[],semDe=null){
   const suma=xs=>redondearCentavos(xs.reduce((s,x)=>s+x.monto,0));
   const normales=act.map(w=>{
-    const items=proyRetenciones(w,sem), sueldo=redondearCentavos(Number(w.sal_semanal)||0);
+    const sw=(semDe&&semDe(w))||sem;
+    const items=proyRetenciones(w,sw), sueldo=redondearCentavos(Number(w.sal_semanal)||0);
     const incidencias=suma(items.filter(x=>x.clase==='INCIDENCIA')),creditos=suma(items.filter(x=>x.clase==='CREDITO')),
-      otras=suma(items.filter(x=>x.clase==='OTRA')),prevision=redondearCentavos(difDe(w.id,sem));
+      otras=suma(items.filter(x=>x.clase==='OTRA')),prevision=redondearCentavos(difDe(w.id,sw));
     const tieneCuenta=String(w.cuenta||'').toUpperCase()!=='CREAR'&&String(w.cuenta||'').replace(/\D/g,'').length>=6||String(w.clabe||'').replace(/\D/g,'').length>=10;
     return {w,fin:false,sueldo,incidencias,creditos,otras,prevision,motor_nomina:motorNominaDe(w),motor_config:motorNominaConfiguracion(w),
       costo:redondearCentavos(Math.max(0,sueldo-incidencias)),
@@ -536,8 +540,8 @@ function proySirocResumen(m){
       +(sinSiroc.length?`<div class="fhint" style="color:var(--amber)">${sinSiroc.length} trabajador(es) sin SIROC asignado sólo aparecen en la global: ${esc(sinSiroc.map(x=>'#'+(x.w.no_trab??'—')).join(', '))}.</div>`:'')
       +(!sel.length?'<div class="fhint" style="color:var(--red)">Selecciona al menos una nómina para generar.</div>':sel.some(c=>!proySubmodelo(m,c).filas.length)?'<div class="fhint" style="color:var(--red)">Hay una nómina seleccionada sin trabajadores en este periodo.</div>':'')};
 }
-/* Previsión social sólo en la dispersión de los centros configurados (previsionSoloDispersion): en la presentación
-   al contratista y en «Por contratista» se omite (el neto excluye ese importe; el costo del contratista no cambia). */
+/* Previsión social sólo en la dispersión de los centros configurados (previsionSoloDispersion; hoy ninguno): en la
+   presentación al contratista se omite (el neto excluye ese importe; el costo del contratista no cambia). */
 function proySinPrevision(modelo){
   if(typeof previsionSoloDispersion!=='function')return modelo;
   let cambio=false;
@@ -549,7 +553,7 @@ function proySinPrevision(modelo){
   return cambio?{...modelo,filas,neto:redondearCentavos(filas.reduce((s,x)=>s+x.neto,0))}:modelo;
 }
 function proyLibro(modelo,destino,meta){
-  if(destino==='CONTRATISTA'||meta?.sinPrevision)modelo=proySinPrevision(modelo);
+  if(destino==='CONTRATISTA')modelo=proySinPrevision(modelo);
   const wb=XLSX.utils.book_new(),label=destino==='CONTRATISTA'?'PARA CONTRATISTA':'PARA DISPERSIÓN';
   wb.__retencionesContratista=destino==='CONTRATISTA';
   XLSX.utils.book_append_sheet(wb,buildProyDestinoWS({...meta,modelo,destino,titulo:meta.titulo+' · '+label}),modelo.rotulo||`SEMANA ${String(modelo.sem).replace('S','')}`);

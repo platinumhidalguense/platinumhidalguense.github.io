@@ -135,7 +135,7 @@ suites.push('test_cancelacion_reposicion_ui','test_padron_lista_unica');
 if(fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_cancelacion_reposicion_atomica.sql'))&&fs.existsSync('../funciones_vivas.json'))suites.push('test_cancelacion_reposicion_pg');
 const tableroPrivate=fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_tablero_indicadores.sql'));
 const respaldoPrivate=fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_respaldo_marcas.sql'))&&fs.existsSync('work/respaldo_20261111/generar_prod_base.cjs');
-suites.push('test_tablero_modelo','test_tablero_vista','test_tablero_ui','test_respaldo_integral','test_respaldo_timeout','test_respaldo_fichas','test_vacaciones_dias_laborables','test_nss_unico_alta','test_checkid_nss','test_isr_quincenal_q1_mensual','test_siroc_nominas','test_revision_tablero_respaldo');
+suites.push('test_tablero_modelo','test_tablero_vista','test_tablero_ui','test_respaldo_integral','test_respaldo_timeout','test_respaldo_fichas','test_vacaciones_dias_laborables','test_nss_unico_alta','test_checkid_nss','test_isr_quincenal_q1_mensual','test_siroc_nominas','test_proyeccion_contratista_semanas','test_revision_tablero_respaldo');
 if(tableroPrivate)suites.push('test_tablero_pg');
 if(respaldoPrivate)suites.push('test_respaldo_pg');
 if(!tableroPrivate||!respaldoPrivate)console.log('ALCANCE PÚBLICO TABLERO/RESPALDO: modelo, vista, interfaz y exportación se prueban; las comprobaciones PostgreSQL requieren las migraciones privadas y no se cuentan.');

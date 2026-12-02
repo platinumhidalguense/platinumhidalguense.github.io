@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-02.3",
-  "entry": "assets/platinum-app.54634707ccdf0369.js",
-  "sha256": "54634707ccdf0369c04bab3de6a86bb8599a39eea7a47d25b94d5191904dc191",
-  "integrity": "sha384-0agN04covYXkyFoi2HTzQVSR29j4g/z6HR74NADDg2W/ImF++pOxb0T2mkdP8AFb",
+  "version": "2026-12-03.1",
+  "entry": "assets/platinum-app.4fe76b89d980f207.js",
+  "sha256": "4fe76b89d980f20738844b5fe151a3b53f78c1111b18e7bc6113e827a1915c0e",
+  "integrity": "sha384-PUtx44a276CHlQrjIaERzY4YRzw0hgeF1oq3KkLyb2pfXhs4tRBZ55YyPFVbYTPf",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "d3b30dc47efdf2090e2f667fc0dcb972d0a65ce2da0a8838e5ee3cb16809a92a"
+      "sha256": "5ae3b0e21b5180688269d6ea5d037e9cbe9a7c925eb88676bdd27cad982d9903"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "6a16f32090fe0d7f1f9c2da5b51dc3b5c6cbc272a953b833b2ed2ab6ce5e5e34"
+      "sha256": "73c5802523d82fe9b21992fc5186f79b93d9a44edf59f02304d42c3dfab44090"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -58,7 +58,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "47b18bd4ee9707497b1faa0f196c92c3a331c190f4cba6510bbee29f86de5d5a"
+      "sha256": "6700753510f63873cf8308eb68067636f49cdb9f35bd96a089e0c1402b49e72a"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
