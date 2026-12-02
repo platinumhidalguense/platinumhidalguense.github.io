@@ -95,7 +95,7 @@ function puedeEditarTrabajador(){
 /* SIROC: un centro puede tener varios registros de obra SIROC (IMSS) dentro de la misma nómina NOI (mismo registro
    patronal y periodo; NOI los maneja como departamentos). obras.sirocs = [{clave,nombre,registro,departamento_noi}];
    trabajadores.siroc = clave. No cambian cálculos: sólo agrupan y filtran. */
-function sirocsObra(o){const obra=typeof o==='string'?(OBRAS||[]).find(x=>x.id===o):o;return Array.isArray(obra?.sirocs)?obra.sirocs.filter(s=>s&&s.clave):[];}
+function sirocsObra(o){const obra=typeof o==='string'?(typeof OBRAS!=='undefined'&&Array.isArray(OBRAS)?OBRAS:[]).find(x=>x.id===o):o;return Array.isArray(obra?.sirocs)?obra.sirocs.filter(s=>s&&s.clave):[];}
 function sirocDe(w){return sirocsObra(w?.obra_id).find(s=>s.clave===w?.siroc)||null;}
 function sirocEtiqueta(w){const s=sirocDe(w);return s?s.nombre+(s.registro?' · SIROC '+s.registro:''):'';}
 /* Previsión social (diferencial) sólo en la proyección para dispersión en los centros configurados

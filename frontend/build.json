@@ -1,12 +1,12 @@
 {
   "version": "2026-12-02.2",
-  "entry": "assets/platinum-app.ed03e375689151a2.js",
-  "sha256": "ed03e375689151a269c30714163d43e43b39c662dfc7377cb576223b1d91231b",
-  "integrity": "sha384-pI0jXfG48BcJS87pVMaa8/AeAghESR3oB+x1CWnh7htPkOV73Bwps/M2j1x8ZOVH",
+  "entry": "assets/platinum-app.55dcd4eecc2b8664.js",
+  "sha256": "55dcd4eecc2b8664e6505f29f810e08899e0c8ebe46d1ecff0b4d6c9dbc5674b",
+  "integrity": "sha384-0yA3dThY6JO4hoVHAOXKTpFjnsCZxJlftva3gXuzFCvKjXe0C1AXy8InIq2i67LH",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "72baa68f5ecaef793f8fb9b03fe1425a31537bbcebf7cb7ef415142a6fbd7d69"
+      "sha256": "f17f08ace2806ce54bdda05d43545060aedb770a26632dccdc9b44b508c18cac"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
