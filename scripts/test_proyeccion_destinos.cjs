@@ -35,7 +35,7 @@ const box={console,Date,Number,Math,Error,Set,Map,Uint8Array,window:{},DESC:ds,D
 vm.createContext(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 box.periodoPago=w=>w.periodo_pago||'SEMANAL';
-vm.runInContext(['descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('async function exportProyContratista('),box);
+vm.runInContext(['descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('function pcSemanaTrabajador(')+'\n'+fn('async function exportProyContratista('),box);
 // Post-proceso y columnas de aguinaldo (módulo 73): sin aplicaciones, mismas hojas y totales.
 vm.runInContext(fs.readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),box);vm.runInContext(fs.readFileSync('frontend/modulos/95-jornada-extra-integracion.js','utf8'),box);
 const model=box.proyModelo(workers.slice(0,2),[workers[2]],'S28',[audit]);
