@@ -50,8 +50,9 @@ function dibujarFormularioTrabajador(id){
     <div class="m-body" id="worker-form-body" data-worker-id="${w?w.id:''}" data-worker-version="${esc(w?.updated_at||'')}" data-worker-obra="${esc(w?.obra_id||'')}" data-user-id="${esc(USER.id)}" data-step="1">
       <div class="sect">Obra y puesto</div>
       <div class="grid">
-        <div class="c2"><label>Centro de trabajo · ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}</label><select id="f-obra_id">${obrasAlta.map(o=>`<option value="${o.id}" ${(w?w.obra_id:OBRA.id)===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select><div class="fhint">Para cambiar de razón social usa “Transferir” y genera la baja/reingreso correspondiente.</div></div>
+        <div class="c2"><label>Centro de trabajo · ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}</label><select id="f-obra_id" onchange="sirocFormularioRefresca()">${obrasAlta.map(o=>`<option value="${o.id}" ${(w?w.obra_id:OBRA.id)===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select><div class="fhint">Para cambiar de razón social usa “Transferir” y genera la baja/reingreso correspondiente.</div></div>
         ${fld('contratista','Contratista',w?w.contratista:'',{list:'dl-contr',extra:'oninput="cuadRefresca()"'})}
+        <div id="f-siroc-wrap">${sirocCampoFormulario(w?w.obra_id:OBRA.id,w?.siroc)}</div>
         <div><label>Cuadrilla <span style="color:var(--mut);font-weight:400">(opcional)</span></label>
           <select id="f-id_cuadrilla"></select>
           <div class="fhint" id="h-id_cuadrilla"></div></div>
@@ -619,6 +620,8 @@ function collectForm(){
     forma_pago:$('f-forma_pago').value, observaciones:g('observaciones').toUpperCase(),
     docs, drive_link:g('drive_link')
   };
+  // SIROC sólo si el centro elegido tiene división por SIROC; en los demás se limpia.
+  if($('f-siroc'))out.siroc=$('f-siroc').value||null;else if(anterior?.siroc)out.siroc=null;
   // IMSS se administra en la ficha. Editar datos generales no borra ni
   // sobrescribe movimientos/registro patronal existentes (ni concurrentes).
   if($('f-movimiento_imss'))out.movimiento_imss=$('f-movimiento_imss').value;
@@ -653,6 +656,15 @@ function nssDeOtraPersona(w,editId,personal=WORKERS){
   if(!nss||!curp)return null;
   return (personal||[]).find(x=>x.id!==editId&&!x.eliminado&&String(x.nss||'').trim()===nss&&x.curp&&String(x.curp).trim().toUpperCase()!==curp)||null;
 }
+/* Selector del SIROC en el alta/edición: sólo aparece si el centro elegido tiene catálogo de SIROC. */
+function sirocCampoFormulario(obraId,actual){
+  const cat=typeof sirocsObra==='function'?sirocsObra(obraId):[];if(!cat.length)return '';
+  return `<label>SIROC *</label><select id="f-siroc"><option value="">Selecciona…</option>${cat.map(s=>`<option value="${esc(s.clave)}" ${actual===s.clave?'selected':''}>${esc(s.nombre)}${s.registro?' · '+esc(s.registro):''}</option>`).join('')}</select><div class="fhint">Registro de obra IMSS (SIROC) al que pertenece; separa su nómina dentro del centro.</div>`;
+}
+function sirocFormularioRefresca(){
+  const el=$('f-siroc-wrap');if(!el)return;
+  const actual=$('f-siroc')?.value||'';el.innerHTML=sirocCampoFormulario($('f-obra_id')?.value,actual);
+}
 function validateWorker(w,editId){
   // errs = BLOQUEAN el guardado (datos con formato inválido, duplicados).
   // warns = solo ADVIERTEN; el usuario puede guardar de todos modos (casos
@@ -686,6 +698,7 @@ function validateWorker(w,editId){
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
   if(w.curp&&w.rfc&&RX.curp.test(w.curp)&&RX.rfc.test(w.rfc)&&w.curp.slice(0,4)!==w.rfc.slice(0,4))
     warns.push('El inicio de la CURP y el RFC no coincide. Puede ser correcto (hay casos válidos así en RENAPO y SAT); solo verifica que ambos estén bien capturados.');
+  if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!w.siroc){valMark('siroc',false);errs.push('Selecciona el SIROC del trabajador (este centro tiene varios registros SIROC).');}
   const dup=WORKERS.find(x=>x.curp&&w.curp&&x.curp===w.curp&&x.id!==editId);
   if(dup&&!editId)errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);
   if(OBRA?.empresa_codigo==='PLATINUM'&&(w.fecha_reingreso||w.fecha_alta)>(w.fecha_fin_contrato||'2026-12-31'))warns.push('El inicio contractual supera el 31/12/2026. Resuelve la vigencia antes de generar su contrato.');

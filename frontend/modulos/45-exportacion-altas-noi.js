@@ -54,6 +54,8 @@ function noiPrepararAltas(excel){
   }
   return sel.slice().sort((a,b)=>Number(a.no_trab)-Number(b.no_trab));
 }
+/* Departamento NOI: el del SIROC del trabajador (p. ej. JARDINES URBANIZACION = 1, JARDINES CONSTRUCCION = 2); sin SIROC, 1. */
+function noiDepartamento(w){const s=typeof sirocDe==='function'?sirocDe(w):null;return Number.isInteger(s?.departamento_noi)&&s.departamento_noi>0?s.departamento_noi:1;}
 function noiFilaAlta(w,clavePuesto){
   const r=new Array(NOI_HDR.length).fill('');
   r[0]=Number(w.no_trab);r[1]=w.primer_apellido||'';r[2]=w.segundo_apellido||'';r[3]=w.nombres||'';
@@ -62,7 +64,7 @@ function noiFilaAlta(w,clavePuesto){
   r[10]=String(w.curp).trim().toUpperCase();r[11]=String(w.rfc).trim().toUpperCase();r[12]=w.direccion||'';
   r[15]=String(w.cp||'');r[16]=String(w.cp_fiscal||w.cp||'');r[18]=String(w.telefono||'');
   r[20]=w.correo||'';r[24]=w.estado_civil||'';r[28]=w.forma_pago==='CHEQUE'?'Cheque':'Transferencia';
-  r[33]='C';r[38]=rpDe(w);r[40]=1;r[41]=clavePuesto;r[42]=3;
+  r[33]='C';r[38]=rpDe(w);r[40]=noiDepartamento(w);r[41]=clavePuesto;r[42]=3;
   r[44]='México';r[46]='F';r[47]='02';r[48]='01';r[49]='HID';r[51]='02';
   r[53]=5;r[54]=4;r[56]=Number(w.sdi);r[57]=365;
   return r;

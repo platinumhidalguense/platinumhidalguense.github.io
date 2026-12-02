@@ -695,7 +695,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261202.1">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261202.2">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -959,6 +959,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
           <option value="">Estatus: todos</option><option>ACTIVO</option><option>BAJA</option><option>PENDIENTE</option>
         </select>
         <select id="flt-contratista" onchange="renderTable()"><option value="">Contratista: todos</option></select>
+        <select id="flt-siroc" aria-label="Filtrar por SIROC" onchange="renderTable()" hidden><option value="">SIROC: todos</option></select>
         <select id="flt-puesto" onchange="renderTable()"><option value="">Puesto: todos</option></select>
         <select id="flt-cuadrilla" aria-label="Filtrar por cuadrilla" onchange="renderTable()"><option value="">Cuadrilla: todas</option></select>
         <span id="padron-cuadrillas-estado" role="status"></span><button id="padron-reintentar-cuadrillas" class="btn" type="button" hidden>Reintentar cuadrillas</button>

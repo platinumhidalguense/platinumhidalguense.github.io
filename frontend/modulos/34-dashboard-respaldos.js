@@ -428,7 +428,7 @@ function exportReporteEjecutivo(){
    window.PLATINUM_RESPALDO para auditoría. */
 const RF_TEXTO=new Set(['CURP','RFC','NSS','C.P.','Teléfono','Cuenta','CLABE','Número de tarjeta','Registro patronal','Teléfono del beneficiario']);
 const RF_DINERO=new Set(['SD','SDI (SBC)','Salario del periodo','Monto de finiquito']);
-const RF_COLUMNAS_TRAB='id,obra_id,no_trab,estatus,primer_apellido,segundo_apellido,nombres,curp,rfc,nss,fecha_nacimiento,genero,estado_civil,escolaridad,nacionalidad,edo_nacimiento,direccion,cp,telefono,correo,beneficiario,benef_parentesco,benef_telefono,benef_porcentaje,contratista,id_cuadrilla,puesto,funciones,turno,area,tipo_contrato,fecha_fin_contrato,semana_ingreso,fecha_alta,fecha_reingreso,fecha_baja,motivo_baja,monto_finiquito,periodo_pago,sd,sdi,sal_semanal,forma_pago,banco,cuenta,clabe,num_tarjeta,movimiento_imss,fecha_mov_imss,registro_patronal,prima_rt,docs,observaciones,pendiente_manual,motivo_pendiente,drive_link,creado_por,actualizado_por,updated_at';
+const RF_COLUMNAS_TRAB='id,obra_id,siroc,no_trab,estatus,primer_apellido,segundo_apellido,nombres,curp,rfc,nss,fecha_nacimiento,genero,estado_civil,escolaridad,nacionalidad,edo_nacimiento,direccion,cp,telefono,correo,beneficiario,benef_parentesco,benef_telefono,benef_porcentaje,contratista,id_cuadrilla,puesto,funciones,turno,area,tipo_contrato,fecha_fin_contrato,semana_ingreso,fecha_alta,fecha_reingreso,fecha_baja,motivo_baja,monto_finiquito,periodo_pago,sd,sdi,sal_semanal,forma_pago,banco,cuenta,clabe,num_tarjeta,movimiento_imss,fecha_mov_imss,registro_patronal,prima_rt,docs,observaciones,pendiente_manual,motivo_pendiente,drive_link,creado_por,actualizado_por,updated_at';
 /* Ciclos laborales: cada baja abre una pareja «Baja n / Motivo de baja n / Reingreso n»; un reingreso sin baja previa
    (captura incompleta) ocupa su propia pareja con la baja vacía. Sin datos del servidor se usa lo que muestra la ficha. */
 function rfCiclos(w,mov){
@@ -456,7 +456,7 @@ function rfFila(w,obra,cuad,mov,nCiclos){
    ['Género',w.genero],['Estado civil',w.estado_civil],['Escolaridad',w.escolaridad],['Nacionalidad',w.nacionalidad],['Estado de nacimiento',w.edo_nacimiento],
    ['Domicilio',w.direccion],['C.P.',w.cp],['Teléfono',w.telefono],['Correo',w.correo],
    ['Beneficiario',w.beneficiario],['Parentesco del beneficiario',w.benef_parentesco],['Teléfono del beneficiario',w.benef_telefono],['Porcentaje del beneficiario',w.benef_porcentaje],
-   ['Razón social',obra?.empresa_codigo],['Centro de trabajo',obra?.nombre],['Contratista',w.contratista],['Cuadrilla',cuad?.nombre],
+   ['Razón social',obra?.empresa_codigo],['Centro de trabajo',obra?.nombre],...(Array.isArray(obra?.sirocs)&&obra.sirocs.length?[['SIROC',(s=>s?s.nombre+(s.registro?' · '+s.registro:''):'')(obra.sirocs.find(x=>x.clave===w.siroc))]]:[]),['Contratista',w.contratista],['Cuadrilla',cuad?.nombre],
    ['Puesto',seguro(()=>puestoNombre(w),w.puesto)||w.puesto],['Funciones',w.funciones],['Turno',w.turno],['Área',w.area],
    ['Tipo de contrato',contrato.tipo_contrato],['Fin de contrato',f(contrato.fecha_fin_contrato)],['Semana de ingreso',w.semana_ingreso],
    ['Fecha de ingreso',f(mov.ingreso)],
@@ -519,7 +519,7 @@ async function rfMovimientos(){
 async function rfDatos(){
   const uid=USER?.id;
   const [o,t,c,m]=await Promise.all([
-   fetchAllRows(()=>sb.from('obras').select('id,nombre,empresa_codigo,registro_patronal')),
+   fetchAllRows(()=>sb.from('obras').select('id,nombre,empresa_codigo,registro_patronal,sirocs')),
    fetchAllRows(()=>sb.from('trabajadores').select(RF_COLUMNAS_TRAB).eq('eliminado',false)),
    fetchAllRows(()=>sb.from('cuadrillas').select('id,nombre')),
    rfMovimientos()]);

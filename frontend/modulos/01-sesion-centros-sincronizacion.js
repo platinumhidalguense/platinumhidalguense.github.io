@@ -131,7 +131,7 @@ function showNavStep(step){
 }
 function resetWorkerFilters(){
   window.PLATINUM_PADRON?.reset();
-  ['q','f-estatus','flt-contratista','flt-puesto','f-periodo','f-semana','flt-cuadrilla'].forEach(id=>{if($(id))$(id).value='';});
+  ['q','f-estatus','flt-contratista','flt-siroc','flt-puesto','f-periodo','f-semana','flt-cuadrilla'].forEach(id=>{if($(id))$(id).value='';});
   renderTable();
 }
 function renderEmpresaSelector(){
@@ -483,6 +483,8 @@ async function loadObraData(id,opciones={}){
   const cs=[...new Set(WORKERS.map(w=>w.contratista).filter(Boolean))].sort();
   const cur=$('flt-contratista').value;
   $('flt-contratista').innerHTML='<option value="">Contratista: todos</option>'+cs.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('');
+  if($('flt-siroc')&&typeof sirocsObra==='function'){const cat=sirocsObra(OBRA),curSi=$('flt-siroc').value;$('flt-siroc').hidden=!cat.length;
+    $('flt-siroc').innerHTML='<option value="">SIROC: todos</option>'+cat.map(s=>`<option value="${esc(s.clave)}" ${s.clave===curSi?'selected':''}>${esc(s.nombre)}${s.registro?' · '+esc(s.registro):''}</option>`).join('')+(cat.length?`<option value="__SIN__" ${curSi==='__SIN__'?'selected':''}>Sin SIROC</option>`:'');}
   const sems=[...new Set(WORKERS.map(w=>w.semana_ingreso).filter(Boolean))]
     .sort((a,b)=>(parseInt(String(a).replace(/\D/g,''))||0)-(parseInt(String(b).replace(/\D/g,''))||0));
   const curS=$('f-semana').value;
@@ -526,7 +528,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-02.1';
+const APP_VERSION='2026-12-02.2';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 function chequearVersion(){

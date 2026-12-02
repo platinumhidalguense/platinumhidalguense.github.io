@@ -134,6 +134,7 @@ function openProyeccion(contexto=null){
       </div>
       <div id="py-prev" style="margin-top:14px">Actualizando trabajadores y retenciones...</div>
       ${proySelector('py-destino')}
+      ${proySirocSelector()}
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
@@ -166,6 +167,9 @@ async function pyPreview(){
     if(window.__PLATINUM_REQUIERE_FLUJO&&!window.PLATINUM_FLOWS)throw Error('El módulo de coordinación no cargó. Recarga la plataforma.');
     if(window.PLATINUM_FLOWS)m=await window.PLATINUM_FLOWS.versionarModelo(m,{obras:[OBRA.id],sem,periodo:$('py-periodo').value,desde:$('py-d1').value,hasta:$('py-d2').value,versiones});
     if(version!==window._PY_PREVIEW_VERSION||!$('py-prev'))return;
+    // Previsión sólo en dispersión (centros configurados): la vista del contratista no la muestra.
+    if(destino==='CONTRATISTA')m=proySinPrevision(m);
+    const sirocVista=proySirocResumen(m);
     const inc=m.filas.reduce((s,x)=>s+x.incidencias,0),creditos=m.filas.reduce((s,x)=>s+x.creditos,0);
     const ag=m.filas.filter(x=>x.aguinaldo),agBruto=redondearCentavos(ag.reduce((s,x)=>s+x.aguinaldo.bruto,0)),agIsr=redondearCentavos(ag.reduce((s,x)=>s+x.aguinaldo.isr,0));
     const agFaltan=aguinaldoSinFila(m,globalThis._PY_AGUINALDOS,{periodo:$('py-periodo').value}).concat(jornadaSinFila(m,globalThis._PY_JORNADAS,{periodo:$('py-periodo').value}));
@@ -180,8 +184,8 @@ async function pyPreview(){
       <div class="stat b" style="flex:1"><div class="n">$${money(tienePrevision?m.neto:destino==='CONTRATISTA'?m.costo:m.neto)}</div><div class="l">${tienePrevision?'Neto total a pagar':destino==='CONTRATISTA'?'Total para contratista · sin previsión social':'Total para dispersión · incluye previsión social aparte'}</div></div>
       ${ag.length?`<div class="stat g" style="flex:1"><div class="n">$${money(agBruto)}</div><div class="l">Aguinaldo bruto · ${ag.length} trabajador(es) · ISR $${money(agIsr)} · ${destino==='CONTRATISTA'?'columna aparte, no suma al costo':'neto incluido en el total'}</div></div>`:''}
       ${jo.length?`<div class="stat g" style="flex:1" data-py-jornada><div class="n">$${money(joBruto)}</div><div class="l">Horas extra y descansos laborados · ${jo.length} trabajador(es) · exento $${money(joExento)} · ISR $${money(joIsr)} · ${destino==='CONTRATISTA'?'columna aparte, no suma al costo':'neto incluido en el total'}</div></div>`:''}
-    </div>${proyVistaTresImportes(m)}${aguinaldoVistaComponentes(m)}${agFaltan.length?`<div class="fhint" style="color:var(--red);margin-top:8px">${agFaltan.length} aplicación(es) de aguinaldo, horas extra o descansos laborados de este periodo no tienen fila de nómina. Retíralas o corrígelas (Prestaciones → Aguinaldo o el calendario de la ficha) antes de exportar.</div>`:''}`;
-    for(const id of ['py-btn','py-ambas'])if($(id))$(id).disabled=window._PROY_EXPORTANDO||!m.filas.length||agFaltan.length>0;
+    </div>${sirocVista.html}${proyVistaTresImportes(m)}${aguinaldoVistaComponentes(m)}${agFaltan.length?`<div class="fhint" style="color:var(--red);margin-top:8px">${agFaltan.length} aplicación(es) de aguinaldo, horas extra o descansos laborados de este periodo no tienen fila de nómina. Retíralas o corrígelas (Prestaciones → Aguinaldo o el calendario de la ficha) antes de exportar.</div>`:''}`;
+    for(const id of ['py-btn','py-ambas'])if($(id))$(id).disabled=window._PROY_EXPORTANDO||!m.filas.length||agFaltan.length>0||!sirocVista.listo;
   }catch(e){
     if(version!==window._PY_PREVIEW_VERSION||!$('py-prev'))return;
     $('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(e.message)}</div>`;
@@ -506,7 +510,46 @@ function buildProyRetencionesWS(modelo,colB,destino){
   if(ws['G'+t]){ws['G'+t].t='n';ws['G'+t].f=items.length?`SUM(G3:G${2+items.length})`:'0';}
   return ws;
 }
+/* ---------- SIROC: nóminas por registro de obra dentro del mismo centro ----------
+   Un centro con catálogo de SIROC (obras.sirocs) genera la proyección de cada SIROC, la global o varias a la vez.
+   Cada nómina es un subconjunto de la MISMA fotografía (mismos importes): global = suma de los SIROC + quien no
+   tenga SIROC asignado. */
+function proySirocSelector(){
+  const cat=typeof sirocsObra==='function'?sirocsObra(OBRA):[];if(!cat.length)return '';
+  return `<div class="sect" style="margin-top:12px">Nóminas a generar</div><div id="py-sirocs" style="display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center">${cat.map(s=>`<label><input type="checkbox" value="${esc(s.clave)}" onchange="pyPreview()"> ${esc(s.nombre)}${s.registro?' · SIROC '+esc(s.registro):''}</label>`).join('')}<label><input type="checkbox" value="GLOBAL" checked onchange="pyPreview()"> Global (todo el centro)</label><button type="button" class="btn" onclick="pySirocTodas()">Las ${cat.length+1} juntas</button></div><div class="fhint">Cada casilla genera su propio Excel (por destino). Los importes son los mismos de la global.</div>`;
+}
+function pySirocTodas(){const el=typeof $==='function'?$('py-sirocs'):null;if(el)el.querySelectorAll('input[type=checkbox]').forEach(x=>{x.checked=true;});pyPreview();}
+function pySirocsSeleccion(){const el=typeof $==='function'?$('py-sirocs'):null;if(!el||typeof el.querySelectorAll!=='function')return ['GLOBAL'];return [...el.querySelectorAll('input[type=checkbox]')].filter(x=>x.checked).map(x=>x.value);}
+function proySirocInfo(clave,obra=OBRA){return clave==='GLOBAL'?null:(typeof sirocsObra==='function'?sirocsObra(obra):[]).find(s=>s.clave===clave)||null;}
+function proySubmodelo(m,clave){
+  if(clave==='GLOBAL')return m;
+  const filas=m.filas.filter(x=>x.w.siroc===clave);
+  return {...m,filas,items:filas.flatMap(x=>x.items||[]),siroc:clave,
+    costo:redondearCentavos(filas.reduce((s,x)=>s+x.costo,0)),neto:redondearCentavos(filas.reduce((s,x)=>s+x.neto,0))};
+}
+function proySirocResumen(m){
+  const cat=typeof sirocsObra==='function'?sirocsObra(OBRA):[];if(!cat.length)return {html:'',listo:true};
+  const sel=pySirocsSeleccion(),sinSiroc=m.filas.filter(x=>!x.w.siroc);
+  const fila=c=>{const sm=proySubmodelo(m,c),info=proySirocInfo(c);return `<tr><td>${esc(info?info.nombre:'GLOBAL')}</td><td>${esc(info?.registro||'')}</td><td style="text-align:right">${sm.filas.length}</td><td style="text-align:right">$${money(sm.neto)}</td><td>${sel.includes(c)?'✔ se genera':''}</td></tr>`;};
+  return {listo:sel.length>0&&sel.every(c=>proySubmodelo(m,c).filas.length>0),
+    html:`<table style="margin-top:10px;min-width:0"><thead><tr><th>Nómina</th><th>SIROC</th><th style="text-align:right">Trabajadores</th><th style="text-align:right">Neto</th><th></th></tr></thead><tbody>${cat.map(s=>fila(s.clave)).join('')}${fila('GLOBAL')}</tbody></table>`
+      +(sinSiroc.length?`<div class="fhint" style="color:var(--amber)">${sinSiroc.length} trabajador(es) sin SIROC asignado sólo aparecen en la global: ${esc(sinSiroc.map(x=>'#'+(x.w.no_trab??'—')).join(', '))}.</div>`:'')
+      +(!sel.length?'<div class="fhint" style="color:var(--red)">Selecciona al menos una nómina para generar.</div>':sel.some(c=>!proySubmodelo(m,c).filas.length)?'<div class="fhint" style="color:var(--red)">Hay una nómina seleccionada sin trabajadores en este periodo.</div>':'')};
+}
+/* Previsión social sólo en la dispersión de los centros configurados (previsionSoloDispersion): en la presentación
+   al contratista y en «Por contratista» se omite (el neto excluye ese importe; el costo del contratista no cambia). */
+function proySinPrevision(modelo){
+  if(typeof previsionSoloDispersion!=='function')return modelo;
+  let cambio=false;
+  const filas=modelo.filas.map(x=>{
+    const p=redondearCentavos(Number(x.prevision)||0);
+    if(!p||!previsionSoloDispersion(x.w.obra_id))return x;
+    cambio=true;return {...x,prevision:0,neto:redondearCentavos(Math.max(0,Number(x.neto)-p)),prevision_omitida:p};
+  });
+  return cambio?{...modelo,filas,neto:redondearCentavos(filas.reduce((s,x)=>s+x.neto,0))}:modelo;
+}
 function proyLibro(modelo,destino,meta){
+  if(destino==='CONTRATISTA'||meta?.sinPrevision)modelo=proySinPrevision(modelo);
   const wb=XLSX.utils.book_new(),label=destino==='CONTRATISTA'?'PARA CONTRATISTA':'PARA DISPERSIÓN';
   wb.__retencionesContratista=destino==='CONTRATISTA';
   XLSX.utils.book_append_sheet(wb,buildProyDestinoWS({...meta,modelo,destino,titulo:meta.titulo+' · '+label}),modelo.rotulo||`SEMANA ${String(modelo.sem).replace('S','')}`);

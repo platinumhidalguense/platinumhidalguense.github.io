@@ -1,16 +1,16 @@
 {
-  "version": "2026-12-02.1",
-  "entry": "assets/platinum-app.325987f7a0e53978.js",
-  "sha256": "325987f7a0e53978f7ea1a38343e30925e49bca3b9ee61f42dd523b537686489",
-  "integrity": "sha384-TlpP6emrzJ4bjJT/y/81ZRGFUbMD5wgcfZJO7ubA20GgT5sCFBht/Kul3XxBMSZV",
+  "version": "2026-12-02.2",
+  "entry": "assets/platinum-app.ed03e375689151a2.js",
+  "sha256": "ed03e375689151a269c30714163d43e43b39c662dfc7377cb576223b1d91231b",
+  "integrity": "sha384-pI0jXfG48BcJS87pVMaa8/AeAghESR3oB+x1CWnh7htPkOV73Bwps/M2j1x8ZOVH",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "60f5523c68824f9c6c0575e4d26de9745f16eb48a0d72c2ee79b53f7c814be67"
+      "sha256": "72baa68f5ecaef793f8fb9b03fe1425a31537bbcebf7cb7ef415142a6fbd7d69"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "1f4852bbf83f4f0057e6699e22dea57709fc8f0f225d34155bea00b491e77a3d"
+      "sha256": "a4a593d9fa474f1acfca2f262cd1ce73d3243f7560996d3201137a80293df21c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -22,11 +22,11 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "37196edbf092438b85a82f7d3443f0608e9182ba36e40a555853cadc543393e4"
+      "sha256": "a62fd603e58b0e25a97770b38488e975c000069f43c05fe18e18ae68a9f45b0f"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "cc875f44310dbf691da2b1e00e5dfe3f63c9d3b33a9f9e5870d5201868c9d9c1"
+      "sha256": "b5cfad012d77b0d167508653796ebe2fd5536180200aee9a74e6184bcba32e46"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "a20ec09d58d9d6bd7fb58410764c76420084cb3702542b8e077bd27f50ad2511"
+      "sha256": "6a16f32090fe0d7f1f9c2da5b51dc3b5c6cbc272a953b833b2ed2ab6ce5e5e34"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -58,7 +58,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "c29c833d938cd6a67cba9555ddcd2765690a2c2bb71ababca6bb2433ca26963a"
+      "sha256": "47b18bd4ee9707497b1faa0f196c92c3a331c190f4cba6510bbee29f86de5d5a"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -142,7 +142,7 @@
     },
     {
       "path": "frontend/modulos/34-dashboard-respaldos.js",
-      "sha256": "a32668eb174e0b5864fc061a2a6e23776ef65cdc03066f3b3d041c214d15f8ff"
+      "sha256": "3735014b88b93b3d574cfb69cc6499658ee76842a855e9f047ff5a8ec5a78149"
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
@@ -186,7 +186,7 @@
     },
     {
       "path": "frontend/modulos/45-exportacion-altas-noi.js",
-      "sha256": "09b1c827cdcbb7dfa1e37db042e72052bc1d5dd634c31bd9adeaff3c2d73f710"
+      "sha256": "ce1fa42b602f6664072e3923af104ffc496d2a12777a05e7a20ae6a536ea98f4"
     },
     {
       "path": "frontend/modulos/46-papeles-prestaciones.js",
@@ -286,7 +286,7 @@
     },
     {
       "path": "frontend/modulos/70-padron-movimientos.js",
-      "sha256": "6dfd9ec8a93dd7bad5cfe6c58059461b1e5397f62a7329844005dc58d4ed1125"
+      "sha256": "c0e4241aa06358acb9a2bee90f4c2f0da10d1d617418987f7af011cb306db39b"
     },
     {
       "path": "frontend/modulos/71-ficha-personal.js",

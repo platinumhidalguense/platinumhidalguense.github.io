@@ -92,6 +92,15 @@ function puedeEliminarCheque(){return !!USER&&(esAdmin()||PUEDE_ELIMINAR_CHEQUES
 function puedeEditarTrabajador(){
   return !!USER&&(esAdmin()||PUEDE_EDITAR_TRABAJADORES);
 }
+/* SIROC: un centro puede tener varios registros de obra SIROC (IMSS) dentro de la misma nómina NOI (mismo registro
+   patronal y periodo; NOI los maneja como departamentos). obras.sirocs = [{clave,nombre,registro,departamento_noi}];
+   trabajadores.siroc = clave. No cambian cálculos: sólo agrupan y filtran. */
+function sirocsObra(o){const obra=typeof o==='string'?(OBRAS||[]).find(x=>x.id===o):o;return Array.isArray(obra?.sirocs)?obra.sirocs.filter(s=>s&&s.clave):[];}
+function sirocDe(w){return sirocsObra(w?.obra_id).find(s=>s.clave===w?.siroc)||null;}
+function sirocEtiqueta(w){const s=sirocDe(w);return s?s.nombre+(s.registro?' · SIROC '+s.registro:''):'';}
+/* Previsión social (diferencial) sólo en la proyección para dispersión en los centros configurados
+   (config proyeccion_prevision.solo_dispersion): no aparece en la presentación al contratista ni en «Por contratista». */
+function previsionSoloDispersion(obraId){const c=(typeof CFGEMP==='object'&&CFGEMP)?CFGEMP.proyeccion_prevision:null;return Array.isArray(c?.solo_dispersion)&&c.solo_dispersion.includes(obraId);}
 /* Diferencial vigente de un trabajador en una semana (Bloque 1). */
 function difDe(tid,sem){
   const ns=normSem(sem); if(!tid||!ns)return 0;

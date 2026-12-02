@@ -258,10 +258,20 @@ async function exportProyeccion(eleccion){
       titulo:`PROYECCIÓN DE NÓMINA · ${rot.replace(/ QUINCENAL$/,'')} · ${rangoTexto(d1,d2)}${periodo==='QUINCENAL'?' (QUINCENAL)':''}`,
       sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${obra.nombre}`,
       pie:`${rot.replace(/ QUINCENAL$/,'').replace(/^SEMANA/,'Semana')} · ${fmtD(d1)} – ${fmtD(d2)} · ${new Date().toLocaleDateString('es-MX')}`};
-    const libros=destinos.map(d=>({destino:d,wb:proyLibro(m,d,meta)}));
+    // Centros con varios SIROC: un libro por nómina seleccionada (SIROC o global) y por destino.
+    const sels=typeof pySirocsSeleccion==='function'?pySirocsSeleccion():['GLOBAL'],conSiroc=typeof sirocsObra==='function'&&sirocsObra(obra).length>0;
+    if(!sels.length)throw Error('Selecciona qué nómina generar: un SIROC, la global o varias.');
+    const libros=[];
+    for(const sel of sels){
+      const sm=proySubmodelo(m,sel),info=proySirocInfo(sel,obra);
+      if(!sm.filas.length)throw Error(`No hay trabajadores de ${info?info.nombre:'la global'} en el periodo seleccionado.`);
+      const metaS=info?{...meta,titulo:meta.titulo+' · '+info.nombre,sub:meta.sub+' · '+info.nombre+(info.registro?' · SIROC '+info.registro:'')}
+        :conSiroc?{...meta,sub:meta.sub+' · GLOBAL (todos los SIROC)'}:meta;
+      for(const d of destinos)libros.push({destino:d,wb:proyLibro(sm,d,metaS),sufijo:info?'_'+info.clave:conSiroc?'_GLOBAL':''});
+    }
     await registrarBitacoraNomina(proyAuditoria(m,destinos),{silencioso:false});
     const archivoRot=rot.replace(/ QUINCENAL$/,'').replace(/\s+/g,'');
-    for(const x of libros)await dl(x.wb,`PROYECCION_${x.destino}_${codigo}_${archivoRot}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`);
+    for(const x of libros)await dl(x.wb,`PROYECCION_${x.destino}_${codigo}${x.sufijo}_${archivoRot}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`);
     closeModal();toast(`${libros.length} archivo(s) de ${rot.replace(/ QUINCENAL$/,'')} generado(s), con detalle de retenciones.`,'ok');
   }catch(e){toast('No se generó la proyección: '+e.message,'err');}
   finally{window._PROY_EXPORTANDO=false;if($('py-prev')&&globalThis._PY_FRESCOS!==false)pyPreview();}
@@ -359,7 +369,7 @@ async function exportProyContratista(eleccion){
       const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${rot} · ${rangoTexto(d1,d2)}`,
         sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}`,
         pie:`${rot.replace(/^SEMANA/,'Semana')} · ${fmtD(d1)} – ${fmtD(d2)} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
-      for(const d of destinos)libros.push({wb:proyLibro(m,d,meta),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rot.replace(/\s+/g,'')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
+      for(const d of destinos)libros.push({wb:proyLibro(m,d,{...meta,sinPrevision:true}),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rot.replace(/\s+/g,'')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
       registros.push(...proyAuditoria(m,destinos));
     }
     if(!libros.length)throw Error('No hay personal para esos contratistas y fechas.');
