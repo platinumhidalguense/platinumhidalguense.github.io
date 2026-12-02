@@ -121,7 +121,7 @@ const key=(target,k)=>{
  assert(!proyeccion.hasAttribute('aria-busy'));c.renderCrumbs();assert.match($('crumbs').textContent,/Grupo JIRE.*Obra J/s);
  c.navPaso('obra');assert.deepEqual(llamadas.at(-1),['paso','obra']);
  const form=fs.readFileSync('frontend/modulos/05-alta-edicion.js','utf8');
- const nombresForm=new Set(['fld','cuadRefresca','openForm','dibujarFormularioTrabajador','organizarFormularioTrabajador','workerFormPaso']);
+ const nombresForm=new Set(['fld','cuadRefresca','openForm','dibujarFormularioTrabajador','organizarFormularioTrabajador','workerFormPaso','sirocCampoFormulario']);
  const funcionesForm=acorn.parse(form,{ecmaVersion:'latest'}).body
    .filter(n=>n.type==='FunctionDeclaration'&&nombresForm.has(n.id.name)).map(n=>form.slice(n.start,n.end)).join('\n');
  Object.assign(c,{EMPRESAS:{JIRE:{corto:'JIRE'}},WORKERS:[],CONTRATISTAS:[],DOCS:['INE','NSS'],logoEmpresa:()=>'',empresaDeObra:o=>o.empresa_codigo,
