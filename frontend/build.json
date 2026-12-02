@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-01.4",
-  "entry": "assets/platinum-app.d77aee7bdabb51e8.js",
-  "sha256": "d77aee7bdabb51e89fd3bcd881b21a441d89a50ac9cc92d154a017ff15776f59",
-  "integrity": "sha384-njFRM/cY3FfpHI5Wox+GyHrnuD9zVEZLTAWACyLI0WXyyBlO65iZtJZs4kWSYLpa",
+  "version": "2026-12-02.1",
+  "entry": "assets/platinum-app.325987f7a0e53978.js",
+  "sha256": "325987f7a0e53978f7ea1a38343e30925e49bca3b9ee61f42dd523b537686489",
+  "integrity": "sha384-TlpP6emrzJ4bjJT/y/81ZRGFUbMD5wgcfZJO7ubA20GgT5sCFBht/Kul3XxBMSZV",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "bcbc8a0cc62c28923ab09ca678daffc2e6cca690b6a75ef594b1dc7aa2dd907d"
+      "sha256": "1f4852bbf83f4f0057e6699e22dea57709fc8f0f225d34155bea00b491e77a3d"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -198,7 +198,7 @@
     },
     {
       "path": "frontend/modulos/48-isr-mensual-quincenal.js",
-      "sha256": "f77faeb2f804b2ae736685d0f9aee21b2a777e1ba2539dcd049b689f6b0eb0a4"
+      "sha256": "8f37c39dd65bd80272fa68f630cfd778398eee6049a67745f0fa705858a9ebee"
     },
     {
       "path": "frontend/modulos/49-chequeras-fisicas.js",

@@ -104,41 +104,97 @@ async function isrQCargar(){
   }catch(e){if($('iq-out'))$('iq-out').textContent=e.message;}
 }
 function isrQNormalizar(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
+/* Fechas «Del 01/Nov/26 al 15/Nov/26» del encabezado NOI. */
+function isrQFechasNOI(texto){
+  return [...String(texto||'').matchAll(/(\d{1,2})\/([A-Za-zÁÉÍÓÚáéíóú]+)\/(\d{2,4})/g)].map(m=>{const mes=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'].indexOf(isrQNormalizar(m[2]).slice(0,3))+1;
+    if(mes<1)throw Error('Mes no reconocido en el periodo del archivo: '+m[2]);return (m[3].length===2?'20':'')+m[3]+'-'+String(mes).padStart(2,'0')+'-'+m[1].padStart(2,'0');});
+}
+function isrQIdentificar(personal,x,fila){
+  const personas=personal.filter(w=>periodoPago(w)==='QUINCENAL'&&Number(w.no_trab)===Number(x[0])&&isrQNormalizar([w.nombres,w.primer_apellido,w.segundo_apellido].join(' '))===isrQNormalizar(x[1]));
+  if(personas.length!==1)throw Error(`Fila ${fila}: número y nombre no identifican inequívocamente al trabajador de este centro.`);
+  const w=personas[0];if(Number(w.sd)!==Number(x[2]))throw Error(`Fila ${fila}: SD distinto de la ficha; verifica el periodo.`);
+  return w;
+}
+/* Dos fuentes NOI válidas para el ajuste de la segunda quincena (Q2) del mes:
+   · «Desglose de ISR Ajustado» de Q2 (16–fin de mes, factor 1): trae acumulados de Q1, base de Q2 e ISR ajustado de NOI.
+   · «Desglose de ISR» Mensual de Q1 (01–15 del mismo mes): trae el gravable y el ISR retenido de Q1. La base de Q2 y el
+     ajuste los calcula la plataforma con su motor quincenal (isrQCompletarDesdeQ1), con el mismo procedimiento de NOI. */
 function isrQParsearLibro(wb,personal,desde,hasta){
   isrQPeriodo(desde,hasta);
-  const resultados=[];
+  const resultados=[],q1desde=desde.slice(0,8)+'01',q1hasta=desde.slice(0,8)+'15';
+  let reconocidas=0;
   for(const nombre of wb.SheetNames){
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,defval:''});
-    if(!rows.some(r=>String(r[0]).toUpperCase().includes('TIPO')&&String(r[0]).toUpperCase().includes('ISR')&&String(r[0]).toUpperCase().includes('AJUSTADO')))continue;
-    const h=rows.findIndex(r=>isrQNormalizar(r[0])==='TRABAJADOR'&&isrQNormalizar(r[3])==='GRAVABLEACUMULADO');
-    if(h<0)throw Error('No se encontraron las columnas del desglose ajustado.');
-    const factor=String(rows.find(r=>String(r[0]).includes('Factor Mensual'))?.[0]||'').match(/:\s*([\d.]+)\s*$/);
-    if(!factor||Number(factor[1])!==1)throw Error('El archivo usa otro factor mensual. Debe revisarse antes de aplicar el ajuste.');
-    const periodo=String(rows.find(r=>String(r[0]).includes('Periodo de Pago:'))?.[0]||'');
-    const fechas=[...periodo.matchAll(/(\d{1,2})\/([A-Za-zÁÉÍÓÚáéíóú]+)\/(\d{2,4})/g)].map(m=>{const mes=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'].indexOf(m[2].slice(0,3).toUpperCase())+1;return (m[3].length===2?'20':'')+m[3]+'-'+String(mes).padStart(2,'0')+'-'+m[1].padStart(2,'0');});
-    if(fechas.length!==2||fechas[0]!==desde||fechas[1]!==hasta)throw Error('El periodo del archivo no corresponde al seleccionado.');
+    const tipo=isrQNormalizar(rows.find(r=>isrQNormalizar(r[0]).startsWith('TIPODECALCULODEISR'))?.[0]||'').replace('TIPODECALCULODEISR','');
+    if(tipo!=='AJUSTADO'&&tipo!=='MENSUAL')continue;
+    reconocidas++;
+    const factorTxt=String(rows.find(r=>String(r[0]).includes('Factor Mensual'))?.[0]||'').match(/:\s*([\d.]+)\s*$/);
+    const fechas=isrQFechasNOI(rows.find(r=>String(r[0]).includes('Periodo de Pago:'))?.[0]);
+    if(tipo==='AJUSTADO'){
+      const h=rows.findIndex(r=>isrQNormalizar(r[0])==='TRABAJADOR'&&isrQNormalizar(r[3])==='GRAVABLEACUMULADO');
+      if(h<0)throw Error('No se encontraron las columnas del desglose ajustado.');
+      if(!factorTxt||Number(factorTxt[1])!==1)throw Error('El archivo usa otro factor mensual. Debe revisarse antes de aplicar el ajuste.');
+      if(fechas.length!==2||fechas[0]!==desde||fechas[1]!==hasta)throw Error('El periodo del archivo no corresponde al seleccionado.');
+      for(let i=h+1;i<rows.length;i++){
+        const x=rows[i];if(!String(x[0]).trim()&&!x[1])continue;
+        const w=isrQIdentificar(personal,x,i+1);
+        const j={trabajador_id:w.id,no_trab:w.no_trab,nombre:String(x[1]),sd:Number(x[2]),desde,hasta,gravable_acumulado:isrQNumero(x[3],'gravable acumulado'),gravable_actual:isrQNumero(x[4],'gravable actual'),impuesto_local:isrQNumero(x[5],'impuesto local'),isr_acumulado:isrQNumero(x[21],'ISR previo'),isr_ordinario:null,dias_subsidio:30.4,isr_noi_raw:isrQNumero(x[22],'ISR ajustado NOI'),fila:i+1};
+        // No inferir el ISR ordinario de Q2 a partir de Q1: puede haber cambios
+        // de salario, premios, incidencias o subsidio aun con una base similar.
+        resultados.push(j);
+      }
+      continue;
+    }
+    // Desglose Mensual de Q1: columnas 3 = gravable del periodo, 4 = impuesto local, 20 = ISR mensual, 21 = factor, 22 = ISR del periodo.
+    const h=rows.findIndex(r=>isrQNormalizar(r[0])==='TRABAJADOR'&&isrQNormalizar(r[3])==='GRAVABLEDELPERIODO'&&/^ISRDEL(PERIODO|ANOMINA)/.test(isrQNormalizar(r[22])));
+    if(h<0)throw Error('No se encontraron las columnas del desglose mensual (Gravable del Periodo / ISR del Periodo).');
+    if(fechas.length!==2||fechas[0]!==q1desde||fechas[1]!==q1hasta)
+      throw Error(`El desglose mensual debe ser de la primera quincena del mismo mes (${q1desde.slice(8)}–${q1hasta.slice(8)}/${desde.slice(5,7)}) para ajustar la segunda; el archivo es del ${fechas.join(' al ')}.`);
+    if(!factorTxt||!(Number(factorTxt[1])>1))throw Error('El desglose mensual no trae un factor mensual válido.');
     for(let i=h+1;i<rows.length;i++){
       const x=rows[i];if(!String(x[0]).trim()&&!x[1])continue;
-      const personas=personal.filter(w=>periodoPago(w)==='QUINCENAL'&&Number(w.no_trab)===Number(x[0])&&isrQNormalizar([w.nombres,w.primer_apellido,w.segundo_apellido].join(' '))===isrQNormalizar(x[1]));
-      if(personas.length!==1)throw Error(`Fila ${i+1}: número y nombre no identifican inequívocamente al trabajador de este centro.`);
-      const w=personas[0];if(Number(w.sd)!==Number(x[2]))throw Error(`Fila ${i+1}: SD distinto de la ficha; verifica el periodo.`);
-      const j={trabajador_id:w.id,no_trab:w.no_trab,nombre:String(x[1]),sd:Number(x[2]),desde,hasta,gravable_acumulado:isrQNumero(x[3],'gravable acumulado'),gravable_actual:isrQNumero(x[4],'gravable actual'),impuesto_local:isrQNumero(x[5],'impuesto local'),isr_acumulado:isrQNumero(x[21],'ISR previo'),isr_ordinario:null,dias_subsidio:30.4,isr_noi_raw:isrQNumero(x[22],'ISR ajustado NOI'),fila:i+1};
-      // No inferir el ISR ordinario de Q2 a partir de Q1: puede haber cambios
-      // de salario, premios, incidencias o subsidio aun con una base similar.
-      resultados.push(j);
+      const w=isrQIdentificar(personal,x,i+1);
+      const factor=isrQNumero(x[6],'factor mensual'),mensual=isrQNumero(x[20],'ISR mensual'),nomina=isrQNumero(x[22],'ISR de la nómina');
+      if(Math.abs(mensual/factor-nomina)>0.01)throw Error(`Fila ${i+1}: el ISR de la nómina no corresponde al ISR mensual entre el factor.`);
+      resultados.push({trabajador_id:w.id,no_trab:w.no_trab,nombre:String(x[1]),sd:Number(x[2]),desde,hasta,fuente_tipo:'NOI_Q1_MENSUAL',
+        q1_desde:q1desde,q1_hasta:q1hasta,q1_factor_mensual:factor,q1_isr_mensual_noi:mensual,q1_isr_noi_raw:nomina,
+        gravable_acumulado:isrQNumero(x[3],'gravable del periodo'),impuesto_local:isrQNumero(x[4],'impuesto local'),isr_acumulado:redondearCentavos(nomina),
+        gravable_actual:null,isr_ordinario:null,dias_subsidio:30.4,isr_noi_raw:null,fila:i+1});
     }
   }
+  if(!reconocidas)throw Error('El archivo no es un «Desglose de ISR» de NOI (Tipo de cálculo Ajustado o Mensual).');
   if(!resultados.length||new Set(resultados.map(x=>x.trabajador_id)).size!==resultados.length)throw Error('Archivo vacío o con trabajadores repetidos.');
   return resultados;
+}
+/* Desglose Mensual de Q1 → ajuste de Q2 con el motor quincenal de la plataforma (mismo perfil NOI del centro):
+   1) el ISR de Q1 del archivo debe coincidir al centavo con el motor (valida fuente, perfil y tarifa);
+   2) base de Q2 = sueldo ordinario de la quincena (sin incidencias; si la nómina tiene faltas, la aplicación lo detecta
+      y pide el desglose ajustado); 3) ISR Q2 = ISR mensual (Q1 + Q2) − ISR retenido en Q1 (art. 96 LISR). */
+function isrQCompletarDesdeQ1(filas,personal,desde,hasta){
+  const dias=Math.round((new Date(hasta+'T12:00:00Z')-new Date(desde+'T12:00:00Z'))/86400000)+1;
+  return filas.map(f=>{
+    if(f.fuente_tipo!=='NOI_Q1_MENSUAL')return f;
+    const w=personal.find(x=>x.id===f.trabajador_id);if(!w)throw Error(`#${f.no_trab}: no está en el centro.`);
+    const perfil=perfilNominaQuincenal(w),fiscal={...FISC(),mes:desde.slice(0,7)};
+    const q1=isrOrdinarioQuincenal(f.gravable_acumulado,perfil.dias_fiscales,perfil,fiscal);
+    if(redondearCentavos(q1.isr)!==f.isr_acumulado)throw Error(`#${f.no_trab}: el ISR de la primera quincena del archivo ($${f.isr_acumulado}) no coincide con el motor quincenal ($${redondearCentavos(q1.isr)}). Revisa el perfil del centro o el archivo.`);
+    const q2=nominaQuincenal(w,{dias,desde,hasta});
+    const j={...f,gravable_actual:q2.bruto,isr_ordinario:q2.isr,criterio_limite_inferior:perfil.criterio_limite_inferior,perfil:perfil.codigo};
+    const a=isrQCalcular(j);
+    return {...j,isr_noi_raw:a.isr_quincenal_raw<0?0:a.isr_quincenal};
+  });
 }
 async function isrQLeerArchivo(){
   const st=window._ISRQ,file=$('iq-file')?.files?.[0];if(!st||!file||!puedeEditarTrabajador())return;
   try{const desde=$('iq-desde').value,hasta=$('iq-hasta').value,bytes=await file.arrayBuffer(),hash=await sha256Hex(new Uint8Array(bytes));
-    const r=await fetchAllRows(()=>sb.from('trabajadores').select('id,obra_id,no_trab,nombres,primer_apellido,segundo_apellido,sd,periodo_pago').eq('obra_id',st.obra).eq('eliminado',false));if(r.error)throw r.error;
+    const r=await fetchAllRows(()=>sb.from('trabajadores').select('id,obra_id,no_trab,nombres,primer_apellido,segundo_apellido,sd,sdi,registro_patronal,periodo_pago').eq('obra_id',st.obra).eq('eliminado',false));if(r.error)throw r.error;
     if(OBRA?.id!==st.obra||!$('iq-out')||desde!==$('iq-desde').value||hasta!==$('iq-hasta').value)return;
-    const filas=isrQParsearLibro(XLSX.read(bytes,{type:'array'}),r.data,desde,hasta);
+    const filas=isrQCompletarDesdeQ1(isrQParsearLibro(XLSX.read(bytes,{type:'array'}),r.data,desde,hasta),r.data,desde,hasta);
     st.propuesta={obra_id:st.obra,desde,hasta,archivo_nombre:file.name,archivo_sha256:hash,filas};
-    $('iq-out').innerHTML='<p>ISR Q2 = ISR mensual − ISR retenido Q1. Para compensar sólo su variación, captura también el ISR ordinario Q2 que ya contemplaba el sueldo registrado, respaldado por NOI.</p>'+ctrlTabla(['No.','Trabajador','ISR previo','ISR ordinario Q2','ISR Q2 ajustado NOI'],filas.map((s,i)=>`<tr><td>${s.no_trab}</td><td>${esc(s.nombre)}</td><td>$${money(s.isr_acumulado)}</td><td><input type="number" min="0" step="0.0001" id="iq-normal-${i}" value="${s.isr_ordinario??''}"></td><td>$${money(s.isr_noi_raw)}</td></tr>`))+'<button class="btn primary" id="iq-confirmar" onclick="isrQConfirmar()">Confirmar acumulados e ISR ordinario</button>';
+    const q1=filas.some(f=>f.fuente_tipo==='NOI_Q1_MENSUAL');
+    $('iq-out').innerHTML=(q1?'<p><b>Fuente: desglose Mensual de NOI de la primera quincena.</b> Gravable e ISR retenido de Q1 vienen del archivo (cuadran al centavo con el motor quincenal); la base de Q2 es el sueldo ordinario de la quincena. ISR Q2 = ISR mensual de Q1 + Q2 − ISR retenido en Q1 (art. 96 LISR). Si alguien tiene faltas o incidencias en Q2, la nómina pedirá el desglose ajustado de NOI.</p>'
+      +ctrlTabla(['No.','Trabajador','Gravable Q1 (NOI)','ISR retenido Q1 (NOI)','Gravable Q2','ISR ordinario Q2','ISR Q2 ajustado','Diferencia'],filas.map((s,i)=>{const a=isrQCalcular(s);return `<tr><td>${s.no_trab}</td><td>${esc(s.nombre)}</td><td>$${money(s.gravable_acumulado)}</td><td>$${money(s.isr_acumulado)}</td><td>$${money(s.gravable_actual)}</td><td><input type="number" min="0" step="0.01" id="iq-normal-${i}" value="${s.isr_ordinario}"></td><td>$${money(a.isr_quincenal)}</td><td>$${money(a.delta_isr)}</td></tr>`;}))
+      :'<p>ISR Q2 = ISR mensual − ISR retenido Q1. Para compensar sólo su variación, captura también el ISR ordinario Q2 que ya contemplaba el sueldo registrado, respaldado por NOI.</p>'+ctrlTabla(['No.','Trabajador','ISR previo','ISR ordinario Q2','ISR Q2 ajustado NOI'],filas.map((s,i)=>`<tr><td>${s.no_trab}</td><td>${esc(s.nombre)}</td><td>$${money(s.isr_acumulado)}</td><td><input type="number" min="0" step="0.0001" id="iq-normal-${i}" value="${s.isr_ordinario??''}"></td><td>$${money(s.isr_noi_raw)}</td></tr>`)))+'<button class="btn primary" id="iq-confirmar" onclick="isrQConfirmar()">Confirmar acumulados e ISR ordinario</button>';
   }catch(e){if($('iq-out'))$('iq-out').textContent=e.message;}
 }
 async function isrQConfirmar(){
