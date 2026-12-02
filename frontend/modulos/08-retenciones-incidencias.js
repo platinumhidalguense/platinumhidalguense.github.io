@@ -236,7 +236,7 @@ function openDescuento(trabId,id){
             <option value="PORCENTAJE">PORCENTAJE del salario</option>
           </select></div>
       </div>
-      <div id="ds-fonacot-wrap" style="margin-top:10px;display:none"><label>Cómo distribuir la cuota FONACOT</label><select id="ds-fonacot-metodo" onchange="dsCalc()"><option value="DIAS_CALENDARIO">Días calendario reales de cada mes (30/31/28/29)</option><option value="IMPORTE_CAPTURADO">Importe fijo capturado por periodo, como NOI</option></select><label style="margin-top:8px">Vigente desde (no recalcula periodos anteriores)</label><input id="ds-fonacot-desde" type="date" value="${today()}"></div>
+      <div id="ds-fonacot-wrap" style="margin-top:10px;display:none"><label>Cómo distribuir la cuota FONACOT</label><select id="ds-fonacot-metodo" onchange="dsCalc()"><option value="DIAS_CALENDARIO">Días calendario reales de cada mes (30/31/28/29)</option></select><div class="fhint">FONACOT siempre se prorratea por días calendario: cuota mensual de la cédula ÷ días reales del mes × días del periodo.</div><label style="margin-top:8px">Vigente desde (no recalcula periodos anteriores)</label><input id="ds-fonacot-desde" type="date" value="${today()}"></div>
       <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
         <div><label id="ds-lbl-factor">Cuota MENSUAL del aviso ($)</label><input id="ds-mensual" type="number" step="0.0001" min="0" oninput="dsCalc()"></div>
         <div><label>Monto por ${P.unidad} ($) *</label><input id="ds-monto" type="number" step="0.01" min="0"></div>
@@ -254,7 +254,7 @@ function openDescuento(trabId,id){
     $('ds-tipo').value=anterior.tipo;
     $('ds-mod').value=anterior.modalidad||'CUOTA_FIJA';
     $('ds-mensual').value=anterior.factor??anterior.cuota_mensual??'';
-    $('ds-fonacot-metodo').value=anterior.fonacot_prorrateo||'IMPORTE_CAPTURADO';
+    $('ds-fonacot-metodo').value='DIAS_CALENDARIO';
     $('ds-fonacot-desde').value=anterior.fonacot_prorrateo_desde||today();
     $('ds-credito').value=anterior.numero_credito||'';
     $('ds-motivo').value=anterior.motivo||'';
@@ -288,8 +288,9 @@ async function saveDescuento(trabId){
     periodicidad:periodoPago(w),cuota_mensual:(mensual>0?Math.round(mensual*100)/100:null),
     modalidad:mod,factor:(factor>0?factor:null),
      recalculo_auto:(tipo==='INFONAVIT'&&factor>0),
-     fonacot_prorrateo:tipo==='FONACOT' ? $('ds-fonacot-metodo').value : 'IMPORTE_CAPTURADO',
-     fonacot_prorrateo_desde:tipo==='FONACOT'&&$('ds-fonacot-metodo').value==='DIAS_CALENDARIO' ? $('ds-fonacot-desde').value : null};
+     // FONACOT: siempre días calendario (02/12/2026). Los registros antiguos con importe fijo se convirtieron.
+     fonacot_prorrateo:tipo==='FONACOT' ? 'DIAS_CALENDARIO' : 'IMPORTE_CAPTURADO',
+     fonacot_prorrateo_desde:tipo==='FONACOT' ? $('ds-fonacot-desde').value : null};
   if(tipo==='FONACOT'&&fila.fonacot_prorrateo==='DIAS_CALENDARIO'&&!(mensual>0)){
     toast('Para prorratear FONACOT captura la cuota mensual de la cédula.','err');return;
   }

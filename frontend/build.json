@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-02.2",
-  "entry": "assets/platinum-app.55dcd4eecc2b8664.js",
-  "sha256": "55dcd4eecc2b8664e6505f29f810e08899e0c8ebe46d1ecff0b4d6c9dbc5674b",
-  "integrity": "sha384-0yA3dThY6JO4hoVHAOXKTpFjnsCZxJlftva3gXuzFCvKjXe0C1AXy8InIq2i67LH",
+  "version": "2026-12-02.3",
+  "entry": "assets/platinum-app.54634707ccdf0369.js",
+  "sha256": "54634707ccdf0369c04bab3de6a86bb8599a39eea7a47d25b94d5191904dc191",
+  "integrity": "sha384-0agN04covYXkyFoi2HTzQVSR29j4g/z6HR74NADDg2W/ImF++pOxb0T2mkdP8AFb",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "a4a593d9fa474f1acfca2f262cd1ce73d3243f7560996d3201137a80293df21c"
+      "sha256": "d3b30dc47efdf2090e2f667fc0dcb972d0a65ce2da0a8838e5ee3cb16809a92a"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -38,7 +38,7 @@
     },
     {
       "path": "frontend/modulos/08-retenciones-incidencias.js",
-      "sha256": "45706473cdbf924536bac3cdc6978c128cc4dc6554c23036c1fa5a121289e025"
+      "sha256": "686fef450977defbde15eb23726af83b03cc3fa7e17bec412bb7eb9143ba8474"
     },
     {
       "path": "frontend/modulos/09-documentacion-reportes.js",
