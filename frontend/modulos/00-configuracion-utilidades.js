@@ -34,9 +34,9 @@ let DIFS=[], BLOQUES=[], SUELDOSINT=[], ES_VIP=false;
    "duplicado", porque esa consulta va dirigida por hash) pero la ficha del
    trabajador decía "sin acuses importados": la fila nunca llegaba a DOCSX.
    Con `order by id` el orden es estable y ninguna página se salta nada. */
-async function fetchAllRows(makeQuery,orden,medirPagina){
+async function fetchAllRows(makeQuery,orden,medirPagina,opciones={}){
   const col=orden||'id';
-  const CH=1000; let from=0, all=[], sinOrden=false;
+  let CH=Math.max(1,Math.min(1000,Number(opciones.pagina)||1000)); let from=0, all=[], sinOrden=false;
   for(;;){
     let q=makeQuery();
     if(!sinOrden)q=q.order(col,{ascending:true});
@@ -44,6 +44,10 @@ async function fetchAllRows(makeQuery,orden,medirPagina){
     const {data,error}=await q.range(from,from+CH-1);
     medirPagina?.(data,performance.now()-inicio);
     if(error){
+      // Reducir la misma página; no avanzar ni aceptar datos parciales como completos.
+      if((error.code==='57014'||/statement timeout|canceling statement due to/i.test(error.message||''))&&CH>1){
+        CH=Math.max(1,Math.floor(CH/2));continue;
+      }
       // si la tabla no tuviera esa columna, se reintenta sin ordenar en vez de
       // quedarse sin datos (pero entonces sí puede saltarse filas: se avisa)
       if(!sinOrden&&/column|does not exist|42703/i.test(error.message||'')){

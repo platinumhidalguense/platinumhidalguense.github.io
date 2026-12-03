@@ -93,7 +93,7 @@
   if(stamp&&stamp<(orden.get(key)||0))return true;
   if(stamp)orden.set(key,stamp);
   for(const t of lecturas)if(t.scope===scope)t.eventos.push(e);
-  if(OBRA_DATOS_ID!==OBRA.id||!OBRA_CARGA_COMPLETA&&!['trabajadores','documentos','control_altas_bajas_cortas'].includes(tabla)){
+  if(OBRA_DATOS_ID!==OBRA.id||!OBRA_CARGA_COMPLETA&&!(tabla==='cheques'&&typeof chequesCentroVerificados==='function'&&chequesCentroVerificados())&&!['trabajadores','documentos','control_altas_bajas_cortas'].includes(tabla)){
    window.PLATINUM_PADRON?.invalidar(tabla);
    return true;
   }

@@ -97,6 +97,10 @@ async function softRefresh(notify=true,cambio=null){
       const lectura={segundoPlano:true,fuentes:fuentes?.filter(x=>x!=='obras')};
       const carga=typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA?loadPadronRapido:loadObraData;
       if(!await carga(actualId,lectura))return lectura.diferida?'pending':false;
+      if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA&&VIEW==='conciliador'&&window.PLATINUM_CONCILIADOR_SEMANAL?.pestana()==='cheques'){
+        if(!await loadChequesRapido(actualId,true))return false;
+        window.PLATINUM_CONCILIADOR_SEMANAL.montar();
+      }
     }
     renderObraBar();
     if(notify)toast('🔄 Información compartida actualizada.');
@@ -324,6 +328,42 @@ async function selectEmpresa(codigo){
 }
 let OBRA_CARGA_SECUENCIA=0,OBRA_DATOS_ID=null,OBRA_LECTURA_VERIFICADA=null;
 let OBRA_CARGA_COMPLETA=false,OBRA_APERTURA_HERRAMIENTAS=null;
+let OBRA_CHEQUES_VERIFICADOS=null,OBRA_LECTURA_CHEQUES=null;
+function chequesCentroVerificados(){return OBRA_DATOS_ID===OBRA?.id&&(OBRA_CARGA_COMPLETA||OBRA_CHEQUES_VERIFICADOS?.obra===OBRA?.id&&OBRA_CHEQUES_VERIFICADOS?.usuario===USER?.id);}
+/* Lista operativa independiente del diagnóstico fiscal y de los expedientes.
+   No acredita que pagos, documentos o fotografías estén cargados. */
+function loadChequesRapido(id,actualizar=false){
+  const uid=USER?.id;
+  if(!OBRA||OBRA.id!==id||!uid)return Promise.resolve(false);
+  if(!actualizar&&chequesCentroVerificados())return Promise.resolve(true);
+  if(OBRA_LECTURA_CHEQUES?.obra===id&&OBRA_LECTURA_CHEQUES.usuario===uid)return OBRA_LECTURA_CHEQUES.promesa;
+  const lectura={obra:id,usuario:uid},secuencia=OBRA_CARGA_SECUENCIA,completaInicio=OBRA_CARGA_COMPLETA,replica=window.PLATINUM_DATOS,t=replica?.iniciar();
+  OBRA_LECTURA_CHEQUES=lectura;
+  const vigente=()=>OBRA?.id===id&&USER?.id===uid&&OBRA_LECTURA_CHEQUES===lectura;
+  lectura.promesa=(async()=>{try{
+    const [w,q]=await Promise.all([
+      fetchAllRows(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false),null,null,{pagina:250}),
+      fetchAllRows(()=>sb.from('cheques').select('*').eq('obra_id',id),null,null,{pagina:250})
+    ]);
+    if(!vigente())return false;
+    if([w,q].some(r=>r.error||!Array.isArray(r.data)))throw Error(w.error?.message||q.error?.message||'Respuesta incompleta');
+    // Una lectura completa puede haber terminado mientras llegaba esta lista.
+    if(!OBRA_CARGA_COMPLETA){
+      WORKERS=replica?.publicar(t,w.data,'trabajadores')??w.data;
+      CHEQUES=replica?.publicar(t,q.data.filter(c=>!c.eliminado),'cheques')??q.data.filter(c=>!c.eliminado);
+      OBRA_DATOS_ID=id;
+    }else if(actualizar&&completaInicio&&secuencia===OBRA_CARGA_SECUENCIA)CHEQUES=replica?.publicar(t,q.data.filter(c=>!c.eliminado),'cheques')??q.data.filter(c=>!c.eliminado);
+    OBRA_CHEQUES_VERIFICADOS={obra:id,usuario:uid};return true;
+  }catch(e){if(vigente())toast('No se pudo verificar la lista de cheques: '+e.message+'. Se conserva la lectura anterior.','err');return false;}
+  finally{replica?.cerrar(t);if(OBRA_LECTURA_CHEQUES===lectura)OBRA_LECTURA_CHEQUES=null;}})();
+  return lectura.promesa;
+}
+/* Limitar trabajo simultáneo sin cambiar el orden ni la atomicidad de publicación. */
+async function cargarFuentesObra(consultas){
+  const resultados=new Array(consultas.length);let siguiente=0;
+  await Promise.all(Array.from({length:Math.min(4,consultas.length)},async()=>{for(;;){const i=siguiente++;if(i>=consultas.length)return;resultados[i]=await consultas[i]();}}));
+  return resultados;
+}
 function actualizarFiltrosPadron(){
   for(const [id,clave,etiqueta] of [['flt-contratista','contratista','Contratista: todos'],['f-semana','semana_ingreso','Ingreso: todas'],['flt-puesto','puesto','Puesto: todos']]){
     const sel=$(id);if(!sel)continue;const previo=sel.value;
@@ -345,7 +385,7 @@ async function loadPadronRapido(id){
     WORKERS=publicar(d.trabajadores,'trabajadores');
     DOCSX=publicar(d.acuses,'documentos');ALTAS_CORTAS=publicar(d.casos,'control_altas_bajas_cortas');
     if(OBRA_DATOS_ID!==id){
-      CHEQUES=[];DESC=[];VAC=[];ACTAS=[];NOM=[];PAGOS=[];PRIMAS=[];CUADS=[];DIFS=[];BLOQUES=[];SUELDOSINT=[];CIERRES=[];CTRLNOI=[];FINTRANS=[];
+      CHEQUES=[];DESC=[];VAC=[];ACTAS=[];NOM=[];PAGOS=[];PRIMAS=[];CUADS=[];DIFS=[];BLOQUES=[];SUELDOSINT=[];CIERRES=[];CTRLNOI=[];FINTRANS=[];OBRA_CHEQUES_VERIFICADOS=null;OBRA_LECTURA_CHEQUES=null;
       OBRA_LECTURA_VERIFICADA=null;
       for(const id of ['alert-badge','sb-alert-badge']){const badge=$(id);if(badge)badge.style.display='none';}
     }
@@ -416,7 +456,7 @@ async function loadObraData(id,opciones={}){
   const vigente=()=>secuencia===OBRA_CARGA_SECUENCIA&&OBRA&&OBRA.id===id&&sesion===sesionActual();
   if(!vigente())return false;
   const replica=typeof window!=='undefined'?window.PLATINUM_DATOS:null,t=replica?.iniciar();
-  const medirFilas=(q,orden)=>fetchAllRows(q,orden,opciones.medicion?.consulta);
+  const medirFilas=(q,orden,pagina=250)=>fetchAllRows(q,orden,opciones.medicion?.consulta,{pagina});
   try{
   const conservarVista=OBRA_DATOS_ID===id;
   const tablas=['trabajadores','cheques','descuentos','documentos','vacaciones','actas','nom035','pagos','prima_pagos','cuadrillas','diferenciales','bloques_cheques','sueldos_internos','control_cierres_nomina','control_conciliacion_noi','control_altas_bajas_cortas','control_finiquitos_transferencia'];
@@ -438,26 +478,26 @@ async function loadObraData(id,opciones={}){
     skeletonTabla('pg-v-tbody',5,9,'Cargando pagos...');
   }
   let lecturas;
-  try{lecturas=await Promise.all([
-    leer('trabajadores',()=>medirFilas(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false))),
-    leer('cheques',()=>medirFilas(()=>sb.from('cheques').select('*').eq('obra_id',id))),
-    leer('descuentos',()=>medirFilas(()=>sb.from('descuentos').select('*').eq('obra_id',id))),
-    leer('documentos',()=>medirFilas(()=>sb.from('documentos').select('*').eq('obra_id',id).eq('anulado',false))),
-    leer('vacaciones',()=>medirFilas(()=>sb.from('vacaciones').select('*').eq('obra_id',id))),
-    leer('actas',()=>medirFilas(()=>sb.from('actas').select('*').eq('obra_id',id))),
-    leer('nom035',()=>medirFilas(()=>sb.from('nom035').select('*').eq('obra_id',id))),
-    leer('pagos',()=>medirFilas(()=>sb.from('pagos').select('*').eq('obra_id',id))),
-    leer('prima_pagos',()=>medirFilas(()=>sb.from('prima_pagos').select('*').eq('obra_id',id))),
-    leer('cuadrillas',()=>medirFilas(()=>sb.from('cuadrillas').select('*').eq('obra_id',id))),
-    leer('diferenciales',()=>medirFilas(()=>sb.from('diferenciales').select('*').eq('obra_id',id).eq('activo',true))),
-    leer('bloques_cheques',()=>medirFilas(()=>sb.from('bloques_cheques').select('*').eq('obra_id',id))),
+  try{lecturas=await cargarFuentesObra([
+    ()=>leer('trabajadores',()=>medirFilas(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false))),
+    ()=>leer('cheques',()=>medirFilas(()=>sb.from('cheques').select('*').eq('obra_id',id))),
+    ()=>leer('descuentos',()=>medirFilas(()=>sb.from('descuentos').select('*').eq('obra_id',id))),
+    ()=>leer('documentos',()=>medirFilas(()=>sb.from('documentos').select('*').eq('obra_id',id).eq('anulado',false))),
+    ()=>leer('vacaciones',()=>medirFilas(()=>sb.from('vacaciones').select('*').eq('obra_id',id))),
+    ()=>leer('actas',()=>medirFilas(()=>sb.from('actas').select('*').eq('obra_id',id))),
+    ()=>leer('nom035',()=>medirFilas(()=>sb.from('nom035').select('*').eq('obra_id',id))),
+    ()=>leer('pagos',()=>medirFilas(()=>sb.from('pagos').select('*').eq('obra_id',id))),
+    ()=>leer('prima_pagos',()=>medirFilas(()=>sb.from('prima_pagos').select('*').eq('obra_id',id))),
+    ()=>leer('cuadrillas',()=>medirFilas(()=>sb.from('cuadrillas').select('*').eq('obra_id',id))),
+    ()=>leer('diferenciales',()=>medirFilas(()=>sb.from('diferenciales').select('*').eq('obra_id',id).eq('activo',true))),
+    ()=>leer('bloques_cheques',()=>medirFilas(()=>sb.from('bloques_cheques').select('*').eq('obra_id',id))),
     /* Si el usuario NO es VIP, la política de la base devuelve cero filas: la
        cifra no llega al navegador, no es que se esconda con CSS. */
-    leer('sueldos_internos',()=>medirFilas(()=>sb.from('sueldos_internos').select('*').eq('obra_id',id))),
-    leer('control_cierres_nomina',()=>medirFilas(()=>sb.from('control_cierres_nomina').select('*').eq('obra_id',id))),
-    leer('control_conciliacion_noi',()=>medirFilas(()=>sb.from('control_conciliacion_noi').select('*').eq('obra_id',id))),
-    leer('control_altas_bajas_cortas',()=>medirFilas(()=>sb.from('control_altas_bajas_cortas').select('id,trabajador_id,anio,semana,estado_servicio').eq('obra_id',id))),
-    leer('control_finiquitos_transferencia',()=>medirFilas(()=>sb.from('control_finiquitos_transferencia').select('*').eq('obra_id',id)))
+    ()=>leer('sueldos_internos',()=>medirFilas(()=>sb.from('sueldos_internos').select('*').eq('obra_id',id))),
+    ()=>leer('control_cierres_nomina',()=>medirFilas(()=>sb.from('control_cierres_nomina').select('*').eq('obra_id',id),null,1)),
+    ()=>leer('control_conciliacion_noi',()=>medirFilas(()=>sb.from('control_conciliacion_noi').select('*').eq('obra_id',id))),
+    ()=>leer('control_altas_bajas_cortas',()=>medirFilas(()=>sb.from('control_altas_bajas_cortas').select('id,trabajador_id,anio,semana,estado_servicio').eq('obra_id',id))),
+    ()=>leer('control_finiquitos_transferencia',()=>medirFilas(()=>sb.from('control_finiquitos_transferencia').select('*').eq('obra_id',id)))
   ]);}catch(e){if(vigente())OBRA_LECTURA_VERIFICADA=null;return vigente()?falloLecturaObra(id,'No se pudo actualizar el centro: '+e.message):false;}
   if(!vigente())return false;
   const etiquetas=['trabajadores','cheques','incidencias y retenciones','documentos','vacaciones','actas','NOM-035','pagos','primas','cuadrillas','diferenciales','bloques de cheques','control interno autorizado','cierres de nómina','conciliación NOI','altas y bajas sin servicio','finiquitos por transferencia'];
@@ -528,7 +568,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-03.3';
+const APP_VERSION='2026-12-03.4';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 function chequearVersion(){
@@ -575,7 +615,7 @@ function setView(v){
   if(['chq','pagos','audit'].includes(v))v='conciliador';
   if(v!=='conciliador')window.PLATINUM_CONCILIADOR_SEMANAL?.salir();
   if(!OBRA||NAV_STEP!=='trabajadores'&&empresaDeObra(OBRA)!==EMPRESA_ACTIVA){showNavStep('obra');return;}
-  if(v!=='trab'&&OBRA_DATOS_ID===OBRA.id&&!OBRA_CARGA_COMPLETA)return conCentroCompleto(()=>setView(v));
+  if(v!=='trab'&&v!=='conciliador'&&OBRA_DATOS_ID===OBRA.id&&!OBRA_CARGA_COMPLETA)return conCentroCompleto(()=>setView(v));
   NAV_STEP='trabajadores';$('scr-app').setAttribute('data-nav',NAV_STEP);
   if($('ia-fab'))$('ia-fab').classList.remove('nav-hidden');
   if(!VISTAS[v])v='trab';

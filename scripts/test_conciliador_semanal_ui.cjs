@@ -19,7 +19,10 @@ window.PLATINUM_GESTION_CHEQUES={montar:(_,acciones)=>{herramientas=acciones;act
  await window.PLATINUM_CONCILIADOR.abrirCierre('c32');await settle();assert.equal(requests.at(-1).p.p_cierre,'c32');assert.equal(requests.at(-1).p.p_semana,null,'El ID de otro cierre no arrastra la semana anterior');
  window.PLATINUM_CONCILIADOR_SEMANAL.salir();box.VIEW='trab';assert.equal(window.PLATINUM_CONCILIADOR_SEMANAL.estado().data,null);
  await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();await settle();assert.equal(box.VIEW,'conciliador');assert(!$('cs-gestion').hidden);
- const lecturas=requests.length;await window.PLATINUM_CONCILIADOR_SEMANAL.flujo();await settle();assert(!$('cs-flujo').hidden);assert.equal(requests.length,lecturas);
+ const lecturas=requests.length;await window.PLATINUM_CONCILIADOR_SEMANAL.flujo();await settle();assert(!$('cs-flujo').hidden);assert.equal(requests.length,lecturas+1,'El diagnóstico semanal se solicita al abrir Flujo, no al consultar Cheques');
+ const panel=$('cg-panel');await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();await settle();await window.PLATINUM_CONCILIADOR_SEMANAL.flujo();await settle();assert.equal($('cg-panel'),panel,'Volver entre pestañas conserva el formulario');
+ hold=new Promise(r=>release=r);const lateFlow=window.PLATINUM_CONCILIADOR_SEMANAL.refrescar();await settle();await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();await settle();release({data:datos(32)});await lateFlow;hold=null;await settle();assert(!$('cs-gestion').hidden,'La respuesta del diagnóstico no retira la lista');
+ await window.PLATINUM_CONCILIADOR_SEMANAL.flujo();await settle();assert($('cg-panel'),'Regresar al flujo restaura el Stepper después de una respuesta tardía');
  assert.equal(messages.length,0,messages.join('\n'));const template=fs.readFileSync('frontend/index.template.html','utf8');for(const id of ['vb-chq','vb-pagos','vb-audit','view-chq','view-pagos','view-audit'])assert(!template.includes('id="'+id+'"'),id+' redundante');
  const menu=parseHTML(template).document.querySelectorAll('button[data-nav-label="Conciliador General"]');
  assert.equal(menu.length,1);assert.equal(menu[0].getAttribute('onclick'),"navVista('conciliador')");

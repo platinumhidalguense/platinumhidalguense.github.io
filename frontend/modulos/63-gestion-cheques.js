@@ -258,7 +258,13 @@
    if(!vigente(c))return;if($('gf-guardar')===form)closeModal();pintar();renderChqStats();toast('Folios corregidos. Importe y nómina intactos.','ok');
   }catch(e){if(vigente(c)&&$('gf-guardar')===form)$('gf-error').textContent=e.message;}finally{if($('gf-guardar')===form)form.disabled=false;}};
  }
- async function accion(b){if(!vigente(ctx))return;const a=b.dataset.gq;
+ async function accion(b,preparada=false){if(!vigente(ctx))return;const a=b.dataset.gq;
+  // Consulta y folios físicos usan sus servicios dirigidos; los lectores y
+  // generaciones que dependen del expediente esperan la carga verificada.
+  const directas=['herramientas','fila-menu','detalle','centro','actualizar','exportar','detener','editar','cancelar-reponer','captura'];
+  if(!preparada&&!directas.includes(a)&&typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
+   const c=ctx;return conCentroCompleto(()=>vigente(c)?accion(b,true):undefined);
+  }
   if(a==='herramientas'||a==='fila-menu')return abrirMenu(b);
   if(a==='detalle')return detalleCheque(buscar(b.dataset.id));
   if(a==='centro')return detalle(OBRA.nombre,[['Empresa',typeof razonSocialEmpresa==='function'?razonSocialEmpresa():null],['Centro',OBRA.nombre],['Tipo',OBRA.tipo],['Registro patronal',OBRA.registro_patronal],['SIROC',OBRA.tipo==='OFICINA'?'No aplica':OBRA.registro_siroc],['Ubicación',OBRA.ubicacion]]);

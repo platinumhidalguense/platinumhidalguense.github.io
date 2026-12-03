@@ -1,16 +1,16 @@
 {
-  "version": "2026-12-03.3",
-  "entry": "assets/platinum-app.541a10141bee2090.js",
-  "sha256": "541a10141bee20905977fffe2f1cb431b67db8d23720afa8ee5bc28d0ffc49ce",
-  "integrity": "sha384-h94rP5eXYjh0WSZJ5jrUcHLlufKYE1di4sItavpUoqOoFQ1XIRSwIaiHTcLRjhrW",
+  "version": "2026-12-03.4",
+  "entry": "assets/platinum-app.1e4621d9f4811d5a.js",
+  "sha256": "1e4621d9f4811d5aa9952b606d75b3423920dc40d77be2184d27eb7c59441288",
+  "integrity": "sha384-8OsamhZIttNqyVCcKZLowdCpNvpZr98CLcgDzz1Bv+uNz/xy2NLJW9/SXeUFNYP1",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "f17f08ace2806ce54bdda05d43545060aedb770a26632dccdc9b44b508c18cac"
+      "sha256": "ebe04b1723788540a044f9680a855216f7c0d88837e69503ea7b22945a749921"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "f6d4e83248249b52c69771e3a9d55503412102a1da0561fc364a14547352d762"
+      "sha256": "dfedcce719eed13c4a9cee00a1a6750a1072492c65fad2a57cf333a11284ef9e"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -254,15 +254,15 @@
     },
     {
       "path": "frontend/modulos/62-conciliador-semanal-interfaz.js",
-      "sha256": "90602684f26d05bf872937019d5aaa023c72537b8136b8f09213ea3bfb20f5ea"
+      "sha256": "907aad3c10a1931555c175507f386c218f03365d76418718175ff850c8c74d36"
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
-      "sha256": "eab396ca1978c7905b040e2af58c74be8b0cf67d26cbd6253dc17d334d237031"
+      "sha256": "9ff57b775568c425af59d64f56e0b8c7ed5af12ef84ea9452c3f1d133924bb6c"
     },
     {
       "path": "frontend/modulos/64-datos-centro-en-vivo.js",
-      "sha256": "d76376660d5fe36d8dfa6c034b57458d49585aea2ddc534a77efbdb40db693bf"
+      "sha256": "41136aceaeb036bb7db6a3bfa3c4935c711e0e5f392ec2f5de7ccdc15a0032ed"
     },
     {
       "path": "frontend/modulos/65-recorrido-core.js",
