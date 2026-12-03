@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-03.2",
-  "entry": "assets/platinum-app.7e99a27880ef58e2.js",
-  "sha256": "7e99a27880ef58e2b450f63b04f3e5266020e375bc45fff12de5cc648fd033ae",
-  "integrity": "sha384-Kh1XY7K5JeopzeVlVQHsX9CgXeUml2IHorVYnPzWbjqfbGcVRqKlwFWQ8q8ec60x",
+  "version": "2026-12-03.3",
+  "entry": "assets/platinum-app.541a10141bee2090.js",
+  "sha256": "541a10141bee20905977fffe2f1cb431b67db8d23720afa8ee5bc28d0ffc49ce",
+  "integrity": "sha384-h94rP5eXYjh0WSZJ5jrUcHLlufKYE1di4sItavpUoqOoFQ1XIRSwIaiHTcLRjhrW",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "f99170cae7098d708088f93c0c39b45912e168a81494986b6b85155bba733d8b"
+      "sha256": "f6d4e83248249b52c69771e3a9d55503412102a1da0561fc364a14547352d762"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -146,7 +146,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "541963950aaedf8ee8f5cfe397c3bb6cbfb1038dfa253b22cf01f4005641f0f0"
+      "sha256": "4fb3a9b3f50afd9058ee72c60fd83662abc572379e538bb949dbfe12648f0566"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -302,7 +302,7 @@
     },
     {
       "path": "frontend/modulos/74-aguinaldo-corrida.js",
-      "sha256": "c4064877ee7b8fff0b86ef7eb7c4b8ae75664701e5edb78909c0d2cd2e0a2241"
+      "sha256": "d6c2d114c97979765c351b4cf1cc1db46ae1c00c6c6eeb0b3c5f5ee5374d4588"
     },
     {
       "path": "frontend/modulos/75-faltas-historicas.js",
@@ -319,6 +319,10 @@
     {
       "path": "frontend/modulos/87-continuidad-laboral.js",
       "sha256": "fd57279ffd42670b46b67b403b8a2bb442b9dfafd26813bf0387fa4d88035e55"
+    },
+    {
+      "path": "frontend/modulos/88-conciliador-aguinaldo.js",
+      "sha256": "7a6899901b5115d990f45f00be5c3d3d95a371dae889aa8989672ff6dac43f32"
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",

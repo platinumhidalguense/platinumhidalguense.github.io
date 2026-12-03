@@ -623,6 +623,7 @@
    ${ctrlTabla(['Exhibición','Fecha de pago','Personas',...claves.map(c=>nombres[c])],resumen,'')}
    ${ctrlTabla(['Forma de pago','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):'Neto a transferir')+' · '+fmtD(d))],formas,'')}`}`,
    `<button class="btn" data-agc-acc="ir" data-paso="2">← Conciliación</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button>
+    ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Crea el expediente de conciliación (NOI, pagos BBVA, timbrados y cheques) con estos mismos importes">⚖️ Enviar a conciliación</button>`:''}
     <button class="btn dark" data-agc-acc="proyeccion" ${pr?'':'disabled'}>⬇ Generar proyección</button>`];
  }
 
@@ -780,6 +781,7 @@
   if(acc==='excel')return excel();
   if(acc==='analisis')return excelAnalisis();
   if(acc==='proyeccion')return generarProyeccion();
+  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');return window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion());}
  }
  function cambio(e){
   const s=e.target.closest('[data-agc-sel]');

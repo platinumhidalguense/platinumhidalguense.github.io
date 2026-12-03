@@ -75,6 +75,7 @@ async function openControlEmpresarial(){
           ['⚙','Operación RRHH','Corte semanal, explicación de importes, expediente 360 y procesos conectados','PLATINUM_RRHH.abrir()'],
           ['🧭','Pendientes y aprobaciones','Control por empresa/obra y consolidado exclusivo del administrador','PLATINUM_FLOWS.bandeja(false)'],
           ['⚖️','Conciliador General','Fotografía y NOI, pagos BBVA, timbrados, previsión y cheques en cuatro pasos','openCtrlCierres()'],
+          ['🎄','Conciliador de aguinaldo','Nómina extraordinaria: NOI, pagos BBVA en una o dos partes, timbrados y cheques','PLATINUM_CONCILIADOR_AGUINALDO.abrir()'],
           ['💳','Revisión de pagos del sábado','Pagos pendientes, transferencias y cheques sólo con confirmación desde las 12:00 CDMX','PLATINUM_PAGOS_SABADO.abrir()'],
           ['🧮','Papeles de prestaciones','Cálculos semanales, ISR preciso, propuesta D001 e histórico de consulta','openPapelesFiniquito()'],
           ['🧾','ISR mensual quincenal','Acumulados, ajuste de la segunda quincena y compensación del diferencial','openISRQuincenal()'],
