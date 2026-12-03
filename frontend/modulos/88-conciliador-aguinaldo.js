@@ -23,6 +23,7 @@
  /* ---------- Núcleo sin estado (probado aparte) ---------- */
  // Fotografía por centro desde la proyección de pago (armarProyeccion de la corrida): mismos importes que el Excel.
  function fotografias(pr){
+  if(pr?.interna||pr?.criterio==='30_UMA_COMPLETAS_INTERNO_V1'||pr?.filas?.some(x=>x.criterio_interno))throw Error('La proyección interna no sustituye la conciliación fiscal. Envía el cálculo fiscal desde la corrida.');
   if(!pr||!Array.isArray(pr.filas)||!pr.filas.length)throw Error('La proyección no tiene personas.');
   if((pr.p.componentes||'REGISTRADO')==='DIFERENCIAL')throw Error('El conciliador requiere el aguinaldo registrado (timbrado en NOI). Genera la corrida con «Aguinaldo registrado» o «Registrado y diferencial».');
   const porObra=new Map();

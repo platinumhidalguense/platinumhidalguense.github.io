@@ -128,10 +128,10 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  ok(!$('agc-pago2'),'un solo pago: sin segunda fecha');
  const antesProy=descargas.length;click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick();
  eq(descargas.length,antesProy+1,'genera la proyección');
- {const d=descargas.at(-1);eq(d.wb.SheetNames,['PAGO 13-11-2026'],'un pago: una hoja con su fecha');ok(/^PROYECCION_AGUINALDO_2026_PLATINUM_PAGO_2026-11-13\.xlsx$/.test(d.name),'nombre del archivo');
+ {const d=descargas.at(-1);eq(d.wb.SheetNames,['PAGO 13-11-2026','REFERENCIA FISCAL'],'un pago y referencia fiscal separada');ok(/^PROYECCION_INTERNA_AGUINALDO_2026_PLATINUM_PAGO_2026-11-13\.xlsx$/.test(d.name),'nombre del archivo');
   const hoja=d.wb.Sheets['PAGO 13-11-2026'],r=hoja._rows;
-  eq(r[2],['NO.','NOMBRE COMPLETO','CENTRO','CUENTA','CLABE','BANCO','AGUINALDO\nCAUSADO','EXENTO','GRAVADO','RETENCIÓN\nISR','NETO A\nTRANSFERIR','FORMA DE PAGO'],'columnas de la proyección');
-  ok(r[0][0].includes('NÓMINA EXTRAORDINARIA')&&r[0][0].includes('13/11/2026'),'título: nómina extraordinaria y fecha de pago');
+  eq(r[2],['NO.','NOMBRE COMPLETO','CENTRO','CUENTA','CLABE','BANCO','AGUINALDO\nCAUSADO','BASE INTERNA\n30 UMA','EXCEDENTE\nINTERNO','ISR ESTIMADO\nINTERNO','NETO DE\nPROYECCIÓN','FORMA DE PAGO'],'columnas de la proyección interna');
+  ok(r[0][0].includes('CÁLCULO INTERNO')&&r[0][0].includes('13/11/2026'),'título: nómina extraordinaria y fecha de pago');
   const x1=f1.fila.fiscal,x2=f2.fila.fiscal,a=r.find(v=>v[0]===1),b=r.find(v=>v[0]===2);
   eq(a,[1,'FICTICIA PERSONA 1','OBRA FICTICIA','1234567890','/012180012345678901','BBVA',f1.fila.bruto_a_pagar,x1.exento,x1.gravado,x1.isr,x1.neto,'TRANSFERENCIA'],'renglón por transferencia = cálculo de la pantalla');
   eq([b[3],b[4],b[11],b[10]],['0987654321','—','CHEQUE',x2.neto],'cheque: su sección y su neto');
@@ -145,7 +145,7 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  valor('agc-pago1','2026-12-04');$('agc-pago1').dispatchEvent(new window.Event('change',{bubbles:true}));
  eq([S.pago.fecha1,S.pago.fecha2],['2026-12-04','2026-12-11'],'mover la 1.ª fecha arrastra la 2.ª propuesta');
  click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick();
- {const d=descargas.at(-1);eq(d.wb.SheetNames,['CONCENTRADO','PARTE 1 04-12-2026','PARTE 2 11-12-2026'],'dos partes: concentrado y una hoja por fecha');ok(d.name.endsWith('2_PARTES_2026-12-04_Y_2026-12-11.xlsx'),'nombre con ambas fechas');
+ {const d=descargas.at(-1);eq(d.wb.SheetNames,['CONCENTRADO','PARTE 1 04-12-2026','PARTE 2 11-12-2026','REFERENCIA FISCAL'],'dos partes con referencia fiscal separada');ok(d.name.endsWith('2_PARTES_2026-12-04_Y_2026-12-11.xlsx'),'nombre con ambas fechas');
   const p1=d.wb.Sheets['PARTE 1 04-12-2026']._rows,p2=d.wb.Sheets['PARTE 2 11-12-2026']._rows,con=d.wb.Sheets.CONCENTRADO._rows;
   ok(p1[0][0].includes('PARTE 1 DE 2')&&p2[0][0].includes('PARTE 2 DE 2')&&p2[0][0].includes('11/12/2026'),'títulos por parte');
   for(const f of [f1,f2]){const a=p1.find(v=>v[0]===f.w.no_trab),b=p2.find(v=>v[0]===f.w.no_trab),x=f.fila.fiscal,tot=[f.fila.bruto_a_pagar,x.exento,x.gravado,x.isr,x.neto];
@@ -155,6 +155,14 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
    const c=con.find(v=>v[0]===f.w.no_trab);eq([c[8],c[9],c[10]],[x.neto,a[10],b[10]],`#${f.w.no_trab}: concentrado con neto total y de cada parte`);}}
  {const [a,b]=UI._pruebas.partesDe({bruto:100.01,exento:50.01,gravado:50,isr:5.01,neto:95,dif:0,transferir:95},2);
   eq([a.exento,b.exento,a.isr,b.isr,a.bruto,b.bruto,a.neto,b.neto],[25.01,25,2.51,2.5,50.01,50,47.5,47.5],'centavo impar: va en la 1.ª parte y la suma es exacta');}
+ // Ruta real del botón: el presupuesto interno no entra a la conciliación fiscal.
+ const enviadasFiscal=[];box.PLATINUM_CONCILIADOR_AGUINALDO={enviar:pr=>enviadasFiscal.push(pr)};
+ $('agc-pago1').dispatchEvent(new window.Event('change',{bubbles:true}));
+ ok(document.querySelector('[data-agc-acc="conciliacion"]').textContent.includes('cálculo fiscal'),'Botón explica el contexto fiscal');
+ click(document.querySelector('[data-agc-acc="conciliacion"]'));await tick();
+ eq(enviadasFiscal.length,1,'Se envía una sola propuesta');eq([enviadasFiscal[0].interna,enviadasFiscal[0].criterio],[false,'FISCAL_ANUAL'],'Se conserva el acumulado fiscal al conciliar');
+ ok(enviadasFiscal[0].filas.every(x=>!x.criterio_interno&&!x.referencia_fiscal),'No se propagan metadatos internos como exento fiscal');
+ ok(UI._pruebas.filasProyeccion().interna,'El presupuesto de la pantalla continúa interno tras enviar el fiscal');
  // Validaciones con función real.
  valor('agc-pago2','2026-12-04');$('agc-pago2').dispatchEvent(new window.Event('change',{bubbles:true}));
  ok(document.querySelector('[data-agc-acc="proyeccion"]').disabled&&$('agc-cuerpo').textContent.includes('después de la primera'),'la 2.ª parte debe ser posterior');
@@ -426,7 +434,7 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
 
  click(document.querySelector('[data-agc-paso="3"]'));await tick();click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(30);
  {const r=descargas.at(-1).wb.Sheets[descargas.at(-1).wb.SheetNames[0]]._rows,v=r.find(x=>x[0]===991),reg=df.fila.componentes.REGISTRADO;
-  eq(r[2].slice(6,12),['AGUINALDO\nCAUSADO','EXENTO','GRAVADO','RETENCIÓN\nISR','AGUINALDO\nDIFERENCIAL','NETO A\nTRANSFERIR'],'diferencial en su propia columna, como la previsión social');
+  eq(r[2].slice(6,12),['AGUINALDO\nCAUSADO','BASE INTERNA\n30 UMA','EXCEDENTE\nINTERNO','ISR ESTIMADO\nINTERNO','AGUINALDO\nDIFERENCIAL','NETO DE\nPROYECCIÓN'],'diferencial íntegro en la proyección interna');
   eq(v.slice(6,12),[reg.bruto_a_pagar,reg.fiscal.exento,reg.fiscal.gravado,reg.fiscal.isr,1071.43,Math.round((reg.fiscal.neto+1071.43)*100)/100],'registrado con su ISR; diferencial íntegro sumado al neto a transferir');}
  eq(llamadas.filter(c=>c.args.p_accion==='APLICAR').length,0,'ninguna aplicación a nómina');
  box.closeModal();box.esVip=()=>false;UI.abrir();ok(![...document.querySelectorAll('#agc-componentes option')].some(o=>o.value==='AMBOS'),'consulta sin VIP no ofrece bases internas');
@@ -448,7 +456,7 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  click(document.querySelector('[data-agc-acc="sirocs-todas"]'));await tick();
  eq(Ss.pago.sirocs,['CONSTRUCCION','URBANIZACION','GLOBAL'],'«Las 3 juntas»');
  let antesS=descargas.length;click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(20);
- const tres=descargas.slice(antesS);eq(tres.map(d=>d.name.replace(/_PAGO_.*/,'')),['PROYECCION_AGUINALDO_2026_PLATINUM_CONSTRUCCION','PROYECCION_AGUINALDO_2026_PLATINUM_URBANIZACION','PROYECCION_AGUINALDO_2026_PLATINUM_GLOBAL'],'un Excel por nómina');
+ const tres=descargas.slice(antesS);eq(tres.map(d=>d.name.replace(/_PAGO_.*/,'')),['PROYECCION_INTERNA_AGUINALDO_2026_PLATINUM_CONSTRUCCION','PROYECCION_INTERNA_AGUINALDO_2026_PLATINUM_URBANIZACION','PROYECCION_INTERNA_AGUINALDO_2026_PLATINUM_GLOBAL'],'un Excel por nómina');
  {const filas=d=>{const r=d.wb.Sheets[d.wb.SheetNames[0]]._rows;return r.filter(x=>typeof x[0]==='number');};
   eq(tres.map(d=>filas(d).map(x=>x[0]).sort((a,b)=>a-b)),[[1],[2],[1,2,33]],'cada SIROC con su personal; la global con todos (incluido el sin SIROC)');
   ok(tres[1].wb.Sheets[tres[1].wb.SheetNames[0]]._rows[0][0].includes('OBRA FICTICIA URBANIZACION · SIROC C0000002'),'título con el SIROC y su registro');

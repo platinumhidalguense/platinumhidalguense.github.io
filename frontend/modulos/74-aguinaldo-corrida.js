@@ -486,12 +486,12 @@
    `<button class="btn" data-agc-acc="ir" data-paso="1">← Personal y cálculo</button><button class="btn dark" data-agc-acc="ir" data-paso="3">Proyección de pago →</button>`];
  }
 
- /* ---------- Paso 4: proyección de pago (nómina extraordinaria) ----------
-    El aguinaldo se timbra aparte en NOI: aquí no se toca ninguna nómina. La proyección usa el mismo cálculo de la
-    pantalla (bruto pendiente, exento, gravado e ISR sobre el aguinaldo completo) y, si se paga en dos partes, divide
-    cada concepto en mitades iguales; un centavo impar va en la primera parte y las dos suman exactamente el total.
-    Con el componente diferencial (VIP), éste se entrega íntegro en su propia columna, como la previsión social de
-    las proyecciones de nómina, y se suma al neto a transferir. */
+ /* ---------- Paso 4: proyección interna y referencia fiscal separada ----------
+    Vista previa y Excel usan el bruto pendiente del ciclo vigente y un escenario
+    con30UMA completas, sin restar el consumo anual en esa simulación. La referencia
+    fiscal original queda conservada y es la única que se envía a conciliación.
+    Al dividir en dos pagos se reparte el cálculo una vez, con centavos exactos.
+    El diferencial se entrega íntegro en su propia columna. Sin escrituras fiscales. */
  const ISO=/^\d{4}-\d\d-\d\d$/;
  const CONCEPTOS=['bruto','exento','gravado','isr','dif','transferir'];
  function sumarDias(iso,d){const f=new Date(iso+'T12:00:00Z');f.setUTCDate(f.getUTCDate()+d);return f.toISOString().slice(0,10);}
@@ -533,35 +533,50 @@
    throw Error(`El cálculo de #${f.w.no_trab} no cuadra (bruto = exento + gravado; neto = bruto − ISR). Recalcula esa persona antes de generar la proyección.`);
   return t;
  }
+ /* Escenario de presupuesto interno: aplica el tope completo a la proyección,
+    sin escribir exención, ISR, aplicaciones o fotografías fiscales. */
+ function importesInternosDe(f,p){
+  if(f.w.estatus&&f.w.estatus!=='ACTIVO')throw Error('La proyección interna corresponde sólo a trabajadores activos.');
+  const referencia=importesDe(f,p.componentes||'REGISTRADO'),t={...referencia};
+  const fecha=f.dest.fecha_pago,x=A().exencion(t.bruto,fecha,0);
+  if(t.bruto>0){
+   const detalle=p.metodo_isr==='ART174'?A().isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(x.gravado);
+   const isr=r2(detalle.isr);
+   if(!Number.isFinite(isr)||isr<0||isr>t.bruto)throw Error('No se pudo determinar el ISR estimado de la proyección interna.');
+   Object.assign(t,{exento:x.exento,gravado:x.gravado,isr,neto:r2(t.bruto-isr)});
+   t.transferir=r2(t.neto+t.dif);
+  }
+  return {total:t,referencia,criterio_interno:{clave:'30_UMA_COMPLETAS_INTERNO_V1',fecha_referencia:fecha,uma:x.uma,tope:x.tope,exento_anual_usado_referencia:Number(f.x?.fiscal_anual?.exento_usado??f.fila.fiscal?.exento_usado??0),diferencia_neto:r2(t.neto-referencia.neto)}};
+ }
  // Filas a pagar: seleccionadas, listas y con saldo. Cualquier incongruencia detiene la proyección completa.
- function filasProyeccion(){
+ function filasProyeccion({interna=true}={}){
   if(!S.calculado)throw Error('Completa las lecturas pendientes antes de generar la proyección.');
   if(S.parametrosCambiaron)throw Error('Recalcula con los parámetros actuales antes de generar la proyección.');
   opcionesPago(S.pago);
   const fs=listasSeleccionadas().filter(f=>Number(f.fila.bruto_a_pagar)>0);
   if(!fs.length)throw Error('Selecciona en el paso 2 personas listas para pagar.');
-  return armarProyeccion(fs,{p:S.p,empresa:S.empresa,pago:S.pago});
+  return armarProyeccion(fs,{p:S.p,empresa:S.empresa,pago:S.pago,interna});
  }
  // Núcleo de la proyección (sin estado de la corrida): personas calculadas + parámetros + opciones de pago.
- function armarProyeccion(fs,{p,empresa,pago}){
+ function armarProyeccion(fs,{p,empresa,pago,interna=false}){
   const op=opcionesPago(pago),modo=p.componentes||'REGISTRADO',obra=id=>OBRAS.find(o=>o.id===id)?.nombre||'';
   const filas=fs.map(f=>{
-   const t=importesDe(f,modo),anio=String(f.dest.fecha_pago).slice(0,4),fuera=op.fechas.find(d=>d.slice(0,4)!==anio);
+   const escenario=interna?importesInternosDe(f,p):{total:importesDe(f,modo)},t=escenario.total,anio=String(f.dest.fecha_pago).slice(0,4),fuera=op.fechas.find(d=>d.slice(0,4)!==anio);
    if(fuera)throw Error(`El pago del ${fmtD(fuera)} cae en otro ejercicio fiscal que el cálculo de #${f.w.no_trab} (${anio}): la exención de 30 UMA es por año de pago. Ajusta el periodo de referencia y recalcula.`);
-   return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),total:t,partes:partesDe(t,op.partes),...formaPagoDe(f.w)};
+   return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),total:t,partes:partesDe(t,op.partes),...(interna?{referencia_fiscal:escenario.referencia,criterio_interno:escenario.criterio_interno}:{}),...formaPagoDe(f.w)};
   });
   filas.sort((a,b)=>a.centro.localeCompare(b.centro,'es')||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9));
-  return {...op,filas,diferencial:modo!=='REGISTRADO',p,empresa};
+  return {...op,filas,diferencial:modo!=='REGISTRADO',p,empresa,interna,criterio:interna?'30_UMA_COMPLETAS_INTERNO_V1':'FISCAL_ANUAL'};
  }
  const SECCIONES=[['AGUINALDO POR TRANSFERENCIA','TRANSFERENCIA','D8E4BC'],['AGUINALDO POR CHEQUE','CHEQUE','FFF3D6'],['SIN CUENTA · POR DEFINIR','POR DEFINIR','CCC0DA']];
  const sumaRangos=(col,rs)=>{if(!rs.length)return '0';const b=[];let a=rs[0],z=a;for(const r of rs.slice(1)){if(r===z+1)z=r;else{b.push(`${col}${a}:${col}${z}`);a=z=r;}}b.push(`${col}${a}:${col}${z}`);return `SUM(${b.join(',')})`;};
  const sumaParte=(xs,k,c)=>r2(xs.reduce((s,x)=>s+x.partes[k][c],0));
  function hojaParte(pr,k){
   const p=pr.p,fecha=pr.fechas[k],dos=pr.partes===2,claves=CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial);
-  const nombres={bruto:'AGUINALDO\nCAUSADO',exento:'EXENTO',gravado:'GRAVADO',isr:'RETENCIÓN\nISR',dif:'AGUINALDO\nDIFERENCIAL',transferir:'NETO A\nTRANSFERIR'};
+  const nombres={bruto:'AGUINALDO\nCAUSADO',exento:pr.interna?'BASE INTERNA\n30 UMA':'EXENTO',gravado:pr.interna?'EXCEDENTE\nINTERNO':'GRAVADO',isr:pr.interna?'ISR ESTIMADO\nINTERNO':'RETENCIÓN\nISR',dif:'AGUINALDO\nDIFERENCIAL',transferir:pr.interna?'NETO DE\nPROYECCIÓN':'NETO A\nTRANSFERIR'};
   const cols=['NO.','NOMBRE COMPLETO','CENTRO','CUENTA','CLABE','BANCO',...claves.map(c=>nombres[c]),'FORMA DE PAGO'],fin=cols.length-1;
   const din=claves.map((_,i)=>6+i),col=c=>XLSX.utils.encode_col(6+claves.indexOf(c));
-  const rows=[[`PROYECCIÓN DE AGUINALDO ${p.ejercicio} · NÓMINA EXTRAORDINARIA${pr.siroc?' · '+pr.siroc.nombre+(pr.siroc.registro?' · SIROC '+pr.siroc.registro:''):''}${dos?` · PARTE ${k+1} DE 2`:''} · PAGO ${fmtD(fecha)}`],
+  const rows=[[`PROYECCIÓN ${pr.interna?'INTERNA DE':'DE'} AGUINALDO ${p.ejercicio} · ${pr.interna?'CÁLCULO INTERNO':'NÓMINA EXTRAORDINARIA'}${pr.siroc?' · '+pr.siroc.nombre+(pr.siroc.registro?' · SIROC '+pr.siroc.registro:''):''}${dos?` · PARTE ${k+1} DE 2`:''} · PAGO ${fmtD(fecha)}`],
    [`${razonSocialEmpresa()} · ${p.centro?OBRAS.find(o=>o.id===p.centro)?.nombre||'':'Todos los centros'} · ISR ${p.metodo_isr==='ART174'?'art. 174 RLISR':'art. 96 LISR'} · simulación ${fmtD(today())}`],cols];
   const styles=[ST.title,ST.sub,ST.head],hs=[{hpt:34},{hpt:22},{hpt:40}],merges=[{s:{r:0,c:0},e:{r:0,c:fin}},{s:{r:1,c:0},e:{r:1,c:fin}}],datos=[],formulas=[];
   for(const [nombre,clave,color] of SECCIONES){
@@ -583,7 +598,7 @@
   rows.push([`TOTAL · ${pr.filas.length} TRABAJADORES`,'','','','','',...claves.map(c=>sumaParte(pr.filas,k,c)),'']);
   styles.push(cols.map((_,i)=>din.includes(i)?ST.totalMoney:ST.total));hs.push({hpt:26});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:5}});
   for(const c of claves)formulas.push([col(c)+rows.length,sumaRangos(col(c),datos)]);
-  rows.push([`Nómina extraordinaria de aguinaldo (art. 87 LFT), timbrado aparte en NOI. Sin descuentos por incidencias ni créditos. Exento: 30 UMA por patrón y año de pago (LISR 93-XIV). ISR calculado sobre el aguinaldo completo${dos?' y retenido en dos partes iguales; cada parte lleva la mitad del exento y del gravado':''}. Neto a transferir = aguinaldo causado − ISR${pr.diferencial?' + aguinaldo diferencial (entrega íntegra, fuera del timbrado)':''}. Amarillo: transferencia a otro banco.`]);
+  rows.push([pr.interna?'Cálculo interno: 30 UMA completas por persona en esta proyección, sin restar la exención usada en finiquitos anteriores. No modifica la exención fiscal anual ni sustituye el CFDI/NOI. La referencia fiscal real se conserva en la hoja REFERENCIA FISCAL.':`Nómina extraordinaria de aguinaldo (art. 87 LFT), timbrado aparte en NOI. Sin descuentos por incidencias ni créditos. Exento: 30 UMA por patrón y año de pago (LISR 93-XIV). ISR calculado sobre el aguinaldo completo${dos?' y retenido en dos partes iguales; cada parte lleva la mitad del exento y del gravado':''}. Neto a transferir = aguinaldo causado − ISR${pr.diferencial?' + aguinaldo diferencial (entrega íntegra, fuera del timbrado)':''}. Amarillo: transferencia a otro banco.`]);
   styles.push(ST.sub);hs.push({hpt:44});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:fin}});
   const ws=buildSheet(rows,styles,[8,36,24,16,22,14,...claves.map(()=>15),16],merges,hs);
   for(const r of datos)for(const c of ['D','E'])if(ws[c+r]){ws[c+r].t='s';ws[c+r].v=String(ws[c+r].v??'');ws[c+r].z='@';}
@@ -592,9 +607,9 @@
   return ws;
  }
  function hojaConcentrado(pr){
-  const claves=CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial),nombres={bruto:'AGUINALDO CAUSADO',exento:'EXENTO',gravado:'GRAVADO',isr:'RETENCIÓN ISR',dif:'AGUINALDO DIFERENCIAL',transferir:'NETO A TRANSFERIR'};
+  const claves=CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial),nombres={bruto:'AGUINALDO CAUSADO',exento:pr.interna?'BASE INTERNA 30 UMA':'EXENTO',gravado:pr.interna?'EXCEDENTE INTERNO':'GRAVADO',isr:pr.interna?'ISR ESTIMADO INTERNO':'RETENCIÓN ISR',dif:'AGUINALDO DIFERENCIAL',transferir:pr.interna?'NETO DE PROYECCIÓN':'NETO A TRANSFERIR'};
   const cols=['NO.','NOMBRE COMPLETO','CENTRO','FORMA DE PAGO',...claves.map(c=>nombres[c]),...pr.fechas.map((d,k)=>`PARTE ${k+1} · ${fmtD(d)}\nA TRANSFERIR`)],fin=cols.length-1;
-  const rows=[[`AGUINALDO ${pr.p.ejercicio} · CONCENTRADO DEL PAGO EN DOS PARTES${pr.siroc?' · '+pr.siroc.nombre:''}`],[razonSocialEmpresa()+' · simulación '+fmtD(today())],cols];
+  const rows=[[`AGUINALDO ${pr.p.ejercicio} · ${pr.interna?'PROYECCIÓN INTERNA · ':''}CONCENTRADO DEL PAGO EN DOS PARTES${pr.siroc?' · '+pr.siroc.nombre:''}`],[razonSocialEmpresa()+' · simulación '+fmtD(today())],cols];
   const styles=[ST.title,ST.sub,ST.head];
   for(const x of pr.filas){rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),x.pago,...claves.map(c=>x.total[c]),...x.partes.map(v=>v.transferir)]);styles.push(cols.map((_,i)=>i>=4?ST.money:i===0?ST.cellC:ST.cell));}
   const u=rows.length;rows.push(['TOTAL','','','',...cols.slice(4).map((_,j)=>r2(rows.slice(3).reduce((s,r)=>s+Number(r[4+j]),0)))]);styles.push(cols.map((_,i)=>i>=4?ST.totalMoney:ST.total));
@@ -602,10 +617,21 @@
   for(let i=4;i<=fin;i++){const c=XLSX.utils.encode_col(i);if(ws[c+(u+1)]){ws[c+(u+1)].t='n';ws[c+(u+1)].f=`SUM(${c}4:${c}${u})`;}}
   return ws;
  }
+ function hojaReferenciaFiscal(pr){
+  const cols=['NO.','NOMBRE COMPLETO','CENTRO','BRUTO REGISTRADO','EXENTO FISCAL CALCULADO','GRAVADO FISCAL','ISR FISCAL DE REFERENCIA','NETO FISCAL REGISTRADO','AGUINALDO DIFERENCIAL','NETO FISCAL + DIFERENCIAL','BASE INTERNA 30 UMA','ISR ESTIMADO INTERNO','NETO DE PROYECCIÓN','DIFERENCIA INTERNA'];
+  const rows=[['REFERENCIA FISCAL ANUAL Y PROYECCIÓN INTERNA'],['La referencia conserva lo usado en el año. La proyección interna no se aplica a nómina ni timbrado.'],cols];
+  const styles=[ST.title,ST.sub,ST.head];
+  for(const x of pr.filas){const r=x.referencia_fiscal,t=x.total;rows.push([x.w.no_trab??'',fullName(x.w),x.centro,r.bruto,r.exento,r.gravado,r.isr,r.neto,r.dif,r.transferir,t.exento,t.isr,t.transferir,x.criterio_interno.diferencia_neto]);styles.push(cols.map((_,i)=>i>=3?ST.money:i===0?ST.cellC:ST.cell));}
+  const last=rows.length;rows.push(['TOTAL','','',...cols.slice(3).map((_,j)=>r2(rows.slice(3).reduce((s,r)=>s+Number(r[j+3]),0)))]);styles.push(cols.map((_,i)=>i>=3?ST.totalMoney:ST.total));
+  const ws=buildSheet(rows,styles,[8,36,24,...cols.slice(3).map(()=>19)],[{s:{r:0,c:0},e:{r:0,c:13}},{s:{r:1,c:0},e:{r:1,c:13}},{s:{r:last,c:0},e:{r:last,c:2}}],[{hpt:30},{hpt:30},{hpt:45}]);
+  for(let i=3;i<cols.length;i++){const c=XLSX.utils.encode_col(i);if(ws[c+(last+1)])ws[c+(last+1)].f=`SUM(${c}4:${c}${last})`;}
+  return ws;
+ }
  function libroProyeccion(pr){
   const wb=XLSX.utils.book_new(),nombres=[];
   if(pr.partes===2){XLSX.utils.book_append_sheet(wb,hojaConcentrado(pr),'CONCENTRADO');nombres.push('CONCENTRADO');}
   pr.fechas.forEach((d,k)=>{const n=(pr.partes===2?`PARTE ${k+1} `:'PAGO ')+fechaArchivo(d);XLSX.utils.book_append_sheet(wb,hojaParte(pr,k),n);nombres.push(n);});
+  if(pr.interna){XLSX.utils.book_append_sheet(wb,hojaReferenciaFiscal(pr),'REFERENCIA FISCAL');nombres.push('REFERENCIA FISCAL');}
   wb.__empresaPorHoja=Object.fromEntries(nombres.map(n=>[n,pr.empresa]));
   return wb;
  }
@@ -621,7 +647,7 @@
  async function generarProyeccion(){
   const base=filasProyeccion(),nominas=nominasProyeccion(base,S.pago.sirocs);
   for(const {clave,pr} of nominas){
-   const nombre=`PROYECCION_AGUINALDO_${pr.p.ejercicio}_${pr.empresa}_${nominas.length>1||clave!=='GLOBAL'||pr.siroc?clave+'_':''}${pr.partes===2?'2_PARTES_'+pr.fechas.join('_Y_'):'PAGO_'+pr.fechas[0]}.xlsx`;
+   const nombre=`PROYECCION_${pr.interna?'INTERNA_':''}AGUINALDO_${pr.p.ejercicio}_${pr.empresa}_${nominas.length>1||clave!=='GLOBAL'||pr.siroc?clave+'_':''}${pr.partes===2?'2_PARTES_'+pr.fechas.join('_Y_'):'PAGO_'+pr.fechas[0]}.xlsx`;
    await dl(libroProyeccion(pr),nombre);
   }
   toast(`Proyección generada: ${nominas.map(x=>x.clave==='GLOBAL'?'global':x.pr.siroc.nombre).join(', ')} · ${base.filas.length} persona(s)${base.partes===2?' en dos partes':''}.`,'ok');
@@ -629,10 +655,10 @@
  function vistaProyeccion(){
   const revisadas=seleccionadas(),listas=listasSeleccionadas(),fuera=revisadas.filter(f=>!f.puede_aplicar),porResolver=pendientesSeleccionadas(),o=S.pago,dos=Number(o.partes)===2;
   let pr=null,error='';try{pr=filasProyeccion();}catch(e){error=e.message;}
-  const claves=pr?CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial):[],nombres={bruto:'Aguinaldo causado',exento:'Exento',gravado:'Gravado',isr:'Retención ISR',dif:'Aguinaldo diferencial',transferir:'Neto a transferir'};
+  const claves=pr?CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial):[],nombres={bruto:'Aguinaldo causado',exento:pr?.interna?'Base interna 30 UMA':'Exento',gravado:pr?.interna?'Excedente interno':'Gravado',isr:pr?.interna?'ISR estimado interno':'Retención ISR',dif:'Aguinaldo diferencial',transferir:pr?.interna?'Neto de proyección':'Neto a transferir'};
   const resumen=pr?pr.fechas.map((d,k)=>`<tr><td>${dos?'Parte '+(k+1):'Pago único'}</td><td>${fmtD(d)}</td><td>${pr.filas.length}</td>${claves.map(c=>`<td>$${money(sumaParte(pr.filas,k,c))}</td>`).join('')}</tr>`):[];
   const formas=pr?SECCIONES.map(([n,clave])=>[n,pr.filas.filter(x=>x.pago===clave)]).filter(([,xs])=>xs.length).map(([n,xs])=>`<tr><td>${esc(n)}</td><td>${xs.length}</td>${pr.fechas.map((_,k)=>`<td>$${money(sumaParte(xs,k,'transferir'))}</td>`).join('')}</tr>`):[];
-  return [`<p><b>${listas.length} persona(s) listas para pagar</b> de ${revisadas.length} seleccionadas · ${porResolver.length} pendiente(s) · ${fuera.length-porResolver.length} sin saldo por pagar.</p>
+  return [`${pr?.interna?'<div class="fhint" role="status"><b>Proyección interna: 30 UMA completas por persona.</b> Se usa el proporcional del ciclo vigente sin restar el exento de finiquitos anteriores. El cálculo fiscal y su historial permanecen separados.</div>':''}<p><b>${listas.length} persona(s) listas para pagar</b> de ${revisadas.length} seleccionadas · ${porResolver.length} pendiente(s) · ${fuera.length-porResolver.length} sin saldo por pagar.</p>
    ${fuera.length?`<details><summary>Personas fuera de la proyección</summary><ul>${fuera.map(f=>`<li>#${esc(f.w.no_trab)} ${esc(fullName(f.w))} · ${esc(REVISION[f.estado_revision])} · ${esc(motivosDe(f).join(' '))}</li>`).join('')}</ul></details>`:''}
    <p class="fhint">El aguinaldo se paga en una nómina extraordinaria de NOI, con timbrado aparte: no se agrega a la nómina ordinaria ni lleva descuentos por incidencias o créditos. El ISR se calcula sobre el aguinaldo completo; al dividir el pago, cada parte lleva la mitad de cada concepto y ambas suman exactamente el total.</p>
    <div class="sect">Forma de pago</div>
@@ -648,10 +674,11 @@
    ${g.some(x=>!x.clave)?`<p class="fhint" style="color:var(--amber)">Quien no tiene SIROC asignado sólo aparece en la global.</p>`:''}`)(pr?porSiroc(pr.filas):[])}
    ${error?`<p role="alert" style="color:var(--red);margin-top:10px">${esc(error)}</p>`:`
    ${ctrlTabla(['Exhibición','Fecha de pago','Personas',...claves.map(c=>nombres[c])],resumen,'')}
-   ${ctrlTabla(['Forma de pago','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):'Neto a transferir')+' · '+fmtD(d))],formas,'')}`}`,
+   ${ctrlTabla(['Forma de pago','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):'Neto a transferir')+' · '+fmtD(d))],formas,'')}
+   ${pr.interna?'<details><summary>Referencia fiscal anual y diferencia de la proyección</summary>'+ctrlTabla(['Trabajador','Neto fiscal + diferencial','Neto de proyección','Diferencia interna'],pr.filas.map(x=>'<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(x.referencia_fiscal.transferir)+'</td><td>$'+money(x.total.transferir)+'</td><td>$'+money(x.criterio_interno.diferencia_neto)+'</td></tr>'),'')+'</details>':''}`}`,
    `<button class="btn" data-agc-acc="ir" data-paso="2">← Conciliación</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button>
-    ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Crea el expediente de conciliación (NOI, pagos BBVA, timbrados y cheques) con estos mismos importes">⚖️ Enviar a conciliación</button>`:''}
-    <button class="btn dark" data-agc-acc="proyeccion" ${pr?'':'disabled'}>⬇ Generar proyección</button>`];
+    ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Usa los importes fiscales anuales del cálculo; la proyección interna de 30 UMA se conserva como referencia separada">⚖️ Enviar cálculo fiscal a conciliación</button>`:''}
+    <button class="btn dark" data-agc-acc="proyeccion" ${pr?'':'disabled'}>⬇ Generar proyección interna</button>`];
  }
 
  /* ---------- Excel para firmas ---------- */
@@ -809,7 +836,7 @@
   if(acc==='analisis')return excelAnalisis();
   if(acc==='proyeccion')return generarProyeccion();
   if(acc==='sirocs-todas'){S.pago.sirocs=[...porSiroc(filasProyeccion().filas).filter(x=>x.clave).map(x=>x.clave),'GLOBAL'];return pintar();}
-  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');return window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion());}
+  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');return window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion({interna:false}));}
  }
  function cambio(e){
   const s=e.target.closest('[data-agc-sel]');
@@ -829,5 +856,5 @@
  }
  // Lectura común de fuentes: la ficha (faltas históricas) y el finiquito usan las mismas reglas.
  function antesCerrar(overlay){if(!S||overlay&&!overlay.querySelector('#agc'))return true;S.abortLectura?.abort();S.turno=++SECUENCIA;return true;}
- window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{hojaComponentesColumnas,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
+ window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{hojaComponentesColumnas,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
 })();
