@@ -98,3 +98,5 @@ supabase/migrations/*_sirocs_por_centro.sql
 # Conciliador de aguinaldo: SQL privado.
 supabase/migrations/*_conciliador_aguinaldo.sql
 supabase/migrations/*_conciliador_aguinaldo_integracion.sql
+supabase/migrations/*_conciliador_rendimiento.sql
+supabase/migrations/*_aguinaldo_contexto_rendimiento.sql
