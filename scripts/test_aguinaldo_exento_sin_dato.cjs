@@ -2,7 +2,6 @@
 // Usa el contexto REAL que devolvió el servidor para fichas ficticias en una transacción revertida
 // (scripts/fixtures/aguinaldo-exento-sin-dato.json: baja anterior en el año sin fuente fiscal verificada)
 // y el código real de la plataforma (núcleo, corrida y motores). Sin red ni base de datos.
-// Con AG_LINEAS=<ruta> escribe las líneas de APLICAR para la prueba revertida en producción.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn'),{parseHTML}=require('linkedom');
 const {document}=parseHTML('<html><body><div id="modals"></div></body></html>');
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{const j=x=>x===undefined?x:JSON.parse(JSON.stringify(x));assert.deepStrictEqual(j(a),j(b),m);n++;};
@@ -27,23 +26,20 @@ const ficha=c=>({id:c.contexto.trabajador_id,obra_id:c.obra.id,no_trab:c.no_trab
  sd:376,sdi:394.5425,sal_semanal:2632,fecha_alta:'2026-02-02',fecha_baja:'2026-05-25',fecha_reingreso:'2026-08-31',eliminado:false});
 const calc=(c,fa)=>{box.OBRA=obras.find(o=>o.id===c.obra.id);box.EMPRESA_ACTIVA=c.empresa;const x=clone(c.contexto);if(fa)x.fiscal_anual={...x.fiscal_anual,...fa};return P.calcularPersona(ficha(c),x,{...p,fecha_destino:c.fecha_destino});};
 const cod=f=>f.fila.observaciones.map(o=>[o.codigo,o.bloquea]);
-const lineas={};
 
 // 1) Ambas razones sociales con el contexto real del servidor: baja anterior sin fuente fiscal → exención usada $0.
 for(const c of fx.casos){
  eq(c.contexto.fiscal_anual.pendientes.map(x=>x.motivo),['BAJA_ANTERIOR_SIN_FUENTE_FISCAL_VERIFICADA'],c.empresa+': el servidor informa el dato desconocido');
  const f=calc(c),x=f.fila.fiscal;
- eq([f.fila.estado,f.estado_revision,f.puede_aplicar],['LISTA','LISTA',true],c.empresa+': lista para Excel y aplicación (antes FISCAL_PENDIENTE)');
+ eq([f.fila.estado,f.estado_revision,f.puede_aplicar],['LISTA','LISTA',true],c.empresa+': lista para Excel y proyección (antes FISCAL_PENDIENTE)');
  ok(cod(f).some(([k,b])=>k==='EXENTO_SIN_DATO_CERO'&&b===false),c.empresa+': aviso no bloqueante con el motivo');
  ok(!cod(f).some(([k])=>k==='FISCAL_ANUAL_PENDIENTE'),c.empresa+': sin bloqueo fiscal anual');
  eq([f.fila.derecho.dias_computables,f.fila.derecho.bruto,f.fila.conciliacion.exento_usado,f.fila.conciliacion.exento_desconocido,f.fila.conciliacion.exento_sin_dato],[123,1900.6,0,false,1],c.empresa+': bruto 376×15×123/365 y usado $0');
  eq([x.tope,x.exento_usado,x.exento,x.gravado,x.isr,x.neto],[3519.3,0,1900.6,0,0,1900.6],c.empresa+': exento = mín(bruto, 30 UMA − 0)');
- const l=P.lineaDe(f);
- eq([l.exento_usado,l.exento,l.gravado,l.bruto,l.huella_fuentes,l.fecha_pago],[0,1900.6,0,1900.6,c.contexto.huella_fuentes,c.contexto.fecha_pago],c.empresa+': línea de APLICAR con usado = fiscal_anual.exento_usado del servidor');
- ok(l.desglose.observaciones.some(o=>o.codigo==='EXENTO_SIN_DATO_CERO'),c.empresa+': el desglose guardado conserva el aviso');
+ const l=P.importesDe(f,'REGISTRADO');
+ eq([x.exento_usado,l.exento,l.gravado,l.bruto,l.isr,l.transferir,f.dest.fecha_pago],[0,1900.6,0,1900.6,0,1900.6,c.contexto.fecha_pago],c.empresa+': proyección con usado = fiscal_anual.exento_usado del servidor');
  const dx=A.desgloseExencion(f.fila,f.x.fiscal_anual,[]);
  eq([dx.consumido,dx.disponible,dx.exento],[0,3519.3,1900.6],c.empresa+': desglose de exención (pantalla y Excel de análisis)');
- lineas[c.empresa]=l;
 }
 // 2) Lo verificado sí se descuenta; sólo la parte desconocida vale $0.
 {const c=fx.casos[0];
@@ -58,7 +54,6 @@ for(const c of fx.casos){
  for(const m of ['CFDI_UUID_IMPORTES_CONTRADICTORIOS','EXENCION_APLICACION_CFDI_DISTINTA','MOTIVO_NUEVO']){
   const f=calc(c,{pendientes:[{motivo:'BAJA_ANTERIOR_SIN_FUENTE_FISCAL_VERIFICADA'},{motivo:m}]});
   eq([f.fila.estado,f.estado_revision,f.puede_aplicar,f.fila.fiscal==null,f.fila.conciliacion.exento_desconocido],['BLOQUEADA','FISCAL_PENDIENTE',false,true,true],m+' bloquea');
-  assert.throws(()=>P.lineaDe(f),/información pendiente/);n++;
  }
 }
 // 4) Ruta sin fiscal_anual (revisión): un pago del año sin parte exenta se toma como $0 sin bloquear.
@@ -70,5 +65,4 @@ for(const c of fx.casos){
  ok(r.observaciones.some(o=>o.codigo==='EXENTO_SIN_DATO_CERO'&&!o.bloquea)&&!r.observaciones.some(o=>o.codigo==='EXENCION_DESCONOCIDA'),'aviso no bloqueante en la ruta de revisión');
  eq([r.fiscal.exento_usado,r.fiscal.exento],[50,Math.min(r.bruto_a_pagar,3469.3)],'exención disponible = 30 UMA − $50 conocidos');
 }
-if(process.env.AG_LINEAS)fs.writeFileSync(process.env.AG_LINEAS,JSON.stringify({p,lineas,motor:vm.runInContext('MOTOR_NOMINA_VERSION',box),reglas:A.VERSION}));
-console.log('PASS aguinaldo exento sin dato = $0: '+n+' comprobaciones (PLATINUM y JIRE con contexto real del servidor, conocidos + desconocidos, contradicciones, línea de APLICAR).');
+console.log('PASS aguinaldo exento sin dato = $0: '+n+' comprobaciones (PLATINUM y JIRE con contexto real del servidor, conocidos + desconocidos, contradicciones, importes de la proyección).');

@@ -60,9 +60,9 @@ eq(d.ausencias.detalle.filter(a=>a.desde==='2026-05-11').length,1,'falta de la f
 eq(d.ausencias.detalle.filter(a=>a.desde==='2026-11-23').length,1,'semana reflejada en ambas fichas: una vez');
 ok(f.fila.fiscal.exento>0&&f.fila.fiscal.neto>0,'fiscal con el motor vigente');
 eq(f.fila.fiscal.exento_usado,0,'la exención usa el acumulado del RFC actual');
-const linea=P.lineaDe(f);
-eq([linea.ciclo.inicio,linea.ciclo.incorporacion,linea.ciclo.continuidad.id,linea.dias_computables,linea.acreditado_externo,linea.bruto_causado],
- ['2026-02-10','2026-11-23',fx.contexto.ciclo.continuidad.id,321,0,4960.11],'la línea lleva el ciclo reconocido que valida el servidor');
+const imp=P.importesDe(f,'REGISTRADO');
+eq([f.x.ciclo.inicio,f.x.ciclo.incorporacion,f.x.ciclo.continuidad.id,d.dias_computables,f.fila.conciliacion.acreditado,imp.bruto],
+ ['2026-02-10','2026-11-23',fx.contexto.ciclo.continuidad.id,321,0,4960.11],'la proyección paga el ciclo reconocido completo');
 // Presentación: corrida y papel de cálculo.
 const html=P.vistaContinuidad({...f,x:X()}).replace(/\s+/g,' ');
 ok(/Antigüedad reconocida desde <b>10\/02\/2026<\/b>/.test(html)&&/origen <b>JIRE<\/b>/.test(html)&&/traspaso 24\/11\/2026/.test(html),'desglose: reconocida, incorporación, origen y traspaso');
@@ -104,7 +104,7 @@ for(const [estado,clase] of [['PAGADO','acreditado'],['SIN_CIERRE','reservado']]
  const xa=X();xa.evidencias_ciclo=[{id:'apl-jire',operacion:'APL:apl-jire',origen:'APLICACION',estado,importe_bruto:500,exento:500,fecha_pago:'2026-10-09',semana:10,obra_id:'O-JIRE',aplicado:true,empresa_origen:'JIRE',continuidad:true}];
  const fa=P.calcularPersona(w,xa,p),c=fa.fila.conciliacion;
  eq([c[clase],fa.fila.bruto_a_pagar,fa.fila.fiscal.exento_usado],[500,4460.11,0],`aplicación JIRE ${estado}: ${clase}, saldo 4,460.11, exención del RFC actual intacta`);
- eq(P.lineaDe(fa).acreditado_externo,500,'acreditado externo = evidencias del ciclo (lo que valida el servidor)');
+ eq(P.importesDe(fa,'REGISTRADO').bruto,4460.11,'la proyección paga sólo el saldo después de lo ya aplicado en JIRE');
 }
 const xd=X();xd.evidencias_ciclo=[{id:'d1',operacion:'CFDI:UUID-1',origen:'CFDI_DESGLOSADO',estado:'APLICADO',importe_bruto:300,exento:300,desglosado:true,empresa_origen:'JIRE',continuidad:true},
  {id:'d2',operacion:'CFDI:UUID-1',origen:'CFDI_DESGLOSADO',estado:'APLICADO',importe_bruto:300,exento:300,desglosado:true,empresa_origen:'JIRE',continuidad:true}];
