@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-03.4",
-  "entry": "assets/platinum-app.1e4621d9f4811d5a.js",
-  "sha256": "1e4621d9f4811d5aa9952b606d75b3423920dc40d77be2184d27eb7c59441288",
-  "integrity": "sha384-8OsamhZIttNqyVCcKZLowdCpNvpZr98CLcgDzz1Bv+uNz/xy2NLJW9/SXeUFNYP1",
+  "version": "2026-12-03.5",
+  "entry": "assets/platinum-app.020901e2591faec5.js",
+  "sha256": "020901e2591faec55a42d35a46b48344653eb95f1e84158ea6ad9c884ea1f698",
+  "integrity": "sha384-VDF5Hrgr3rojPiooX8DLoQQay2h8tPz1/tq2IjQ/ldRLGHJrvCeLrQuO4Xr/bLZI",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "dfedcce719eed13c4a9cee00a1a6750a1072492c65fad2a57cf333a11284ef9e"
+      "sha256": "847e14752f9bfef1132400a8cea263e67f374f56758dd6a6282c976a12155d28"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -302,7 +302,7 @@
     },
     {
       "path": "frontend/modulos/74-aguinaldo-corrida.js",
-      "sha256": "d6c2d114c97979765c351b4cf1cc1db46ae1c00c6c6eeb0b3c5f5ee5374d4588"
+      "sha256": "a009ada5adfed83a3a4e714dfd8f660ae28c5a07d22ef6925116d74c508e5977"
     },
     {
       "path": "frontend/modulos/75-faltas-historicas.js",

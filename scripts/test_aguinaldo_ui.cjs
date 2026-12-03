@@ -430,5 +430,45 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
   eq(v.slice(6,12),[reg.bruto_a_pagar,reg.fiscal.exento,reg.fiscal.gravado,reg.fiscal.isr,1071.43,Math.round((reg.fiscal.neto+1071.43)*100)/100],'registrado con su ISR; diferencial íntegro sumado al neto a transferir');}
  eq(llamadas.filter(c=>c.args.p_accion==='APLICAR').length,0,'ninguna aplicación a nómina');
  box.closeModal();box.esVip=()=>false;UI.abrir();ok(![...document.querySelectorAll('#agc-componentes option')].some(o=>o.value==='AMBOS'),'consulta sin VIP no ofrece bases internas');
- console.log(`PASS aguinaldo UI: ${n} comprobaciones; filtros, ciclo vigente, fiscal anual, volumen, reintento y cancelación; regresión de ficha, finiquito y proyecciones.`);
+ // ---------- SIROC: centro dividido en construcción y urbanización (como JARDINES) ----------
+ box.closeModal();rpc=servidor;
+ obras[0].sirocs=[{clave:'CONSTRUCCION',nombre:'OBRA FICTICIA CONSTRUCCION',registro:'C0000001',departamento_noi:2},{clave:'URBANIZACION',nombre:'OBRA FICTICIA URBANIZACION',registro:'C0000002',departamento_noi:1}];
+ const ws1={...w1,siroc:'CONSTRUCCION'},ws2={...w2,siroc:'URBANIZACION'},ws3={...W('ws3',33),siroc:null,cuenta:'7777777777',banco:'BBVA'};
+ bdd.trabajadores=[ws1,ws2,ws3];box.WORKERS=[ws1,ws2,ws3];ctx={w1:persona(ws1),w2:persona(ws2,{calendario:[{id:'c1',fecha:'2026-07-07',id_incidencia:2},{id:'c2',fecha:'2026-08-11',id_incidencia:9}]}),ws3:persona(ws3)};
+ UI.abrir();valor('agc-centro','O');valor('agc-fecha_destino','2026-12-09');valor('agc-hasta','2026-12-31');
+ ok($('agc-siroc')&&[...$('agc-siroc').querySelectorAll('option')].map(o=>o.value).join()===',CONSTRUCCION,URBANIZACION','paso 1: filtro SIROC con el catálogo del centro');
+ click(document.querySelector('[data-agc-acc="calcular"]'));await tick(30);
+ const Ss=UI._pruebas.estado();
+ eq(Ss.filas.map(f=>f.w.no_trab),[1,2,33],'global: todo el centro');
+ ok($('agc-cuerpo').textContent.includes('Por SIROC')&&$('agc-cuerpo').textContent.includes('OBRA FICTICIA URBANIZACION')&&$('agc-cuerpo').textContent.includes('Sin SIROC asignado'),'paso 2: totales por SIROC y aviso de quien no tiene SIROC');
+ {const g=UI._pruebas.porSiroc(UI._pruebas.listasSeleccionadas());eq(g.map(x=>[x.clave,x.filas.map(f=>f.w.no_trab)]),[['CONSTRUCCION',[1]],['URBANIZACION',[2]],['',[33]]],'agrupación por SIROC');}
+ click(document.querySelector('[data-agc-paso="3"]'));await tick();
+ ok($('agc-sirocs')&&document.querySelectorAll('input[name="agc-siroc-proy"]').length===3,'paso 4: casillas construcción, urbanización y global');
+ eq([...document.querySelectorAll('input[name="agc-siroc-proy"]')].filter(x=>x.hasAttribute('checked')).map(x=>x.value),['GLOBAL'],'por omisión sólo la global');
+ click(document.querySelector('[data-agc-acc="sirocs-todas"]'));await tick();
+ eq(Ss.pago.sirocs,['CONSTRUCCION','URBANIZACION','GLOBAL'],'«Las 3 juntas»');
+ let antesS=descargas.length;click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(20);
+ const tres=descargas.slice(antesS);eq(tres.map(d=>d.name.replace(/_PAGO_.*/,'')),['PROYECCION_AGUINALDO_2026_PLATINUM_CONSTRUCCION','PROYECCION_AGUINALDO_2026_PLATINUM_URBANIZACION','PROYECCION_AGUINALDO_2026_PLATINUM_GLOBAL'],'un Excel por nómina');
+ {const filas=d=>{const r=d.wb.Sheets[d.wb.SheetNames[0]]._rows;return r.filter(x=>typeof x[0]==='number');};
+  eq(tres.map(d=>filas(d).map(x=>x[0]).sort((a,b)=>a-b)),[[1],[2],[1,2,33]],'cada SIROC con su personal; la global con todos (incluido el sin SIROC)');
+  ok(tres[1].wb.Sheets[tres[1].wb.SheetNames[0]]._rows[0][0].includes('OBRA FICTICIA URBANIZACION · SIROC C0000002'),'título con el SIROC y su registro');
+  ok(filas(tres[2]).find(x=>x[0]===2)[2].includes('URBANIZACION'),'la global identifica el SIROC de cada persona');
+  const neto=d=>Math.round(filas(d).reduce((s,x)=>s+x[10],0)*100)/100;eq(Math.round((neto(tres[0])+neto(tres[1])+filas(tres[2]).find(x=>x[0]===33)[10])*100)/100,neto(tres[2]),'construcción + urbanización + sin SIROC = global');}
+ // Sólo urbanización: casillas reales.
+ for(const c of document.querySelectorAll('input[name="agc-siroc-proy"]')){if(c.value!=='URBANIZACION'){c.checked=false;}}
+ {const c=document.querySelector('input[name="agc-siroc-proy"][value="URBANIZACION"]');c.checked=true;c.dispatchEvent(new window.Event('change',{bubbles:true}));}
+ eq(UI._pruebas.estado().pago.sirocs,['URBANIZACION'],'selección de una sola nómina');
+ antesS=descargas.length;click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(20);eq(descargas.slice(antesS).map(d=>d.name.includes('_URBANIZACION_')),[true],'sólo urbanización');
+ for(const c of document.querySelectorAll('input[name="agc-siroc-proy"]'))c.checked=false;
+ {const c=document.querySelector('input[name="agc-siroc-proy"]');c.dispatchEvent(new window.Event('change',{bubbles:true}));}
+ antesS=descargas.length;click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(20);
+ ok(descargas.length===antesS&&toasts.at(-1).s.includes('Selecciona al menos una nómina'),'sin selección no se genera');
+ // Cálculo dividido: filtro SIROC en el paso 1 → sólo construcción.
+ click(document.querySelector('[data-agc-paso="0"]'));await tick();valor('agc-siroc','CONSTRUCCION');$('agc-siroc').dispatchEvent(new window.Event('change',{bubbles:true}));
+ click(document.querySelector('[data-agc-acc="calcular"]'));await tick(30);
+ eq(UI._pruebas.estado().filas.map(f=>f.w.no_trab),[1],'cálculo sólo de construcción');
+ click(document.querySelector('[data-agc-paso="0"]'));await tick();valor('agc-siroc','NO_EXISTE');click(document.querySelector('[data-agc-acc="calcular"]'));await tick();
+ ok(toasts.at(-1).s.includes('SIROC no pertenece'),'SIROC ajeno al centro rechazado');
+ delete obras[0].sirocs;box.closeModal();
+ console.log(`PASS aguinaldo UI: ${n} comprobaciones; filtros, ciclo vigente, fiscal anual, volumen, reintento y cancelación; SIROC (construcción/urbanización/global); regresión de ficha, finiquito y proyecciones.`);
 })().catch(e=>{console.error(e);process.exit(1);});
