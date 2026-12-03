@@ -1,19 +1,36 @@
 /* ---------- MOVIMIENTOS POR SEMANA (altas, bajas y pendientes de la semana) ---------- */
-function semRange(n){
-  if(typeof window!=='undefined'&&(window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{semana:n})||window.PLATINUM_PERIODOS?.estricto(OBRA))){const p=window.PLATINUM_PERIODOS.de(OBRA,{semana:n});return[p.desde,p.hasta];}
+/* periodicidad (opcional): 'QUINCENAL' resuelve la nómina quincenal documentada del centro (p. ej. ADMON QUINCENAL:
+   nómina 23 = 1–15 dic). Sin ella, los centros PLATINUM usan su numeración semanal (semana_base / fecha_inicio). */
+function semRange(n,periodicidad){
+  const sol=periodicidad==='QUINCENAL'?{semana:n,periodicidad}:{semana:n};
+  if(typeof window!=='undefined'&&(window.PLATINUM_PERIODOS?.resolver(OBRA?.id,sol)||window.PLATINUM_PERIODOS?.estricto(OBRA))){const p=window.PLATINUM_PERIODOS.de(OBRA,sol);return[p.desde,p.hasta];}
   const a=new Date(semBase()+'T12:00');a.setDate(a.getDate()+(n-1)*7);
   const b=new Date(a);b.setDate(a.getDate()+6);
   return [a.toISOString().slice(0,10),b.toISOString().slice(0,10)];
 }
+/* Periodicidad elegida en el selector «Periodo» del mismo formulario (<prefijo>-periodo), si existe. */
+function semPeriodicidad(semId){const x=String(semId||'').replace(/-sem$/,''),el=typeof document!=='undefined'?document.getElementById(x+'-periodo'):null;return el&&el.value==='QUINCENAL'?'QUINCENAL':undefined;}
 /* v19: al cambiar el No. de semana en cualquier selector, autollena Del/Al con el
-   periodo real de esa semana (según la fecha de inicio de la obra actual) y
+   periodo real de esa semana (según la numeración de la obra actual) y
    opcionalmente refresca la vista previa asociada. */
 function semSincroniza(semId,d1Id,d2Id,cb){
   const n=parseInt($(semId).value)||isoWeek();
-  const [d1,d2]=semRange(n);
+  const [d1,d2]=semRange(n,semPeriodicidad(semId));
   if($(d1Id))$(d1Id).value=d1;
   if($(d2Id))$(d2Id).value=d2;
   if(cb)cb();
+}
+/* Al cambiar «Periodo» (semanal / quincenal) en un centro PLATINUM con nóminas quincenales documentadas, propone el
+   número vigente de esa periodicidad (quincenal: nómina del día; semanal: semana del centro) y sus fechas. */
+function periodoSincroniza(x,cb){
+  const per=document.getElementById(x+'-periodo')?.value,sem=document.getElementById(x+'-sem');
+  if(sem&&sem.type!=='hidden'&&!window.PLATINUM_PERIODOS?.estricto(OBRA)){
+   const hoy=typeof today==='function'?today():new Date().toISOString().slice(0,10);
+   const q=per==='QUINCENAL'?window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{fecha:hoy,periodicidad:'QUINCENAL'}):null;
+   if(q)sem.value=String(q.semana);else if(per==='SEMANAL')sem.value=String(semObra());
+   semSincroniza(x+'-sem',x+'-d1',x+'-d2');
+  }
+  if(typeof cb==='function')cb();
 }
 function compararNumeroTrabajador(a,b){
   const numero=w=>{const s=String(w?.no_trab??'').trim();return /^\d+$/.test(s)&&Number.isSafeInteger(Number(s))?Number(s):Infinity;};

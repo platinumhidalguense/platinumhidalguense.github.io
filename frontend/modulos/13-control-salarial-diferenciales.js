@@ -308,7 +308,7 @@ async function openProyContratista(){
           ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,valorNumero:isoWeek()}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${isoWeek()}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2')"></div>`}
           <div><label>Del día</label><input id="pc-d1" type="date" value="${d1}"></div>
           <div><label>Al día</label><input id="pc-d2" type="date" value="${d2}"></div>
-          <div><label>Periodo</label><select id="pc-periodo"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
+          <div><label>Periodo</label><select id="pc-periodo" onchange="periodoSincroniza('pc')"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
         </div>
         <div style="margin-top:12px"><label>Centro de trabajo</label><select id="pc-obra" onchange="if(window.PLATINUM_PERIODOS?.estricto(OBRAS.find(o=>o.id===(this.value||OBRA?.id))))window.PLATINUM_PERIODOS.montar('pc',{}).catch(e=>toast(e.message,'err'))">
           <option value="">Todos los centros de esta empresa</option>
@@ -330,8 +330,11 @@ async function openProyContratista(){
    traduce a la semana del centro de cada trabajador semanal (isoWeekDe con la fecha inicial); quincenales y centros
    sin número resoluble conservan la clave elegida. */
 function pcSemanaTrabajador(w,sem,desde){
-  if((w?.periodo_pago||'SEMANAL')!=='SEMANAL'||!/^\d{4}-\d\d-\d\d$/.test(String(desde||'')))return sem;
+  if(!/^\d{4}-\d\d-\d\d$/.test(String(desde||'')))return sem;
   const obra=(typeof OBRAS!=='undefined'&&Array.isArray(OBRAS)?OBRAS:[]).find(o=>o.id===w.obra_id);if(!obra)return sem;
+  // Quincenales de un centro PLATINUM con nóminas quincenales documentadas: la nómina de su centro para esa fecha.
+  if((w?.periodo_pago||'SEMANAL')==='QUINCENAL'){try{const q=typeof window!=='undefined'&&!window.PLATINUM_PERIODOS?.estricto(obra)&&window.PLATINUM_PERIODOS?.resolver(obra.id,{fecha:desde,periodicidad:'QUINCENAL'});return q?'S'+q.semana:sem;}catch(e){return sem;}}
+  if((w?.periodo_pago||'SEMANAL')!=='SEMANAL')return sem;
   try{const n=isoWeekDe(obra,new Date(desde+'T12:00'));return Number.isInteger(n)&&n>0?'S'+n:sem;}catch(e){return sem;}
 }
 async function exportProyContratista(eleccion){

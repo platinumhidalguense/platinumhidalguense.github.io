@@ -8,7 +8,7 @@ function cqPeriodo(c,obra){
   const m=String(c.semana??'').trim().match(/^(?:S(?:EMANA)?\s*)?(\d+)$/i),n=m&&cqNumero(m[1]);
   if(!n)throw Error('Semana no válida en el consecutivo '+c.consecutivo+'.');
   const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(obra,{semana:n,anio:Number(c.anio)||undefined});if(central){const p=central;return{semana:String(p.semana),desde:p.desde,hasta:p.hasta,periodo_id:p.periodo_id};}
-  const base=String(obra.fecha_inicio||SEMANA1).slice(0,10),d=new Date(base+'T12:00:00Z');
+  const base=String(obra.semana_base||obra.fecha_inicio||SEMANA1).slice(0,10),d=new Date(base+'T12:00:00Z');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(base)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==base||d.getUTCDay()!==1)throw Error('Configura el lunes inicial del calendario de '+obra.nombre+'.');
   d.setUTCDate(d.getUTCDate()+(n-1)*7);const desde=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);
   return {semana:String(n),desde,hasta:d.toISOString().slice(0,10)};
@@ -42,10 +42,10 @@ function cqPlan(cheques,bloques,incluirEntregados,obra){
 }
 function cqFirma(p){
   const keys=['id','obra_id','trabajador_id','no_trab','contratista','nombre','puesto','curp','semana','periodo','importe','tipo_pago','num_cheque','consecutivo','estatus','eliminado'];
-  return JSON.stringify([p.obra.id,p.obra.fecha_inicio,p.bloques,p.incluirEntregados,...[p.activos,p.cancelados,p.omitidos].map(rows=>rows.map(c=>keys.map(k=>c[k]??null))),p.errores]);
+  return JSON.stringify([p.obra.id,p.obra.semana_base||p.obra.fecha_inicio,p.bloques,p.incluirEntregados,...[p.activos,p.cancelados,p.omitidos].map(rows=>rows.map(c=>keys.map(k=>c[k]??null))),p.errores]);
 }
 async function cqLeerCheques(obra){const r=await fetchAllRows(()=>sb.from('cheques').select('*').eq('obra_id',obra.id));if(r.error)throw r.error;return r.data||[];}
-function cqContexto(e){if(window._CQ!==e||OBRA?.id!==e.obra.id||empresaDeObra(OBRA)!==e.empresa||String(OBRA.fecha_inicio||SEMANA1).slice(0,10)!==String(e.obra.fecha_inicio||SEMANA1).slice(0,10))throw Error('Cambió el centro o su calendario. Abre de nuevo Chequeras físicas.');}
+function cqContexto(e){if(window._CQ!==e||OBRA?.id!==e.obra.id||empresaDeObra(OBRA)!==e.empresa||String(OBRA.semana_base||OBRA.fecha_inicio||SEMANA1).slice(0,10)!==String(e.obra.semana_base||e.obra.fecha_inicio||SEMANA1).slice(0,10))throw Error('Cambió el centro o su calendario. Abre de nuevo Chequeras físicas.');}
 async function openChequerasFisicas(){
   if(!OBRA){toast('Selecciona un centro de trabajo.','err');return;}
   if(window._CQ?.ocupado){toast('Espera a que termine el archivo en preparación.','err');return;}

@@ -1,16 +1,16 @@
 {
-  "version": "2026-12-03.6",
-  "entry": "assets/platinum-app.f1c2fa3ac893b479.js",
-  "sha256": "f1c2fa3ac893b479458bfb71eb6b2b300dfec0a4027c91db8cbeb8a4beedaea9",
-  "integrity": "sha384-OF8Pa7+/1sD+DZ1AXY3VBKED2FUJmkJM2lZ5mdx04CPwKu6qor7dKSmSsZxT4c+R",
+  "version": "2026-12-03.7",
+  "entry": "assets/platinum-app.87214dfd16d872db.js",
+  "sha256": "87214dfd16d872dbc3ce25dae46389367a9c76b0713a42cff2e8ac714e264353",
+  "integrity": "sha384-xrBCnHdLJWw72blOamzhCjtpujxuTJwgsyETcb8t7cIs2kgWOiikD0PTFhseZrbG",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "ebe04b1723788540a044f9680a855216f7c0d88837e69503ea7b22945a749921"
+      "sha256": "32a36e2af3c90f9157c920e953b85a4a316f1a0e6e26de34ebfa994a4355309f"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "67cabf68bf6a993b8a57f1bec91a5f3853982a7322dad65cd0aa8168bcaa1cd5"
+      "sha256": "544f0babe1bb58153ec45dc717bb5d8b59e8365638da9b988f405e4cb635454a"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "73c5802523d82fe9b21992fc5186f79b93d9a44edf59f02304d42c3dfab44090"
+      "sha256": "6961ca57422c09bbd547472d772400aaad667257fc5082361075731ead6c80f6"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -58,7 +58,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "6700753510f63873cf8308eb68067636f49cdb9f35bd96a089e0c1402b49e72a"
+      "sha256": "7430900993a8310b045a9dea433d5d8334587664d2c24e0bafc24b4d1367b4cc"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -86,7 +86,7 @@
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
-      "sha256": "85dedefc5a96cd036fb4be574a718f7c8bccf16e80ff6c4415dde53e075b2a4c"
+      "sha256": "71653ecd3c8e2217be5df1324a23789cbddc22b524fbc5c23f037d89c1203842"
     },
     {
       "path": "frontend/modulos/21-cuadrillas.js",
@@ -122,7 +122,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "9b231be268e8454429459f7a146c23e4d347cec4adaadc2f8c6915bba403c761"
+      "sha256": "e89e52f68a077a11cd113e92198fb9b9f61217d0ca780bb2af5b11f7def77f63"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
@@ -134,7 +134,7 @@
     },
     {
       "path": "frontend/modulos/32-legajos.js",
-      "sha256": "81317a34efefc385d831afefaed97c91c51167d0700d56f715a83c5a5ef251ad"
+      "sha256": "75c6673544fa041b5a1b49c1c7ebf1d4a8efa29b704e2f30ee4dfc1202f9d810"
     },
     {
       "path": "frontend/modulos/33-finiquitos.js",
@@ -202,7 +202,7 @@
     },
     {
       "path": "frontend/modulos/49-chequeras-fisicas.js",
-      "sha256": "b9e0de422243afe5c729b4b21a22519ba4d8dd1ada954b3d58ffbf19f26932e5"
+      "sha256": "e9076c8a5b17ed7053576ef643d581b63526f65689f1c964ccb18e650dabb44d"
     },
     {
       "path": "frontend/modulos/50-cheques-importes.js",
@@ -302,7 +302,7 @@
     },
     {
       "path": "frontend/modulos/74-aguinaldo-corrida.js",
-      "sha256": "ccc183404dfe992fcdd8ae9c8c0d9a5f84dec4d1ef8cde80f479597cab00899c"
+      "sha256": "43bd72cf8a6d3b5dfecd81361174c343994c294b72568f2f9263a8aa3499affc"
     },
     {
       "path": "frontend/modulos/75-faltas-historicas.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",
-      "sha256": "ce42b46d7a8f471641338bc4ce0d15c9dd9873a166c623721aff386106887baf"
+      "sha256": "944b44a97496f68143c47d26613578eb49e8b034a432cbcec340b118fefeeab6"
     },
     {
       "path": "frontend/modulos/91-tablero-vista.js",
@@ -370,7 +370,7 @@
     },
     {
       "path": "frontend/modulos/92-tablero-ejecutivo.js",
-      "sha256": "f9f0e75a129e74b5b63f6397bde6662ef1749a985c20878740c9800a2bdc735a"
+      "sha256": "45b05bfe0d8acb8e58c4dd19da14b2f8243f4f5508853a313d8f66e34a3d75d8"
     },
     {
       "path": "frontend/modulos/93-respaldo-integral.js",
@@ -394,7 +394,7 @@
     },
     {
       "path": "frontend/modulos/98-periodos-noi.js",
-      "sha256": "7b52fe6ff7d9cb8d520b3a102a59e4b7aff0bbf562be87679e4e0f84559925bf"
+      "sha256": "b972ca4c122351819174d0596115d995e42e8b9d9ca6abc4e43ebc6dd05d477a"
     },
     {
       "path": "frontend/modulos/99-recibos-lectura-hibrida.js",

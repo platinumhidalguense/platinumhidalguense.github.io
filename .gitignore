@@ -100,3 +100,5 @@ supabase/migrations/*_conciliador_aguinaldo.sql
 supabase/migrations/*_conciliador_aguinaldo_integracion.sql
 supabase/migrations/*_conciliador_rendimiento.sql
 supabase/migrations/*_aguinaldo_contexto_rendimiento.sql
+supabase/migrations/*_numeracion_centros.sql
+supabase/migrations/*_numeracion_centros_finiquito.sql

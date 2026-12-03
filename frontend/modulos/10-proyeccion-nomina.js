@@ -128,7 +128,7 @@ function openProyeccion(contexto=null){
         ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('py',{obra:OBRA,clave:seleccion?semana:null,fecha:seleccion?contexto?.desde:null,periodo_id:contexto?.periodo_id||null,cb:'pyPreview',valorNumero:seleccion?semana:semObra()}):`<div><label>No. de semana</label><input id="py-sem" type="number" value="${seleccion?semana:semObra()}" oninput="semSincroniza('py-sem','py-d1','py-d2',pyPreview)"></div>`}
         <div><label>Del día</label><input id="py-d1" type="date" value="${d1}" oninput="pyPreview()"></div>
         <div><label>Al día</label><input id="py-d2" type="date" value="${d2}" oninput="pyPreview()"></div>
-        <div><label>Periodo</label><select id="py-periodo" onchange="pyPreview()">
+        <div><label>Periodo</label><select id="py-periodo" onchange="periodoSincroniza('py',pyPreview)">
           <option value="SEMANAL">Solo semanales</option><option value="QUINCENAL" ${periodo==='QUINCENAL'?'selected':''}>Solo quincenales</option><option value="TODOS" ${periodo==='TODOS'?'selected':''}>Todos</option>
         </select></div>
       </div>

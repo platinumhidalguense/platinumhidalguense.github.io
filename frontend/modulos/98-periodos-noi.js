@@ -35,6 +35,10 @@
      fecha. Filtra por ejercicio y periodicidad cuando se indican; dos coincidencias son ambigüedad, nunca se elige una. */
   function candidatos(o,{semana,clave,numero_noi,fecha,periodicidad,anio,periodo_id,clase='ORDINARIO'}={}){
    const k=clave??semana;
+   /* Centros no estrictos (PLATINUM) con nóminas quincenales documentadas (p. ej. ADMON QUINCENAL): sin periodicidad
+      explícita sólo se consideran periodos SEMANALES, como en el servidor; así la semana de sus semanales no cambia. */
+   const datos=memorias.get(key(o,null));
+   if(!periodicidad&&!periodo_id&&datos&&datos.estricto===false)periodicidad='SEMANAL';
    return lista(o).filter(p=>(!periodicidad||periodicidad==='TODOS'||p.periodicidad===periodicidad)&&(!anio||p.anio===Number(anio))&&(!clase||p.clase===clase)&&
     (periodo_id?p.periodo_id===periodo_id:numero_noi!=null&&numero_noi!==''?p.numero_noi!=null&&Number(p.numero_noi)===Number(numero_noi):
      fecha?p.desde<=fecha&&p.hasta>=fecha:k!=null&&k!==''&&(Number(p.semana)===Number(k)||(p.claves_compatibles||[]).map(Number).includes(Number(k)))));

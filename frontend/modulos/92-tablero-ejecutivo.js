@@ -56,7 +56,7 @@
   const C=M()&&M().calendario;try{if(C&&C.fechaLocal)return C.fechaLocal(new Date().toISOString());}catch(e){}
   return typeof today==='function'?today():new Date().toISOString().slice(0,10);
  }
- function inicioObra(o){const C=M()&&M().calendario;if(C&&C.inicioObra)return C.inicioObra(o);return fechaOK(o&&o.fecha_inicio)?String(o.fecha_inicio).slice(0,10):'2026-03-30';}
+ function inicioObra(o){const C=M()&&M().calendario;if(C&&C.inicioObra)return C.inicioObra(o);return fechaOK(o&&o.semana_base)?String(o.semana_base).slice(0,10):fechaOK(o&&o.fecha_inicio)?String(o.fecha_inicio).slice(0,10):'2026-03-30';}
  function semanaInterna(o,fecha){const C=M()&&M().calendario;if(C&&C.semanaInterna)return C.semanaInterna(o,fecha);return Math.floor(Math.round((dU(fecha)-dU(inicioObra(o)))/86400000)/7)+1;}
  function periodoCentro(o,fecha,per){
   const C=M()&&M().calendario,n=semanaInterna(o,fecha);

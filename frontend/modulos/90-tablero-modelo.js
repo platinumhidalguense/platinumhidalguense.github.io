@@ -48,7 +48,8 @@
  const ultimoDia=(y,m)=>new Date(Date.UTC(y,m,0,12)).getUTCDate(); // m 1..12
  const mx=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'});
  function fechaLocal(ts){if(ts===null||ts===undefined||ts==='')return null;if(fechaOK(ts)&&String(ts).length===10)return String(ts);const d=new Date(ts);return Number.isFinite(+d)?mx.format(d):null;}
- const inicioObra=o=>fechaOK(o&&o.fecha_inicio)?String(o.fecha_inicio).slice(0,10):INICIO_CALENDARIO;
+ // semana_base (lunes de la semana 1 NOI) prevalece sobre fecha_inicio; el servidor ya la envía resuelta como fecha_inicio.
+ const inicioObra=o=>fechaOK(o&&o.semana_base)?String(o.semana_base).slice(0,10):fechaOK(o&&o.fecha_inicio)?String(o.fecha_inicio).slice(0,10):INICIO_CALENDARIO;
  const normSemana=s=>{if(s===null||s===undefined)return null;const t=String(s).replace(/\D/g,'');return t?parseInt(t,10):null;};
  /* platinum_internal.calendario_motor_quincenal(inicio) */
  function quincenaMotor(inicio){

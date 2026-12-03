@@ -101,7 +101,7 @@
  }
  function semRangeCentro(o,fecha){
   const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(o,{fecha});if(central){const p=central;return[p.desde,p.hasta,p.semana];}
-  const base=String(o&&o.fecha_inicio||SEMANA1).slice(0,10),n=isoWeekDe(o,new Date(fecha+'T12:00:00'));
+  const base=String(o&&(o.semana_base||o.fecha_inicio)||SEMANA1).slice(0,10),n=isoWeekDe(o,new Date(fecha+'T12:00:00'));
   const d=retSumarDias(base,(n-1)*7);return [d,retSumarDias(d,6),n];
  }
  function leerCrudo(){

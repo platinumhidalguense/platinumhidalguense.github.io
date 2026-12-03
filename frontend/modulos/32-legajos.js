@@ -268,7 +268,7 @@ function faltantesReciboDe(w,recSet){
   /* Compatibilidad con obras que todavía no tienen cierres guardados. */
   if(String(w.periodo_pago||'SEMANAL')==='QUINCENAL')return [];
   const hoyW=isoWeekDe(OBRA,new Date());
-  const base=new Date((OBRA.fecha_inicio?String(OBRA.fecha_inicio).slice(0,10):SEMANA1)+'T12:00');
+  const base=new Date(semanaBaseObra(OBRA)+'T12:00');
   const monISO=W=>{const d=new Date(base);d.setDate(base.getDate()+(W-1)*7);return d.toISOString().slice(0,10);};
   const sW=Math.max(1,isoWeekDe(OBRA,new Date(w.fecha_alta+'T12:00')));
   /* BAJAS: se procesan en LUNES. Si la baja cae en el lunes de la semana X, esa
