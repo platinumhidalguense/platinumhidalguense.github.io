@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-04.1",
-  "entry": "assets/platinum-app.5351464d9d1ecff2.js",
-  "sha256": "5351464d9d1ecff2179de4c13cc345c46e832050a4694d6c481e64d67c8bbe4d",
-  "integrity": "sha384-q35+kb20x7CIsd/dgRN7JLed5zbdFbUtvWhWxwmqFniZ+4KacMZJKSW+5HJPpfQW",
+  "version": "2026-12-04.2",
+  "entry": "assets/platinum-app.89ca581f1bb9c1ef.js",
+  "sha256": "89ca581f1bb9c1ef9e64b1df44d0b69b7217455a57b514a00b88db89b8a680a5",
+  "integrity": "sha384-UB2RI0fGJgrH6Q+lBftVleW4n24t6fSEs27GFQVO7VrRr1VoB9Ab5lcS3otzOXD9",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "3eee91b2c01fc3c30a78950083089c21f6913ec4d3cce0abc14414909beca36a"
+      "sha256": "e2d4832fca29c2009c074bc9ded078c43fcead595b247262c76836f5cd36de2d"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -399,6 +399,10 @@
     {
       "path": "frontend/modulos/99-recibos-lectura-hibrida.js",
       "sha256": "66ac04df67eb2a1e282670821249ced4524f60b7540c1da5da32d1d117f9025e"
+    },
+    {
+      "path": "frontend/modulos/100-reporte-idse.js",
+      "sha256": "eb7210fd063c1b4e660a6c23a23db244bea894a3ea0ff1eabf39b3be817637ab"
     }
   ]
 }

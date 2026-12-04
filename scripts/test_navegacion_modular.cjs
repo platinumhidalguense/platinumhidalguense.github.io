@@ -10,7 +10,7 @@ const botones=[...document.querySelectorAll('.nav-module button[data-nav-label]'
 const mapa=JSON.parse(fs.readFileSync('docs/navegacion-cinta.json','utf8'));
 assert.deepEqual(tabs.map(x=>x.dataset.navTab),['inicio','empleados','expediente','asistencia','nomina','seguridad','pagos','contratistas','reportes','sistema']);
 assert.equal(modulos.length,10);
-assert.equal(botones.length,63);
+assert.equal(botones.length,64);
 assert.equal(new Set(botones.map(b=>b.getAttribute('onclick'))).size,botones.length);
 for(const tab of tabs){
  const panel=$(tab.getAttribute('aria-controls'));
@@ -30,7 +30,7 @@ for(const a of mapa.acciones){
 const original='work/cinta_20261109/base/frontend/index.template.html';
 if(fs.existsSync(original)){
  const {document:antes}=parseHTML(fs.readFileSync(original,'utf8'));
- assert.deepEqual([...antes.querySelectorAll('.sb-module [data-nav-label]')].map(x=>x.getAttribute('onclick')).concat('sbGo(openCfdiImport,this,false)').sort(),botones.map(x=>x.getAttribute('onclick')).sort());
+ assert.deepEqual([...antes.querySelectorAll('.sb-module [data-nav-label]')].map(x=>x.getAttribute('onclick')).concat('sbGo(openCfdiImport,this,false)','sbGo(()=>PLATINUM_IDSE.abrir(),this)').sort(),botones.map(x=>x.getAttribute('onclick')).sort());
  assert.deepEqual([...antes.querySelectorAll('.sb-navigation button')].map(x=>x.getAttribute('onclick')),mapa.contexto);
 }
 const version=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).version;
@@ -148,5 +148,5 @@ const key=(target,k)=>{
  assert(!$('save-btn').hidden&&$('wf-next').hidden);
  assert.equal($('save-btn').getAttribute('onclick'),'saveWorker(null)');
  assert.match($('crumbs').textContent,/Grupo JIRE.*Nueva alta/s);
- console.log('PASS cinta: 63 rutas, seis accesos de contratistas, tres perfiles, teclado, foco, pliegue, contexto y capturas, tardíos, alta por secciones y ambas pestañas financieras.');
+ console.log('PASS cinta: 64 rutas, seis accesos de contratistas, tres perfiles, teclado, foco, pliegue, contexto y capturas, tardíos, alta por secciones y ambas pestañas financieras.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

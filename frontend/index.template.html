@@ -695,7 +695,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261204.1">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261204.2">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -841,6 +841,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="IMSS, IDSE y SUA" aria-labelledby="nav-grupo-seguridad-0">
   <h3 id="nav-grupo-seguridad-0">IMSS, IDSE y SUA</h3>
   <div class="nav-tools"><button type="button" class="sb-item" data-nav-label="Movimientos afiliatorios" onclick="sbGo(()=>openCtrlMovimientos(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Movimientos afiliatorios</span></button>
+    <button type="button" class="sb-item" data-nav-label="Altas y bajas para IDSE" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_IDSE.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Altas y bajas para IDSE</span></button>
     <button type="button" class="sb-item" data-nav-label="Incidentes, incapacidades y ST-7" data-nav-lectura="directa" onclick="sbGo(()=>openCtrlIncidentes(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Incidentes, incapacidades y ST-7</span></button>
     <button type="button" class="sb-item" data-nav-label="Altas y bajas sin servicio" onclick="sbGo(()=>openCtrlAltasCortas(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Altas y bajas sin servicio</span></button>
     <button class="sb-item" type="button" data-nav-label="Importar acuses IMSS" onclick="sbGo(openPdfImport,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Importar acuses IMSS</span></button></div>

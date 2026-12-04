@@ -695,7 +695,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261204.1">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261204.2">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -841,6 +841,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="IMSS, IDSE y SUA" aria-labelledby="nav-grupo-seguridad-0">
   <h3 id="nav-grupo-seguridad-0">IMSS, IDSE y SUA</h3>
   <div class="nav-tools"><button type="button" class="sb-item" data-nav-label="Movimientos afiliatorios" onclick="sbGo(()=>openCtrlMovimientos(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Movimientos afiliatorios</span></button>
+    <button type="button" class="sb-item" data-nav-label="Altas y bajas para IDSE" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_IDSE.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Altas y bajas para IDSE</span></button>
     <button type="button" class="sb-item" data-nav-label="Incidentes, incapacidades y ST-7" data-nav-lectura="directa" onclick="sbGo(()=>openCtrlIncidentes(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Incidentes, incapacidades y ST-7</span></button>
     <button type="button" class="sb-item" data-nav-label="Altas y bajas sin servicio" onclick="sbGo(()=>openCtrlAltasCortas(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Altas y bajas sin servicio</span></button>
     <button class="sb-item" type="button" data-nav-label="Importar acuses IMSS" onclick="sbGo(openPdfImport,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Importar acuses IMSS</span></button></div>
@@ -1129,7 +1130,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <script src="platinum-rrhh.js?v=20261108.2"></script>
 <script src="platinum-pagos-sabado.js?v=20261112.2"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.5351464d9d1ecff2.js" integrity="sha384-q35+kb20x7CIsd/dgRN7JLed5zbdFbUtvWhWxwmqFniZ+4KacMZJKSW+5HJPpfQW" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.89ca581f1bb9c1ef.js" integrity="sha384-UB2RI0fGJgrH6Q+lBftVleW4n24t6fSEs27GFQVO7VrRr1VoB9Ab5lcS3otzOXD9" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js"></script>
 </body>
 </html>
