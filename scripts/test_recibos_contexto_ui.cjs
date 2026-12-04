@@ -27,5 +27,10 @@ const host=()=>$('modals').firstElementChild,q=x=>host().querySelector(x),click=
  estado.archivos=[{id:'r',documento_id:'d',ruta:'privado',estado:'ARCHIVADO',datos:{nombre:'registrado.xml',desde:'2026-10-12',hasta:'2026-10-18'}}];estado.contexto={...estado.contexto,desde:'2026-05-25',hasta:'2026-05-31'};depUI.cambio(estado,false);
  assert.equal(q('[data-rl="reubicar"]'),null,'un original registrado no se mueve de periodo');
  consulta=true;await window.PLATINUM_ARCHIVO_LIBRE.abrir();assert(q('[data-rl-files]').disabled);await click('cerrar');assert.equal($('modals').childElementCount,0);
- console.log('PASS archivo contexto DOM sintético: 23 comprobaciones (incluye mover un original al periodo de sus fechas), sin navegador');
+ // Abierto desde la ficha: al cerrar regresa a su expediente (que vuelve a consultar la fuente canónica); otra persona no.
+ s.WORKERS=[{id:'t1',obra_id:'o'}];s.openDetail=(...a)=>acciones.push(['ficha',...a]);consulta=false;
+ await window.PLATINUM_ARCHIVO_LIBRE.abrir({semana:9,volver:'ficha',trabajador_id:'t1'});assert([...host().querySelectorAll('[data-rl="cerrar"]')].some(b=>/Volver/.test(b.textContent)));await click('cerrar');
+ assert.equal(JSON.stringify(acciones.at(-1)),JSON.stringify(['ficha','t1',null,{seccion:'expediente'}]));
+ await window.PLATINUM_ARCHIVO_LIBRE.abrir({semana:9,volver:'ficha',trabajador_id:'otro'});await click('cerrar');assert.equal(acciones.at(-1),'cerrar');
+ console.log('PASS archivo contexto DOM sintético: 25 comprobaciones (incluye mover un original al periodo de sus fechas), sin navegador');
 })().catch(e=>{console.error(e);process.exitCode=1;});

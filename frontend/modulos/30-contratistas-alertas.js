@@ -250,6 +250,9 @@ function computeAlertas(){
   ].filter(a=>a.items.length);
 }
 function updateAlertas(){
+  // Sin la carga completa y verificada del centro no se calculan pendientes (p. ej. recibos «faltantes» falsos).
+  if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&(!OBRA_CARGA_COMPLETA||OBRA_DATOS_ID!==OBRA?.id)){
+    ['alert-badge','sb-alert-badge'].forEach(id=>{const b=$(id);if(b)b.style.display='none';});return;}
   // 'PROG' (altas programadas para una próxima semana) es informativo, no urgente:
   // no cuenta para el número rojo de la campanita, pero sí se ve dentro del modal.
   const n=computeAlertas().filter(a=>a.k!=='PROG').reduce((s,a)=>s+a.items.length,0);

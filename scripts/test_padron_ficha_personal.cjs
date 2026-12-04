@@ -33,7 +33,14 @@ const sb={from(tabla){
   range(a,b){const pausa=hold?.(tabla,ops);return Promise.resolve(pausa).then(()=>result(tabla,cond,ops,col,op,update,a,b));},
   then(resolve,reject){return q.range(0,999).then(resolve,reject);}};
  return q;
-},rpc:async()=>({data:{encontrado:false}})};
+},rpc:async(nombre,args)=>{
+ if(nombre!=='control_expediente_documental')return {data:{encontrado:false}};
+ peticiones.push({tabla:'rpc:'+nombre,ops:[],args});
+ if(errorTabla==='expediente')return {error:{message:'Fallo local simulado'}};
+ const d=args.p_datos;
+ return {data:{obra_id:d.obra_id,trabajador_id:d.trabajador_id,documentos:[],siguiente:null,acuses:[],acuses_completos:true,conteos:{recibos_pdf:0,cfdi_xml:0,acuses:0},
+  semanas_recibo:[],semanas_xml:[],cierres:[],centro_con_cierres:false,pendientes_archivo:[],revision:[],hoy:'2026-11-10'}};
+}};
 class FechaPrueba extends Date {
  constructor(...args){super(...(args.length?args:[2026,10,10,12]));}
  static now(){return new FechaPrueba().getTime();}
@@ -102,10 +109,13 @@ const movimientos=[
  assert.match($('ficha-personal-titulo').textContent,/SEGUNDA/);
  assert(!peticiones.some(p=>p.tabla==='documentos'));
  const ir=clave=>$('ficha-personal').querySelector('.ficha-personal-nav').onclick({target:$('ficha-personal').querySelector('[data-ficha-seccion="'+clave+'"]')});
- errorTabla='documentos';ir('expediente');await paso();await paso();
- assert.match($('ficha-panel-cuerpo').textContent,/Fallo local simulado/);
+ errorTabla='expediente';ir('expediente');await paso();await paso();
+ assert.match($('ficha-panel-cuerpo').textContent,/Fallo local simulado/);assert(!/Faltan|Completos/.test($('ficha-panel-cuerpo').textContent),'Un fallo nunca se presenta como faltantes');
  errorTabla='';$('ficha-panel-cuerpo').querySelector('button').onclick();await paso();await paso();
- assert(peticiones.filter(x=>x.tabla==='documentos').every(p=>p.ops.some(([k,v])=>k==='trabajador_id'&&v==='b')));
+ assert.match($('ficha-panel-cuerpo').textContent,/Recibos de nómina PDF \(0\)/);
+ const expedientes=peticiones.filter(x=>x.tabla==='rpc:control_expediente_documental');
+ assert(expedientes.length===2&&expedientes.every(p=>p.args.p_datos.trabajador_id==='b'&&p.args.p_datos.obra_id==='A'));
+ assert(!peticiones.some(x=>x.tabla==='documentos'),'La ficha no lee la tabla documentos sin límite');
  c.closeModal();assert.equal(document.activeElement?.dataset?.padronId,'a');assert.equal(lista.scrollTop,96);
  await c.openDetail('b');await c.openDetail('b');assert.equal(peticiones.filter(x=>x.tabla==='trabajadores'&&x.ops.some(([k,v])=>k==='id'&&v==='b')).length,1,'Reapertura reutiliza la fila verificada de la sesión');
  c.closeModal();

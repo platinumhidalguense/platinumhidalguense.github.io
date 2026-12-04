@@ -20,7 +20,8 @@ const eq=(a,b,m)=>{assert.deepEqual(a,b,m);pruebas++;};const window={},box=vm.cr
   verificar:async b=>{enviadas=b.transcripciones||[];verif++;return{};},fragmento:async()=>{gemini++;return{error:{context:{status:503}}};},incorporar:f=>{f.lectura.pendientes=[];f.datos.neto='2000.00';}};
  const svc=window.PLATINUM_RECIBOS_CONTEXTO.crear(dep),ctx={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:9};await svc.abrir('o',ctx);
  const file={name:'recibo.pdf',size:3,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};await svc.subir([file]);eq(s.archivos[0].estado,'VALIDO');eq(up,1);eq(llamadas.indexOf('UPLOAD')<llamadas.indexOf('LEER'),true);eq(busy,false);
- await svc.confirmar('a');eq(verif,1);eq(s.archivos[0].estado,'VERIFICADO');eq(llamadas.includes('PREPARAR'),true);eq(llamadas.includes('CREAR_CIERRE'),false);
+ const avisos=[];window.PLATINUM_FICHA={documentosCambiaron:x=>avisos.push(x)};
+ await svc.confirmar('a');eq(avisos.length===1&&avisos[0].includes('w'),true,'tras registrar se avisa a la ficha del trabajador');delete window.PLATINUM_FICHA;eq(verif,1);eq(s.archivos[0].estado,'VERIFICADO');eq(llamadas.includes('PREPARAR'),true);eq(llamadas.includes('CREAR_CIERRE'),false);
  await svc.subir([file]);eq(up,1,'reimportación no sustituye original');
  await svc.reanudar('a');eq(read,3);eq((await svc.reubicar('a')).contexto.semana,12,'reubica desde el contexto vigente');await assert.rejects(svc.reubicar('zz'),/Selecciona un archivo/);pruebas++;eq((await svc.vincular('a','c')).estado,'VINCULO_PROPUESTO');eq((await svc.vincular('a','c',true)).estado,'VINCULADO');
  fail=true;await svc.reanudar('a');eq(s.archivos[0].estado,'REVISAR');eq(llamadas.at(-1),'LECTURA','fallo queda registrado');

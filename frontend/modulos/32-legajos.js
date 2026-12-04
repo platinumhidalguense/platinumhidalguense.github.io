@@ -252,12 +252,18 @@ ${RENUNCIA_CSS}`;
    en las que ya no formó parte del cierre. */
 function lunesDe(f){const d=new Date(String(f).slice(0,10)+'T12:00');
   d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toISOString().slice(0,10);}
-function faltantesReciboDe(w,recSet){
+function faltantesReciboDe(w,recSet,cierresTrabajador){
   if(!w||!w.fecha_alta)return [];
-  const cs=(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&c.snapshot&&Array.isArray(c.snapshot.items)
+  /* cierresTrabajador (opcional): cierres que incluyen a la persona según la consulta canónica de la ficha, ya con
+     `concluido` calculado en el servidor. Sin él, se toman de CIERRES (carga completa del centro). */
+  const cs=Array.isArray(cierresTrabajador)?cierresTrabajador.filter(c=>c&&c.estado!=='CANCELADO')
+    :(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&c.snapshot&&Array.isArray(c.snapshot.items)
     &&c.snapshot.items.some(x=>x.trabajador_id===w.id||Number(x.numero)===Number(w.no_trab)));
   if(cs.length){
-    return [...new Set(cs.map(c=>Number(c.semana)).filter(Boolean))].sort((a,b)=>a-b)
+    /* Sólo periodos concluidos: la semana en curso (o una futura) todavía no tiene recibo exigible. */
+    const hoy=today(),concluido=c=>typeof c.concluido==='boolean'?c.concluido
+      :/^\d{4}-\d{2}-\d{2}$/.test(String(c.snapshot?.hasta||''))&&String(c.snapshot.hasta)<hoy;
+    return [...new Set(cs.filter(concluido).map(c=>Number(c.semana)).filter(Boolean))].sort((a,b)=>a-b)
       .filter(W=>!(recSet?recSet.has(w.id+'|'+String(W)):recibosDe(w.id,W).length));
   }
   /* En JIRE sólo se exigen periodos documentados, nunca semanas fabricadas. */

@@ -430,7 +430,7 @@ function exportListaNegra(){
    Así ningún enlace ni respaldo se rompe. */
 const SUBTIPOS_IMSS=['ALTA','REINGRESO','BAJA','MODIFICACION SALARIAL','OTRO'];
 function openRenombrarDoc(docId,wId){
-  const d=DOCSX.find(x=>x.id===docId); if(!d){toast('No encontré ese documento.','err');return;}
+  const d=DOCSX.find(x=>x.id===docId)||(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId); if(!d){toast('No encontré ese documento.','err');return;}
   const esImss=String(d.categoria||'')==='ACUSE_IMSS';
   const actual=String(d.subtipo||'').toUpperCase();
   modal(`
@@ -465,7 +465,7 @@ function rdSufijo(s){
   i.focus();
 }
 async function guardarRenombreDoc(docId,wId){
-  const d=DOCSX.find(x=>x.id===docId); if(!d)return;
+  const d=DOCSX.find(x=>x.id===docId)||(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId); if(!d)return;
   const nom=($('rd-nom').value||'').trim().slice(0,120);
   if(!nom){toast('El documento necesita un nombre.','err');return;}
   const upd={nombre_archivo:nom};
@@ -478,12 +478,13 @@ async function guardarRenombreDoc(docId,wId){
   d.nombre_archivo=nom; if(upd.subtipo)d.subtipo=upd.subtipo;
   closeModal();
   toast('Documento renombrado.','ok');
+  (typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.([wId,d.trabajador_id]);
   await loadObraData(OBRA.id);
-  if(wId)openDetail(wId);
+  if(wId)openDetail(wId,undefined,{seccion:'expediente'});
 }
 /* ---------- v31: anular documento del expediente (con rastro) ---------- */
 async function anularDoc(docId,wId){
-  const d=DOCSX.find(x=>x.id===docId); if(!d)return;
+  const d=DOCSX.find(x=>x.id===docId)||(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId); if(!d){toast('No encontré ese documento.','err');return;}
   const motivo=prompt(`¿Quitar este documento del expediente?\n\n${d.nombre_archivo}\n\nNo se borra físicamente: se ANULA, deja de aparecer en fichas y respaldos, y queda registrado quién lo quitó y por qué.\n\nEscribe el motivo (ej. DUPLICADO):`);
   if(motivo===null)return; // canceló
   markWrite();
@@ -494,7 +495,9 @@ async function anularDoc(docId,wId){
   }
   if(error){toast('Error: '+error.message,'err');return;}
   toast('Documento anulado: ya no aparecerá en la ficha ni en los respaldos.','ok');
+  DOCSX=DOCSX.filter(x=>x.id!==docId);
+  (typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.([wId,d.trabajador_id]);
   await loadObraData(OBRA.id);
-  openDetail(wId);
+  openDetail(wId,undefined,{seccion:'expediente'});
 }
 

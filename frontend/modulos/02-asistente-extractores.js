@@ -192,15 +192,15 @@ const IA_CALCULOS={
         detalle:v.filter(x=>x.saldo>0).sort((a,b)=>b.saldo-a.saldo).slice(0,30)};}},
   recibos_faltantes:{
     desc:'Trabajadores a los que les falta archivar el recibo de nómina de alguna semana. Sin parámetros.',
-    fn:()=>{const set=recSetGlobal();
+    fn:()=>iaConCentroCompleto(()=>{const set=recSetGlobal();
       const r=[];(WORKERS||[]).forEach(w=>{const f=faltantesReciboDe(w,set);
         if(f.length)r.push({trabajador:fullName(w),faltan_semanas:f.map(x=>'S'+x)});});
-      return {cuantos_con_faltantes:r.length,detalle:r.slice(0,30)};}},
+      return {cuantos_con_faltantes:r.length,detalle:r.slice(0,30)};})},
   pendientes_del_sistema:{
     desc:'Todas las alertas abiertas: documentación, acuses IMSS, REPSE, contratos, tarjetas, pagos, etc. Sin parámetros.',
-    fn:()=>computeAlertas().filter(a=>a.items.length)
+    fn:()=>iaConCentroCompleto(()=>computeAlertas().filter(a=>a.items.length)
       .map(a=>({tema:a.txt,cuantos:a.items.length,
-        ejemplos:a.items.slice(0,8).map(x=>x.nombre||(x.primer_apellido?fullName(x):String(x)))}))},
+        ejemplos:a.items.slice(0,8).map(x=>x.nombre||(x.primer_apellido?fullName(x):String(x)))})))},
   resumen_general:{
     desc:'Panorama rápido de la obra abierta: activos, bajas, cheques por estatus, semana actual. Sin parámetros.',
     fn:()=>{const act=(WORKERS||[]).filter(w=>w.estatus==='ACTIVO');
@@ -215,6 +215,13 @@ const IA_CALCULOS={
 /* El catálogo de cálculos ya no se manda: el modelo los pide por herramienta
    (calculo_del_motor) dentro de la misma llamada. Así se ahorra una petición a
    Google por pregunta, que era la mitad del gasto de cuota. */
+/* Faltantes y pendientes sólo con las fuentes completas y verificadas del centro (04/12/2026): con el padrón ligero
+   (sin recibos ni cierres en memoria) todo saldría «faltante». */
+async function iaConCentroCompleto(calculo){
+  if(typeof OBRA_CARGA_COMPLETA==='undefined'||OBRA_CARGA_COMPLETA&&OBRA_DATOS_ID===OBRA?.id)return calculo();
+  const r=await conCentroCompleto(calculo);
+  return r??{error:'No se pudieron verificar las fuentes completas del centro; no se calculan faltantes con datos parciales. Intenta de nuevo.'};
+}
 /* Ejecuta el cálculo que pidió la Edge Function */
 async function iaEjecutaPlan(plan){
   const res={};

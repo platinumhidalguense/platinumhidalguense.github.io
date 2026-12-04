@@ -142,7 +142,9 @@
   }catch(e){mensaje(e.message);}};
   host.onclick=async e=>{const b=e.target.closest('[data-rl]');if(!b||!actual()||v.ocupado)return;const a=b.dataset.rl,archivo=b.dataset.id;try{
    if(a==='cerrar'){v.servicio.cerrar();vista=null;closeModal();if(opciones.volver==='conciliador')return root.PLATINUM_CONCILIADOR_SEMANAL?.abrir(null,opciones.semana,opciones.cierre||null);
-    if(opciones.volver==='baja'&&opciones.trabajador_id)return root.PLATINUM_BAJA?.abrir(opciones.trabajador_id,{fecha:opciones.fecha_baja});return;}
+    if(opciones.volver==='baja'&&opciones.trabajador_id)return root.PLATINUM_BAJA?.abrir(opciones.trabajador_id,{fecha:opciones.fecha_baja});
+    // Desde la ficha: regresa a su expediente, que vuelve a consultar la fuente canónica (incluye lo recién registrado).
+    if(opciones.volver==='ficha'&&opciones.trabajador_id&&typeof openDetail==='function'&&typeof WORKERS!=='undefined'&&WORKERS.some(w=>w.id===opciones.trabajador_id&&w.obra_id===OBRA?.id))return openDetail(opciones.trabajador_id,undefined,{seccion:'expediente'});return;}
    if(a==='contexto')return await cargar();
    if(a==='incorporar-periodo'){
     const j={...ctx(),numero_noi:Number(q('[data-rl-noi]').value),...(q('[data-rl-clave]').value?{clave_operativa:Number(q('[data-rl-clave]').value)}:{}),desde:q('[data-rl-desde]').value,hasta:q('[data-rl-hasta]').value,procedencia:{tipo:'CAPTURA_DOCUMENTADA',referencia:q('[data-rl-fuente]').value.trim()}};

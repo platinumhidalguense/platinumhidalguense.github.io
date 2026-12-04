@@ -334,6 +334,7 @@ async function applyPdfImport(){
       }
     }
   }
+  if(ok)(typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.(sel.map(x=>x.ownerId));
   closeModal();
   toast(`Expedientes actualizados: ${ok} documento(s) archivados${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');
   await loadObraData(OBRA.id);

@@ -111,6 +111,47 @@
   CUADS=(r.replica?.publicar(r.t,r.filas,'cuadrillas')??r.filas).filter(q=>q.obra_id===obra);
   return CUADS;
  }
- window.PLATINUM_PERSONAL=Object.freeze({contexto,vigente,medir,leer,trabajador,seccion,cuadrillas,aplicarFila,
+ /* Expediente documental de la ficha (04/12/2026): recibos PDF, CFDI XML y acuses IMSS desde la fuente canónica del
+    servidor, por trabajador y centro, con conteos, periodos exigibles y originales pendientes. Sólo metadatos y
+    paginado: el archivo se descarga de Storage al abrirlo. Una respuesta de otro contexto o versión se descarta. */
+ const COMPROBANTES=['RECIBO_NOMINA','CFDI_NOMINA'];
+ let fichaDocs=new Map(),versiones=new Map(),fichaFirma='';
+ function documentosFicha(){const f=contexto().firma;if(f!==fichaFirma){fichaFirma=f;fichaDocs=new Map();versiones=new Map();}return fichaDocs;}
+ const documento=id=>DOCSX.find(d=>d.id===id)||documentosFicha().get(id)||null;
+ function invalidarDocumentos(ids){documentosFicha();for(const id of new Set([].concat(ids||[]).filter(Boolean)))versiones.set(id,(versiones.get(id)||0)+1);}
+ function reflejar(w,filas,categorias,completo){
+  const ids=new Set(filas.map(f=>f.id)),previas=new Map(DOCSX.filter(d=>ids.has(d.id)).map(d=>[d.id,d]));
+  const propia=d=>d.trabajador_id===w.id&&categorias.includes(String(d.categoria||'').trim().toUpperCase());
+  DOCSX=DOCSX.filter(d=>!ids.has(d.id)&&!(completo&&propia(d))).concat(filas.map(f=>({...previas.get(f.id),...f})));
+ }
+ async function expediente(w,c,opciones={},medicion){
+  if(!vigente(c)||!w?.id||w.obra_id!==OBRA?.id)throw Error('El contexto de lectura cambió.');
+  const obra=OBRA.id,cursor=opciones.cursor||null,limite=Math.min(200,Math.max(1,Number(opciones.limite)||100));
+  const mapa=documentosFicha(),version=versiones.get(w.id)||0;
+  const k='expediente:'+obra+':'+w.id+':'+(cursor?cursor.f+'|'+cursor.id:'inicio')+':'+limite+':'+version;
+  if(solicitudes.has(k))return solicitudes.get(k);
+  const p=(async()=>{
+   const t=reloj();
+   const r=await c.cliente.rpc('control_expediente_documental',{p_datos:{obra_id:obra,trabajador_id:w.id,limite,...(cursor?{cursor}:{})}});
+   medicion?.consulta(r?.data,reloj()-t);
+   if(!vigente(c)||OBRA?.id!==obra)throw Error('El contexto de lectura cambió.');
+   if(r?.error)throw Error(r.error.message||'No se pudo consultar el expediente documental.');
+   const d=r?.data,listas=['documentos','acuses','cierres','semanas_recibo','semanas_xml','pendientes_archivo','revision'];
+   if(!d||d.obra_id!==obra||d.trabajador_id!==w.id||!listas.every(x=>Array.isArray(d[x]))||!d.conteos||typeof d.conteos!=='object')
+    throw Error('Respuesta incompleta del expediente documental. Reintenta.');
+   const docs=d.documentos.filter(x=>x?.id&&x.trabajador_id===w.id&&COMPROBANTES.includes(x.categoria)).map(x=>({...x,anulado:false}));
+   const acuses=d.acuses.filter(x=>x?.id&&x.trabajador_id===w.id&&x.categoria==='ACUSE_IMSS').map(x=>({...x,anulado:false}));
+   if(docs.length!==d.documentos.length||acuses.length!==d.acuses.length)throw Error('El expediente devolvió documentos de otra ficha. Reintenta o repórtalo.');
+   // Una versión más nueva (importación o cambio en vivo) gana: esta respuesta ya no se publica.
+   if(version!==(versiones.get(w.id)||0))throw Object.assign(Error('El expediente cambió mientras se consultaba.'),{obsoleta:true});
+   for(const x of docs.concat(acuses))mapa.set(x.id,x);
+   reflejar(w,acuses,['ACUSE_IMSS'],d.acuses_completos!==false);
+   reflejar(w,docs,COMPROBANTES,!cursor&&!d.siguiente);
+   window.PLATINUM_PADRON?.invalidar('documentos');
+   return {...d,documentos:docs,acuses,completo:!d.siguiente};
+  })().finally(()=>{if(solicitudes.get(k)===p)solicitudes.delete(k);});
+  solicitudes.set(k,p);return p;
+ }
+ window.PLATINUM_PERSONAL=Object.freeze({contexto,vigente,medir,leer,trabajador,seccion,cuadrillas,aplicarFila,expediente,documento,invalidarDocumentos,
   metricas:()=>metricas.map(e=>({...e}))});
 })();

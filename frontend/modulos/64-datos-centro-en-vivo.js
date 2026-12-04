@@ -81,6 +81,8 @@
    }
   }
   if(tabla==='obras')return false;
+  // La ficha abierta consulta su expediente en la fuente canónica: sólo se le avisa que cambió.
+  if(tabla==='documentos')window.PLATINUM_FICHA?.documentosCambiaron?.([q?.trabajador_id,p.old?.trabajador_id]);
   if(!tablas[tabla]||!id)return true;
   // Un cierre puede exceder el tamaño de fila de Realtime: no sustituir la
   // fotografía con un payload parcial. El flujo vuelve a leer sólo ese alcance.

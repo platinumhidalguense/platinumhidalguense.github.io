@@ -103,7 +103,9 @@
    return r;
   }
   // Registro documental de un original: misma llamada y validaciones de servidor para la confirmación individual y la global.
-  async function registrar(f){const r=await rpc('REGISTRAR',{archivo_id:f.id,confirmado:true,...(f.contexto?{contexto:f.contexto}:{})});Object.assign(f,r);return r;}
+  async function registrar(f){const r=await rpc('REGISTRAR',{archivo_id:f.id,confirmado:true,...(f.contexto?{contexto:f.contexto}:{})});Object.assign(f,r);
+   // La ficha del trabajador vuelve a consultar su expediente canónico (incluye este registro).
+   if(f.documento_id)root.PLATINUM_FICHA?.documentosCambiaron?.([f.trabajador_id,r?.trabajador_id]);return r;}
   async function confirmar(id){return ejecutar(async()=>{
    const f=estado.archivos.find(x=>x.id===id);if(!f)throw Error('Archivo no disponible.');
    await registrar(f);

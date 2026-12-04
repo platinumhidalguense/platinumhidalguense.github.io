@@ -110,7 +110,8 @@ if(fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_recibos_regiones_l
 if(fs.existsSync('supabase/migrations/20261109210000_archivo_documental_recibos_periodo.sql'))suites.push('test_archivo_recibos_pg');
 if(fs.existsSync('supabase/migrations/20261109223000_revision_recibos_por_documento.sql'))suites.push('test_revision_recibos_pg');
 suites.push('test_recorrido_operativo');
-suites.push('test_padron_ficha_personal','test_alta_captura_continua','test_padron_busqueda_terminos');
+suites.push('test_padron_ficha_personal','test_alta_captura_continua','test_padron_busqueda_terminos','test_expediente_ficha_e2e');
+if(fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_expediente_documental_ficha.sql'))&&fs.existsSync('work/fixtures_privadas/control_recibo_libre_20261204.sql'))suites.push('test_expediente_documental_pg');
 if(fs.existsSync('supabase/migrations/20261107154700_padron_realtime_fuentes_rapidas.sql'))suites.push('test_padron_realtime_pg');
 else console.log('ALCANCE PÚBLICO RENDIMIENTO: se verifica la UI en dos sesiones sintéticas; la migración privada se verifica localmente.');
 // Aguinaldo y faltas históricas: núcleo e interfaz siempre; PostgreSQL con la migración privada.

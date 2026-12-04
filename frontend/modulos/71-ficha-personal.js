@@ -7,8 +7,7 @@
  };
  const fuentes={
   nomina:['pagos','cheques','sueldos_internos'],
-  incidencias:['descuentos','vacaciones','actas','nom035'],
-  expediente:['documentos']
+  incidencias:['descuentos','vacaciones','actas','nom035']
  };
  let activa=null;
  const api=()=>window.PLATINUM_PERSONAL;
@@ -77,16 +76,16 @@
     if(seccion==='contratacion')await api().cuadrillas(s.c,met);
    }
    await Promise.all(depende.map(tabla=>api().seccion(tabla,w,s.c,met)));
+   // Expediente documental: fuente canónica del servidor; sin respuesta confirmada no se pinta ni calcula nada.
+   if(seccion==='expediente'){s.exp=null;s.expTurno=(s.expTurno||0)+1;const exp=await consultarExpediente(s,w,met);if(vigente())s.exp=exp;}
    if(!vigente()){met.fin('descartada');return;}
-   const t=performance.now(),html=agruparExpedienteFicha(w,seccion);
+   const t=performance.now(),html=agruparExpedienteFicha(w,seccion,seccion==='expediente'?s.exp:undefined);
    met.preparacion(performance.now()-t);
    const r=performance.now();destino.innerHTML=html;met.render(performance.now()-r);
    met.marca('utilizable');
    s.meta?.marca('utilizable');
-   // Las herramientas de escritura conservan además sus propias guardas.
-   if(!puedeEditarTrabajador())destino.querySelectorAll('[onclick]').forEach(b=>{
-    if(/openIMSSWorker|openPendiente|openTransferencia|openBaja|doReactivar|doActivar|openEliminar|openDescuento|openAjusteRetencion|openCreditoNumero|openExcepcion|toggleDescuento|openActaForm|openRenombrarDoc|anularDoc/.test(b.getAttribute('onclick')))b.remove();
-   });
+   podar(destino);
+   if(seccion==='expediente')conectarExpediente(s);
    if(seccion==='historial'&&$('ficha-historial'))await openHistorial(w.id,$('ficha-historial'));
    met.marca('secundarios');met.fin();
   }catch(error){
@@ -96,6 +95,73 @@
    }
    met.fin(vigente()?'error':'descartada');
   }
+ }
+ // Las herramientas de escritura conservan además sus propias guardas.
+ function podar(raiz){
+  if(!puedeEditarTrabajador())raiz.querySelectorAll('[onclick]').forEach(b=>{
+   if(/openIMSSWorker|openPendiente|openTransferencia|openBaja|doReactivar|doActivar|openEliminar|openDescuento|openAjusteRetencion|openCreditoNumero|openExcepcion|toggleDescuento|openActaForm|openRenombrarDoc|anularDoc/.test(b.getAttribute('onclick')))b.remove();
+  });
+ }
+ /* Expediente documental (04/12/2026). Una respuesta superada por un cambio posterior se vuelve a pedir; las de otra
+    ficha, sección, centro o permiso se descartan. Un fallo nunca se presenta como «faltan». */
+ async function consultarExpediente(s,w,met,opciones={}){
+  for(let i=0;;i++){
+   try{return await api().expediente(w,s.c,opciones,met);}
+   catch(e){if(!e.obsoleta||i>=2)throw e;}
+  }
+ }
+ function pintarDocs(s,enfocar){
+  const host=s.host.querySelector('#fd-docs');
+  if(!host||!s.exp||!visible(s)||s.seccion!=='expediente')return;
+  host.innerHTML=fichaDocsHTML(s.w,s.exp);podar(host);conectarExpediente(s);
+  if(enfocar)(host.querySelector(enfocar)||host.querySelector('.sect'))?.focus?.({preventScroll:true});
+ }
+ function conectarExpediente(s){
+  const host=s.host.querySelector('#fd-docs');if(!host)return;
+  const mas=host.querySelector('[data-exp-mas]'),otra=host.querySelector('[data-exp-reintentar]');
+  if(mas)mas.onclick=()=>cargarMas(s);
+  if(otra)otra.onclick=()=>refrescarExpediente(s);
+ }
+ async function cargarMas(s){
+  const exp=s.exp;if(!exp?.siguiente||exp.cargandoMas||s.seccion!=='expediente'||!visible(s))return;
+  const turno=s.turno,version=s.expTurno,vigente=()=>visible(s)&&s.turno===turno&&s.expTurno===version&&s.exp===exp;
+  const met=api().medir('ficha-expediente-pagina','sesion');
+  exp.cargandoMas=true;exp.errorMas=null;pintarDocs(s);
+  try{
+   const r=await consultarExpediente(s,s.w,met,{cursor:exp.siguiente});
+   if(!vigente()){met.fin('descartada');return;}
+   const ids=new Set(exp.documentos.map(d=>d.id));
+   s.exp={...r,documentos:exp.documentos.concat(r.documentos.filter(d=>!ids.has(d.id)))};
+   pintarDocs(s,'[data-exp-mas]');met.fin();
+  }catch(e){
+   if(!vigente()){met.fin('descartada');return;}
+   exp.cargandoMas=false;exp.errorMas=e.message;pintarDocs(s,'[data-exp-mas]');met.fin('error');
+  }
+ }
+ async function refrescarExpediente(s){
+  if(!visible(s)||s.seccion!=='expediente')return;
+  if(!s.exp)return mostrar(s,'expediente');
+  const turno=s.turno,version=++s.expTurno,previo=s.exp,vigente=()=>visible(s)&&s.turno===turno&&s.expTurno===version;
+  const met=api().medir('ficha-expediente-actualizar','sesion');
+  try{
+   const r=await consultarExpediente(s,s.w,met,{limite:Math.min(200,Math.max(100,previo.documentos.length))});
+   if(!vigente()){met.fin('descartada');return;}
+   s.exp=r;pintarDocs(s);met.fin();
+  }catch(e){
+   if(!vigente()){met.fin('descartada');return;}
+   s.exp={...previo,errorActualizar:e.message,cargandoMas:false};pintarDocs(s,'[data-exp-reintentar]');met.fin('error');
+  }
+ }
+ // Importaciones confirmadas y cambios en vivo: invalida y, si la ficha afectada muestra su expediente, lo actualiza.
+ let esperaDocs=null,cambiados=new Set();
+ function documentosCambiaron(ids){
+  const lista=[].concat(ids||[]).filter(Boolean);if(!lista.length)return;
+  api()?.invalidarDocumentos(lista);lista.forEach(id=>cambiados.add(id));
+  clearTimeout(esperaDocs);
+  esperaDocs=setTimeout(()=>{
+   const s=activa,afectados=cambiados;cambiados=new Set();esperaDocs=null;
+   if(s&&visible(s)&&afectados.has(s.id)&&s.seccion==='expediente')refrescarExpediente(s);
+  },250);
  }
  const estadoTrabajador=encabezado;
  function abrir(id,mes,navegacion){
@@ -158,5 +224,5 @@
    if(typeof cargarMarcaReversion==='function')cargarMarcaReversion(w);
   mostrar(s,s.seccion);
  }
- window.PLATINUM_FICHA=Object.freeze({abrir,actual,antesCerrar,actualizar});
+ window.PLATINUM_FICHA=Object.freeze({abrir,actual,antesCerrar,actualizar,documentosCambiaron});
 })();
