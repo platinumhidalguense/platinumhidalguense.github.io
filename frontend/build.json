@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-03.7",
-  "entry": "assets/platinum-app.87214dfd16d872db.js",
-  "sha256": "87214dfd16d872dbc3ce25dae46389367a9c76b0713a42cff2e8ac714e264353",
-  "integrity": "sha384-xrBCnHdLJWw72blOamzhCjtpujxuTJwgsyETcb8t7cIs2kgWOiikD0PTFhseZrbG",
+  "version": "2026-12-04.1",
+  "entry": "assets/platinum-app.5351464d9d1ecff2.js",
+  "sha256": "5351464d9d1ecff2179de4c13cc345c46e832050a4694d6c481e64d67c8bbe4d",
+  "integrity": "sha384-q35+kb20x7CIsd/dgRN7JLed5zbdFbUtvWhWxwmqFniZ+4KacMZJKSW+5HJPpfQW",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "544f0babe1bb58153ec45dc717bb5d8b59e8365638da9b988f405e4cb635454a"
+      "sha256": "3eee91b2c01fc3c30a78950083089c21f6913ec4d3cce0abc14414909beca36a"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -18,7 +18,7 @@
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
-      "sha256": "fc790c292f77997f055284d80cc00003382fa1b9a40d27e83da86c1429ee5ace"
+      "sha256": "290ce27f3caefe3c6c67adca9492f99f7fd63ad9bad15c711da121177c03427e"
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",

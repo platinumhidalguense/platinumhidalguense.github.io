@@ -240,3 +240,240 @@
 .bf-check{display:flex;gap:8px;align-items:center}
 .bf-check input{width:auto}
 @media(max-width:650px){.ficha-baja{margin:6px 0;min-height:40px}.baja-finiquito .grid{grid-template-columns:1fr 1fr}.bf-resumen{grid-template-columns:1fr}.bf-resumen dd{margin-bottom:7px}}
+
+/* ====================================================================================================================
+   Marco de trabajo (2026-12-04): barra superior compacta · barra lateral de módulos · contexto en franja · área principal.
+   Sólo presentación. Contratos conservados: [data-nav-tab]/[role=tab] (lista vertical), #nav-panel-* (role=tabpanel),
+   #sidebar.open (panel del módulo), #burger (aria-controls="sidebar"), sbGo/navVista/navSeleccionarModulo y permisos.
+   Estado visual en #scr-app[data-lateral]: expandida | compacta | flotante | cajon-abierto | cajon-cerrado.
+   ==================================================================================================================== */
+.app-shell{--barra-h:48px;--lat-ancho:clamp(236px,17vw,272px);--lat-riel:60px;--lat-panel:clamp(248px,20vw,288px)}
+.app-shell:not([data-nav="trabajadores"]) #burger{display:none}
+.app-shell[data-nav="trabajadores"] .shell{
+  display:grid;height:100dvh;min-height:0;
+  grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);
+  grid-template-areas:"barra barra" "lateral contexto" "lateral trabajo";
+}
+.app-shell[data-nav="trabajadores"] .appbar{grid-area:barra}
+.app-shell[data-nav="trabajadores"] .sb-nav{grid-area:lateral}
+.app-shell[data-nav="trabajadores"] .empresa-nav{grid-area:contexto;min-width:0}
+.app-shell[data-nav="trabajadores"] .wrap{grid-area:trabajo;min-width:0;min-height:0;height:auto;max-width:none;overflow:auto;padding:10px clamp(10px,1vw,18px) 12px}
+
+/* --- Barra superior: una sola línea, sin repetir el contexto --- */
+.app-shell .appbar{height:var(--barra-h);min-height:var(--barra-h);flex-wrap:nowrap;gap:6px 12px;padding:0 12px 0 8px}
+.appbar #burger{display:grid;place-items:center;width:36px;height:36px;padding:0;flex:none;border:1px solid var(--border);border-radius:7px;color:var(--txt);background:var(--card);cursor:pointer}
+.appbar #burger:hover{background:var(--hover);color:var(--brand-txt)}
+.app-shell .appbar .crumbs{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow:hidden;white-space:nowrap;line-height:1.3;gap:6px;overflow-wrap:normal}
+.app-shell .appbar .crumbs .c-i{display:block;min-width:2ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 2 auto}
+.app-shell .appbar .crumbs .nav-empresa{flex-shrink:4;max-width:30ch}
+.app-shell .appbar .crumbs .cur{flex-shrink:.4}
+.app-shell .appbar .crumbs .sep{flex:none}
+.app-shell .appbar-right{flex-wrap:nowrap}
+#rt-status{max-width:min(16vw,150px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* --- Barra lateral expandida: módulos con nombre y, bajo el elegido, sus grupos y herramientas --- */
+.app-shell[data-nav="trabajadores"] .sb-nav{
+  display:flex;flex-direction:column;width:var(--lat-ancho);min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  scrollbar-width:thin;background:var(--card);border-bottom:0;border-inline-end:1px solid var(--border);padding:6px 0 14px
+}
+.app-shell[data-nav="trabajadores"] .sb-nav :is(.nav-modules,.nav-tabs,#sidebar:not([hidden])){display:contents}
+.app-shell[data-nav="trabajadores"] .sb-nav #sidebar[hidden]{display:none}
+#nav-tab-inicio{order:1}#nav-panel-inicio{order:2}#nav-tab-empleados{order:3}#nav-panel-empleados{order:4}
+#nav-tab-expediente{order:5}#nav-panel-expediente{order:6}#nav-tab-asistencia{order:7}#nav-panel-asistencia{order:8}
+#nav-tab-nomina{order:9}#nav-panel-nomina{order:10}#nav-tab-seguridad{order:11}#nav-panel-seguridad{order:12}
+#nav-tab-pagos{order:13}#nav-panel-pagos{order:14}#nav-tab-contratistas{order:15}#nav-panel-contratistas{order:16}
+#nav-tab-reportes{order:17}#nav-panel-reportes{order:18}#nav-tab-sistema{order:19}#nav-panel-sistema{order:20}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tab{
+  flex:none;width:100%;min-height:38px;justify-content:flex-start;gap:10px;padding:6px 12px 6px 13px;
+  border:0;border-inline-start:3px solid transparent;border-radius:0;color:var(--txt);font-size:13px;font-weight:620;
+  white-space:normal;text-align:left;line-height:1.25
+}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tab .nav-icon{width:18px;height:18px;color:var(--mut)}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tab:hover{background:var(--hover)}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tab[aria-selected="true"]{background:var(--hover);border-inline-start-color:var(--brand-txt);color:var(--brand-txt);font-weight:750}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tab[aria-selected="true"] .nav-icon{color:var(--brand-txt)}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tab[data-tool-active]:not([aria-selected="true"])::after{margin-inline-start:auto;flex:none}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-module:not([hidden]){display:block;width:auto;min-width:0;padding:0 8px 8px 10px;background:var(--hover)}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-group{padding:2px 0 0;border:0}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-group h3{margin:7px 0 2px 30px;text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tools{flex-direction:column;gap:1px}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tools .sb-item{
+  flex-direction:row;align-items:center;justify-content:flex-start;width:100%;min-height:32px;gap:8px;padding:5px 8px 5px 26px;
+  border:0;border-radius:6px;font-size:12.5px;font-weight:560;line-height:1.25;text-align:left;white-space:normal
+}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tools .sb-item .nav-icon{width:16px;height:16px}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tools .sb-item:hover{background:var(--card)}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tools .sb-item[aria-current="location"]{background:var(--card);box-shadow:inset 3px 0 0 var(--brand-txt);color:var(--brand-txt);font-weight:720}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-tools .pill{position:static;margin-inline-start:auto}
+.app-shell[data-nav="trabajadores"] .sb-nav .nav-module::before{content:none}
+
+/* --- Modo compacto: sólo iconos de módulos (nombre accesible y ayuda emergente) --- */
+.app-shell[data-nav="trabajadores"]:is([data-lateral="compacta"],[data-lateral="flotante"]) .sb-nav{width:var(--lat-riel);padding-top:4px}
+.app-shell[data-nav="trabajadores"]:is([data-lateral="compacta"],[data-lateral="flotante"]) .sb-nav .nav-tab{justify-content:center;min-height:44px;padding:8px 0;border-inline-start-width:3px;position:relative}
+.app-shell[data-nav="trabajadores"]:is([data-lateral="compacta"],[data-lateral="flotante"]) .sb-nav .nav-tab>span{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.app-shell[data-nav="trabajadores"]:is([data-lateral="compacta"],[data-lateral="flotante"]) .sb-nav .nav-tab .nav-icon{width:20px;height:20px}
+.app-shell[data-nav="trabajadores"]:is([data-lateral="compacta"],[data-lateral="flotante"]) .sb-nav .nav-tab[data-tool-active]:not([aria-selected="true"])::after{position:absolute;top:9px;right:12px}
+@media(min-height:560px){
+  .app-shell[data-nav="trabajadores"]:is([data-lateral="compacta"],[data-lateral="flotante"]) .sb-nav{overflow:visible}
+  /* Con el panel flotante abierto su título ya nombra el módulo: la ayuda emergente sólo en el riel cerrado. */
+  .app-shell[data-nav="trabajadores"][data-lateral="compacta"] .sb-nav .nav-tab:focus-visible::before{
+    content:attr(title);position:absolute;left:calc(100% + 8px);top:50%;transform:translateY(-50%);z-index:70;padding:4px 8px;border-radius:6px;
+    background:var(--txt);color:var(--card);font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none
+  }
+}
+/* Panel flotante del módulo elegido en modo compacto: encima del área de trabajo, sin comprimirla. */
+.app-shell[data-nav="trabajadores"][data-lateral="flotante"] .sb-nav #sidebar:not([hidden]){
+  display:block;position:fixed;z-index:60;top:var(--barra-h);bottom:0;left:var(--lat-riel);width:var(--lat-panel);max-width:calc(100vw - var(--lat-riel));
+  overflow-y:auto;overscroll-behavior:contain;background:var(--card);border-inline-end:1px solid var(--border);box-shadow:var(--shadow-lg);padding:6px 0 12px
+}
+.app-shell[data-nav="trabajadores"]:is([data-lateral="flotante"],[data-lateral="cajon-abierto"]) .sb-nav .nav-module:not([hidden]){background:var(--card)}
+.app-shell[data-nav="trabajadores"][data-lateral="flotante"] .sb-nav .nav-module::before{content:attr(data-nav-title);display:block;padding:6px 6px 2px 8px;font-weight:750;font-size:13px;color:var(--brand-txt)}
+.app-shell[data-nav="trabajadores"][data-lateral="flotante"] .sb-nav .nav-tools .sb-item{padding-left:12px}
+.app-shell[data-nav="trabajadores"][data-lateral="flotante"] .sb-nav .nav-group h3{margin-left:14px}
+.nav-cajon-fondo{display:none}
+
+/* --- Contexto del centro: franja de una línea (la ruta superior ya muestra empresa y centro) --- */
+.app-shell[data-nav="trabajadores"] .empresa-nav{background:var(--bg);border:0;box-shadow:none}
+.app-shell[data-nav="trabajadores"] #centro-meta{
+  min-height:0;height:28px;padding:0 clamp(10px,1vw,18px);gap:6px 14px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;white-space:nowrap;
+  scrollbar-width:none;font-size:11.5px;border-top:0;border-bottom:1px solid var(--line)
+}
+.app-shell[data-nav="trabajadores"] #centro-meta>span{flex:none}
+.app-shell[data-nav="trabajadores"] #centro-meta:empty{display:none}
+@media(min-width:761px){.app-shell[data-nav="trabajadores"] #centro-meta>span:nth-child(2){display:none}}
+
+/* --- Área principal: cada vista llena el alto disponible; las tablas desplazan dentro de su tarjeta --- */
+.app-shell[data-nav="trabajadores"] .wrap>:is(#view-vac,#view-actas,#view-nom,#view-papeles,#view-anual):not(.hide){display:flex;flex-direction:column;gap:10px;height:100%;min-height:0}
+.app-shell[data-nav="trabajadores"] .wrap>:is(#view-vac,#view-actas,#view-nom,#view-papeles,#view-anual):not(.hide)>:is(.stats,.toolbar){flex:none;margin-bottom:0}
+.app-shell[data-nav="trabajadores"] .wrap>:is(#view-vac,#view-actas,#view-nom,#view-papeles):not(.hide)>.tbl-card:has(table){flex:1 1 0;min-height:min(260px,70dvh);max-height:none}
+.app-shell[data-nav="trabajadores"] .wrap>:is(#view-vac,#view-actas,#view-nom,#view-papeles):not(.hide)>.tbl-card:not(:has(table)){flex:none;margin-bottom:0}
+
+/* --- Padrón: título, búsqueda, filtros y alta en una barra; la tabla ocupa el resto --- */
+.app-shell[data-nav="trabajadores"] #view-trab:not(.hide){
+  display:grid;height:100%;min-height:0;gap:6px 10px;
+  grid-template-columns:auto minmax(220px,1fr) auto auto;grid-template-rows:auto auto auto minmax(0,1fr) auto;
+  grid-template-areas:"aviso aviso aviso aviso" "titulo buscar filtros nueva" "estado estado estado estado" "tabla tabla tabla tabla" "pagina pagina pagina pagina"
+}
+#view-trab #pago-sabado-aviso{grid-area:aviso}
+#view-trab .padron-toolbar:not([hidden]){display:contents}
+#view-trab .padron-titulo{grid-area:titulo;align-self:center;font-size:14px;white-space:nowrap}
+#view-trab #padron-nueva{grid-area:nueva;min-height:34px;padding:0 14px;white-space:nowrap}
+#view-trab #padron-aviso{grid-area:estado}
+#view-trab .worker-search{grid-area:buscar;flex-wrap:nowrap;gap:8px;min-width:0}
+#view-trab .worker-search label{width:auto;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);white-space:nowrap}
+#view-trab .worker-search input{width:auto;flex:1 1 auto;min-width:0;height:34px;padding:5px 10px}
+#view-trab .worker-hint{font-size:11px;color:var(--mut);white-space:nowrap}
+@media(max-width:1439px){#view-trab .worker-hint{display:none}}
+#view-trab .worker-filters{grid-area:filtros;position:relative;align-self:center}
+#view-trab .worker-filters>summary{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;white-space:nowrap;font-size:12px}
+#view-trab .worker-filters>summary span{margin-left:4px}
+#view-trab .worker-filters[open]>.worker-filtros-panel{
+  position:absolute;z-index:30;top:calc(100% + 4px);right:0;width:min(880px,calc(100vw - 32px));max-height:min(70dvh,560px);overflow:auto;
+  padding:10px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg)
+}
+#view-trab .worker-filtros-panel .stats{margin-bottom:8px}
+#view-trab .worker-filtros-panel .toolbar{margin-bottom:0;gap:6px}
+#view-trab .worker-list{grid-area:tabla;max-height:none;min-height:0;min-width:0;border-radius:8px}
+#view-trab #worker-pagina{grid-area:pagina;padding:2px 0}
+/* Anchos que suman ~1090 px (cabe a 1366 con el lateral expandido); el sobrante se reparte en proporción. */
+.app-shell #view-trab table.padron-table{width:100%;min-width:1090px}
+.app-shell #view-trab table.padron-table th:nth-child(1){width:62px}
+.app-shell #view-trab table.padron-table th:nth-child(2){width:196px}
+.app-shell #view-trab table.padron-table th:nth-child(3){width:86px}
+.app-shell #view-trab table.padron-table th:nth-child(4){width:96px}
+.app-shell #view-trab table.padron-table th:nth-child(5){width:82px}
+.app-shell #view-trab table.padron-table th:nth-child(6){width:82px}
+.app-shell #view-trab table.padron-table th:nth-child(7){width:104px}
+.app-shell #view-trab table.padron-table th:nth-child(8){width:202px}
+.app-shell #view-trab table.padron-table th:nth-child(9){width:178px}
+.app-shell #view-trab table.padron-table th{overflow-wrap:normal;word-break:normal;white-space:normal;font-size:11.5px;text-transform:none;letter-spacing:0;color:var(--mut)}
+.app-shell #view-trab table.padron-table th button{font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;text-align:left}
+.app-shell #view-trab table.padron-table td:is([data-activity-field="NUMERO"],[data-activity-field="ALTA"],[data-activity-field="BAJA"]){white-space:nowrap;font-variant-numeric:tabular-nums}
+.app-shell #view-trab table.padron-table td.padron-acciones{white-space:nowrap}
+.app-shell #view-trab table.padron-table td[data-activity-field="NOMBRE"]{overflow-wrap:normal}
+@media(min-width:761px){.app-shell #view-trab table.padron-table td .padron-nombre{min-height:24px;overflow-wrap:normal}}
+.app-shell #view-trab table.padron-table :is(td,th){padding:5px 6px;font-size:12.5px;line-height:1.3}
+.app-shell #view-trab table.padron-table th{padding-block:6px}
+/* Acciones siempre visibles al desplazar horizontalmente. */
+.app-shell #view-trab table.padron-table :is(th,td):last-child{position:sticky;inset-inline-end:0;background:var(--card);box-shadow:inset 1px 0 0 var(--border)}
+.app-shell #view-trab table.padron-table th:last-child{z-index:6;background:var(--head-bg)}
+.app-shell #view-trab table.padron-table tr:hover td:last-child{background:var(--hover)}
+#view-trab .padron-acciones{white-space:nowrap}
+#view-trab .padron-acciones .btn{min-height:28px;margin:0 3px 0 0;padding:3px 6px}
+#view-trab .padron-acciones .btn:last-child{margin-right:0}
+#view-trab .padron-table .badge{padding:2px 8px}
+#view-trab td[data-activity-field="ESTATUS"] small{display:inline;margin:0 0 0 6px}
+#view-trab .padron-imss-presentacion{display:inline}
+#view-trab .trab-table td .padron-imss-presentacion+small{display:inline;margin:0}
+#view-trab .trab-table td .padron-imss-presentacion+small::before{content:" · "}
+#view-trab .acuse-marks{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}
+#view-trab .acuse-mark{white-space:nowrap;padding:1px 6px;border-radius:6px}
+#view-trab .acuse-marks:empty{display:none}
+#view-trab .padron-historial:not([open]){display:inline-block;margin-left:6px}
+#view-trab .padron-historial summary{margin-top:0}
+
+/* Pantallas medianas: título, filtros y alta en una fila; la búsqueda debajo a todo lo ancho. */
+@media(min-width:761px) and (max-width:1180px){
+  .app-shell[data-nav="trabajadores"] #view-trab:not(.hide){
+    grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto auto auto minmax(0,1fr) auto;
+    grid-template-areas:"aviso aviso aviso" "titulo filtros nueva" "buscar buscar buscar" "estado estado estado" "tabla tabla tabla" "pagina pagina pagina"
+  }
+  #view-trab .worker-filters{justify-self:end;max-width:100%}
+  #view-trab .worker-filters>summary{overflow:hidden;text-overflow:ellipsis}
+}
+/* Poca altura (zoom o pantallas bajas): la vista se desplaza completa y la tabla conserva el alto del área de trabajo. */
+@media(max-height:560px){
+  .app-shell[data-nav="trabajadores"] #view-trab:not(.hide){height:auto;grid-template-rows:none}
+  #view-trab .worker-list{height:calc(100dvh - var(--barra-h) - 40px);min-height:200px}
+  .app-shell[data-nav="trabajadores"] .wrap>:is(#view-vac,#view-actas,#view-nom,#view-papeles):not(.hide){height:auto}
+  .app-shell[data-nav="trabajadores"] .wrap>:is(#view-vac,#view-actas,#view-nom,#view-papeles):not(.hide)>.tbl-card:has(table){flex:none;height:calc(100dvh - var(--barra-h) - 40px)}
+}
+
+/* --- Herramientas en modales: ocupan la mayor parte del viewport; los avisos breves (sm) siguen compactos --- */
+@media(min-width:761px){
+  .overlay{padding:12px}
+  .modal{margin-bottom:0}
+  .modal:not(.sm):not(.md):not(.tb-pantalla){width:min(1680px,calc(100vw - 24px));max-width:none}
+  .modal.md{width:min(1180px,calc(100vw - 24px));max-width:none}
+  .modal:is(.lg,.xl):not(.tb-pantalla){min-height:calc(100dvh - 24px)}
+  .modal.worker-form,.modal.worker-ficha{width:min(1500px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);height:calc(100dvh - 24px)}
+  .modal.prestaciones-form,.ficha-personal{max-height:calc(100dvh - 24px)}
+}
+
+/* --- Elementos flotantes: el asistente no tapa la tabla ni el cajón --- */
+.app-shell[data-nav="trabajadores"] ~ .ia-fab{right:14px;bottom:12px;width:46px;height:46px}
+.app-shell[data-lateral="cajon-abierto"] ~ .ia-fab{visibility:hidden}
+
+/* --- Tabletas y móviles (≤1024 px): la barra lateral es un cajón superpuesto con fondo de cierre --- */
+@media(max-width:1024px){
+  .app-shell[data-nav="trabajadores"] .shell{grid-template-columns:minmax(0,1fr);grid-template-areas:"barra" "contexto" "trabajo"}
+  .app-shell[data-nav="trabajadores"] .sb-nav{
+    position:fixed;z-index:90;top:var(--barra-h);bottom:0;left:0;width:min(320px,88vw);transform:translateX(-102%);visibility:hidden;
+    box-shadow:var(--shadow-lg);transition:transform .2s var(--ease,ease),visibility 0s linear .2s
+  }
+  .app-shell[data-nav="trabajadores"][data-lateral="cajon-abierto"] .sb-nav{transform:none;visibility:visible;transition:transform .2s var(--ease,ease)}
+  .app-shell[data-nav="trabajadores"] .nav-cajon-fondo:not([hidden]){display:block;position:fixed;z-index:85;inset:var(--barra-h) 0 0 0;background:rgba(16,24,40,.45)}
+  .app-shell[data-nav="trabajadores"] .sb-nav .nav-tab{min-height:44px}
+  .app-shell[data-nav="trabajadores"] .sb-nav .nav-tools .sb-item{min-height:44px}
+}
+@media(max-width:760px){
+  .app-shell{--barra-h:52px}
+  .app-shell .appbar{padding:0 6px;gap:6px}
+  .app-shell .appbar .crumbs{order:0;flex:1 1 auto;font-size:12px}
+  .appbar #burger{width:44px;height:44px}
+  .nav-brand b{display:none}
+  .app-shell .appbar .crumbs :is(.c-i:not(.cur),.sep){display:none}
+  #rt-status{display:none}
+  .app-shell[data-nav="trabajadores"] #view-trab:not(.hide){
+    grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto auto auto minmax(0,1fr) auto;
+    grid-template-areas:"aviso aviso" "titulo nueva" "buscar buscar" "filtros filtros" "estado estado" "tabla tabla" "pagina pagina"
+  }
+  #view-trab #padron-nueva,#view-trab .worker-filters>summary,#view-trab .worker-search input{min-height:44px}
+  #view-trab .worker-search label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  #view-trab .worker-filters[open]>.worker-filtros-panel{position:static;width:auto;max-height:none;box-shadow:none;border:0;border-top:1px solid var(--border);border-radius:0}
+  /* En teléfono la columna de acciones no se fija: taparía la mitad de la tabla. */
+  .app-shell #view-trab table.padron-table :is(th,td):last-child{position:static;box-shadow:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .app-shell[data-nav="trabajadores"] .sb-nav{transition:none}
+}

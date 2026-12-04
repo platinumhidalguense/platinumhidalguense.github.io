@@ -1,28 +1,67 @@
-/* Cinta de acciones. Los nombres de apertura conservan su contrato histórico. */
-const esPantallaChica=()=>window.matchMedia('(max-width:1024px)').matches;
+/* Barra lateral de módulos (2026-12-04). Los nombres de apertura conservan su contrato histórico.
+   #sidebar (panel de herramientas del módulo) abierto/cerrado sigue siendo el estado de toggleSidebar/sidebarVisible.
+   Presentación en #scr-app[data-lateral]:
+   - escritorio «expandida»: módulos con nombre y herramientas del módulo elegido; «compacta»: sólo iconos de módulos;
+     «flotante»: en modo compacto, el panel del módulo elegido se abre encima del área de trabajo y se cierra al elegir.
+   - pantallas ≤1024 px «cajon-abierto»/«cajon-cerrado»: cajón superpuesto con fondo de cierre; no comprime el contenido. */
+function esPantallaChica(){
+  return !!(typeof window!=='undefined'&&window.matchMedia?.('(max-width:1024px)').matches);
+}
+/* Preferencia de escritorio (lateral expandida o compacta); sin almacenamiento disponible, expandida. */
+function navLateralPreferencia(){
+  try{return localStorage.getItem('platinum_lateral')==='compacta'?'compacta':'expandida';}catch(e){return 'expandida';}
+}
+function navGuardarPreferencia(v){
+  try{localStorage.setItem('platinum_lateral',v);}catch(e){}
+}
 function sidebarVisible(){
   const app=$('scr-app'),sb=$('sidebar');
   if(!app||!sb)return false;
   return sb.classList.contains('open');
 }
+function navModoLateral(abierto=sidebarVisible()){
+  if(esPantallaChica())return abierto?'cajon-abierto':'cajon-cerrado';
+  return !abierto?'compacta':navLateralPreferencia()==='compacta'?'flotante':'expandida';
+}
+/* Mientras el cajón está abierto, el área de trabajo no recibe foco ni clics (inert). */
+function navCajonInerte(activo){
+  for(const el of document.querySelectorAll('#scr-app .empresa-nav,#scr-app .wrap,#ia-fab'))el.inert=!!activo;
+}
 function toggleSidebar(forzar){
-  const sb=$('sidebar'),b=$('burger');
+  const sb=$('sidebar'),b=$('burger'),app=$('scr-app');
   if(!sb)return;
-  const abrir=(forzar===undefined)?!sidebarVisible():!!forzar;
+  const antes=app?.dataset.lateral;
+  const abrir=(forzar===undefined)?(esPantallaChica()?!sidebarVisible():antes!=='expandida'):!!forzar;
+  // El botón de menú fija la preferencia de escritorio; abrir un módulo o cerrar el panel no la cambian.
+  if(forzar===undefined&&!esPantallaChica())navGuardarPreferencia(abrir?'expandida':'compacta');
   sb.classList.toggle('open',abrir);
   sb.hidden=!abrir;
+  const modo=navModoLateral(abrir);
+  if(app)app.dataset.lateral=modo;
+  const fondo=document.querySelector('[data-nav-cajon-fondo]');
+  if(fondo)fondo.hidden=modo!=='cajon-abierto';
+  navCajonInerte(modo==='cajon-abierto');
   if(b){
-    b.title=abrir?'Plegar la cinta':'Expandir la cinta';
+    const extendido=modo==='expandida'||modo==='cajon-abierto';
+    b.title=esPantallaChica()?(extendido?'Cerrar menú':'Abrir menú'):(extendido?'Contraer menú lateral':'Expandir menú lateral');
     b.setAttribute('aria-label',b.title);
-    b.setAttribute('aria-expanded',String(abrir));
-    if(!abrir&&sb.contains?.(document.activeElement))b.focus();
+    b.setAttribute('aria-expanded',String(extendido));
+    if(!abrir&&(sb.contains?.(document.activeElement)||(antes==='cajon-abierto'&&$('scr-app')?.querySelector('.sb-nav')?.contains(document.activeElement))))b.focus();
   }
   if(abrir)navActualizarPermisos();
+  if(modo==='cajon-abierto'&&antes!=='cajon-abierto')document.querySelector('[data-nav-tab][aria-selected="true"]')?.focus();
+}
+/* Cierra el cajón (pantallas chicas) o el panel flotante (modo compacto) después de elegir una herramienta. */
+function navCerrarTemporal(){
+  const modo=$('scr-app')?.dataset.lateral;
+  if(modo==='cajon-abierto'||modo==='flotante')toggleSidebar(false);
 }
 function initSidebar(){
   if(!$('scr-app'))return;
-  toggleSidebar(true);
+  toggleSidebar(!esPantallaChica()&&navLateralPreferencia()==='expandida');
   navObservarModal();
+  const mq=typeof window!=='undefined'&&window.matchMedia?.('(max-width:1024px)');
+  if(mq&&!mq._platinumLateral){mq._platinumLateral=true;mq.addEventListener?.('change',()=>toggleSidebar(!esPantallaChica()&&navLateralPreferencia()==='expandida'));}
 }
 function cerrarCajonMovil(){if(esPantallaChica())toggleSidebar(false);}
 let NAV_MENU_ACCION=null,NAV_MENU_MODAL=null,NAV_MODAL_OBSERVADO=null;
@@ -43,10 +82,11 @@ function navSeleccionarModulo(tab){
 }
 function navTeclasModulo(e){
   const tab=e.target.closest?.('[data-nav-tab]');
-  if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  // Lista vertical de módulos (aria-orientation="vertical"): flechas arriba/abajo; izquierda/derecha se conservan.
+  if(!tab||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
   const tabs=[...tab.parentElement.querySelectorAll('[data-nav-tab]')];
-  const i=tabs.indexOf(tab);
-  const siguiente=e.key==='Home'?tabs[0]:e.key==='End'?tabs.at(-1):tabs[(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
+  const i=tabs.indexOf(tab),adelante=e.key==='ArrowRight'||e.key==='ArrowDown';
+  const siguiente=e.key==='Home'?tabs[0]:e.key==='End'?tabs.at(-1):tabs[(i+(adelante?1:-1)+tabs.length)%tabs.length];
   e.preventDefault();
   navSeleccionarModulo(siguiente);
   siguiente.focus();
@@ -106,7 +146,7 @@ function navObservarModal(){
       if(OBRA?.id===alcance.obra&&USER?.id===alcance.usuario&&EMPRESA_ACTIVA===alcance.empresa){
         const panel=origen.closest('[data-nav-module]');
         const objetivo=sidebarVisible()&&panel&&!panel.hidden&&!origen.hidden&&!origen.classList.contains('hide')
-          ?origen:document.querySelector('[data-nav-tab][aria-selected="true"]');
+          ?origen:esPantallaChica()&&!sidebarVisible()?$('burger'):document.querySelector('[data-nav-tab][aria-selected="true"]');
         objetivo?.focus();
       }
     }
@@ -129,6 +169,7 @@ function sbGo(fn,origen=null,completo=true){
   if(origen&&!navPuedeCambiar())return;
   if(origen&&(origen.hidden||origen.disabled||origen.classList.contains('hide')))return;
   if(NAV_STEP!=='trabajadores'||!OBRA){showNavStep('obra');return;}
+  if(origen&&origen.closest?.('.sb-nav'))navCerrarTemporal();
   const ligeras=['openResumen','openPapelera','openSolicitudEmpleo','openNuevaObra','openContratistas','openCorreos','openAltasSemana','openIA','iaAbrir'];
   const sinPaquete=!completo||origen?.dataset?.navLectura==='directa'||ligeras.includes(fn.name);
   const alcance={obra:OBRA.id,usuario:USER?.id,empresa:EMPRESA_ACTIVA,origen};
@@ -154,6 +195,11 @@ document.addEventListener('click',e=>{
   if(tab)navSeleccionarModulo(tab);
   const cuenta=$('nav-account');
   if(cuenta?.open&&!cuenta.contains(e.target))cuenta.open=false;
+  // Fondo del cajón o clic fuera del panel flotante: se cierra y el foco vuelve al botón de menú.
+  if(e.target.closest?.('[data-nav-cajon-fondo]')){toggleSidebar(false);$('burger')?.focus();return;}
+  if($('scr-app')?.dataset.lateral==='flotante'&&!e.target.closest?.('.sb-nav,#burger'))toggleSidebar(false);
+  const filtros=document.querySelector('#view-trab .worker-filters[open]');
+  if(filtros&&!filtros.contains(e.target))filtros.open=false;
 });
 document.addEventListener('keydown',e=>{
   navTeclasModulo(e);
@@ -161,7 +207,13 @@ document.addEventListener('keydown',e=>{
   if($('modals')?.querySelector('.overlay')){closeModal2();return;}
   const cuenta=$('nav-account');
   if(cuenta?.open){cuenta.open=false;cuenta.querySelector('summary').focus();return;}
-  if(NAV_STEP==='trabajadores'&&sidebarVisible()){toggleSidebar(false);$('burger')?.focus();}
+  const filtros=document.querySelector('#view-trab .worker-filters[open]');
+  if(filtros&&filtros.contains(document.activeElement)){filtros.open=false;filtros.querySelector('summary')?.focus();return;}
+  if(NAV_STEP!=='trabajadores'||!sidebarVisible())return;
+  const modo=$('scr-app')?.dataset.lateral,enNav=$('scr-app')?.querySelector('.sb-nav')?.contains(document.activeElement);
+  // Escape cierra el cajón o el panel flotante; en escritorio expandido sólo pliega si el foco está en la navegación.
+  if(modo==='flotante'){const tab=document.querySelector('[data-nav-tab][aria-selected="true"]');toggleSidebar(false);if(enNav)tab?.focus();return;}
+  if(modo==='cajon-abierto'||enNav||modo===undefined){toggleSidebar(false);$('burger')?.focus();}
 });
 
 /* ============================================================
