@@ -4,14 +4,24 @@
    remota por tecla. Mismos datos indexados que antes: nombre, número, CURP, RFC, NSS, puesto, contratista, teléfono,
    correo, semana de ingreso y SIROC. */
 function padronTextoBusqueda(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();}
-function padronTerminosBusqueda(q){return [...new Set(padronTextoBusqueda(q).split(' ').filter(Boolean))];}
+/* Términos = palabras separadas por espacio, coma o punto y coma. Una palabra con puntuación interna (correo, teléfono con
+   guiones, RFC con guion) es UN término que debe coincidir completo dentro de un mismo dato, como texto con espacios
+   («JORGE RAMIREZ EXAMPLE TEST») o compacto («7710000004»). */
+function padronTerminosBusqueda(q){
+  const vistos=new Set(),out=[];
+  String(q??'').split(/[\s,;]+/).forEach(palabra=>{
+    const espaciado=padronTextoBusqueda(palabra);if(!espaciado||vistos.has(espaciado))return;
+    vistos.add(espaciado);out.push({espaciado,compacto:espaciado.replaceAll(' ','')});
+  });
+  return out;
+}
 function padronIndiceBusqueda(w){
   // Caché por objeto: se reutiliza mientras los datos crudos no cambien (una edición o Realtime los invalida solos).
   const cache=padronIndiceBusqueda.cache||(padronIndiceBusqueda.cache=new WeakMap());
   const crudo=[fullName(w),w.no_trab,w.curp,w.rfc,w.nss,w.puesto,puestoNombre(w),w.contratista,w.telefono,w.correo,w.semana_ingreso,typeof sirocEtiqueta==='function'?sirocEtiqueta(w):''].map(v=>String(v??'')).join('\u0001');
   const previo=cache.get(w);if(previo&&previo.crudo===crudo)return previo.texto;
-  // Cada dato se normaliza por separado y se une con espacio: un término (sin espacios) sólo coincide dentro de un dato.
-  const texto=crudo.split('\u0001').map(padronTextoBusqueda).filter(Boolean).join(' ');
+  // Cada dato se normaliza por separado y se une con «|»: ningún término puede coincidir entre dos datos distintos.
+  const texto=crudo.split('\u0001').map(padronTextoBusqueda).filter(Boolean).join('|');
   cache.set(w,{crudo,texto});return texto;
 }
 function baseFiltered(personal=WORKERS){
@@ -22,7 +32,7 @@ function baseFiltered(personal=WORKERS){
     if(fpu&&puestoNombre(w)!==fpu)return false;
     if(fp&&(w.periodo_pago||'SEMANAL')!==fp)return false;
     if(fs&&w.semana_ingreso!==fs)return false;
-    if(terminos.length){const hay=padronIndiceBusqueda(w);if(!terminos.every(t=>hay.includes(t)))return false;}
+    if(terminos.length){const hay=padronIndiceBusqueda(w);if(!terminos.every(t=>hay.includes(t.espaciado)||hay.includes(t.compacto)))return false;}
     return true;
   });
 }

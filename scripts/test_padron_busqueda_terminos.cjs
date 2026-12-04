@@ -33,6 +33,8 @@ let n=0;const ok=(cond,msg)=>{assert(cond,msg);n++;};
  ok(JSON.stringify(busca('contratista sur'))==='["t2"]','Contratista');
  ok(JSON.stringify(busca('772-000-0006'))==='["t3"]'&&JSON.stringify(busca('(771) 000 0005'))==='["t2"]','Teléfono con formato');
  ok(JSON.stringify(busca('maria.olvera@example'))==='["t2"]','Correo');
+ ok(JSON.stringify(busca('josue.quintero@example.test'))==='["t1"]'&&JSON.stringify(busca('quintero.josue@example'))==='[]','Correo completo: los términos de una palabra con puntuación van en el mismo dato');
+ ok(JSON.stringify(busca('quintero, josue'))==='["t1"]'&&JSON.stringify(busca('quintero;olvera'))==='["t1","t2"]','Coma y punto y coma separan términos');
  ok(JSON.stringify(busca('nomina 24'))==='["t2"]','Semana de ingreso');
  ok(JSON.stringify(busca('urbanizacion'))==='["t2"]'&&JSON.stringify(busca('C0000001 josue'))==='["t1"]','SIROC por nombre y registro');
  ok(busca('').length===4&&busca(' .,; ').length===4,'Sin términos: sin filtrar');

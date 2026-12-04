@@ -89,7 +89,7 @@ function dibujarFormularioTrabajador(id){
         <div class="c2"><label>Centro de trabajo · ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}</label><select id="f-obra_id" onchange="sirocFormularioRefresca()">${obrasAlta.map(o=>`<option value="${o.id}" ${(w?w.obra_id:OBRA.id)===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select><div class="fhint">Para cambiar de razón social usa “Transferir” y genera la baja/reingreso correspondiente.</div></div>
         ${fld('contratista','Contratista',w?w.contratista:'',{list:'dl-contr',extra:'oninput="cuadRefresca()"'})}
         <div id="f-siroc-wrap">${sirocCampoFormulario(w?w.obra_id:OBRA.id,w?.siroc)}</div>
-        <div><label>Cuadrilla <span style="color:var(--mut);font-weight:400">(opcional)</span></label>
+        <div><label>Cuadrilla</label>
           <select id="f-id_cuadrilla"></select>
           <div class="fhint" id="h-id_cuadrilla"></div></div>
         ${fld('no_trab','No. trabajador',w?(w.no_trab??''):nextNo,{type:'number'})}
@@ -148,7 +148,7 @@ function dibujarFormularioTrabajador(id){
           <div class="fhint" id="h-direccion">El asistente arma el domicilio en el orden oficial de Correos de México y normaliza las abreviaturas.</div>
         </div>
         ${fld('cp','C.P.',w?w.cp:'',{extra:'maxlength="5"'})}
-        ${fld('telefono','Teléfono',w?w.telefono:'',{hint:'10 dígitos.',extra:'maxlength="10"'})}
+        ${fld('telefono','Teléfono',w?w.telefono:'',{hint:'10 dígitos (puedes escribir guiones o espacios; se guardan sólo los dígitos).',extra:'maxlength="16" inputmode="tel"'})}
         <div class="c2"><label>Correo electrónico</label>
           <div style="display:flex;gap:8px">
             <input id="f-correo" value="${esc(w?w.correo:'')}" style="flex:1">
@@ -275,19 +275,21 @@ function wfEtiquetarCampos(){
     const grupo=id==='siroc'?$('f-siroc-wrap'):control.closest('.wf-grid > div')||control.parentElement,label=grupo?.querySelector('label');
     if(!label||label.querySelector('.wf-tag'))return;
     if(!label.htmlFor&&!label.querySelector('input'))label.htmlFor=control.id;
-    const nivel=wfNivelCampo(id),[clase,texto]=WF_ETIQUETAS[nivel];
+    const nivel=wfNivelCampo(id);
     const fijo=['tipo_contrato','fecha_fin_contrato'].includes(id)&&(control.hasAttribute('disabled')||control.hasAttribute('readonly'));
-    const derivado=fijo?['⚙ Contrato','Fijado por el contrato vigente de la razón social.']:WF_DERIVADOS[id];
+    const derivado=fijo?['⚙ Contrato','Fijado por el contrato vigente de la razón social; no se captura.']:WF_DERIVADOS[id];
+    // Cuenta y CLABE son alternativas entre sí (o elegir CREAR); un campo fijado por el contrato sólo lleva su etiqueta de derivado.
+    const [clase,texto,ayuda]=['cuenta','clabe'].includes(id)?['wf-tag-a','Para ACTIVO: cuenta o CLABE','Para quedar ACTIVO basta uno de los dos, o elegir CREAR tarjeta.']:WF_ETIQUETAS[nivel];
     if(nivel==='guardar')control.setAttribute('aria-required','true');
     control.dataset.nivel=nivel;
-    label.insertAdjacentHTML('beforeend',` <span class="wf-tag ${clase}">${texto}</span>${derivado?` <span class="wf-tag wf-tag-d" title="${esc(derivado[1])}">${esc(derivado[0])}</span>`:''}`);
+    label.insertAdjacentHTML('beforeend',`${fijo?'':` <span class="wf-tag ${clase}"${ayuda?` title="${esc(ayuda)}"`:''}>${texto}</span>`}${derivado?` <span class="wf-tag wf-tag-d" title="${esc(derivado[1])}">${esc(derivado[0])}</span>`:''}`);
   });
 }
 const wfMovimiento=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
 /* Atajo opcional: lleva al bloque sin ocultar los demás. */
 function wfIrABloque(id,enfocar=true){
   const root=$('worker-form-body'),s=$('wf-b-'+id);if(!root||!s)return;
-  root._wfFijo={id,hasta:Date.now()+900};wfMarcarBloqueActual(id);
+  root._wfFijo={id,hasta:Date.now()+2500};wfMarcarBloqueActual(id);
   s.scrollIntoView?.({block:'start',behavior:wfMovimiento()});
   if(enfocar)$('wf-h-'+id)?.focus({preventScroll:true});
 }
@@ -298,7 +300,7 @@ function wfIrACampo(campo){
   el.scrollIntoView?.({block:'center'});
   if(!el.disabled)el.focus({preventScroll:true});
 }
-function wfIrAFaltante(){const f=wfFaltantes();if(f.length)wfIrACampo(f[0].k);}
+function wfIrAFaltante(){wfEstadoGuardado();const k=$('worker-form-body')?._wfPrimerPendiente;if(k)wfIrACampo(k);}
 /* Datos que faltan, en el orden visual: G = sin él no se guarda; A = sin él el alta queda PENDIENTE (mismo criterio que datosFaltantes). */
 function wfFaltantes(){
   const v=k=>String($('f-'+k)?.value||'').trim(),orden=WF_BLOQUES.flatMap(b=>b.campos);
@@ -310,25 +312,33 @@ function wfFaltantes(){
 /* Estado del guardado en el pie: informa sin exigir revisión. Mismas reglas que saveWorker. */
 function wfEstadoGuardado(){
   const out=$('wf-progress'),root=$('worker-form-body');if(!out||!root)return;
-  const falt=wfFaltantes(),prev=WORKERS.find(w=>w.id===root.dataset.workerId),bloqueo=falt.filter(x=>x.nivel==='guardar');
-  WF_BLOQUES.forEach(b=>{const el=$('wf-g-'+b.id);if(!el)return;const n=falt.filter(x=>wfBloqueDe(x.k)===b.id).length;el.textContent=b.campos.length?(n?n+' por completar':'✓'):'';el.classList.toggle('ok',!n);});
+  const falt=wfFaltantes(),prev=WORKERS.find(w=>w.id===root.dataset.workerId);
+  // Las mismas validaciones de saveWorker (formato, duplicados, SIROC), sin pintar campos mientras se captura.
+  let val={errs:[],campos:[]};try{val=validateWorker(collectForm(),root.dataset.workerId||null,{marcar:false});}catch(e){}
+  const errores=val.errs.map((m,i)=>({k:val.campos[i],m}));
+  WF_BLOQUES.forEach(b=>{const el=$('wf-g-'+b.id);if(!el)return;
+    const n=new Set([...falt.filter(x=>wfBloqueDe(x.k)===b.id),...errores.filter(x=>wfBloqueDe(x.k)===b.id)].map(x=>x.k)).size,mal=errores.some(x=>wfBloqueDe(x.k)===b.id);
+    el.textContent=b.campos.length?(mal?'⚠ revisar':n?n+' por completar':'✓'):'';el.classList.toggle('ok',!n);el.classList.toggle('mal',mal);});
   const lista=x=>x.slice(0,3).map(y=>y.l).join(', ')+(x.length>3?'…':'');
   const fa=$('f-fecha_alta')?.value||'',futuro=!!fa&&fa>weekBounds()[1];
   let txt;
-  if(bloqueo.length)txt='Para guardar falta: '+lista(bloqueo)+'.';
+  if(errores.length)txt='No se podrá guardar todavía: '+errores[0].m+(errores.length>1?` (y ${errores.length-1} más)`:'');
   else if(prev&&prev.estatus!=='PENDIENTE')txt=falt.length?`Puedes guardar los cambios · faltan ${falt.length} dato(s) del expediente: ${lista(falt)}.`:'Expediente completo. Los cambios quedan en el historial.';
   else if(prev?.pendiente_manual)txt='Seguirá PENDIENTE: lo marcaron así manualmente.'+(falt.length?` Faltan: ${lista(falt)}.`:'');
   else if(falt.length)txt=`Se guardará como PENDIENTE · faltan ${falt.length}: ${lista(falt)}.`;
   else txt=futuro?`Completo · se guardará como PENDIENTE programado (ingresa el ${fmtD(fa)}).`:'Completo · se guardará como ACTIVO.';
   // Sólo se reescribe si cambia: el aviso (role=status) no se repite en cada tecla para lectores de pantalla.
-  if(out.textContent!==txt)out.textContent=txt;out.dataset.estado=bloqueo.length?'bloqueo':falt.length?'pendiente':'completo';
-  const ir=$('wf-ir-faltante');if(ir)ir.hidden=!falt.length;
+  if(out.textContent!==txt)out.textContent=txt;out.dataset.estado=errores.length?'bloqueo':falt.length?'pendiente':'completo';
+  root._wfPrimerPendiente=errores[0]?.k||falt[0]?.k||null;
+  const ir=$('wf-ir-faltante');if(ir){ir.hidden=!root._wfPrimerPendiente;ir.textContent=errores.length?'Ir al dato por corregir':'Ir al dato pendiente';}
 }
 function wfSeguirBloque(){
   const root=$('worker-form-body');if(!root||root._wfSigue)return;
   root._wfSigue=true;let pendiente=false;
   const cuadro=typeof requestAnimationFrame==='function'?requestAnimationFrame:f=>setTimeout(f,16);
   root.addEventListener('scroll',()=>{if(pendiente)return;pendiente=true;cuadro(()=>{pendiente=false;wfMarcarBloqueActual();});},{passive:true});
+  // Al terminar un salto (desplazamiento suave largo en celular) se libera el bloque fijado y se recalcula con la posición real.
+  root.addEventListener('scrollend',()=>{if(root._wfFijo){root._wfFijo=null;wfMarcarBloqueActual();}});
   wfMarcarBloqueActual(WF_BLOQUES[0].id);
 }
 /* Marca en la guía el bloque visible (o el elegido con un atajo mientras termina el desplazamiento). */
@@ -342,6 +352,8 @@ function wfMarcarBloqueActual(fijo){
   }
   WF_BLOQUES.forEach(b=>{const btn=$('wf-ir-'+b.id);if(!btn)return;if(b.id===actual)btn.setAttribute('aria-current','location');else btn.removeAttribute('aria-current');});
   const sel=$('wf-seccion-select');if(sel&&actual&&sel.value!==actual)sel.value=actual;
+  // Compatibilidad con el monitor de actividad (módulo 43), que lee data-step: ahora es el bloque visible.
+  const n=WF_BLOQUES.findIndex(b=>b.id===actual)+1;if(n>0)root.dataset.step=String(n);
 }
 /* Compatibilidad: antes cambiaba de paso; ahora sólo desplaza al bloque N de la captura continua (nada se oculta). */
 function workerFormPaso(paso,enfocar=true){
@@ -449,8 +461,12 @@ function tabAssist(forzar=false){
   sugerir(sdEl,sd);
   const vuelveAlDocumentado=!!versionOriginal&&Number(sd)===sdAnterior;
   // Una sugerencia del tabulador no sustituye el SDI documentado al editar; volver al salario de la ficha lo restaura.
+  // SDI: libre si está vacío, conserva la sugerencia anterior o (al editar) el SDI documentado de la ficha; uno escrito a mano se conserva.
+  const sdiLibre=automatico(sdiEl)||(!!versionOriginal&&sdiEl.value!==''&&Number(sdiEl.value)===Number(anterior?.sdi));
+  let sdiAviso='';
   if(vuelveAlDocumentado&&automatico(sdiEl)&&Number(anterior?.sdi)>0)sdiEl.value=String(anterior.sdi);
-  else if(!versionOriginal||!actual||Number(sd)!==sdAnterior)sugerir(sdiEl,sdiInicialSugerido(sd));
+  else if(sdiLibre&&(!versionOriginal||!actual||Number(sd)!==sdAnterior))sugerir(sdiEl,sdiInicialSugerido(sd));
+  else if(!sdiLibre&&Number(sdiEl.value)!==Number(sdiInicialSugerido(sd)))sdiAviso=` <span style="color:var(--amber)">Se conservó el SDI capturado ($${esc(sdiEl.value)}); la estimación de primer año sería $${sdiInicialSugerido(sd)}.</span>`;
   let nn;try{nn=sueldoNetoPeriodo(sd,sdiEl.value,trabajadorNominaFormulario());}catch(e){$('h-puesto').textContent=e.message;return;}
   // Salario del periodo: alta nueva o cambio de puesto con otro SD toman el neto del motor; el importe de la ficha
   // se conserva si el SD no cambia y un importe escrito a mano nunca se sustituye (se avisa la diferencia).
@@ -460,7 +476,7 @@ function tabAssist(forzar=false){
   else if(automatico(semEl)||(versionOriginal&&semDoc&&Number(semPrevio)===Number(semDoc)))sugerir(semEl,nn.neto.toFixed(2));
   else if(Number(semPrevio)!==Number(nn.neto.toFixed(2)))semAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(semPrevio))}); el tabulador sugiere $${money(nn.neto)}.</span>`;
   if(versionOriginal&&semDoc&&Number(semEl.value)!==Number(semDoc)&&!semAviso)semAviso=` Salario del periodo: $${money(Number(semDoc))} → $${money(Number(semEl.value))}.`;
-  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. El SDI nuevo es una estimación de primer año (15 días de aguinaldo, 12 de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.${semAviso}`;
+  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. El SDI nuevo es una estimación de primer año (15 días de aguinaldo, 12 de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.${sdiAviso}${semAviso}`;
 }
 function cuentaModo(){
   const crear=$('f-cuenta-modo').value==='CREAR';
@@ -723,8 +739,11 @@ function clabeAssist(){
     const actual=String(el.value||'').trim().toUpperCase(),automatico=!actual||el.hasAttribute('data-default')||(el.dataset.sugerido!=null&&el.value===el.dataset.sugerido)||actual===b;
     if(b&&!automatico){$('h-banco').innerHTML=`<span class="bad">⚠ La CLABE corresponde a ${esc(b)}; se conservó el banco capturado (${esc(el.value)}). <a href="#" onclick="event.preventDefault();clabeUsarBanco()">Usar ${esc(b)}</a></span>`;}
     else if(b){el.value=b;el.dataset.sugerido=b;el.removeAttribute('data-default');
+      // La nota «CUENTA <banco>» que agregó una detección anterior se retira si la CLABE cambia de banco; el resto del texto no se toca.
+      const o=$('f-observaciones'),previa=o.dataset.notaBanco;
+      if(previa&&previa!=='CUENTA '+b&&o.value.includes(previa)){o.value=o.value.replace(' | '+previa,'').replace(previa+' | ','').replace(previa,'').trim();delete o.dataset.notaBanco;}
       if(b!=='BBVA'){$('h-banco').innerHTML=`<span class="bad">Banco distinto a BBVA (${b}). Se anotará en observaciones.</span>`;
-        const o=$('f-observaciones');if(!o.value.toUpperCase().includes(b))o.value=(o.value?o.value+' | ':'')+'CUENTA '+b;
+        if(!o.value.toUpperCase().includes(b)){o.value=(o.value?o.value+' | ':'')+'CUENTA '+b;o.dataset.notaBanco='CUENTA '+b;}
       } else $('h-banco').textContent='Detectado por la CLABE.';
     } else {$('h-banco').innerHTML='<span class="bad">CLABE de banco no identificado. Escribe el banco y anótalo en observaciones.</span>';}
   }
@@ -802,28 +821,30 @@ function nssDeOtraPersona(w,editId,personal=WORKERS){
 /* Selector del SIROC en el alta/edición: sólo aparece si el centro elegido tiene catálogo de SIROC. */
 function sirocCampoFormulario(obraId,actual){
   const cat=typeof sirocsObra==='function'?sirocsObra(obraId):[];if(!cat.length)return '';
-  return `<label>SIROC *</label><select id="f-siroc"><option value="">Selecciona…</option>${cat.map(s=>`<option value="${esc(s.clave)}" ${actual===s.clave?'selected':''}>${esc(s.nombre)}${s.registro?' · '+esc(s.registro):''}</option>`).join('')}</select><div class="fhint">Registro de obra IMSS (SIROC) al que pertenece; separa su nómina dentro del centro.</div>`;
+  return `<label>SIROC</label><select id="f-siroc"><option value="">Selecciona…</option>${cat.map(s=>`<option value="${esc(s.clave)}" ${actual===s.clave?'selected':''}>${esc(s.nombre)}${s.registro?' · '+esc(s.registro):''}</option>`).join('')}</select><div class="fhint">Registro de obra IMSS (SIROC) al que pertenece; separa su nómina dentro del centro.</div>`;
 }
 function sirocFormularioRefresca(){
   const el=$('f-siroc-wrap');if(!el)return;
   const actual=$('f-siroc')?.value||'';el.innerHTML=sirocCampoFormulario($('f-obra_id')?.value,actual);
   wfEtiquetarCampos();actualizarResumenFormulario();
 }
-function validateWorker(w,editId){
+function validateWorker(w,editId,{marcar=true}={}){
   // errs = BLOQUEAN el guardado (datos con formato inválido, duplicados).
   // warns = solo ADVIERTEN; el usuario puede guardar de todos modos (casos
   // reales y válidos, como una CURP y un RFC con inicio distinto).
   const errs=[], warns=[], campos=[];
   // campos[i] = campo del error errs[i]: el formulario lleva el foco y el mensaje a ese campo.
-  const chk=(id,ok,msg)=>{valMark(id,ok);if(!ok){errs.push(msg);campos.push(id);}};
+  // marcar=false: sólo informa (estado del pie mientras se captura) sin pintar campos en rojo.
+  const marca=(id,ok)=>{if(marcar)valMark(id,ok);};
+  const chk=(id,ok,msg)=>{marca(id,ok);if(!ok){errs.push(msg);campos.push(id);}};
   chk('nombres',!!w.nombres,'El nombre es obligatorio.');
   chk('curp',!w.curp||RX.curp.test(w.curp),'CURP inválida (deben ser 18 caracteres con formato oficial).');
-  chk('rfc',!w.rfc||RX.rfc.test(w.rfc),'RFC inválido (12-13 caracteres).');
+  chk('rfc',!w.rfc||RX.rfc.test(w.rfc),/^[A-ZÑ&]{4}\d{6}$/.test(w.rfc||'')?'Falta la homoclave del RFC (3 caracteres de la Constancia de Situación Fiscal). Captúrala, o deja el RFC vacío para guardar el alta como PENDIENTE.':'RFC inválido (12-13 caracteres).');
   chk('nss',!w.nss||RX.nss.test(w.nss),'NSS inválido (deben ser 11 dígitos).');
   if(w.nss&&RX.nss.test(w.nss)){
-    if(!nssDigitoOk(w.nss)){valMark('nss',false);errs.push('NSS inválido: el dígito verificador (último dígito) no corresponde. Revisa el número contra el acuse o la constancia del IMSS.');campos.push('nss');}
+    if(!nssDigitoOk(w.nss)){marca('nss',false);errs.push('NSS inválido: el dígito verificador (último dígito) no corresponde. Revisa el número contra el acuse o la constancia del IMSS.');campos.push('nss');}
     const otro=nssDeOtraPersona(w,editId);
-    if(otro){valMark('nss',false);errs.push(`El NSS ${w.nss} ya pertenece a otra persona: #${otro.no_trab??'—'} ${fullName(otro)} (CURP ${otro.curp}). Cada persona tiene un NSS único; revisa el acuse o la constancia del IMSS.`);campos.push('nss');}
+    if(otro){marca('nss',false);errs.push(`El NSS ${w.nss} ya pertenece a otra persona: #${otro.no_trab??'—'} ${fullName(otro)} (CURP ${otro.curp}). Cada persona tiene un NSS único; revisa el acuse o la constancia del IMSS.`);campos.push('nss');}
     else if(w.curp&&RX.curp.test(w.curp)&&w.nss.slice(4,6)!==w.curp.slice(4,6))
       warns.push(`El NSS indica año de nacimiento ${w.nss.slice(4,6)} y la CURP ${w.curp.slice(4,6)}. Puede ser correcto (hay excepciones), pero verifica que el NSS sea de esta persona.`);
   }
@@ -843,9 +864,9 @@ function validateWorker(w,editId){
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
   if(w.curp&&w.rfc&&RX.curp.test(w.curp)&&RX.rfc.test(w.rfc)&&w.curp.slice(0,4)!==w.rfc.slice(0,4))
     warns.push('El inicio de la CURP y el RFC no coincide. Puede ser correcto (hay casos válidos así en RENAPO y SAT); solo verifica que ambos estén bien capturados.');
-  if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!w.siroc){valMark('siroc',false);errs.push('Selecciona el SIROC del trabajador (este centro tiene varios registros SIROC).');campos.push('siroc');}
+  if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!w.siroc){marca('siroc',false);errs.push('Selecciona el SIROC del trabajador (este centro tiene varios registros SIROC).');campos.push('siroc');}
   const dup=WORKERS.find(x=>x.curp&&w.curp&&x.curp===w.curp&&x.id!==editId);
-  if(dup&&!editId){valMark('curp',false);errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);campos.push('curp');}
+  if(dup&&!editId){marca('curp',false);errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);campos.push('curp');}
   if(OBRA?.empresa_codigo==='PLATINUM'&&(w.fecha_reingreso||w.fecha_alta)>(w.fecha_fin_contrato||'2026-12-31'))warns.push('El inicio contractual supera el 31/12/2026. Resuelve la vigencia antes de generar su contrato.');
   return {errs,warns,campos};
 }

@@ -1,8 +1,8 @@
 {
   "version": "2026-12-04.6",
-  "entry": "assets/platinum-app.42feb752ae3b47a3.js",
-  "sha256": "42feb752ae3b47a3c5a0860c38e8021ab793f2156929a4c45bef6307bc92492e",
-  "integrity": "sha384-LNCxaX03pl4twKcCjF/YbBq6koov3ldMYizpSoYqDsE0Nd9r6Y75V17RS3cnWJF3",
+  "entry": "assets/platinum-app.02ffe0452193faeb.js",
+  "sha256": "02ffe0452193faeb06737c0a8957a78903b8dde0132cd850059c8870c3877ad2",
+  "integrity": "sha384-mg7NhmaF+FmRi567ZKgMiEYxTvqPfYfY19L6WSaTXyBvokcyDj6ijKYM5G3HIQTW",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -22,11 +22,11 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "5776a263c70994c835c43999fee697d9de9eb4f42116e3ba59d020b012a8694b"
+      "sha256": "d5d07baf7bbecdd73be672677a7d02aa8c8b3e64a0f6f41c7bdb2abc1f7fed1b"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "7f3e7d9fb147e3b96c7b87bc7fb971d724139a2c5ee4c3ecdbe5cc42d2517476"
+      "sha256": "1561ea396d72b2d95cdad00f72370bd512d48381565c9ad7a0778512b28f48d7"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
