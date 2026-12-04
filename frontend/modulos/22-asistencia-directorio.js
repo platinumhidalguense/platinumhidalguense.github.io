@@ -101,8 +101,21 @@ const AS={
   wc:{font:{sz:9,name:'Calibri'},fill:{fgColor:{rgb:'EBF3FB'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}},
   b:{font:{sz:9,name:'Calibri'},border:BORD},
   f:{font:{bold:true,sz:9,color:{rgb:'FFFFFF'},name:'Calibri'},fill:{fgColor:{rgb:'1F3864'}},alignment:{horizontal:'center',vertical:'center'}},
-  pagina:{font:{bold:true,sz:10,color:{rgb:'1F3864'},name:'Calibri'},alignment:{horizontal:'center',vertical:'center'}}
+  pagina:{font:{bold:true,sz:10,color:{rgb:'1F3864'},name:'Calibri'},alignment:{horizontal:'center',vertical:'center'}},
+  leyenda:{font:{italic:true,sz:8,color:{rgb:'1F3864'},name:'Calibri'},alignment:{horizontal:'center',vertical:'center',wrapText:true}}
 };
+/* Leyenda de jornada al pie de cada hoja (2026-12-04): de 8:00 a 17:00 hay 9
+   horas; la hora de 13:00 a 14:00 es para la toma de alimentos y no forma parte
+   de la jornada efectiva (comprobación de 8 horas ante el IMSS). Usa el horario
+   de lunes a viernes capturado; si la hora de comida no cae dentro de él, se
+   omite el cálculo de horas en lugar de inventarlo. */
+function asLeyendaJornada(cfg){
+  const min=v=>{const m=String(v||'').trim().match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
+  const ini=min(cfg.h1),fin=min(cfg.h2),comida=ini!=null&&fin!=null&&ini<=13*60&&fin>=14*60;
+  const efectivas=comida?(fin-ini-60)/60:null;
+  return `Horario de labores de lunes a viernes: ${cfg.h1||'8:00'} a ${cfg.h2||'17:00'} h. De 13:00 a 14:00 h el personal dispone de una hora para la toma de alimentos, `
+    +(efectivas>0?`que no forma parte de la jornada efectiva de ${Number.isInteger(efectivas)?efectivas:efectivas.toFixed(1)} horas diarias.`:'que no forma parte de la jornada efectiva de trabajo.');
+}
 /* Ancho de una columna a la medida de su contenido, en unidades de Excel
    (1 unidad ≈ 1 carácter). Se acota entre min y max para que ni se corte ni
    se coma el espacio que necesita la firma. */
@@ -185,6 +198,8 @@ function asSheet(grupo,cfg,blanco){
   }
   rows.push(mrow([blanco?'TOTAL DE TRABAJADORES: ______':'TOTAL DE TRABAJADORES: '+grupo.length])); styles.push(AS.f); hs.push({hpt:15});
   rows.push(mrow([Number.isInteger(cfg.hoja)?`HOJA ${cfg.hoja}`:''])); styles.push(AS.pagina); hs.push({hpt:18});
+  // Leyenda de la hora de comida en el espacio en blanco del pie (cabe sin cambiar la escala de la hoja).
+  rows.push(mrow([asLeyendaJornada(cfg)])); styles.push(AS.leyenda); hs.push({hpt:12});
   const last=nc-1;
   /* Cada dato del encabezado ocupa su renglón completo: la etiqueta en A:B y el
      valor de C hasta la última columna. Así la cuadrilla dispone de todo el ancho
@@ -194,7 +209,8 @@ function asSheet(grupo,cfg,blanco){
     {s:{r:2,c:0},e:{r:2,c:1}},{s:{r:2,c:2},e:{r:2,c:last}},
     {s:{r:3,c:0},e:{r:3,c:1}},{s:{r:3,c:2},e:{r:3,c:last}},
     {s:{r:7+plazas,c:0},e:{r:7+plazas,c:last}},
-    {s:{r:8+plazas,c:0},e:{r:8+plazas,c:last}}];
+    {s:{r:8+plazas,c:0},e:{r:8+plazas,c:last}},
+    {s:{r:9+plazas,c:0},e:{r:9+plazas,c:last}}];
   for(let i=0;i<nd;i++)merges.push({s:{r:4,c:base+i*2},e:{r:4,c:base+i*2+1}});
   for(let c=0;c<base;c++)merges.push({s:{r:4,c},e:{r:6,c}});
   /* ANCHOS (2026-08-27) · CARTA HORIZONTAL con márgenes de 0.25" = 10.5" útiles.
