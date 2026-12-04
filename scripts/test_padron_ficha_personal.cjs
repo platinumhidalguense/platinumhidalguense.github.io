@@ -114,7 +114,7 @@ const movimientos=[
  cero=false;await c.saveReingreso();assert.equal(guardas,0);
  const rea=escrituras.at(-1);assert.equal(rea.update.estatus,'ACTIVO');assert.equal(rea.update.fecha_reingreso,'2026-11-25');assert(rea.ops.some(p=>p[0]==='updated_at'));
  c.openForm(null);assert($('worker-form-body'));await paso();await paso();assert.equal(guardas,0);
- assert.equal($('worker-form-body').querySelectorAll('.wf-panel').length,8);assert.equal($('f-tipo_contrato').querySelector('[selected]').textContent,'TIEMPO DETERMINADO');assert($('f-tipo_contrato').hasAttribute('disabled'));assert.equal($('f-fecha_fin_contrato').value,'2026-12-31');assert($('f-fecha_fin_contrato').hasAttribute('readonly'));
+ assert.equal($('worker-form-body').querySelectorAll('.wf-bloque').length,9);assert(!$('wf-next'));assert.equal($('f-tipo_contrato').querySelector('[selected]').textContent,'TIEMPO DETERMINADO');assert($('f-tipo_contrato').hasAttribute('disabled'));assert.equal($('f-fecha_fin_contrato').value,'2026-12-31');assert($('f-fecha_fin_contrato').hasAttribute('readonly'));
  $('f-nombres').value='ALTA FICTICIA';$('f-curp').value='FICT000111MMCRRSA1';
  c.curpAssist();assert.equal($('f-fecha_nacimiento').value,'11/01/2000');assert.equal($('f-rfc').value,'FICT000111');
  assert.match($('h-rfc').textContent,/homoclave/);assert.match($('wf-edad').textContent,/\d+ años/);
@@ -126,7 +126,7 @@ const movimientos=[
  for(const [k,v] of Object.entries({calle:'CALLE TEST',ext:'10',int:'B',col:'COLONIA PRUEBA',loc:'LOCALIDAD',cp:'01234',mun:'MUNICIPIO',edo:'HIDALGO'}))$('da-'+k).value=v;
  const direccion=c.dirTexto();assert.match(direccion,/NUM\. 10 INTERIOR B, COLONIA PRUEBA, C\.P\. 01234/);c.aplicarDireccion();assert.equal($('f-direccion').value,direccion);assert.equal($('f-cp').value,'01234');
  c.workerFormPaso(8);assert.equal($('f-nombres').value,'ALTA FICTICIA');$('f-nombres').value='';await c.saveWorker(null);
- assert.equal($('worker-form-body').dataset.step,'1');assert.equal(document.activeElement?.id,'f-nombres');assert.equal(escrituras.filter(x=>x.op==='insert').length,0);
+ assert.equal($('wf-error-msg')?.dataset.campo,'f-nombres');assert.equal($('f-nombres').getAttribute('aria-invalid'),'true');assert.equal(document.activeElement?.id,'f-nombres');assert.equal(escrituras.filter(x=>x.op==='insert').length,0);
  $('f-nombres').value='ALTA FICTICIA';await c.saveWorker(null);
  assert.equal(escrituras.at(-1).update.estatus,'PENDIENTE');assert.equal(escrituras.at(-1).update.cp,'01234');assert.match($('modals').textContent,/Abrir ficha/);
  c.closeModal();c.openForm(null);await paso();await paso();

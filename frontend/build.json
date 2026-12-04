@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-04.5",
-  "entry": "assets/platinum-app.4820010f95599710.js",
-  "sha256": "4820010f955997105898b6d23aede8af767cb4cf2dc6f79130d8708940be3124",
-  "integrity": "sha384-is7xU3EdUZ8ZkgXkyB3/8Iu4OGKnx9cCA5fbikCqiCN2c3haJEXAaZ6W5MBK3XWY",
+  "version": "2026-12-04.6",
+  "entry": "assets/platinum-app.42feb752ae3b47a3.js",
+  "sha256": "42feb752ae3b47a3c5a0860c38e8021ab793f2156929a4c45bef6307bc92492e",
+  "integrity": "sha384-LNCxaX03pl4twKcCjF/YbBq6koov3ldMYizpSoYqDsE0Nd9r6Y75V17RS3cnWJF3",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "92c27e1672755c9edd6db4a191921f11634a68c8943d42aab5973666a01f2b7a"
+      "sha256": "587a223afd75cf00046e4f5332624f15e3191ea389f0a26b69d59baa7740982d"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -22,11 +22,11 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "a62fd603e58b0e25a97770b38488e975c000069f43c05fe18e18ae68a9f45b0f"
+      "sha256": "5776a263c70994c835c43999fee697d9de9eb4f42116e3ba59d020b012a8694b"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "b5cfad012d77b0d167508653796ebe2fd5536180200aee9a74e6184bcba32e46"
+      "sha256": "7f3e7d9fb147e3b96c7b87bc7fb971d724139a2c5ee4c3ecdbe5cc42d2517476"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",

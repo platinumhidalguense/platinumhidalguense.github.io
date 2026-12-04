@@ -121,9 +121,10 @@ const key=(target,k)=>{
  assert(!proyeccion.hasAttribute('aria-busy'));c.renderCrumbs();assert.match($('crumbs').textContent,/Grupo JIRE.*Obra J/s);
  c.navPaso('obra');assert.deepEqual(llamadas.at(-1),['paso','obra']);
  const form=fs.readFileSync('frontend/modulos/05-alta-edicion.js','utf8');
- const nombresForm=new Set(['fld','cuadRefresca','openForm','dibujarFormularioTrabajador','organizarFormularioTrabajador','workerFormPaso','sirocCampoFormulario']);
+ const nombresForm=new Set(['fld','cuadRefresca','openForm','dibujarFormularioTrabajador','organizarFormularioTrabajador','workerFormPaso','sirocCampoFormulario',
+   'wfEtiquetarCampos','wfNivelCampo','wfBloqueDe','wfIrABloque','wfSeguirBloque','wfMarcarBloqueActual','WF_BLOQUES','WF_DERIVADOS','WF_ETIQUETAS','CAMPOS_ALTA','wfMovimiento']);
  const funcionesForm=acorn.parse(form,{ecmaVersion:'latest'}).body
-   .filter(n=>n.type==='FunctionDeclaration'&&nombresForm.has(n.id.name)).map(n=>form.slice(n.start,n.end)).join('\n');
+   .filter(n=>n.type==='FunctionDeclaration'&&nombresForm.has(n.id.name)||n.type==='VariableDeclaration'&&n.declarations.every(d=>nombresForm.has(d.id.name))).map(n=>form.slice(n.start,n.end)).join('\n');
  Object.assign(c,{EMPRESAS:{JIRE:{corto:'JIRE'}},WORKERS:[],CONTRATISTAS:[],DOCS:['INE','NSS'],logoEmpresa:()=>'',empresaDeObra:o=>o.empresa_codigo,
   obrasEmpresa:e=>e==='JIRE'?[{...c.OBRA,empresa_codigo:'JIRE'}]:[],catalogoPuestos:()=>['AYUDANTE'],
   today:()=>'2026-11-09',isoWeek:()=>32,cuadsDe:()=>[],cuentaModo(){},actualizarResumenFormulario(){},
@@ -132,21 +133,22 @@ const key=(target,k)=>{
  });
  require('./soporte_contratos_campos.cjs').instalar(c);
  c.OBRA={...c.OBRA,empresa_codigo:'JIRE'};
- vm.runInContext(form.match(/^const WF_SECCIONES=.*;$/m)[0]+'\n'+funcionesForm,c);
+ vm.runInContext(funcionesForm,c);
  c.boton=alta;
  vm.runInContext('(function(){'+alta.getAttribute('onclick')+'}).call(boton)',c);
  await tick();
  assert.equal($('worker-form-body').parentElement.className,'wf-workspace');
- assert.equal($('wf-tab-1').getAttribute('aria-current'),'step');
+ assert.equal($('wf-ir-identidad').getAttribute('aria-current'),'location');
  assert.equal($('f-obra_id').options[0].value,'j');
- assert(!$('save-btn').hidden&&$('wf-step-2').hidden);
+ const bloques=[...$('worker-form-body').querySelectorAll('.wf-bloque')];
+ assert.equal(bloques.length,9);assert(bloques.every(b=>!b.hidden),'Captura continua: ningún bloque oculto');
+ assert(!$('wf-next')&&!$('wf-back')&&!$('save-btn').hidden,'Sin Siguiente ni Anterior; Guardar siempre disponible');
  c.workerFormPaso(2);
  $('f-nombres').value='Persona de ejemplo';
- c.workerFormPaso(1);c.workerFormPaso(8);
+ c.workerFormPaso(1);c.wfIrABloque('documentos');
  assert.equal($('f-nombres').value,'Persona de ejemplo');
- assert.equal($('wf-tab-8').getAttribute('aria-current'),'step');
- assert(!$('save-btn').hidden&&$('wf-next').hidden);
+ assert.equal($('wf-ir-documentos').getAttribute('aria-current'),'location');assert.equal($('wf-ir-identidad').getAttribute('aria-current'),null);
  assert.equal($('save-btn').getAttribute('onclick'),'saveWorker(null)');
  assert.match($('crumbs').textContent,/Grupo JIRE.*Nueva alta/s);
- console.log('PASS cinta: 64 rutas, seis accesos de contratistas, tres perfiles, teclado, foco, pliegue, contexto y capturas, tardíos, alta por secciones y ambas pestañas financieras.');
+ console.log('PASS cinta: 64 rutas, seis accesos de contratistas, tres perfiles, teclado, foco, pliegue, contexto y capturas, tardíos, alta en una sola captura y ambas pestañas financieras.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

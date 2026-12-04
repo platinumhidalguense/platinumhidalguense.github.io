@@ -54,14 +54,12 @@
 .nav-tools .sb-item[aria-busy="true"]{border-color:var(--brand-txt);cursor:progress}
 .nav-tools .sb-item:disabled{color:var(--mut);opacity:.55;cursor:not-allowed}
 .nav-tools .pill{position:absolute;top:3px;right:3px}
-.sb-nav :is(button,a):focus-visible,.appbar :is(button,a,summary):focus-visible,.worker-form .wf-stepper button:focus-visible{outline:2px solid var(--brand-txt);outline-offset:-2px}
+.sb-nav :is(button,a):focus-visible,.appbar :is(button,a,summary):focus-visible,.worker-form .wf-guia button:focus-visible{outline:2px solid var(--brand-txt);outline-offset:-2px}
 .app-shell[data-nav="trabajadores"] #view-trab{height:100%;min-height:0}
 .app-shell .wrap table,.app-shell #worker-count{font-variant-numeric:tabular-nums}
 
 .worker-form .wf-workspace{display:grid;grid-template-columns:minmax(155px,185px) minmax(0,1fr);flex:1;min-height:0}
-.worker-form .wf-stepper{display:flex;flex-direction:column;align-items:stretch;padding:14px 10px;gap:5px;border-bottom:0;border-inline-end:1px solid var(--border);overflow:auto}
-.worker-form .wf-stepper button{min-height:44px;padding:8px;gap:7px;border-radius:7px}
-.worker-form .wf-stepper button span{width:23px;height:23px}
+.worker-form .wf-guia{display:flex;flex-direction:column;align-items:stretch;padding:14px 10px;gap:4px;border-bottom:0;border-inline-end:1px solid var(--border);overflow:auto}
 .worker-form .wf-workspace .m-body{min-width:0}
 @media(max-width:760px){
   .appbar{padding:6px 9px;gap:5px 8px}
@@ -73,8 +71,6 @@
   .nav-group{padding-inline:5px}
   .nav-tools .sb-item{width:104px;min-height:61px}
   .worker-form .wf-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  .worker-form .wf-stepper{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:7px;gap:4px;border-inline-end:0;border-bottom:1px solid var(--border)}
-  .worker-form .wf-stepper button{padding:5px 2px;gap:3px;font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){
   .app-shell,.app-shell *{scroll-behavior:auto}
@@ -192,14 +188,16 @@
 #ficha-panel-cuerpo>.worker-block{margin-bottom:9px}
 .ficha-personal-selector,.wf-seccion-selector{display:none}
 .worker-form .wf-workspace{grid-template-columns:minmax(178px,212px) minmax(0,1fr)}
-.worker-form .wf-stepper button{white-space:normal;text-align:left}
+.worker-form .wf-guia button{white-space:normal;text-align:left}
 
 @media(max-width:760px){
  #padron-vistas .btn,#padron-nueva,#view-trab .trab-table td button[data-padron-id]{min-height:44px}
  .ficha-personal-cuerpo,.worker-form .wf-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
- .ficha-personal-nav,.worker-form .wf-stepper{display:none}
+ .ficha-personal-nav,.worker-form .wf-guia{display:none}
  .ficha-personal-selector,.wf-seccion-selector{display:flex;align-items:center;gap:7px;padding:6px 10px;margin:0;border-bottom:1px solid var(--border)}
  .ficha-personal-selector select,.wf-seccion-selector select{min-height:44px}
+ .wf-seccion-selector{white-space:nowrap;font-size:12px;font-weight:700}
+ .wf-seccion-selector select{flex:1;min-width:0}
  .ficha-personal-barra .btn{min-height:44px}
 }
 

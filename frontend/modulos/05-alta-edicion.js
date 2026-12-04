@@ -1,5 +1,38 @@
-/* ---------- formulario alta / edición ---------- */
-const WF_SECCIONES=['Identificación','Datos personales','Domicilio','Contratación','Centro, puesto, cuadrilla y contratista','Salario y forma de pago','Datos fiscales y de nómina','Documentos y otros datos'];
+/* ---------- formulario alta / edición ----------
+   04/12/2026: una sola captura continua. Los bloques son atajos opcionales (guía lateral; selector en celular): no hay
+   pasos obligatorios, botón «Siguiente» ni revisión por sección. Mismos campos, asistencias, validaciones y guardado. */
+const WF_BLOQUES=[
+  {id:'identidad',titulo:'Identidad y datos fiscales',campos:['primer_apellido','segundo_apellido','nombres','curp','rfc','nss'],
+   nota:'Nombre completo como en la solicitud de empleo. La CURP propone fecha de nacimiento, género, estado de nacimiento y los 10 primeros caracteres del RFC.'},
+  {id:'personales',titulo:'Datos personales',campos:['fecha_nacimiento','genero','edo_nacimiento','nacionalidad','estado_civil','escolaridad'],
+   nota:'Lo automático se toma de la CURP; si escribes otro valor se conserva y sólo se avisa la diferencia. El estado civil no se usa para decidir una contratación.'},
+  {id:'contacto',titulo:'Contacto y domicilio',campos:['telefono','correo','direccion','cp']},
+  {id:'puesto',titulo:'Puesto y adscripción',campos:['obra_id','contratista','siroc','id_cuadrilla','puesto','no_trab','turno','funciones'],
+   nota:'Al elegir un puesto del tabulador se sugieren SD, SDI y salario del periodo; un importe escrito a mano no se reemplaza.'},
+  {id:'contrato',titulo:'Contrato y fechas',campos:['fecha_alta','fecha_reingreso','fecha_baja','monto_finiquito','motivo_baja','semana_ingreso','tipo_contrato','fecha_fin_contrato']},
+  {id:'salario',titulo:'Salario',campos:['periodo_pago','sd','sdi','sal_semanal']},
+  {id:'pago',titulo:'Forma de pago y cuenta',campos:['cuenta-modo','cuenta','clabe','banco','forma_pago','observaciones']},
+  {id:'beneficiario',titulo:'Beneficiario',campos:['beneficiario','benef_parentesco','benef_telefono','benef_porcentaje'],
+   nota:'Opcional. Se registra para formalizar la relación laboral; no se usa para decidir una contratación.'},
+  {id:'documentos',titulo:'Documentos y resumen',campos:['drive_link']}
+];
+/* Derivados: se proponen solos, siguen siendo editables y nunca reemplazan un valor escrito a mano. [etiqueta, explicación] */
+const WF_DERIVADOS={rfc:['⚙ CURP (parcial)','Los 10 primeros caracteres se toman de la CURP; la homoclave se captura.'],
+  fecha_nacimiento:['⚙ CURP','Se toma de la CURP; un valor escrito a mano se conserva y sólo se avisa la diferencia.'],
+  genero:['⚙ CURP','Se toma de la CURP; un valor elegido a mano se conserva y sólo se avisa la diferencia.'],
+  edo_nacimiento:['⚙ CURP','Reemplaza el valor predeterminado con el de la CURP; un valor escrito a mano se conserva.'],
+  no_trab:['⚙ Sugerido','Siguiente número libre del centro.'],semana_ingreso:['⚙ Sugerido','Semana de nómina en curso.'],
+  sd:['⚙ Tabulador','Se propone con el tabulador del puesto o con SM+10/20/30; un SD escrito a mano se conserva.'],
+  sdi:['⚙ Calculado','Estimación de primer año a partir del SD; el SDI documentado o escrito a mano se conserva.'],
+  sal_semanal:['⚙ Calculado','Neto estimado del periodo con el motor de nómina; un importe escrito a mano se conserva.'],
+  banco:['⚙ CLABE','Se detecta con la CLABE; un banco escrito a mano se conserva y sólo se avisa la diferencia.']};
+const WF_ETIQUETAS={guardar:['wf-tag-g','Obligatorio'],activar:['wf-tag-a','Para ACTIVO'],opcional:['wf-tag-o','Opcional']};
+function wfNivelCampo(id){
+  if(['nombres','obra_id','siroc'].includes(id))return 'guardar';
+  if(['cuenta-modo','cuenta','clabe'].includes(id)||CAMPOS_ALTA.some(([k])=>k===id))return 'activar';
+  return 'opcional';
+}
+function wfBloqueDe(id){return (WF_BLOQUES.find(b=>b.campos.includes(id))||WF_BLOQUES.at(-1)).id;}
 function fld(id,label,val='',opts={}){
   const{type='text',cls='',hint='',ph='',list=''}=opts;
   return `<div class="${cls}"><label>${label}</label><input id="f-${id}" type="${type}" value="${esc(val)}" placeholder="${ph}" ${list?`list="${list}"`:''} ${opts.extra||''}><div class="fhint" id="h-${id}">${hint}</div></div>`;
@@ -38,16 +71,19 @@ function dibujarFormularioTrabajador(id){
   const contratoFormulario=camposContratoTrabajador(w||{},OBRA),contratoFijo=OBRA.empresa_codigo==='PLATINUM';
   const nextNo=Math.max(0,...WORKERS.map(x=>x.no_trab||0))+1;
   const cuentaCrear=w?String(w.cuenta).toUpperCase()==='CREAR':true;
+  // El banco guardado se trata como derivado (se actualiza con la CLABE) si es el predeterminado o el que indica su CLABE.
+  const bancoGuardado=String(w?.banco||'').trim().toUpperCase(),bancoDerivado=!bancoGuardado||(w?.clabe?bankFromClabe(w.clabe)===bancoGuardado:bancoGuardado==='BBVA');
   const obrasAlta=obrasEmpresa(empresaDeObra(OBRA));
   const personal=window.PLATINUM_PERSONAL,med=personal?.medir(id?'formulario-edicion':'formulario-alta',typeof OBRA_CARGA_COMPLETA!=='undefined'&&OBRA_CARGA_COMPLETA?'centro-completo':'padron-ligero');
   modal(`
     <div class="m-head"><img class="wf-logo" src="${logoEmpresa(empresaDeObra(OBRA))}" alt="${esc(EMPRESAS[empresaDeObra(OBRA)].corto)}"><div><h2>${w?'Modificar · '+esc(fullName(w)):'Nueva alta'}</h2><p class="wf-context">${esc(EMPRESAS[empresaDeObra(OBRA)].corto)} · ${esc(OBRA.nombre)}</p></div><button class="x" onclick="closeModal()" aria-label="Cerrar registro">×</button></div>
     <div class="wf-workspace">
-    <div class="wf-stepper" role="group" aria-label="Secciones del registro">
-      ${WF_SECCIONES.map((txt,i)=>`<button type="button" id="wf-tab-${i+1}" onclick="workerFormPaso(${i+1})" aria-controls="wf-step-${i+1}"><span>${i+1}</span><b>${txt}</b></button>`).join('')}
-    </div>
-    <label class="wf-seccion-selector">Sección <select id="wf-seccion-select" onchange="workerFormPaso(Number(this.value))">${WF_SECCIONES.map((txt,i)=>`<option value="${i+1}">${txt}</option>`).join('')}</select></label>
-    <div class="m-body" id="worker-form-body" data-worker-id="${w?w.id:''}" data-worker-version="${esc(w?.updated_at||'')}" data-worker-obra="${esc(w?.obra_id||'')}" data-user-id="${esc(USER.id)}" data-step="1">
+    <nav class="wf-guia" aria-label="Atajos a los bloques del registro">
+      <p class="wf-guia-titulo">Captura continua · atajos</p>
+      ${WF_BLOQUES.map(b=>`<button type="button" id="wf-ir-${b.id}" onclick="wfIrABloque('${b.id}')" aria-controls="wf-b-${b.id}"><b>${esc(b.titulo)}</b><span class="wf-guia-estado" id="wf-g-${b.id}"></span></button>`).join('')}
+    </nav>
+    <label class="wf-seccion-selector">Ir a <select id="wf-seccion-select" onchange="wfIrABloque(this.value)">${WF_BLOQUES.map(b=>`<option value="${b.id}">${esc(b.titulo)}</option>`).join('')}</select></label>
+    <div class="m-body" id="worker-form-body" data-worker-id="${w?w.id:''}" data-worker-version="${esc(w?.updated_at||'')}" data-worker-obra="${esc(w?.obra_id||'')}" data-user-id="${esc(USER.id)}">
       <div class="sect">Obra y puesto</div>
       <div class="grid">
         <div class="c2"><label>Centro de trabajo · ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}</label><select id="f-obra_id" onchange="sirocFormularioRefresca()">${obrasAlta.map(o=>`<option value="${o.id}" ${(w?w.obra_id:OBRA.id)===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select><div class="fhint">Para cambiar de razón social usa “Transferir” y genera la baja/reingreso correspondiente.</div></div>
@@ -87,16 +123,16 @@ function dibujarFormularioTrabajador(id){
         ${fld('sal_semanal','Salario del periodo ($)',w?(w.sal_semanal??''):'',{type:'number',extra:'step="0.01"',hint:'Monto que cobra por semana o por quincena según su periodo.'})}
       </div>
       <div class="sect">Datos personales</div>
-      <div id="wf-privacy" class="wf-note">Antes de capturar datos, entrega el <a href="privacidad.html" target="_blank" rel="noopener">aviso de privacidad</a> de la razón social y verifica el consentimiento exigible para datos financieros o sensibles. No uses estado civil para decidir una contratación.</div>
+      <div id="wf-privacy" class="wf-note">Antes de capturar datos, entrega el <a href="privacidad.html" target="_blank" rel="noopener">aviso de privacidad</a> de la razón social y verifica el consentimiento exigible para datos financieros o sensibles. El estado civil y los datos del beneficiario no se usan para decidir una contratación.</div>
       <div class="grid">
         ${fld('primer_apellido','Primer apellido',w?w.primer_apellido:'')}
         ${fld('segundo_apellido','Segundo apellido',w?w.segundo_apellido:'')}
-        ${fld('nombres','Nombre(s) *',w?w.nombres:'',{cls:'c2'})}
+        ${fld('nombres','Nombre(s)',w?w.nombres:'',{cls:'c2',extra:'aria-required="true"'})}
         ${fld('curp','CURP',w?w.curp:'',{cls:'c2',hint:'18 caracteres. Llena fecha de nacimiento, género y estado de nacimiento automáticamente.',extra:'maxlength="18" oninput="curpAssist()"'})}
         ${fld('rfc','RFC',w?w.rfc:'',{hint:'13 caracteres con homoclave.',extra:'maxlength="13" oninput="rfcAssist()"'})}
         ${fld('nss','NSS',w?w.nss:'',{hint:'11 dígitos.',extra:'maxlength="11"'})}
         ${fld('fecha_nacimiento','Fecha nacimiento (DD/MM/AAAA)',w?isoADMY(w.fecha_nacimiento):'',{ph:'DD/MM/AAAA',hint:'Formato: día / mes / año',extra:'maxlength="10" inputmode="numeric" oninput="fechaDMYinput(this)"'})}
-        <div><label>Género</label><select id="f-genero"><option value=""></option>${['MASCULINO','FEMENINO'].map(g=>`<option ${(w&&w.genero)===g?'selected':''}>${g}</option>`).join('')}</select></div>
+        <div><label>Género</label><select id="f-genero"><option value=""></option>${['MASCULINO','FEMENINO'].map(g=>`<option ${(w&&w.genero)===g?'selected':''}>${g}</option>`).join('')}</select><div class="fhint" id="h-genero"></div></div>
         <div><label>Estado civil</label><select id="f-estado_civil"><option value=""></option>${['SOLTERO','CASADO','UNION LIBRE','DIVORCIADO','VIUDO'].map(x=>`<option ${(w&&w.estado_civil)===x?'selected':''}>${x}</option>`).join('')}</select></div>
         <div><label>Escolaridad</label><select id="f-escolaridad"><option value=""></option>${['SIN ESTUDIOS','PRIMARIA','SECUNDARIA','PREPA','CARRERA TECNICA','LICENCIATURA','POSGRADO'].map(x=>`<option ${(w&&w.escolaridad)===x?'selected':''}>${x}</option>`).join('')}</select></div>
         ${fld('nacionalidad','Nacionalidad',w?w.nacionalidad:'MEXICANA')}
@@ -134,7 +170,7 @@ function dibujarFormularioTrabajador(id){
           </select></div>
         ${fld('cuenta','Número de cuenta',w&&!cuentaCrear?w.cuenta:'',{cls:'c2',extra:'maxlength="20"'})}
         ${fld('clabe','CLABE interbancaria',w?w.clabe:'',{cls:'c2',hint:'18 dígitos. Detecta el banco automáticamente.',extra:'maxlength="18" oninput="clabeAssist()"'})}
-        ${fld('banco','Banco',w?(w.banco||'BBVA'):'BBVA',{hint:'Se detecta por la CLABE.'})}
+        ${fld('banco','Banco',w?(w.banco||'BBVA'):'BBVA',{hint:'Se detecta por la CLABE.',extra:`${bancoDerivado?'data-default="1" ':''}oninput="this.removeAttribute('data-default')"`})}
         <div><label>Forma de pago</label><select id="f-forma_pago">${['TRANSFERENCIA','EFECTIVO','CHEQUE'].map(x=>`<option ${((w&&w.forma_pago)||'TRANSFERENCIA')===x?'selected':''}>${x}</option>`).join('')}</select></div>
         ${fld('observaciones','Observaciones',w?w.observaciones:'',{cls:'c3',hint:'Si el banco no es BBVA, aquí se anota qué banco es.'})}
       </div>
@@ -146,22 +182,20 @@ function dibujarFormularioTrabajador(id){
           <label><input type="checkbox" id="doc-ent-${clave}" ${v==='ENTREGADO'?'checked':''} onchange="formDocEstado('${clave}','ENTREGADO',this.checked)"> Entregado</label>
           <label><input type="checkbox" id="doc-na-${clave}" ${v==='NO APLICA'?'checked':''} onchange="formDocEstado('${clave}','NO APLICA',this.checked)"> No aplica</label></div>`;
       }).join('')}</div>
-      <div id="wf-drive" style="margin-top:12px"><label>Carpeta Drive del trabajador (opcional)</label><input id="f-drive_link" value="${esc(w?w.drive_link:'')}" placeholder="https://drive.google.com/..."></div>
+      <div id="wf-drive" style="margin-top:12px"><label>Carpeta Drive del trabajador</label><input id="f-drive_link" value="${esc(w?w.drive_link:'')}" placeholder="https://drive.google.com/..."></div>
       <datalist id="dl-contr">${[...new Set([...WORKERS.map(x=>x.contratista).filter(Boolean),...CONTRATISTAS.map(c=>c.nombre)])].sort().map(c=>`<option>${esc(c)}</option>`).join('')}</datalist>
     </div>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <span id="wf-progress" class="wf-progress" role="status"></span>
-      <button class="btn" id="wf-back" onclick="workerFormPaso(Number($('worker-form-body').dataset.step)-1)">← Anterior</button>
-      <button class="btn dark" id="wf-next" onclick="workerFormPaso(Number($('worker-form-body').dataset.step)+1)">Siguiente →</button>
+      <span id="wf-progress" class="wf-progress" role="status" aria-live="polite"></span>
+      <button type="button" class="btn" id="wf-ir-faltante" onclick="wfIrAFaltante()" hidden>Ir al dato pendiente</button>
       <button class="btn dark" id="save-btn" onclick="saveWorker(${w?`'${w.id}'`:'null'})">💾 Guardar ${w?'cambios':'alta'}</button>
     </div>`,'worker-form');
   organizarFormularioTrabajador();
   cuentaModo();
   const form=$('worker-form-body');
   actualizarResumenFormulario();
-  workerFormPaso(1,false);
   med?.marca('navegable');med?.marca('utilizable');
   if(personal){
     const c=personal.contexto(),q=$('f-id_cuadrilla'),info=$('h-id_cuadrilla'),selector=$('f-obra_id');
@@ -193,49 +227,126 @@ function organizarFormularioTrabajador(){
     const campo=el.id.replace(/^f-/,''),bloque=['fecha_baja','monto_finiquito','motivo_baja'].includes(campo)&&el.closest('.grid > div')?.querySelectorAll('input,select').length>1?el.parentElement:el.closest('.grid > div');
     grupos.set(campo,bloque);
   });
+  // El contenedor del SIROC se conserva aunque el centro inicial no tenga catálogo: al cambiar de centro puede aparecer.
+  if($('f-siroc-wrap'))grupos.set('siroc',$('f-siroc-wrap'));
+  grupos.get('fecha_nacimiento')?.insertAdjacentHTML('beforeend','<div class="fhint" id="wf-edad" aria-live="polite">Edad (calculada): —</div>');
   const datalists=Array.from(root.querySelectorAll('datalist')),privacy=$('wf-privacy');
-  const panels=WF_SECCIONES.map((titulo,i)=>{const p=document.createElement('section');p.id='wf-step-'+(i+1);p.className='wf-panel';p.innerHTML=`<h2 tabindex="-1">${titulo}</h2>`;return p;});
-  const tarjeta=(paso,titulo,ids,opcional=false)=>{
-    const cont=document.createElement(opcional?'details':'article');cont.className=opcional?'wf-optional':'wf-card';
-    cont.innerHTML=`<${opcional?'summary':'h3'}>${titulo}</${opcional?'summary':'h3'}><div class="wf-grid"></div>`;
-    if(ids.includes('sd')){cont.classList.add('wf-wide');cont.lastElementChild.classList.add('wf-salarios');}
-    const grid=cont.lastElementChild;
-    ids.forEach(id=>{const g=grupos.get(id);if(g&&!usados.has(g)){if(id==='puesto')g.classList.remove('c2');usados.add(g);grid.appendChild(g);}});
-    if(grid.children.length)panels[paso-1].appendChild(cont);
-    return cont;
-  };
-  if(privacy)panels[0].appendChild(privacy);
-  tarjeta(1,'Nombre e identidad',['primer_apellido','segundo_apellido','nombres','curp']);
-  tarjeta(2,'Nacimiento y datos personales',['fecha_nacimiento','genero','estado_civil','escolaridad','nacionalidad','edo_nacimiento']);
-  grupos.get('fecha_nacimiento')?.insertAdjacentHTML('beforeend','<div class="fhint" id="wf-edad" aria-live="polite">Edad: —</div>');
-  tarjeta(2,'Contacto',['telefono','correo']);
-  tarjeta(3,'Dirección registrada',['direccion','cp']);
-  tarjeta(4,'Contrato y fechas',['fecha_alta','fecha_reingreso','fecha_baja','semana_ingreso','tipo_contrato','fecha_fin_contrato','monto_finiquito','motivo_baja']);
-  tarjeta(5,'Adscripción',['obra_id','contratista','id_cuadrilla','puesto','no_trab','turno','funciones']);
-  tarjeta(6,'Salario registrado',['periodo_pago','sd','sdi','sal_semanal']);
-  tarjeta(6,'Forma de pago y cuenta',['cuenta-modo','cuenta','clabe','banco','forma_pago','observaciones']);
-  tarjeta(7,'Identificadores fiscales y de seguridad social',['rfc','nss']);
-  tarjeta(8,'Beneficiario',['beneficiario','benef_parentesco','benef_telefono','benef_porcentaje'],true);
+  const secciones=WF_BLOQUES.map(b=>{
+    const s=document.createElement('section');s.id='wf-b-'+b.id;s.className='wf-card wf-bloque';s.setAttribute('aria-labelledby','wf-h-'+b.id);
+    s.innerHTML=`<h3 id="wf-h-${b.id}" tabindex="-1">${esc(b.titulo)}</h3>${b.nota?`<p class="wf-intro">${esc(b.nota)}</p>`:''}<div class="wf-grid"></div>`;
+    const grid=s.querySelector('.wf-grid');
+    b.campos.forEach(id=>{const g=grupos.get(id);if(g&&!usados.has(g)){if(id==='puesto')g.classList.remove('c2');usados.add(g);grid.appendChild(g);}});
+    if(!grid.children.length)grid.remove();
+    return s;
+  });
+  const cierre=secciones.at(-1);
   // Conserva cualquier campo legado/futuro que no esté en el mapeo explícito.
-  const extras=[...grupos].filter(([,g])=>g&&!usados.has(g)).map(([id])=>id);
-  tarjeta(8,'Otros datos del expediente',extras,true);
-  const documentos=document.createElement('article');documentos.className='wf-card';documentos.innerHTML='<h3>Recepción de documentos <span id="wf-doc-count"></span></h3>';
-  documentos.appendChild($('wf-documentos'));documentos.appendChild($('wf-drive'));panels[7].appendChild(documentos);
-  const revision=document.createElement('article');revision.className='wf-card';revision.innerHTML='<h3>Antes de guardar</h3><dl class="wf-review" id="wf-review"></dl><p class="wf-note">Gestiona el alta IMSS, sus acuses, el registro patronal propio y la prima de riesgo desde la ficha → IMSS.</p>';panels[7].appendChild(revision);
-  root.replaceChildren(...panels,...datalists);
+  const extras=[...grupos].filter(([,g])=>g&&!usados.has(g));
+  if(extras.length){
+    const otros=document.createElement('div');otros.className='wf-otros';otros.innerHTML='<h4 class="wf-subtitulo">Otros datos del expediente</h4><div class="wf-grid"></div>';
+    extras.forEach(([,g])=>{if(!usados.has(g)){usados.add(g);otros.lastElementChild.appendChild(g);}});cierre.appendChild(otros);
+  }
+  const titulo=document.createElement('h4');titulo.className='wf-subtitulo';titulo.innerHTML='Recepción de documentos <span class="wf-tag wf-tag-o">Opcional</span> <span id="wf-doc-count"></span>';
+  cierre.append(titulo,$('wf-documentos'),$('wf-drive'));
+  const resumen=document.createElement('div');resumen.className='wf-resumen';
+  resumen.innerHTML='<h4 class="wf-subtitulo">Resumen del registro <span class="wf-tag wf-tag-o">Informativo</span></h4><dl class="wf-review" id="wf-review"></dl><p class="wf-note">Gestiona el alta IMSS, sus acuses, el registro patronal propio y la prima de riesgo desde la ficha → IMSS.</p>';
+  cierre.appendChild(resumen);
+  const inicio=document.createElement('div');inicio.className='wf-inicio';
+  if(privacy)inicio.appendChild(privacy);
+  inicio.insertAdjacentHTML('beforeend','<p class="wf-leyenda" id="wf-leyenda"><b>Etiquetas:</b> <span class="wf-tag wf-tag-g">Obligatorio</span> sin este dato no se guarda · <span class="wf-tag wf-tag-a">Para ACTIVO</span> si falta, el alta se guarda como PENDIENTE · <span class="wf-tag wf-tag-o">Opcional</span> · <span class="wf-tag wf-tag-d">⚙ Automático</span> se propone solo, puedes corregirlo y nunca reemplaza lo que escribiste.</p>');
+  root.replaceChildren(inicio,...secciones,...datalists);
   root.querySelectorAll('label').forEach(label=>{if(!label.htmlFor&&!label.querySelector('input')){const control=label.parentElement.querySelector('input:not([type="hidden"]),select');if(control&&control.id)label.htmlFor=control.id;}});
-  const cambio=()=>{root.dataset.dirty='1';actualizarResumenFormulario();};
+  wfEtiquetarCampos();
+  const cambio=ev=>{
+    root.dataset.dirty='1';
+    const m=$('wf-error-msg'),t=ev?.target;
+    if(m&&t&&t.id===m.dataset.campo){m.remove();t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');}
+    actualizarResumenFormulario();
+  };
   root.addEventListener('input',cambio);root.addEventListener('change',cambio);
+  wfSeguirBloque();
 }
+/* Etiqueta cada campo como obligatorio, requerido para ACTIVO u opcional, y marca los derivados. Idempotente: se vuelve
+   a llamar cuando el selector de SIROC se redibuja al cambiar de centro. */
+function wfEtiquetarCampos(){
+  const root=$('worker-form-body');if(!root)return;
+  WF_BLOQUES.flatMap(b=>b.campos).forEach(id=>{
+    const control=$('f-'+id);if(!control)return;
+    const grupo=id==='siroc'?$('f-siroc-wrap'):control.closest('.wf-grid > div')||control.parentElement,label=grupo?.querySelector('label');
+    if(!label||label.querySelector('.wf-tag'))return;
+    if(!label.htmlFor&&!label.querySelector('input'))label.htmlFor=control.id;
+    const nivel=wfNivelCampo(id),[clase,texto]=WF_ETIQUETAS[nivel];
+    const fijo=['tipo_contrato','fecha_fin_contrato'].includes(id)&&(control.hasAttribute('disabled')||control.hasAttribute('readonly'));
+    const derivado=fijo?['⚙ Contrato','Fijado por el contrato vigente de la razón social.']:WF_DERIVADOS[id];
+    if(nivel==='guardar')control.setAttribute('aria-required','true');
+    control.dataset.nivel=nivel;
+    label.insertAdjacentHTML('beforeend',` <span class="wf-tag ${clase}">${texto}</span>${derivado?` <span class="wf-tag wf-tag-d" title="${esc(derivado[1])}">${esc(derivado[0])}</span>`:''}`);
+  });
+}
+const wfMovimiento=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+/* Atajo opcional: lleva al bloque sin ocultar los demás. */
+function wfIrABloque(id,enfocar=true){
+  const root=$('worker-form-body'),s=$('wf-b-'+id);if(!root||!s)return;
+  root._wfFijo={id,hasta:Date.now()+900};wfMarcarBloqueActual(id);
+  s.scrollIntoView?.({block:'start',behavior:wfMovimiento()});
+  if(enfocar)$('wf-h-'+id)?.focus({preventScroll:true});
+}
+function wfIrACampo(campo){
+  const root=$('worker-form-body'),el=$('f-'+campo);if(!root||!el)return;
+  let p=el.parentElement;while(p&&p!==root){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}
+  root._wfFijo={id:wfBloqueDe(campo),hasta:Date.now()+300};wfMarcarBloqueActual(wfBloqueDe(campo));
+  el.scrollIntoView?.({block:'center'});
+  if(!el.disabled)el.focus({preventScroll:true});
+}
+function wfIrAFaltante(){const f=wfFaltantes();if(f.length)wfIrACampo(f[0].k);}
+/* Datos que faltan, en el orden visual: G = sin él no se guarda; A = sin él el alta queda PENDIENTE (mismo criterio que datosFaltantes). */
+function wfFaltantes(){
+  const v=k=>String($('f-'+k)?.value||'').trim(),orden=WF_BLOQUES.flatMap(b=>b.campos);
+  const f=CAMPOS_ALTA.filter(([k])=>!v(k)).map(([k,l])=>({k,l,nivel:k==='nombres'?'guardar':'activar'}));
+  if($('f-siroc')&&!v('siroc'))f.push({k:'siroc',l:'SIROC',nivel:'guardar'});
+  if($('f-cuenta-modo')&&$('f-cuenta-modo').value!=='CREAR'&&!v('cuenta')&&!v('clabe'))f.push({k:'cuenta',l:'CUENTA/CLABE',nivel:'activar'});
+  return f.sort((a,b)=>orden.indexOf(a.k)-orden.indexOf(b.k));
+}
+/* Estado del guardado en el pie: informa sin exigir revisión. Mismas reglas que saveWorker. */
+function wfEstadoGuardado(){
+  const out=$('wf-progress'),root=$('worker-form-body');if(!out||!root)return;
+  const falt=wfFaltantes(),prev=WORKERS.find(w=>w.id===root.dataset.workerId),bloqueo=falt.filter(x=>x.nivel==='guardar');
+  WF_BLOQUES.forEach(b=>{const el=$('wf-g-'+b.id);if(!el)return;const n=falt.filter(x=>wfBloqueDe(x.k)===b.id).length;el.textContent=b.campos.length?(n?n+' por completar':'✓'):'';el.classList.toggle('ok',!n);});
+  const lista=x=>x.slice(0,3).map(y=>y.l).join(', ')+(x.length>3?'…':'');
+  const fa=$('f-fecha_alta')?.value||'',futuro=!!fa&&fa>weekBounds()[1];
+  let txt;
+  if(bloqueo.length)txt='Para guardar falta: '+lista(bloqueo)+'.';
+  else if(prev&&prev.estatus!=='PENDIENTE')txt=falt.length?`Puedes guardar los cambios · faltan ${falt.length} dato(s) del expediente: ${lista(falt)}.`:'Expediente completo. Los cambios quedan en el historial.';
+  else if(prev?.pendiente_manual)txt='Seguirá PENDIENTE: lo marcaron así manualmente.'+(falt.length?` Faltan: ${lista(falt)}.`:'');
+  else if(falt.length)txt=`Se guardará como PENDIENTE · faltan ${falt.length}: ${lista(falt)}.`;
+  else txt=futuro?`Completo · se guardará como PENDIENTE programado (ingresa el ${fmtD(fa)}).`:'Completo · se guardará como ACTIVO.';
+  // Sólo se reescribe si cambia: el aviso (role=status) no se repite en cada tecla para lectores de pantalla.
+  if(out.textContent!==txt)out.textContent=txt;out.dataset.estado=bloqueo.length?'bloqueo':falt.length?'pendiente':'completo';
+  const ir=$('wf-ir-faltante');if(ir)ir.hidden=!falt.length;
+}
+function wfSeguirBloque(){
+  const root=$('worker-form-body');if(!root||root._wfSigue)return;
+  root._wfSigue=true;let pendiente=false;
+  const cuadro=typeof requestAnimationFrame==='function'?requestAnimationFrame:f=>setTimeout(f,16);
+  root.addEventListener('scroll',()=>{if(pendiente)return;pendiente=true;cuadro(()=>{pendiente=false;wfMarcarBloqueActual();});},{passive:true});
+  wfMarcarBloqueActual(WF_BLOQUES[0].id);
+}
+/* Marca en la guía el bloque visible (o el elegido con un atajo mientras termina el desplazamiento). */
+function wfMarcarBloqueActual(fijo){
+  const root=$('worker-form-body');if(!root)return;
+  let actual=fijo;
+  if(!actual&&root._wfFijo&&Date.now()<root._wfFijo.hasta)actual=root._wfFijo.id;
+  if(!actual&&root.getBoundingClientRect){
+    const tope=root.getBoundingClientRect().top+96;actual=WF_BLOQUES[0].id;
+    WF_BLOQUES.forEach(b=>{const s=$('wf-b-'+b.id);if(s&&s.getBoundingClientRect().top<=tope)actual=b.id;});
+  }
+  WF_BLOQUES.forEach(b=>{const btn=$('wf-ir-'+b.id);if(!btn)return;if(b.id===actual)btn.setAttribute('aria-current','location');else btn.removeAttribute('aria-current');});
+  const sel=$('wf-seccion-select');if(sel&&actual&&sel.value!==actual)sel.value=actual;
+}
+/* Compatibilidad: antes cambiaba de paso; ahora sólo desplaza al bloque N de la captura continua (nada se oculta). */
 function workerFormPaso(paso,enfocar=true){
-  const root=$('worker-form-body');if(!root||root.dataset.busy==='1')return;
-  const max=WF_SECCIONES.length,n=Math.max(1,Math.min(max,Number(paso)||1));root.dataset.step=String(n);
-  WF_SECCIONES.forEach((_,j)=>{const i=j+1,p=$('wf-step-'+i),b=$('wf-tab-'+i);p.hidden=i!==n;if(i===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
-  $('wf-seccion-select').value=String(n);
-  $('wf-back').hidden=n===1;$('wf-next').hidden=n===max;
-  $('wf-progress').textContent=n+' / '+max;root.scrollTop=0;
-  actualizarResumenFormulario();
-  if(enfocar)$('wf-step-'+n).querySelector('h2').focus({preventScroll:true});
+  const n=Math.max(1,Math.min(WF_BLOQUES.length,Number(paso)||1));
+  wfIrABloque(WF_BLOQUES[n-1].id,enfocar);
 }
 function formDocEstado(clave,estado,marcado){
   const valor=marcado?estado:'PENDIENTE';$('doc-'+clave).value=valor;
@@ -246,6 +357,7 @@ function formDocEstado(clave,estado,marcado){
 }
 function actualizarResumenFormulario(){
   actualizarEdadFormulario();
+  wfEstadoGuardado();
   const resumen=$('wf-review');if(!resumen)return;
   const valor=id=>($('f-'+id)?.value||'').trim();
   let entregados=0,noAplica=0;DOCS.forEach(k=>{const v=$('doc-'+k.replace(/[^A-Z]/g,''))?.value;entregados+=Number(v==='ENTREGADO');noAplica+=Number(v==='NO APLICA');});
@@ -254,16 +366,24 @@ function actualizarResumenFormulario(){
   const campos=[['Trabajador',[valor('primer_apellido'),valor('segundo_apellido'),valor('nombres')].filter(Boolean).join(' ')||'Nombre por capturar'],['Empresa y centro',`${EMPRESAS[empresaDeObra(obra||OBRA)].corto} · ${obra?.nombre||'—'}`],['Contratista y cuadrilla',[valor('contratista')||'Por capturar',cuad?.nombre||'Sin cuadrilla'].join(' · ')],['Ingreso / reingreso',fmtD(valor('fecha_reingreso')||valor('fecha_alta'))||'Por capturar'],['Salario del periodo',valor('sal_semanal')?'$'+money(valor('sal_semanal'))+' · '+valor('periodo_pago'):'Por capturar'],['Documentos',`${entregados} entregados · ${noAplica} no aplican · ${DOCS.length-entregados-noAplica} pendientes`]];
   resumen.innerHTML=campos.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
 }
-function formEnfocarError(){
-  const root=$('worker-form-body'),el=root&&root.querySelector('.err');if(!el)return;
-  const panel=el.closest('.wf-panel');if(panel)workerFormPaso(Number(panel.id.replace('wf-step-','')),false);
-  let p=el.parentElement;while(p&&p!==root){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}
-  el.focus();
+/* Lleva al campo con error (sin perder lo capturado) y deja el mensaje junto al campo. */
+function formEnfocarError(campo,mensaje){
+  const root=$('worker-form-body');if(!root)return;
+  const el=(campo&&$('f-'+campo))||root.querySelector('.err');if(!el)return;
+  $('wf-error-msg')?.remove();
+  el.classList.add('err');el.setAttribute('aria-invalid','true');
+  if(mensaje){
+    const grupo=el.id==='f-siroc'?$('f-siroc-wrap'):el.closest('.wf-grid > div')||el.parentElement;
+    const m=document.createElement('div');m.id='wf-error-msg';m.className='wf-error';m.setAttribute('role','alert');m.dataset.campo=el.id;m.textContent=mensaje;
+    grupo.appendChild(m);el.setAttribute('aria-describedby','wf-error-msg');
+  }
+  wfIrACampo(el.id.replace(/^f-/,''));
 }
 function formGuardando(valor){
   const root=$('worker-form-body');if(root)root.dataset.busy=valor?'1':'0';
-  ['save-btn','wf-back','wf-next','wf-seccion-select',...WF_SECCIONES.map((_,i)=>'wf-tab-'+(i+1))].forEach(id=>{const b=$(id);if(b)b.disabled=!!valor;});
-  if($('save-btn'))$('save-btn').innerHTML=valor?'<span class="spin"></span> Guardando…':'💾 Guardar '+(root?.dataset.workerId?'cambios':'alta');
+  const b=$('save-btn');if(!b)return;
+  b.disabled=!!valor;b.setAttribute('aria-busy',valor?'true':'false');
+  b.innerHTML=valor?'<span class="spin"></span> Guardando…':'💾 Guardar '+(root?.dataset.workerId?'cambios':'alta');
 }
 function openIMSSWorker(id){
   if(!puedeEditarTrabajador()){toast('Tu usuario solo puede consultar.','err');return;}
@@ -310,17 +430,23 @@ function sdiInicialSugerido(sd){
   // Es una sugerencia; un SDI de NOI documentado siempre se conserva al editar.
   return (Number(sd)*(1+(15+12*.25)/365)).toFixed(4);
 }
-function tabAssist(){
+function tabAssist(forzar=false){
   const tab=CFGEMP['tabulador']||{};
   const p=$('f-puesto').value.trim().toUpperCase();
   const sd=tab[p];
   if(!sd){if($('h-puesto'))$('h-puesto').textContent='Al elegir un puesto del tabulador, el salario se llena solo.';return;}
-  $('f-sd').value=sd;
   const versionOriginal=$('worker-form-body')?.dataset?.workerId,anterior=WORKERS.find(w=>w.id===versionOriginal);
-  const sdiEl=$('f-sdi'),semEl=$('f-sal_semanal'),actual=Number(sdiEl.value),sdAnterior=Number(anterior?.sd);
+  const sdEl=$('f-sd'),sdiEl=$('f-sdi'),semEl=$('f-sal_semanal'),actual=Number(sdiEl.value),sdAnterior=Number(anterior?.sd);
   // Un campo «automático» está vacío o conserva la última sugerencia de esta captura; lo escrito a mano no se pisa.
   const automatico=el=>!el.value||(el.dataset?.sugerido!=null&&el.value===el.dataset.sugerido);
   const sugerir=(el,v)=>{el.value=String(v);(el.dataset||(el.dataset={})).sugerido=el.value;};
+  // El SD documentado de la ficha sí cambia con el puesto (cambio de puesto); uno escrito a mano en esta captura se conserva.
+  const sdDocumentado=!!versionOriginal&&sdEl.value!==''&&Number(sdEl.value)===sdAnterior;
+  if(!forzar&&!automatico(sdEl)&&!sdDocumentado&&Number(sdEl.value)!==Number(sd)){
+    $('h-puesto').innerHTML=`<span style="color:var(--amber)">Se conservó el SD capturado ($${money(Number(sdEl.value))}); el tabulador de ${esc(p)} sugiere $${esc(sd)}.</span> <a href="#" onclick="event.preventDefault();tabAssist(true)">Aplicar el tabulador</a>`;
+    return;
+  }
+  sugerir(sdEl,sd);
   const vuelveAlDocumentado=!!versionOriginal&&Number(sd)===sdAnterior;
   // Una sugerencia del tabulador no sustituye el SDI documentado al editar; volver al salario de la ficha lo restaura.
   if(vuelveAlDocumentado&&automatico(sdiEl)&&Number(anterior?.sdi)>0)sdiEl.value=String(anterior.sdi);
@@ -375,38 +501,45 @@ function curpAssist(){
   const c=$('f-curp').value.toUpperCase().replace(/\s/g,'');$('f-curp').value=c;
   const d=datosDeCurp(c);
   const puestos=[];
-  // solo rellena lo que esté VACÍO — nunca pisa un dato ya capturado a mano
-  if(d.fecha&&!$('f-fecha_nacimiento').value){$('f-fecha_nacimiento').value=isoADMY(d.fecha);puestos.push('fecha de nacimiento');}
-  if(d.genero&&!$('f-genero').value){$('f-genero').value=d.genero;puestos.push('género');}
-  // El estado de nacimiento trae "HIDALGO" precargado por defecto en las altas nuevas.
-  // Ese valor por defecto SÍ se reemplaza con lo que diga la CURP (marcado con
-  // data-default); un valor escrito a mano NO se pisa: solo se avisa la discrepancia.
-  const elEdo=$('f-edo_nacimiento');
-  if(d.edo&&elEdo){
-    const vacio=!String(elEdo.value||'').trim(), esDefault=elEdo.hasAttribute('data-default');
-    if(vacio||esDefault){
-      elEdo.value=d.edo; elEdo.removeAttribute('data-default');
-      puestos.push('estado de nacimiento');
-      $('h-edo_nacimiento').innerHTML='<span style="color:var(--green)">✔ Tomado de la CURP.</span>';
-    }else if(String(elEdo.value).trim().toUpperCase()!==d.edo){
-      $('h-edo_nacimiento').innerHTML=`<span class="bad">⚠ La CURP indica <b>${d.edo}</b>. <a href="#" onclick="event.preventDefault();$('f-edo_nacimiento').value='${d.edo}';$('h-edo_nacimiento').innerHTML='✔ Corregido con la CURP.';">Usar el de la CURP</a></span>`;
-    }else{
-      $('h-edo_nacimiento').innerHTML='<span style="color:var(--green)">✔ Coincide con la CURP.</span>';
-    }
-  }
-  if(d.rfcBase&&$('f-rfc')&&!String($('f-rfc').value||'').trim()){
-    $('f-rfc').value=d.rfcBase;
+  // Automático = vacío, valor predeterminado (data-default, p. ej. HIDALGO) o la última sugerencia tomada de la CURP.
+  // Lo escrito o elegido a mano NUNCA se pisa: sólo se avisa la diferencia con un enlace para usar el de la CURP.
+  const automatico=el=>!String(el.value||'').trim()||el.hasAttribute('data-default')||(el.dataset.sugerido!=null&&el.value===el.dataset.sugerido);
+  const igual=(a,b)=>String(a||'').trim().toUpperCase()===String(b||'').trim().toUpperCase();
+  const derivar=(id,v,etiqueta)=>{
+    const el=$('f-'+id),h=$('h-'+id);if(!el||!v)return;
+    if(igual(el.value,v)&&!el.hasAttribute('data-default')){if(h)h.innerHTML='<span style="color:var(--green)">✔ Coincide con la CURP.</span>';return;}
+    if(automatico(el)){
+      el.value=v;el.dataset.sugerido=el.value;el.removeAttribute('data-default');puestos.push(etiqueta);
+      if(h)h.innerHTML='<span style="color:var(--green)">✔ Tomado de la CURP.</span>';
+    }else if(h)h.innerHTML=`<span class="bad">⚠ La CURP indica <b>${esc(v)}</b>. <a href="#" onclick="event.preventDefault();curpUsarDato('${id}')">Usar el de la CURP</a></span>`;
+  };
+  derivar('fecha_nacimiento',d.fecha?isoADMY(d.fecha):'','fecha de nacimiento');
+  derivar('genero',d.genero,'género');
+  derivar('edo_nacimiento',d.edo,'estado de nacimiento');
+  const elRfc=$('f-rfc');
+  if(d.rfcBase&&elRfc&&automatico(elRfc)&&elRfc.value!==d.rfcBase){
+    elRfc.value=d.rfcBase;elRfc.dataset.sugerido=d.rfcBase;
     $('h-rfc').innerHTML='<span style="color:var(--amber)">Se llenaron los 10 primeros del RFC desde la CURP. <b>Falta la homoclave (3 caracteres)</b> — cópiala de la Constancia de Situación Fiscal.</span>';
-  }
+    valMark('rfc',true);
+  }else if(elRfc&&String(elRfc.value||'').trim()&&!(elRfc.dataset.sugerido!=null&&elRfc.value===elRfc.dataset.sugerido))rfcAssist();
   $('h-curp').innerHTML=puestos.length
     ?`<span style="color:var(--green)">✔ Se llenó solo: ${puestos.join(', ')}.</span>`
     :'18 caracteres. Llena fecha de nacimiento, género y estado de nacimiento automáticamente.';
   valMark('curp',c===''||RX.curp.test(c));
   actualizarEdadFormulario();
 }
+/* Acción explícita del usuario: reemplaza un dato con el que indica la CURP. */
+function curpUsarDato(id){
+  const d=datosDeCurp($('f-curp')?.value),v={fecha_nacimiento:d.fecha?isoADMY(d.fecha):'',genero:d.genero,edo_nacimiento:d.edo}[id],el=$('f-'+id);
+  if(!el||!v)return;
+  el.value=v;el.dataset.sugerido=v;el.removeAttribute('data-default');
+  if($('h-'+id))$('h-'+id).innerHTML='<span style="color:var(--green)">✔ Corregido con la CURP.</span>';
+  if($('worker-form-body'))$('worker-form-body').dataset.dirty='1';
+  actualizarResumenFormulario();
+}
 function actualizarEdadFormulario(){
   const salida=$('wf-edad');
-  if(salida){const e=edad(dmyAiso($('f-fecha_nacimiento').value));salida.textContent='Edad: '+(e===''?'—':e+' años');}
+  if(salida){const e=edad(dmyAiso($('f-fecha_nacimiento').value));salida.textContent='Edad (calculada): '+(e===''?'—':e+' años');}
 }
 /* Cruza el RFC contra la CURP: la fecha de nacimiento debe coincidir. */
 function rfcAssist(){
@@ -585,14 +718,24 @@ async function aplicarAutorrellenar(modo){
 function clabeAssist(){
   const c=$('f-clabe').value.replace(/\D/g,'');$('f-clabe').value=c;
   if(RX.clabe.test(c)){
-    const b=bankFromClabe(c);
-    if(b){$('f-banco').value=b;
+    const b=bankFromClabe(c),el=$('f-banco');
+    // Automático = vacío, predeterminado (BBVA o el que indicaba la CLABE guardada) o la última detección; lo escrito a mano se conserva.
+    const actual=String(el.value||'').trim().toUpperCase(),automatico=!actual||el.hasAttribute('data-default')||(el.dataset.sugerido!=null&&el.value===el.dataset.sugerido)||actual===b;
+    if(b&&!automatico){$('h-banco').innerHTML=`<span class="bad">⚠ La CLABE corresponde a ${esc(b)}; se conservó el banco capturado (${esc(el.value)}). <a href="#" onclick="event.preventDefault();clabeUsarBanco()">Usar ${esc(b)}</a></span>`;}
+    else if(b){el.value=b;el.dataset.sugerido=b;el.removeAttribute('data-default');
       if(b!=='BBVA'){$('h-banco').innerHTML=`<span class="bad">Banco distinto a BBVA (${b}). Se anotará en observaciones.</span>`;
         const o=$('f-observaciones');if(!o.value.toUpperCase().includes(b))o.value=(o.value?o.value+' | ':'')+'CUENTA '+b;
       } else $('h-banco').textContent='Detectado por la CLABE.';
     } else {$('h-banco').innerHTML='<span class="bad">CLABE de banco no identificado. Escribe el banco y anótalo en observaciones.</span>';}
   }
   valMark('clabe',c===''||RX.clabe.test(c));
+}
+/* Acción explícita del usuario: usar el banco que indica la CLABE. */
+function clabeUsarBanco(){
+  const el=$('f-banco');if(!el)return;
+  el.value='';clabeAssist();
+  if($('worker-form-body'))$('worker-form-body').dataset.dirty='1';
+  actualizarResumenFormulario();
 }
 function valMark(id,ok){const el=$('f-'+id);if(el)el.classList.toggle('err',!ok);}
 function collectForm(){
@@ -664,21 +807,23 @@ function sirocCampoFormulario(obraId,actual){
 function sirocFormularioRefresca(){
   const el=$('f-siroc-wrap');if(!el)return;
   const actual=$('f-siroc')?.value||'';el.innerHTML=sirocCampoFormulario($('f-obra_id')?.value,actual);
+  wfEtiquetarCampos();actualizarResumenFormulario();
 }
 function validateWorker(w,editId){
   // errs = BLOQUEAN el guardado (datos con formato inválido, duplicados).
   // warns = solo ADVIERTEN; el usuario puede guardar de todos modos (casos
   // reales y válidos, como una CURP y un RFC con inicio distinto).
-  const errs=[], warns=[];
-  const chk=(id,ok,msg)=>{valMark(id,ok);if(!ok)errs.push(msg);};
+  const errs=[], warns=[], campos=[];
+  // campos[i] = campo del error errs[i]: el formulario lleva el foco y el mensaje a ese campo.
+  const chk=(id,ok,msg)=>{valMark(id,ok);if(!ok){errs.push(msg);campos.push(id);}};
   chk('nombres',!!w.nombres,'El nombre es obligatorio.');
   chk('curp',!w.curp||RX.curp.test(w.curp),'CURP inválida (deben ser 18 caracteres con formato oficial).');
   chk('rfc',!w.rfc||RX.rfc.test(w.rfc),'RFC inválido (12-13 caracteres).');
   chk('nss',!w.nss||RX.nss.test(w.nss),'NSS inválido (deben ser 11 dígitos).');
   if(w.nss&&RX.nss.test(w.nss)){
-    if(!nssDigitoOk(w.nss)){valMark('nss',false);errs.push('NSS inválido: el dígito verificador (último dígito) no corresponde. Revisa el número contra el acuse o la constancia del IMSS.');}
+    if(!nssDigitoOk(w.nss)){valMark('nss',false);errs.push('NSS inválido: el dígito verificador (último dígito) no corresponde. Revisa el número contra el acuse o la constancia del IMSS.');campos.push('nss');}
     const otro=nssDeOtraPersona(w,editId);
-    if(otro){valMark('nss',false);errs.push(`El NSS ${w.nss} ya pertenece a otra persona: #${otro.no_trab??'—'} ${fullName(otro)} (CURP ${otro.curp}). Cada persona tiene un NSS único; revisa el acuse o la constancia del IMSS.`);}
+    if(otro){valMark('nss',false);errs.push(`El NSS ${w.nss} ya pertenece a otra persona: #${otro.no_trab??'—'} ${fullName(otro)} (CURP ${otro.curp}). Cada persona tiene un NSS único; revisa el acuse o la constancia del IMSS.`);campos.push('nss');}
     else if(w.curp&&RX.curp.test(w.curp)&&w.nss.slice(4,6)!==w.curp.slice(4,6))
       warns.push(`El NSS indica año de nacimiento ${w.nss.slice(4,6)} y la CURP ${w.curp.slice(4,6)}. Puede ser correcto (hay excepciones), pero verifica que el NSS sea de esta persona.`);
   }
@@ -698,11 +843,11 @@ function validateWorker(w,editId){
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
   if(w.curp&&w.rfc&&RX.curp.test(w.curp)&&RX.rfc.test(w.rfc)&&w.curp.slice(0,4)!==w.rfc.slice(0,4))
     warns.push('El inicio de la CURP y el RFC no coincide. Puede ser correcto (hay casos válidos así en RENAPO y SAT); solo verifica que ambos estén bien capturados.');
-  if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!w.siroc){valMark('siroc',false);errs.push('Selecciona el SIROC del trabajador (este centro tiene varios registros SIROC).');}
+  if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!w.siroc){valMark('siroc',false);errs.push('Selecciona el SIROC del trabajador (este centro tiene varios registros SIROC).');campos.push('siroc');}
   const dup=WORKERS.find(x=>x.curp&&w.curp&&x.curp===w.curp&&x.id!==editId);
-  if(dup&&!editId)errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);
+  if(dup&&!editId){valMark('curp',false);errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);campos.push('curp');}
   if(OBRA?.empresa_codigo==='PLATINUM'&&(w.fecha_reingreso||w.fecha_alta)>(w.fecha_fin_contrato||'2026-12-31'))warns.push('El inicio contractual supera el 31/12/2026. Resuelve la vigencia antes de generar su contrato.');
-  return {errs,warns};
+  return {errs,warns,campos};
 }
 /* Campos que deben estar completos para que un alta quede ACTIVO */
 const CAMPOS_ALTA=[['primer_apellido','PRIMER APELLIDO'],['nombres','NOMBRE(S)'],['contratista','CONTRATISTA'],['puesto','PUESTO'],['fecha_alta','FECHA ALTA'],['sal_semanal','SALARIO'],['curp','CURP'],['rfc','RFC'],['nss','NSS'],['telefono','TELÉFONO'],['correo','CORREO']];
@@ -786,12 +931,12 @@ async function saveWorker(id){
   if(!puedeEditarTrabajador()){toast('Tu usuario solo puede consultar.','err');return;}
   if($('save-btn')?.disabled)return;
   if($('worker-form-body')?.dataset.cuadrillas){
-    workerFormPaso(5);
+    wfIrACampo('id_cuadrilla');
     toast('Verifica el catálogo de cuadrillas antes de guardar.','err');return;
   }
   const w=collectForm();
-  const {errs,warns}=validateWorker(w,id);
-  if(errs.length){formEnfocarError();toast(errs[0],'err');if(errs.length>1)setTimeout(()=>toast(errs[1],'err'),350);return;}
+  const {errs,warns,campos}=validateWorker(w,id);
+  if(errs.length){formEnfocarError(campos[0],errs[0]);toast(errs[0],'err');if(errs.length>1)setTimeout(()=>toast(errs[1],'err'),350);return;}
   // advertencias: no bloquean, solo piden confirmar antes de guardar
   if(warns.length&&!confirm('⚠ Advertencia'+(warns.length>1?'s':'')+':\n\n• '+warns.join('\n\n• ')+'\n\n¿Guardar de todos modos?'))return;
   // candado de datos bancarios: avisa si se está CAMBIANDO una cuenta/CLABE que

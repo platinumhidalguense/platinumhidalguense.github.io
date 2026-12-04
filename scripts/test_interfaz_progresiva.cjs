@@ -14,7 +14,7 @@ Object.assign(c,{SOLO_CONTRATOS:false,puedeEditarTrabajador:()=>false,repintarIn
 c.navRutaActual=()=>null;
 c.razonSocialEmpresa=code=>c.EMPRESAS[code].nombre;
 c.navObservarModal=()=>{};
-['esPantallaChica','navLateralPreferencia','navGuardarPreferencia','navModoLateral','navCajonInerte','sidebarVisible','toggleSidebar','navActualizarPermisos','initSidebar','showNavStep','resetWorkerFilters','selectEmpresa','selectObra','setView','renderCrumbs','fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS','altaImssPendiente','altaImssPresentada','marcadorAcuseIMSS','marcadoresIMSS','baseFiltered','renderTable','fichaResumenHTML','openDetail','enterApp'].forEach(n=>vm.runInContext(fn(n),c));
+['esPantallaChica','navLateralPreferencia','navGuardarPreferencia','navModoLateral','navCajonInerte','sidebarVisible','toggleSidebar','navActualizarPermisos','initSidebar','showNavStep','resetWorkerFilters','selectEmpresa','selectObra','setView','renderCrumbs','fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS','altaImssPendiente','altaImssPresentada','marcadorAcuseIMSS','marcadoresIMSS','padronTextoBusqueda','padronTerminosBusqueda','padronIndiceBusqueda','baseFiltered','renderTable','fichaResumenHTML','openDetail','enterApp'].forEach(n=>vm.runInContext(fn(n),c));
 async function main(){
   c.sb={from:()=>({select:()=>({order:async()=>({data:c.OBRAS})})})};Object.assign(c,{cargaPermisos:async()=>{},iaMostrarFab(){},loadConfig:async()=>{},chequearVersion(){},chequearVersionEnVivo(){},setInterval(){},cargarContratistas:async()=>{},startRealtime(){}});
   let loads=0;c.loadPadronRapido=async()=>{loads++;return true;};c.activarPadronProgramado=async()=>{};c.OBRA_DATOS_ID=null;c.OBRA_CARGA_COMPLETA=true;

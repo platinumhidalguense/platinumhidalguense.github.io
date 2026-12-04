@@ -1,13 +1,28 @@
 /* ---------- vista trabajadores ---------- */
+/* Búsqueda del padrón por términos (04/12/2026): sin acentos, mayúsculas, puntuación ni espacios repetidos; cada término
+   debe aparecer en algún dato indexado y todos son obligatorios, en cualquier orden. Filtra en memoria: ninguna consulta
+   remota por tecla. Mismos datos indexados que antes: nombre, número, CURP, RFC, NSS, puesto, contratista, teléfono,
+   correo, semana de ingreso y SIROC. */
+function padronTextoBusqueda(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();}
+function padronTerminosBusqueda(q){return [...new Set(padronTextoBusqueda(q).split(' ').filter(Boolean))];}
+function padronIndiceBusqueda(w){
+  // Caché por objeto: se reutiliza mientras los datos crudos no cambien (una edición o Realtime los invalida solos).
+  const cache=padronIndiceBusqueda.cache||(padronIndiceBusqueda.cache=new WeakMap());
+  const crudo=[fullName(w),w.no_trab,w.curp,w.rfc,w.nss,w.puesto,puestoNombre(w),w.contratista,w.telefono,w.correo,w.semana_ingreso,typeof sirocEtiqueta==='function'?sirocEtiqueta(w):''].map(v=>String(v??'')).join('\u0001');
+  const previo=cache.get(w);if(previo&&previo.crudo===crudo)return previo.texto;
+  // Cada dato se normaliza por separado y se une con espacio: un término (sin espacios) sólo coincide dentro de un dato.
+  const texto=crudo.split('\u0001').map(padronTextoBusqueda).filter(Boolean).join(' ');
+  cache.set(w,{crudo,texto});return texto;
+}
 function baseFiltered(personal=WORKERS){
-  const q=$('q').value.trim().toUpperCase(), fc=$('flt-contratista').value, fp=$('f-periodo').value, fs=$('f-semana').value, fpu=$('flt-puesto')?$('flt-puesto').value:'',fsi=$('flt-siroc')?.value||'';
+  const terminos=padronTerminosBusqueda($('q').value), fc=$('flt-contratista').value, fp=$('f-periodo').value, fs=$('f-semana').value, fpu=$('flt-puesto')?$('flt-puesto').value:'',fsi=$('flt-siroc')?.value||'';
   return personal.filter(w=>{
     if(fc&&w.contratista!==fc)return false;
     if(fsi&&(fsi==='__SIN__'?!!w.siroc:w.siroc!==fsi))return false;
     if(fpu&&puestoNombre(w)!==fpu)return false;
     if(fp&&(w.periodo_pago||'SEMANAL')!==fp)return false;
     if(fs&&w.semana_ingreso!==fs)return false;
-    if(q){const hay=[fullName(w),w.no_trab,w.curp,w.rfc,w.nss,w.puesto,puestoNombre(w),w.contratista,w.telefono,w.correo,w.semana_ingreso,typeof sirocEtiqueta==='function'?sirocEtiqueta(w):''].join(' ').toUpperCase();if(!hay.includes(q))return false;}
+    if(terminos.length){const hay=padronIndiceBusqueda(w);if(!terminos.every(t=>hay.includes(t)))return false;}
     return true;
   });
 }
