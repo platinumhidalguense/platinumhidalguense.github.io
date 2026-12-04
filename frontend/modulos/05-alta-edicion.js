@@ -328,7 +328,7 @@ function wfEstadoGuardado(){
   else if(falt.length)txt=`Se guardará como PENDIENTE · faltan ${falt.length}: ${lista(falt)}.`;
   else txt=futuro?`Completo · se guardará como PENDIENTE programado (ingresa el ${fmtD(fa)}).`:'Completo · se guardará como ACTIVO.';
   // Sólo se reescribe si cambia: el aviso (role=status) no se repite en cada tecla para lectores de pantalla.
-  if(out.textContent!==txt)out.textContent=txt;out.dataset.estado=errores.length?'bloqueo':falt.length?'pendiente':'completo';
+  if(out.textContent!==txt){out.textContent=txt;out.title=txt;}out.dataset.estado=errores.length?'bloqueo':falt.length?'pendiente':'completo';
   root._wfPrimerPendiente=errores[0]?.k||falt[0]?.k||null;
   const ir=$('wf-ir-faltante');if(ir){ir.hidden=!root._wfPrimerPendiente;ir.textContent=errores.length?'Ir al dato por corregir':'Ir al dato pendiente';}
 }
@@ -476,7 +476,7 @@ function tabAssist(forzar=false){
   else if(automatico(semEl)||(versionOriginal&&semDoc&&Number(semPrevio)===Number(semDoc)))sugerir(semEl,nn.neto.toFixed(2));
   else if(Number(semPrevio)!==Number(nn.neto.toFixed(2)))semAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(semPrevio))}); el tabulador sugiere $${money(nn.neto)}.</span>`;
   if(versionOriginal&&semDoc&&Number(semEl.value)!==Number(semDoc)&&!semAviso)semAviso=` Salario del periodo: $${money(Number(semDoc))} → $${money(Number(semEl.value))}.`;
-  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. El SDI nuevo es una estimación de primer año (15 días de aguinaldo, 12 de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.${sdiAviso}${semAviso}`;
+  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. ${sdiAviso||' El SDI nuevo es una estimación de primer año (15 días de aguinaldo, 12 de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.'}${semAviso}`;
 }
 function cuentaModo(){
   const crear=$('f-cuenta-modo').value==='CREAR';
