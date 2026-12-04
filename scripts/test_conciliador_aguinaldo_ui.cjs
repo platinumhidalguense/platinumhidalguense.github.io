@@ -4,6 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn'),XLSX=require('xlsx-js-style'),{parseHTML}=require('linkedom');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'supabase/migrations');
 const mig=fs.existsSync(dir)&&fs.readdirSync(dir).find(n=>n.endsWith('_conciliador_aguinaldo.sql'));
+const mig2=fs.existsSync(dir)&&fs.readdirSync(dir).find(n=>n.endsWith('_conciliador_aguinaldo_reemplazo.sql'));
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++;},eq=(a,b,m)=>{const j=x=>x===undefined?x:JSON.parse(JSON.stringify(x));assert.deepStrictEqual(j(a),j(b),m);n++;};
 const tick=async(k=10)=>{for(let i=0;i<k;i++)await new Promise(r=>setTimeout(r,8));};
 const {window,document}=parseHTML('<html><body><div id="modals"></div></body></html>');
@@ -88,15 +89,18 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  create table public.obras(id uuid primary key,nombre text,empresa_codigo text);
  create table public.trabajadores(id uuid primary key,obra_id uuid,no_trab integer,nombres text,curp text,rfc text,nss text,eliminado boolean default false);
  create table public.cheques(id uuid primary key default gen_random_uuid(),obra_id uuid,num_cheque text,consecutivo text,eliminado boolean default false);
- create table public.control_bitacora(id uuid primary key default gen_random_uuid(),obra_id uuid,modulo text,accion text,entidad_tipo text,entidad_id uuid,detalle jsonb,actor_id uuid,actor_email text,created_at timestamptz default now());`);
+ create table public.control_bitacora(id uuid primary key default gen_random_uuid(),obra_id uuid,modulo text,accion text,entidad_tipo text,entidad_id uuid,detalle jsonb,actor_id uuid,actor_email text,created_at timestamptz default now());
+ create function public.control_inmutable() returns trigger language plpgsql as $$begin raise exception 'La bitácora de control es inmutable';end$$;
+ create trigger bitacora_inmutable before update or delete on public.control_bitacora for each row execute function public.control_inmutable();`);
  await db.query(`insert into public.usuarios_prueba values($1,'ADMIN',true,true,$3),($2,'OPERADOR',true,false,$3)`,[u(1),u(2),[OBRA.id,OTRA.id]]);
  await db.query(`insert into public.obras values($1,$2,'PLATINUM'),($3,$4,'PLATINUM')`,[OBRA.id,OBRA.nombre,OTRA.id,OTRA.nombre]);
  for(const w of [A,B])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres,curp,rfc,nss) values($1,$2,$3,$4,$5,$6,$7)',[w.id,w.obra_id,w.no_trab,w.nombres,w.curp,w.rfc,w.nss]);
  await db.query("insert into public.cheques(obra_id,num_cheque,consecutivo) values($1,'7001','N-1')",[OBRA.id]);
- await db.exec(fs.readFileSync(path.join(dir,mig),'utf8'));
+ await db.exec(fs.readFileSync(path.join(dir,mig),'utf8'));if(mig2)await db.exec(fs.readFileSync(path.join(dir,mig2),'utf8'));
  box.sb={rpc:async(fn,args)=>{llamadas.push(fn==='control_conciliador_aguinaldo'?args.p_accion:fn);await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:uid,email:'x@prueba.test'})]);
    try{const r=fn==='control_conciliador_aguinaldo'?await db.query('select public.control_conciliador_aguinaldo($1,$2::jsonb) r',[args.p_accion,JSON.stringify(args.p_datos)])
-    :await db.query('select public.control_conciliador_aguinaldo_cancelar($1,$2) r',[args.p_expediente,args.p_motivo]);return {data:r.rows[0].r,error:null};}catch(e){return {data:null,error:{message:e.message}};}},
+    :fn==='control_conciliador_aguinaldo_cancelar'?await db.query('select public.control_conciliador_aguinaldo_cancelar($1,$2) r',[args.p_expediente,args.p_motivo])
+    :await db.query(`select public.${fn}($1::jsonb) r`,[JSON.stringify(args.p_datos)]);return {data:r.rows[0].r,error:null};}catch(e){return {data:null,error:{message:e.message}};}},
   storage:{from:b=>({upload:async ruta=>{await db.query('insert into storage.objects values($1,$2)',[b,ruta]);return {error:null};}})}};
  const panel=()=>$('cag-panel')?.textContent||'',msg=()=>$('cag-msg')?.textContent||'';
 
@@ -110,6 +114,21 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  ok(panel().includes('1 diferencia')&&msg().includes('Pendiente de guardar'),'lectura NOI comparada antes de guardar');
  click(document.querySelector('[data-cag="guardar-noi"]'));await tick(40);
  ok(panel().includes('NOI guardado con 1 diferencia'),'guardado con diferencia: no avanza');
+ // Volver a conciliar: la corrida se envía de nuevo con la fotografía 1 abierta (sin pagos, timbrados ni cheques).
+ if(mig2){
+  const folio1=P.estado().id;
+  let err=null;try{await CA.enviar(pr);}catch(e){err=e;}
+  ok(err&&/Sólo administración o contabilidad pueden reemplazarla/.test(err.message)&&err.message.includes('folio 1 (abierto)'),'operador: explica el expediente abierto y quién puede reemplazarlo → '+(err&&err.message));
+  ok(!llamadas.slice(-3).includes('CREAR'),'operador: no intenta crear');
+  uid=u(1);respuestas=['Corrida de aguinaldo recalculada'];
+  const re=await CA.enviar(pr);await tick();
+  eq(re.map(c=>[c.centro,c.folio,c.reemplazados.map(x=>x.folio)]),[['CENTRO FICTICIO',2,[1]]],'contabilidad/administración: folio 2 reemplaza al folio 1');
+  ok(toasts.at(-1).s.includes('Reemplazan a CENTRO FICTICIO folio 1'),'aviso del reemplazo');
+  const f1=(await db.query('select estado,motivo_cancelacion from public.control_aguinaldo_expedientes where id=$1',[folio1])).rows[0];
+  eq([f1.estado,f1.motivo_cancelacion],['CANCELADO','Reemplazado por una nueva fotografía: Corrida de aguinaldo recalculada'],'folio 1 cancelado con su motivo, sin borrarse');
+  S=P.estado();ok(S.id!==folio1&&S.d.expediente.folio===2&&S.vista===1&&panel().includes('Sin NOI guardado'),'abre el folio 2 en el paso 1');
+  uid=u(2);
+ }
  await subirA('cag-noi',[archivo('noi_corregido.xlsx',noiLibro(0))]);click(document.querySelector('[data-cag="guardar-noi"]'));await tick(40);
  ok(panel().includes('cero diferencias')&&!document.querySelector('[data-cag="vista"][data-paso="2"]').disabled,'NOI cuadrado al centavo habilita los pasos');
  // Pagos BBVA (A en dos partes).
@@ -146,6 +165,15 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  eq((await db.query('select count(*)::int n from public.control_aguinaldo_pagos where estado=$1',['EXITOSO'])).rows[0].n,4,'4 pagos: 2 transferencias + 2 cheques');
  ok(!llamadas.some(a=>/APLICAR/.test(a)),'no se aplica nada a la nómina ordinaria');
  // Listado y reapertura del expediente desde el menú.
- await CA.abrir();await tick(20);ok($('cag-sel')&&$('cag-sel').textContent.includes('folio 1 · CONCILIADO'),'el listado muestra el expediente conciliado');
- console.log(`PASS conciliador de aguinaldo (interfaz + servidor real): ${n} comprobaciones; corrida → fotografía, NOI al centavo, BBVA por parte, CFDI XML/PDF por identidad, cheques con folio físico y cierre.`);
+ const fol=mig2?2:1;
+ await CA.abrir();await tick(20);ok($('cag-sel')&&$('cag-sel').textContent.includes('folio '+fol+' · CONCILIADO'),'el listado muestra el expediente conciliado');
+ if(mig2){
+  ok(!$('cag-sel').textContent.includes('folio 1 ·'),'el folio reemplazado (cancelado) no aparece en el listado');
+  // Enviar de nuevo con el expediente conciliado: no se crea otro (evita pagar dos veces) y se ofrece abrirlo.
+  const antes=(await db.query('select count(*)::int n from public.control_aguinaldo_expedientes')).rows[0].n;
+  uid=u(1);const otra=await CA.enviar(pr);await tick(20);uid=u(2);
+  eq([otra,(await db.query('select count(*)::int n from public.control_aguinaldo_expedientes')).rows[0].n],[[],antes],'conciliado: no se crea otra fotografía');
+  ok(P.estado().d.expediente.folio===2&&P.estado().d.expediente.estado==='CONCILIADO','ofrece y abre el expediente conciliado');
+ }
+ console.log(`PASS conciliador de aguinaldo (interfaz + servidor real): ${n} comprobaciones; corrida → fotografía, ${mig2?'reenvío que reemplaza la fotografía abierta, ':''}NOI al centavo, BBVA por parte, CFDI XML/PDF por identidad, cheques con folio físico y cierre.`);
 })().catch(e=>{console.error(e);process.exit(1);});

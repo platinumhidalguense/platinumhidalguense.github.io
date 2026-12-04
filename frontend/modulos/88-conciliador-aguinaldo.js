@@ -15,6 +15,7 @@
  const UUID_RX=/[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/i;
  let U=null,SEQ=0;
  const api=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
+ const rpc=async(fn,datos)=>{const r=await sb.rpc(fn,{p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const $a=id=>$('cag-'+id),boton=(txt,acc,extra='',dis=false,dark=false)=>`<button type="button" class="btn${dark?' dark':''}" data-cag="${acc}" ${extra} ${dis?'disabled':''}>${txt}</button>`;
  const tabla=(h,rs,vacio='Sin registros.')=>ctrlTabla(h,rs,vacio);
  const $m=v=>v==null||v===''?'—':'$'+money(v);
@@ -95,7 +96,7 @@
   const ops=d.expedientes.map(x=>`<option value="${esc(x.id)}">Aguinaldo ${x.ejercicio} · folio ${x.folio} · ${esc(x.estado)} · ${x.personas} persona(s) · $${money(x.transferir)} · ${x.partes===2?'2 partes':'1 pago'}</option>`).join('');
   modal(encabezado(OBRA.nombre)+`<div class="m-body" id="cag-lista"><p>Un expediente por fotografía de pago: NOI, pagos BBVA, timbrados y cheques de la nómina extraordinaria. Sus pagos y cheques no se mezclan con la nómina semanal.</p>
    ${ops?`<label>Expediente</label><select id="cag-sel">${ops}</select><div style="display:flex;gap:8px;margin-top:12px">${boton('Continuar expediente','abrir-sel','',false,true)}</div>`:'<p class="fhint">Aún no hay expedientes de aguinaldo en este centro.</p>'}
-   <p class="fhint" style="margin-top:14px">Para crear uno: Nómina → PTU / Aguinaldo → corrida → paso 4 «Proyección de pago» → «Enviar a conciliación».</p>
+   <p class="fhint" style="margin-top:14px">Para crear uno: Nómina → PTU / Aguinaldo → corrida → paso 4 «Proyección de pago» → «Enviar a conciliación». Si recalculas la corrida, vuelve a enviarla: una fotografía abierta sin pagos, timbrados ni cheques se reemplaza (la anterior queda cancelada, no se borra); con movimientos o ya conciliada, se continúa en su expediente.</p>
    <div style="margin-top:8px">${boton('Ir a la corrida de aguinaldo','corrida')}</div></div>`,'lg');
   $('cag-lista').addEventListener('click',e=>{const b=e.target.closest('[data-cag]');if(!b)return;
    if(b.dataset.cag==='abrir-sel')abrirExpediente($('cag-sel').value).catch(x=>toast(x.message,'err'));
@@ -253,15 +254,42 @@
   if(a==='cancelar-expediente'){const motivo=prompt('Motivo para cancelar el expediente (sólo sin pagos, timbrados ni cheques):');if(motivo==null)return;
    const r=await sb.rpc('control_conciliador_aguinaldo_cancelar',{p_expediente:u.id,p_motivo:motivo.trim()});if(r.error)throw Error(r.error.message);toast('Expediente cancelado.','ok');return abrir();}
  }
- // Desde la corrida (paso 4): una fotografía por centro con los mismos importes de la proyección.
+ /* Desde la corrida (paso 4): una fotografía por centro con los mismos importes de la proyección. Antes de crear se consulta
+    si alguna persona ya está en un expediente vigente del mismo ejercicio (misma razón social):
+    - fotografía anterior ABIERTA del mismo centro y sin pagos, timbrados ni cheques → se reemplaza (administración o
+      contabilidad; la anterior queda CANCELADA con su motivo y sus archivos, sin borrarse);
+    - con movimientos, de otro centro o ya conciliada → no se crea otra (evita pagar dos veces) y se ofrece abrirla. */
  async function enviar(pr){
   const fs=fotografias(pr);
   const accesibles=fs.filter(f=>OBRAS.some(o=>o.id===f.obra_id));
   if(accesibles.length!==fs.length)throw Error('Hay personas de centros que tu usuario no ve.');
-  if(!confirm(`Crear ${fs.length} expediente(s) de conciliación de aguinaldo ${pr.p.ejercicio}:\n\n${fs.map(f=>`• ${f.centro}: ${f.snapshot.items.length} persona(s), $${money(f.snapshot.items.reduce((s,i)=>s+i.transferir,0))}`).join('\n')}\n\n${pr.partes===2?'Dos partes: '+pr.fechas.map(fmtD).join(' y '):'Pago único: '+fmtD(pr.fechas[0])}. ¿Continuar?`))return [];
+  const c=await rpc('control_conciliador_aguinaldo_conflictos',{empresa_codigo:pr.empresa,ejercicio:pr.p.ejercicio,
+   fotografias:fs.map(f=>({obra_id:f.obra_id,trabajadores:f.snapshot.items.map(i=>i.trabajador_id)}))});
+  const conflictos=c?.conflictos||[],bloqueos=conflictos.filter(x=>!x.reemplazable),reemplazos=conflictos.filter(x=>x.reemplazable);
+  const describe=x=>`${x.centro}: aguinaldo ${pr.p.ejercicio} folio ${x.folio} (${String(x.estado).toLowerCase()}) con ${x.en_conflicto} de estas personas`;
+  if(bloqueos.length){
+   const texto='No se crea una nueva fotografía porque estas personas ya están en un expediente vigente:\n'+bloqueos.map(x=>'• '+describe(x)+'. '+x.motivo+'.').join('\n');
+   const propio=bloqueos.find(x=>x.obra_id===OBRA?.id);
+   if(propio&&confirm(texto+'\n\n¿Abrir el expediente folio '+propio.folio+'?')){closeModal();await abrirExpediente(propio.id);return [];}
+   throw Error(texto.replace(/\n•?\s*/g,' '));
+  }
+  if(reemplazos.length&&!c.puede_reemplazar)throw Error('Ya existe una fotografía abierta con estas personas ('+reemplazos.map(describe).join('; ')+'). Sólo administración o contabilidad pueden reemplazarla por la corrida recalculada; mientras tanto puedes continuar en ese expediente.');
+  const aviso=reemplazos.length?'\n\nReemplaza la fotografía anterior:\n'+reemplazos.map(x=>'• '+describe(x)+(x.archivos?` · ${x.archivos} archivo(s) cargado(s)`:'')).join('\n')
+   +'\nLa anterior queda CANCELADA (no se borra; su NOI cargado se conserva como consulta) y tendrás que volver a cargar el reporte NOI en el nuevo folio.':'';
+  if(!confirm(`${reemplazos.length?'Volver a enviar':'Crear'} ${fs.length} expediente(s) de conciliación de aguinaldo ${pr.p.ejercicio}:\n\n${fs.map(f=>`• ${f.centro}: ${f.snapshot.items.length} persona(s), $${money(f.snapshot.items.reduce((s,i)=>s+i.transferir,0))}`).join('\n')}\n\n${pr.partes===2?'Dos partes: '+pr.fechas.map(fmtD).join(' y '):'Pago único: '+fmtD(pr.fechas[0])}.${aviso}\n\n¿Continuar?`))return [];
+  let motivo='';
+  if(reemplazos.length){
+   motivo=prompt('Motivo del reemplazo (queda en la bitácora):','Corrida de aguinaldo recalculada');if(motivo==null)return [];
+   motivo=motivo.trim();if(motivo.length<5)throw Error('Escribe el motivo del reemplazo (mínimo 5 caracteres).');
+  }
   const creados=[];
-  for(const f of fs){const r=await api('CREAR',{obra_id:f.obra_id,empresa_codigo:f.empresa_codigo,ejercicio:f.ejercicio,snapshot:f.snapshot});creados.push({...r,obra_id:f.obra_id,centro:f.centro});}
-  toast(`${creados.length} expediente(s) de aguinaldo creados: ${creados.map(c=>c.centro+' folio '+c.folio).join(', ')}.`,'ok');
+  for(const f of fs){
+   const datos={obra_id:f.obra_id,empresa_codigo:f.empresa_codigo,ejercicio:f.ejercicio,snapshot:f.snapshot},ids=reemplazos.filter(x=>x.obra_id===f.obra_id).map(x=>x.id);
+   const r=ids.length?await rpc('control_conciliador_aguinaldo_reemplazar',{...datos,reemplazar:ids,motivo}):await api('CREAR',datos);
+   creados.push({...r,obra_id:f.obra_id,centro:f.centro});
+  }
+  const rem=creados.flatMap(x=>(x.reemplazados||[]).map(y=>x.centro+' folio '+y.folio));
+  toast(`${creados.length} expediente(s) de aguinaldo creados: ${creados.map(c=>c.centro+' folio '+c.folio).join(', ')}.`+(rem.length?` Reemplazan a ${rem.join(', ')} (cancelado${rem.length>1?'s':''}).`:''),'ok');
   const aqui=creados.find(c=>c.obra_id===OBRA?.id);if(aqui){closeModal();await abrirExpediente(aqui.id,1);}
   return creados;
  }
