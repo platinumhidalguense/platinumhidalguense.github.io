@@ -4,7 +4,7 @@
    Fechas civiles AAAA-MM-DD, límites inclusivos, sin husos horarios. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.PLATINUM_AGUINALDO=api;})(typeof window!=='undefined'?window:null,function(){
  'use strict';
- const VERSION='AGUINALDO_2026_V2';
+ const VERSION='AGUINALDO_2026_V3';
  const r2=x=>Math.round((Number(x)||0)*100+Number.EPSILON)/100;
  const fecha=s=>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||'')))throw Error('Fecha inválida: '+s);
@@ -41,21 +41,28 @@
   SIN_CLASIFICAR:{etiqueta:'Ausencia sin clasificar',computa:null,configurable:false,
    fundamento:'Sin respaldo suficiente: queda pendiente de clasificación antes de aplicar.'}
  });
- /* Combinaciones Aspel NOI del catálogo_incidencias. Sólo la 2 (falta
-    injustificada), la 9 (ausentismo sin séptimo día: sigue siendo un día no
-    laborado ni pagado) y las de R.T. tienen naturaleza inequívoca; las
-    genéricas 3 a 16 son configurables en NOI y se clasifican con evidencia,
-    no por suposición. */
- function naturalezaCatalogo(id,ramo){
+ /* Combinaciones Aspel NOI del catálogo_incidencias (1 a 19). La 2 (falta
+    injustificada) y la 9 (ausentismo sin séptimo día) son faltas; 17 a 19 son
+    riesgo de trabajo; la 1 se clasifica por el ramo del certificado. Las
+    genéricas 3 a 16 se leen por su clase NOI: AUSENTISMO es un día no laborado
+    ni pagado (no computa, como en NOI) e INCAPACIDAD se clasifica por su ramo;
+    sin ramo queda pendiente. Si afectan el séptimo día lo dice el catálogo. */
+ function naturalezaRamo(ramo,calificacion){
+  if(String(calificacion||'').toUpperCase()==='SI_TRABAJO')return 'RIESGO_TRABAJO';
+  const r=String(ramo||'').toUpperCase();
+  if(/MATERN/.test(r))return 'MATERNIDAD';
+  if(/RIESGO|\bR\.?T\.?\b|TRABAJO/.test(r))return 'RIESGO_TRABAJO';
+  if(/ENFERM|\bE\.?G\.?\b|GENERAL/.test(r))return 'ENFERMEDAD_GENERAL';
+  return null;
+ }
+ function naturalezaCatalogo(id,ramo,clase){
   const n=Number(id);
   if(n===2||n===9)return 'FALTA_INJUSTIFICADA';
   if([17,18,19].includes(n))return 'RIESGO_TRABAJO';
-  if(n===1){
-   const r=String(ramo||'').toUpperCase();
-   if(/MATERN/.test(r))return 'MATERNIDAD';
-   if(/RIESGO|\bR\.?T\.?\b|TRABAJO/.test(r))return 'RIESGO_TRABAJO';
-   if(/ENFERM|\bE\.?G\.?\b|GENERAL/.test(r))return 'ENFERMEDAD_GENERAL';
-  }
+  if(n===1)return naturalezaRamo(ramo)||'SIN_CLASIFICAR';
+  const c=String(clase||'').toUpperCase();
+  if(n>=3&&n<=16&&c==='AUSENTISMO')return 'FALTA_INJUSTIFICADA';
+  if(n>=3&&n<=16&&c==='INCAPACIDAD')return naturalezaRamo(ramo)||'SIN_CLASIFICAR';
   return 'SIN_CLASIFICAR';
  }
  function computaNaturaleza(nat,politica){
@@ -204,17 +211,41 @@
     - Un total acreditado al corte manda sobre las capturas digitales de su
       mismo alcance: se cuentan una vez y una captura posterior de una falta
       antigua no duplica. Si el sistema tiene más que el respaldo, se abre
-      discrepancia y se conservan visibles. */
+      discrepancia y se conservan visibles.
+    Séptimo día (criterio NOI): en cada periodo de nómina las faltas de un tipo
+    que afecta el séptimo cuentan `factor_falta` (7/6 en semanal: la falta más
+    su sexta parte del descanso) y las demás ausencias que no computan cuentan
+    sus días; un periodo nunca resta más días de los que tiene dentro del
+    vínculo (una semana completa de faltas = 7). Un total acreditado al corte
+    ya está en días: no se le aplica el factor. */
  function ausenciasAplicables(entrada,tramosRec,politica){
   const dig=entrada.digitales||[],rangos=entrada.rangos||[],hist=entrada.historicas||[];
-  const res={digitales:0,historicas:0,que_afectan:0,computan:0,pendientes:[],detalle:[],discrepancias:[],sin_clasificar:0};
+  const factor=Number(entrada.factor_falta)>0?Number(entrada.factor_falta):1,periodoDe=typeof entrada.periodoDe==='function'?entrada.periodoDe:null;
+  const res={digitales:0,historicas:0,que_afectan:0,computan:0,pendientes:[],detalle:[],discrepancias:[],sin_clasificar:0,
+   factor_falta:factor,faltas_dias_naturales:0,septimo:0,periodos:[]};
   const totales=hist.filter(h=>h.modo==='TOTAL_AL_CORTE'&&h.estado==='VIGENTE');
   const enTotal=f=>totales.find(h=>f>=h.rango_desde&&f<=h.fecha_corte);
-  const fechasVistas=new Set(),porTotal=new Map(totales.map(h=>[h.id,0]));
+  const fechasVistas=new Set(),porTotal=new Map(totales.map(h=>[h.id,0])),cubetas=new Map();let enTotales=0;
+  const periodoValido=p=>p&&/^\d{4}-\d\d-\d\d$/.test(p.desde||'')&&/^\d{4}-\d\d-\d\d$/.test(p.hasta||'')&&p.desde<=p.hasta;
+  // Periodo de nómina del registro: el del calendario del centro para la fecha (o el inicio del rango si lo contiene completo);
+  // si no se conoce, el que trae el registro. Sin periodo, la ausencia no comparte tope con otras.
+  const periodoDel=item=>{
+   let p=null;const ref=item.fecha||item.desde;
+   if(periodoDe&&ref){try{p=periodoDe(ref);}catch{p=null;}}
+   if(periodoValido(p)&&(!item.hasta||!item.desde||item.desde>=p.desde&&item.hasta<=p.hasta))return p;
+   if(periodoValido(item.periodo))return item.periodo;
+   if(item.desde&&item.hasta&&periodoValido({desde:item.desde,hasta:item.hasta}))return {desde:item.desde,hasta:item.hasta};
+   return null;
+  };
+  const septimoDe=(nat,item)=>typeof item.septimo==='boolean'?item.septimo:nat==='FALTA_INJUSTIFICADA';
   const contar=(nat,n,item)=>{
    const c=computaNaturaleza(nat,politica);
-   if(c===null){res.sin_clasificar+=n;res.pendientes.push({...item,motivo:'SIN_CLASIFICAR'});return;}
-   if(c===false)res.que_afectan+=n;else res.computan+=n;
+   if(c===null){res.sin_clasificar+=n;res.pendientes.push({fuente:item.fuente,id:item.id,fecha:item.fecha,motivo:'SIN_CLASIFICAR'});return;}
+   if(c!==false){res.computan+=n;return;}
+   if(item.total){enTotales+=n;return;}
+   const p=periodoDel(item),k=p?p.desde+'|'+p.hasta:'sin-periodo|'+(item.fuente||'')+'|'+(item.id||'')+'|'+(item.fecha||'');
+   let b=cubetas.get(k);if(!b){b={desde:p?p.desde:null,hasta:p?p.hasta:null,con_septimo:0,sin_septimo:0};cubetas.set(k,b);}
+   if(septimoDe(nat,item))b.con_septimo+=n;else b.sin_septimo+=n;
   };
   for(const a of dig){
    if(!a.fecha||!dentro(a.fecha,tramosRec))continue;
@@ -222,7 +253,7 @@
    const t=enTotal(a.fecha);
    res.detalle.push({fuente:a.fuente||'CALENDARIO',id:a.id,fecha:a.fecha,naturaleza:a.naturaleza,dias:1,consumido_por:t?t.id:null});
    if(t){porTotal.set(t.id,porTotal.get(t.id)+(computaNaturaleza(a.naturaleza,politica)===false?1:0));continue;}
-   res.digitales+=1;contar(a.naturaleza,1,{fuente:a.fuente||'CALENDARIO',id:a.id,fecha:a.fecha});
+   res.digitales+=1;contar(a.naturaleza,1,{fuente:a.fuente||'CALENDARIO',id:a.id,fecha:a.fecha,periodo:a.periodo,septimo:a.septimo});
   }
   for(const g of rangos){
    const n=Number(g.cantidad)||0;if(n<=0)continue;
@@ -233,7 +264,7 @@
    if(t){porTotal.set(t.id,porTotal.get(t.id)+(computaNaturaleza(g.naturaleza||'FALTA_INJUSTIFICADA',politica)===false?n:0));res.detalle.push({fuente:g.fuente||'DESCUENTO',id:g.id,desde:g.desde,hasta:g.hasta,dias:n,naturaleza:g.naturaleza,consumido_por:t.id});continue;}
    if(!cubre(g.desde,g.hasta,tramosRec)){res.pendientes.push({fuente:g.fuente||'DESCUENTO',id:g.id,desde:g.desde,hasta:g.hasta,dias:n,motivo:'RANGO_PARTIDO'});continue;}
    res.detalle.push({fuente:g.fuente||'DESCUENTO',id:g.id,desde:g.desde,hasta:g.hasta,dias:n,naturaleza:g.naturaleza});
-   res.digitales+=n;contar(g.naturaleza||'FALTA_INJUSTIFICADA',n,{fuente:g.fuente,id:g.id});
+   res.digitales+=n;contar(g.naturaleza||'FALTA_INJUSTIFICADA',n,{fuente:g.fuente,id:g.id,desde:g.desde,hasta:g.hasta,septimo:g.septimo});
   }
   for(const h of hist){
    if(h.estado!=='VIGENTE')continue;
@@ -252,8 +283,18 @@
    const complemento=Math.max(0,total-digitales);
    res.historicas+=complemento;res.digitales+=digitales;
    res.detalle.push({fuente:'HISTORICA',id:h.id,desde:h.rango_desde,hasta:h.fecha_corte,total_acreditado:total,digitales,complemento,naturaleza:h.naturaleza});
-   contar(h.naturaleza,Math.max(total,digitales),{fuente:'HISTORICA',id:h.id});
+   contar(h.naturaleza,Math.max(total,digitales),{fuente:'HISTORICA',id:h.id,total:true});
   }
+  // Tope por periodo: días del periodo dentro del vínculo.
+  const diasVinculo=(a,b)=>tramosRec.reduce((s,t)=>{const d=max(a,t.desde),f=min(b,t.hasta);return s+(f>=d?dias(d,f):0);},0);
+  let naturales=0,afectan=0;
+  for(const b of cubetas.values()){
+   const tope=b.desde?diasVinculo(b.desde,b.hasta):Infinity,bruto=b.con_septimo*factor+b.sin_septimo;
+   b.dias=Math.min(tope,bruto);b.tope=Number.isFinite(tope)?tope:null;
+   naturales+=b.con_septimo+b.sin_septimo;afectan+=b.dias;res.periodos.push(b);
+  }
+  res.periodos.sort((a,b)=>String(a.desde).localeCompare(String(b.desde)));
+  res.faltas_dias_naturales=naturales+enTotales;res.septimo=afectan-naturales;res.que_afectan=afectan+enTotales;
   return res;
  }
 
@@ -285,6 +326,7 @@
   return {version:VERSION,ejercicio:ej,corte,salario_base:sb,dias_pactados:pact,tramos:rec,detalle_tramos,
    dias_vinculo:vinculo,dias_confirmados:confirmados,dias_proyectados:Math.max(0,vinculo-confirmados),
    faltas_digitales:aus.digitales,faltas_historicas:aus.historicas,faltas_afectan:aus.que_afectan,
+   faltas_dias_naturales:aus.faltas_dias_naturales,septimo_proporcional:aus.septimo,factor_falta:aus.factor_falta,
    dias_computables:computables,denominador,proporcion:computables/denominador,bruto_raw:raw,bruto:r2(raw),
    dias_computables_cierre:cierreComputables,bruto_cierre_proyectado:r2(sb*pact*cierreComputables/denominador),
    ausencias:aus};
@@ -525,7 +567,7 @@
    bruto_causado:sum('bruto_causado'),bruto_a_pagar:completos?sum('bruto_a_pagar'):null,saldo:completos?sum('saldo'):null,fiscal};
  }
 
- return Object.freeze({calcularComponentes,VERSION,NATURALEZAS,EXENTO_SIN_DATO,UMA,naturalezaCatalogo,computaNaturaleza,eventosCorregidos,tramosServicio,recortar,activoEnFecha,seleccionar,
+ return Object.freeze({calcularComponentes,VERSION,NATURALEZAS,EXENTO_SIN_DATO,UMA,naturalezaCatalogo,naturalezaRamo,computaNaturaleza,eventosCorregidos,tramosServicio,recortar,activoEnFecha,seleccionar,
   ausenciasAplicables,calcularDerecho,conciliar,umaVigente,exencion,isrSemanalMotor,isrArt96Semanal,isrArt96Quincenal,
   isrMensualTarifa,isrArt174,calcularFila,desgloseExencion,canonico,util:Object.freeze({fecha,iso,sumar,dias,diasAnio,r2})});
 });

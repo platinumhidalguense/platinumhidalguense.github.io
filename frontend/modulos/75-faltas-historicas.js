@@ -9,6 +9,8 @@
  const A=()=>window.PLATINUM_AGUINALDO,F=()=>window.PLATINUM_AGUINALDO_UI?.fuentes;
  const FUENTES=[['RESPALDO_PAPEL','Respaldo en papel / lista firmada'],['NOI','Reporte de Aspel NOI'],['LISTA_ASISTENCIA','Lista de asistencia'],['CONTRATISTA','Reporte del contratista'],['OTRO','Otro documento']];
  const iso=/^\d{4}-\d\d-\d\d$/,r2s=v=>redondearCentavos(v);
+ // Días con séptimo proporcional (NOI): dos decimales.
+ const dd=n=>n==null?'—':Number.isInteger(Number(n))?String(Number(n)):Number(n).toFixed(2);
  const ESTADOS={VIGENTE:'Vigente',SUSTITUIDA:'Sustituida por corrección',REVERTIDA:'Revertida'};
 
  /* Resumen del ejercicio con las mismas reglas del aguinaldo. */
@@ -29,9 +31,9 @@
     cobertura=F().coberturaPersona?F().coberturaPersona(w,y,ciclo.data.coberturas):null;
    }else avisos=[...avisos,{codigo:'CONTINUIDAD_SIN_CONTEXTO',bloquea:false,texto:'No se pudo leer el ciclo reconocido: el resumen muestra sólo esta ficha. '+(ciclo.error?.message||'')}];
   }
-  const aus=F().ausenciasDe(x);
+  const aus=F().ausenciasDe(x,w);
   const entrada={ejercicio,salario_base:Number(w.sd)>0?Number(w.sd):1,dias_pactados:15,corte:c,hoy:today(),tramos,
-   ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas}};
+   ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas,factor_falta:aus.factor_falta,periodoDe:aus.periodoDe}};
   const d=A().calcularDerecho(entrada);
   const ev=F().evidenciasDe(x,tramos,ejercicio),conc=A().conciliar(d.bruto,ev,null);
   let ciclo=null;
@@ -85,7 +87,7 @@
    const cont=r.continuidad?.estado==='VIGENTE'?r.continuidad:null;
    $h('fh-resumen').innerHTML=`${cont?`<p style="font-size:12.5px"><b>Antigüedad reconocida desde ${fmtD(cont.inicio_reconocido)}</b> · incorporación a esta razón social ${fmtD(cont.incorporacion)} · origen ${esc(cont.origen_empresa)}, traspaso ${fmtD(cont.fecha_traspaso)}. Periodo de devengo ${est.ej}: desde ${fmtD(d.tramos[0]?.desde)}; faltas de ambas fichas sin duplicar.</p>`:''}<div class="stats" style="display:flex;gap:8px;flex-wrap:wrap">
      ${stat(d.dias_vinculo,`Días base del vínculo ${est.ej}${est.ej===ejActual?' al día de hoy':''}`)}${stat(d.faltas_digitales,'Faltas digitales (calendario e incidencias)')}
-     ${stat(d.faltas_historicas,'Faltas históricas (complemento)','b')}${stat(d.faltas_afectan,'Faltas que afectan','a')}${stat(d.dias_computables,'Días computables','g')}
+     ${stat(d.faltas_historicas,'Faltas históricas (complemento)','b')}${stat(dd(d.faltas_afectan),d.septimo_proporcional?'Días que afectan (con séptimo proporcional NOI)':'Faltas que afectan','a')}${stat(dd(d.dias_computables),'Días computables','g')}
      ${stat('$'+money(c.acreditado),`Aguinaldo acreditado${c.reservado?` · $${money(c.reservado)} en borrador`:''}`,'g')}</div>
     ${disc.map(x=>`<p role="alert" style="color:var(--red);font-size:12px">⛔ Discrepancia: ${esc(x.texto)} Se conservan visibles las ${x.digitales} capturas del sistema.</p>`).join('')}
     ${pend.map(x=>`<p style="color:var(--amber);font-size:12px">⚠ ${esc(x.fuente)} ${esc(x.motivo==='SIN_CLASIFICAR'?'sin clasificar':x.motivo==='AGREGADO_SIN_DESGLOSE'?'agregado que el corte del cálculo parte; sólo se consume si el cálculo cubre todo su rango':'sin días exactos dentro del corte')}${x.desde?` (${fmtD(x.desde)} a ${fmtD(x.hasta)})`:''}.</p>`).join('')}
@@ -222,11 +224,12 @@
   try{
    const r=await (lectura||resumen(w,ej,f));if(!host.isConnected||turno!==host._turno)return;
    if(!r)throw Error('No se verificaron las fuentes del ejercicio.');
-   const base=r.ciclo||r,d=base.d,c=base.conc,distinto=Number.isFinite(faltasFiniquito)&&faltasFiniquito!==d.faltas_afectan;
+   const base=r.ciclo||r,d=base.d,c=base.conc,naturales=d.faltas_dias_naturales??d.faltas_afectan,distinto=Number.isFinite(faltasFiniquito)&&faltasFiniquito!==naturales;
    host.innerHTML=`<div class="tbl-card" style="padding:10px 12px"><div class="sect">Aguinaldo del ejercicio ${ej} · fuente común</div>
     ${base.desde?`<p class="fhint">Ciclo de esta baja del ${fmtD(base.desde)} al ${fmtD(base.hasta)}. Consulta el acumulado anual en la ficha para ver los ciclos anteriores.</p>`:''}
-    <div style="display:flex;gap:8px;flex-wrap:wrap">${stat(d.dias_vinculo,'Días base al '+fmtD(f))}${stat(d.faltas_digitales,'Faltas digitales')}${stat(d.faltas_historicas,'Faltas históricas','b')}${stat(d.dias_computables,'Días computables','g')}${stat('$'+money(r2s(c.acreditado+c.reservado)),'Aguinaldo ya acreditado','g')}</div>
-    ${distinto?`<p style="color:var(--amber);font-size:12px">⚠ El finiquito toma ${faltasFiniquito} falta(s) de las incidencias semanales y la fuente común reporta ${d.faltas_afectan}. La fórmula del finiquito no cambia aquí: valida los días de aguinaldo con el ajuste NOI si corresponde.</p>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${stat(d.dias_vinculo,'Días base al '+fmtD(f))}${stat(d.faltas_digitales,'Faltas digitales')}${stat(d.faltas_historicas,'Faltas históricas','b')}${stat(dd(d.dias_computables),'Días computables','g')}${stat('$'+money(r2s(c.acreditado+c.reservado)),'Aguinaldo ya acreditado','g')}</div>
+    ${d.septimo_proporcional?`<p class="fhint">Con el séptimo día proporcional de NOI las ${dd(naturales)} ausencia(s) restan ${dd(d.faltas_afectan)} día(s) en la corrida de aguinaldo.</p>`:''}
+    ${distinto?`<p style="color:var(--amber);font-size:12px">⚠ El finiquito toma ${faltasFiniquito} falta(s) de las incidencias semanales y la fuente común reporta ${dd(naturales)}. La fórmula del finiquito no cambia aquí: valida los días de aguinaldo con el ajuste NOI si corresponde.</p>`:''}
     ${d.ausencias.discrepancias.length?'<p style="color:var(--red);font-size:12px">⛔ Hay una discrepancia de faltas históricas: revísala en la ficha antes de cerrar el finiquito.</p>':''}
     ${c.acreditado+c.reservado>0?'<p class="fhint">Si ya se pagó o aplicó aguinaldo este año, el finiquito sólo debe incluir el saldo.</p>':''}</div>`;
   }catch(e){if(host.isConnected&&turno===host._turno)host.innerHTML=`<p class="fhint">${esc(e.message)}</p>`;}

@@ -11,6 +11,8 @@
  const SIN_CONTINUIDAD=Object.freeze({resumen:c=>({aplica:false,inicio:c?.inicio||null,incorporacion:c?.incorporacion||c?.inicio||null}),avisos:()=>[],cobertura:()=>undefined,eslabones:()=>[],abrirLote:()=>{throw Error('No cargó el módulo de continuidad laboral. Recarga la plataforma.');}});
  const A=()=>window.PLATINUM_AGUINALDO,C=()=>window.PLATINUM_CONTINUIDAD||SIN_CONTINUIDAD;
  const r2=v=>redondearCentavos(v);
+ // Días con séptimo proporcional (7/6): se muestran con dos decimales y se exportan con cuatro.
+ const dd=n=>n==null||n===''?'—':Number.isInteger(Number(n))?String(Number(n)):Number(n).toFixed(2),d4=n=>n==null||n===''?'':Math.round(Number(n)*1e4)/1e4;
  const PASOS=['Parámetros','Personal y cálculo','Conciliación','Proyección de pago'];
  const MOTIVOS={EXCLUIDO_POR_FILTRO:'Excluido por filtro',SIN_SALDO:'Sin saldo por pagar',YA_APLICADO:'Ya aplicado o pagado',DATOS_PENDIENTES:'Datos pendientes',BAJA_FINIQUITO:'Baja: saldo por finiquito'};
  const REVISION={FISCAL_PENDIENTE:'Bruto calculado · fiscal pendiente',LISTA:'Lista para pagar',CONCILIACION_ANTERIOR:'Pendiente de conciliación anterior',DATOS_PENDIENTES:'Pendiente de datos',EXCLUIDO_POR_FILTRO:'Excluido por filtro',SIN_SALDO:'Sin saldo',YA_APLICADO:'Ya aplicado'};
@@ -177,28 +179,68 @@
   return A().eventosCorregidos(w,movs);
  }
  /* Cantidad de faltas de una incidencia semanal: sólo del desglose del motor
-    o de la firma exacta del generador antiguo; nunca de notas libres. */
+    o de la firma exacta del generador antiguo; nunca de notas libres. Los días
+    de incapacidad IMSS ya no se toman del descuento: su fuente es el caso IMSS
+    (fecha y ramo exactos), así no se cuentan dos veces. */
  function cantidadFaltas(d){
   const k=d.calculo;
-  if(k&&['AUTOMATICO','INCREMENTAL_IMSS'].includes(k.modo)&&Number.isInteger(k.faltas))return {faltas:k.faltas,incapacidad:Number.isInteger(k.incapacidad_imss)?k.incapacidad_imss:0};
+  if(k&&Number.isInteger(k.faltas)&&k.faltas>=0)return {faltas:k.faltas,incapacidad:0};
   const m=String(d.motivo||'').match(/^(\d+) FALTAS? · NETO NOI /);
   if(!k&&d.tipo==='FALTA'&&m)return {faltas:Number(m[1]),incapacidad:0};
-  return d.tipo==='FALTA'?null:{faltas:0,incapacidad:0};
+  if(d.tipo==='FALTA')return null;
+  // Incidencia sin desglose ni caso IMSS que la respalde: se informa; no se deduce de la nota ni del importe.
+  return {faltas:0,incapacidad:0,sin_dias:!k&&Number(d.monto)>0&&/INCAPAC|AUSEN|FALTA|PERMISO|SUSPEN/i.test(String(d.motivo||''))};
  }
- function ausenciasDe(x){
-  const avisos=[],digitales=(x.calendario||[]).map(e=>({id:e.id,fecha:String(e.fecha).slice(0,10),fuente:'CALENDARIO',
-   naturaleza:e.reservado?'SIN_CLASIFICAR':A().naturalezaCatalogo(e.id_incidencia,e.ramo)}));
-  if((x.calendario||[]).some(e=>e.reservado))avisos.push({codigo:'SALUD_RESERVADA',bloquea:false,texto:'Hay incapacidades reservadas: sólo un usuario con permiso de salud puede clasificarlas y completar el cálculo.'});
+ /* Regla de faltas de la nómina de la persona (criterio NOI): factor de la falta
+    del motor (semanal 7/6: la falta más su sexta parte del séptimo día; quincenal,
+    el del perfil del centro) y su periodo de nómina, que es el tope de cada falta. */
+ function reglaFaltas(w){
+  if(!w)return {factor_falta:1,periodoDe:null,aviso:null};
+  const quincenal=periodoPago(w)==='QUINCENAL';let factor=quincenal?1:7/6,aviso=null;
+  try{if(typeof motorNominaConfiguracion==='function'){const m=motorNominaConfiguracion(w);if(Number(m?.factor_falta)>0)factor=Number(m.factor_falta);}}
+  catch(e){factor=1;aviso={codigo:'FACTOR_FALTA_SIN_PERFIL',bloquea:false,texto:'Sin perfil de nómina quincenal del centro: cada falta cuenta 1 día. '+e.message};}
+  const o=OBRAS.find(o=>o.id===w.obra_id)||{fecha_inicio:SEMANA1},memo=new Map();
+  const periodoDe=f=>{
+   if(memo.has(f))return memo.get(f);let p=null;
+   if(quincenal){const c=calendarioNominaQuincenal(f,f);p={desde:c.desde,hasta:c.hasta};}
+   else{const r=semRangeCentro(o,f);p={desde:r[0],hasta:r[1]};}
+   memo.set(f,p);return p;
+  };
+  return {factor_falta:factor,periodoDe,aviso};
+ }
+ function ausenciasDe(x,w){
+  const regla=reglaFaltas(w),avisos=regla.aviso?[regla.aviso]:[],iso=/^\d{4}-\d\d-\d\d$/;
+  const periodo=p=>p&&iso.test(String(p.desde||'').slice(0,10))&&iso.test(String(p.hasta||'').slice(0,10))?{desde:String(p.desde).slice(0,10),hasta:String(p.hasta).slice(0,10)}:null;
+  const digitales=(x.calendario||[]).map(e=>({id:e.id,fecha:String(e.fecha).slice(0,10),fuente:'CALENDARIO',
+   naturaleza:e.reservado?'SIN_CLASIFICAR':A().naturalezaCatalogo(e.id_incidencia,e.ramo,e.clase_catalogo),
+   septimo:typeof e.afecta_septimo==='boolean'?e.afecta_septimo:[2,4,6,8].includes(Number(e.id_incidencia)),periodo:periodo(e.periodo)}));
+  if((x.calendario||[]).some(e=>e.reservado)||(x.incapacidades||[]).some(e=>e.reservado))avisos.push({codigo:'SALUD_RESERVADA',bloquea:false,texto:'Hay incapacidades reservadas: sólo un usuario con permiso de salud puede clasificarlas y completar el cálculo.'});
   const rangos=[];
   for(const d of x.faltas_semana||[]){
    if(d.conflicto_continuidad){avisos.push({codigo:'FALTAS_CONTINUIDAD_DISTINTAS',bloquea:true,texto:`La semana ${d.periodo?.desde||''} a ${d.periodo?.hasta||''} tiene faltas distintas en las fichas de JIRE y PLATINUM de la misma continuidad: corrige la que no corresponda.`});continue;}
    const q=cantidadFaltas(d),p=d.periodo||{};
-   if(!/^\d{4}-\d\d-\d\d$/.test(p.desde||'')||!/^\d{4}-\d\d-\d\d$/.test(p.hasta||''))continue;
+   if(!iso.test(p.desde||'')||!iso.test(p.hasta||''))continue;
    if(!q){avisos.push({codigo:'FALTA_SIN_CANTIDAD',bloquea:true,texto:`Falta de S${d.semana} sin desglose de días: no se infiere de la nota. Corrige la incidencia o registra el total acreditado al corte.`});continue;}
-   if(q.faltas>0)rangos.push({id:d.id,desde:p.desde,hasta:p.hasta,cantidad:q.faltas,naturaleza:'FALTA_INJUSTIFICADA',fuente:'DESCUENTO'});
-   if(q.incapacidad>0)rangos.push({id:d.id+':imss',desde:p.desde,hasta:p.hasta,cantidad:q.incapacidad,naturaleza:'SIN_CLASIFICAR',fuente:'DESCUENTO_IMSS'});
+   if(q.faltas>0)rangos.push({id:d.id,desde:p.desde,hasta:p.hasta,cantidad:q.faltas,naturaleza:'FALTA_INJUSTIFICADA',fuente:'DESCUENTO',septimo:true});
+   if(q.sin_dias)avisos.push({codigo:'INCIDENCIA_SIN_DIAS',bloquea:false,texto:`Incidencia de S${d.semana} sin días ni caso IMSS («${String(d.motivo||'').slice(0,70)}»): no se descuenta del aguinaldo. Registra el caso IMSS o la falta para que cuente.`});
   }
-  return {digitales,rangos,historicas:x.historicas||[],avisos};
+  /* Incapacidades del expediente IMSS (cualquier ramo): cuenta cada día sin salario
+     patronal (pagado por el IMSS o sin pago) de una semana ya aplicada a nómina; el
+     ramo decide si computa (riesgo de trabajo y maternidad computan; enfermedad
+     general según el parámetro de la corrida). Los días que paga la empresa computan. */
+  const sinAplicar=new Map(),sinCert=[],sinFechas=[],enRango=f=>rangos.some(g=>f>=g.desde&&f<=g.hasta);
+  for(const e of x.incapacidades||[]){
+   if(e.sin_fechas){sinFechas.push(e);continue;}
+   const f=String(e.fecha||'').slice(0,10);if(!iso.test(f))continue;
+   if(e.estado_semana!=='APLICADO'){if(!enRango(f))sinAplicar.set(e.anio+' S'+e.semana,(sinAplicar.get(e.anio+' S'+e.semana)||0)+1);continue;}
+   const nat=e.reservado?'SIN_CLASIFICAR':A().naturalezaRamo(e.ramo,e.calificacion_rt);
+   if(!nat){sinCert.push(f);continue;}
+   digitales.push({id:'IMSS:'+e.id,fecha:f,fuente:'IMSS',naturaleza:nat,septimo:false,caso_id:e.caso_id});
+  }
+  if(sinCert.length)avisos.push({codigo:'INCAPACIDAD_SIN_CERTIFICADO',bloquea:false,texto:`${sinCert.length} día(s) sin salario de una incapacidad sin certificado ni ramo (${fmtD(sinCert[0])}${sinCert.length>1?' a '+fmtD(sinCert[sinCert.length-1]):''}): no se descuentan hasta registrar el certificado.`});
+  if(sinAplicar.size)avisos.push({codigo:'INCAPACIDAD_SIN_APLICAR',bloquea:false,texto:`Incapacidad registrada sin aplicar a nómina (${[...sinAplicar].map(([s,n])=>s+': '+n+' día(s)').join(', ')}): no se descuenta hasta aplicarla en el expediente IMSS.`});
+  if(sinFechas.length)avisos.push({codigo:'INCAPACIDAD_SIN_FECHAS',bloquea:true,texto:`Incapacidad con ${sinFechas.reduce((s,e)=>s+(Number(e.dias)||0),0)} día(s) sin salario y sin calendario por día (${sinFechas.map(e=>e.anio+' S'+e.semana).join(', ')}): completa su calendario en el expediente IMSS.`});
+  return {digitales,rangos,historicas:x.historicas||[],avisos,factor_falta:regla.factor_falta,periodoDe:regla.periodoDe};
  }
  /* Con continuidad reconocida cada tramo de la cadena usa la cobertura de captura de su propio centro. */
  function coberturaPersona(w,x,coberturas){
@@ -245,7 +287,7 @@
     motivo:null,aplicadas:[],eventos:[],identidad:x.identidad,huella:x.huella_fuentes});
   }
   const sel=A().seleccionar(tramos,{modo:p.modo,desde:p.desde,hasta:p.hasta,estatus:p.estatus,fecha_estatus:p.fecha_estatus,incorporacion:x.ciclo?.incorporacion||x.ciclo?.inicio});
-  const aus=ausenciasDe(x),dest=destinoDe(w,p.fecha_destino),av=[...avisos,...aus.avisos,...(o.avisos||[])];
+  const aus=ausenciasDe(x,w),dest=destinoDe(w,p.fecha_destino),av=[...avisos,...aus.avisos,...(o.avisos||[])];
   if(x.aplicaciones_pendientes?.length)av.push({codigo:'ALCANCE_APLICACION_PENDIENTE',bloquea:true,texto:'Aplicaciones anteriores sin ciclo identificado: '+x.aplicaciones_pendientes.map(a=>a.id).join(', ')});
   if(!(dest.semana>=1&&dest.semana<=53))av.push({codigo:'DESTINO_INVALIDO',bloquea:true,texto:'La fecha de la nómina destino no cae en una semana válida de su centro.'});
   const baja=!A().activoEnFecha(tramos,dest.hasta)||String(w.estatus||'').toUpperCase()!=='ACTIVO';
@@ -254,7 +296,7 @@
   const evidencias=evidenciasDe({...x,aplicaciones:(x.aplicaciones||[]).filter(a=>(a.componente||'REGISTRADO')==='REGISTRADO')},tramos,p.ejercicio);
   const fila=A().calcularComponentes({ejercicio:p.ejercicio,salario_base:Number(w.sd),dias_pactados:p.dias_pactados,respaldo_pactado:p.respaldo_pactado,
    corte:p.corte,hoy:o.hoy||today(),tramos,avisos:av,opciones:{bajaInclusiva:p.baja_inclusiva},politica:{computa:{ENFERMEDAD_GENERAL:p.eg_computa}},
-   ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas},cobertura:o.cobertura||null,exigir_cobertura:p.exigir_cobertura,
+   ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas,factor_falta:aus.factor_falta,periodoDe:aus.periodoDe},cobertura:o.cobertura||null,exigir_cobertura:p.exigir_cobertura,
    fiscal_anual:x.contrato_version==='AG_CICLO_V1'?x.fiscal_anual:null,evidencias,fecha_pago:dest.fecha_pago,
    metodo_isr:p.metodo_isr,ingreso_mensual_ordinario:r2(Number(w.sd)*30.4),tarifa_mensual:ISR_M,calcularIsr96:isr96De(w,dest)},x.fuente_diferencial,p.componentes||'REGISTRADO',x.aplicaciones);
   const aplicadas=(x.aplicaciones||[]).filter(a=>a.estado==='APLICADO');
@@ -387,7 +429,7 @@
     <td><input type="checkbox" style="width:auto" data-agc-sel="${esc(f.w.id)}" ${S.sel.has(f.w.id)?'checked':''} ${f.puede_revisar?'':'disabled'} aria-label="Seleccionar para revisión #${esc(f.w.no_trab)}"></td>
     <td>#${esc(f.w.no_trab??'—')} <b>${esc(fullName(f.w))}</b><div class="fhint">${esc(periodoPago(f.w))}${f.sel.programado?' · programado':''}</div></td>
     <td>${esc(obra(f.w.obra_id))}${sirocNombre(f.w)?`<div class="fhint">${esc(sirocNombre(f.w))}</div>`:''}</td><td>${fmtD(inicio)}${d.tramos?.length>1?`<div class="fhint">${d.tramos.length} tramos</div>`:''}${C().resumen(f.x?.ciclo).aplica?`<div class="fhint">Reconocida desde ${fmtD(C().resumen(f.x.ciclo).inicio)} · incorporación ${fmtD(C().resumen(f.x.ciclo).incorporacion)} · origen ${esc(C().resumen(f.x.ciclo).origen_empresa)}, traspaso ${fmtD(C().resumen(f.x.ciclo).fecha_traspaso)}</div>`:''}</td><td>${antiguedad(f.w,f.x?.ciclo)}</td>
-    <td>${d.dias_vinculo??'—'}${d.dias_proyectados?`<div class="fhint">${d.dias_proyectados} proyectados</div>`:''}</td><td>${d.faltas_afectan??'—'}</td><td>${d.dias_computables??'—'}</td>
+    <td>${d.dias_vinculo??'—'}${d.dias_proyectados?`<div class="fhint">${d.dias_proyectados} proyectados</div>`:''}</td><td>${dd(d.faltas_afectan)}</td><td>${dd(d.dias_computables)}</td>
     <td>$${money(f.w.sd)} / día${f.fila.componentes?.DIFERENCIAL?'<div class="fhint">Diferencial: '+(f.x.fuente_diferencial?.estado==='DETERMINADO'?'$'+money(f.x.fuente_diferencial.monto)+' '+esc(f.x.fuente_diferencial.periodicidad)+' ÷ '+f.x.fuente_diferencial.divisor:'Diferencial no determinado')+'</div>':''}</td><td>${S.p.dias_pactados}</td><td>${f.fila.bruto_causado!=null?'$'+money(f.fila.bruto_causado):'Por calcular'}</td><td>${c.pendiente?.length?'Por confirmar':'$'+money(r2((c.acreditado||0)+(c.reservado||0)))}</td><td><b>${f.fila.bruto_a_pagar!=null?'$'+money(f.fila.bruto_a_pagar):'Por calcular'}</b></td>
     <td>${importeFila(f,x.exento)}</td><td>${importeFila(f,x.gravado)}</td><td>${importeFila(f,x.isr)}</td><td><b>${importeFila(f,x.neto)}</b></td>
     <td><strong>${esc(REVISION[f.estado_revision])}</strong>${motivosDe(f).map(txt=>`<div style="color:var(--red);font-size:11px">${esc(txt)}</div>`).join('')}${av.map(o=>`<div style="color:var(--amber);font-size:11px">⚠ ${esc(o.texto)}</div>`).join('')}</td>
@@ -423,11 +465,11 @@
    ${C().resumen(f.x?.ciclo).aplica?vistaContinuidad(f):''}
    ${vistaComponentes(f)}
    ${d?`<div class="sect">Derecho (art. 87 LFT)</div>
-   <p><b>Bruto = salario base × días pactados × días computables ÷ días del ejercicio</b><br>$${money(d.salario_base)} × ${d.dias_pactados} × ${d.dias_computables} ÷ ${d.denominador} = <b>$${money(d.bruto)}</b>
+   <p><b>Bruto = salario base × días pactados × días computables ÷ días del ejercicio</b><br>$${money(d.salario_base)} × ${d.dias_pactados} × ${dd(d.dias_computables)} ÷ ${d.denominador} = <b>$${money(d.bruto)}</b>
    ${d.dias_proyectados?`<br>Confirmados al día de hoy: ${d.dias_confirmados} · proyectados hasta el corte: ${d.dias_proyectados}`:''}<br>Al cierre del ejercicio (si no hay más faltas): $${money(d.bruto_cierre_proyectado)}</p>
    <p>Tramos del ejercicio:</p>${lst(d.tramos,t=>`<li>${fmtD(t.desde)} a ${fmtD(t.hasta)} · ${t.dias} días${t.verificar?' · por verificar (baja intermedia no registrada)':''}</li>`)}
    ${lst((f.eventos||[]).flatMap(e=>e.correcciones||[]),e=>`<li>Reingreso corregido de ${fmtD(e.fecha_anterior)} a ${fmtD(e.fecha_corregida)} · movimiento ${esc(e.id||'—')}${e.capturado_en?' · capturado '+esc(e.capturado_en):''}</li>`)}
-   <p>Días de vínculo ${d.dias_vinculo} − faltas que afectan ${d.faltas_afectan} (digitales ${d.faltas_digitales}, históricas ${d.faltas_historicas}) = ${d.dias_computables} computables.</p>
+   <p>Días de vínculo ${d.dias_vinculo} − faltas que afectan ${dd(d.faltas_afectan)} (digitales ${d.faltas_digitales}, históricas ${d.faltas_historicas}${d.septimo_proporcional?`; ${dd(d.faltas_dias_naturales)} día(s) de ausencia ${d.septimo_proporcional>0?'+':'−'} ${dd(Math.abs(d.septimo_proporcional))} de séptimo día proporcional y tope por periodo, factor ${dd(d.factor_falta)} como en NOI`:''}) = ${dd(d.dias_computables)} computables.</p>
    ${lst(d.ausencias.detalle,a=>`<li>${esc(a.fuente)} · ${a.fecha?fmtD(a.fecha):fmtD(a.desde)+' a '+fmtD(a.hasta)} · ${esc(A().NATURALEZAS[a.naturaleza]?.etiqueta||a.naturaleza||'Falta')}${a.complemento!=null?` · total acreditado ${a.total_acreditado}, digitales ${a.digitales}, complemento ${a.complemento}`:` · ${a.dias} día(s)`}${a.consumido_por?' · incluida en el total al corte':''}</li>`)}
    ${d.ausencias.pendientes.length?`<p style="color:var(--red)">Pendientes:</p>${lst(d.ausencias.pendientes,a=>`<li>${esc(a.fuente)} · ${esc(a.motivo)} · ${a.dias||1} día(s)</li>`)}`:''}`:'<p>No se pudo calcular el derecho.</p>'}
    <div class="sect">Pagos anteriores</div>
@@ -691,7 +733,7 @@
    ['NO.','TRABAJADOR','NSS','CENTRO','SALARIO BASE','DÍAS VÍNCULO','FALTAS QUE AFECTAN','DÍAS COMPUTABLES','BRUTO CAUSADO','ACREDITADO','BRUTO A PAGAR','EXENTO','GRAVADO','ISR','NETO','FIRMA DE RECIBIDO']];
   const styles=[ST.title,ST.sub,ST.head],m=[4,8,9,10,11,12,13,14];
   for(const f of fs){const d=f.fila.derecho,c=f.fila.conciliacion,x=f.fila.fiscal;
-   rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',(OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'')+(sirocNombre(f.w)?' · '+sirocNombre(f.w):''),Number(f.w.sd)||0,d.dias_vinculo,d.faltas_afectan,d.dias_computables,f.fila.bruto_causado,r2(c.acreditado+c.reservado),f.fila.bruto_a_pagar,x.exento,x.gravado,x.isr,x.neto,'']);
+   rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',(OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'')+(sirocNombre(f.w)?' · '+sirocNombre(f.w):''),Number(f.w.sd)||0,d.dias_vinculo,d4(d.faltas_afectan),d4(d.dias_computables),f.fila.bruto_causado,r2(c.acreditado+c.reservado),f.fila.bruto_a_pagar,x.exento,x.gravado,x.isr,x.neto,'']);
    styles.push(rows[2].map((_,i)=>m.includes(i)?ST.money:i===1||i===3||i===15?ST.cell:ST.cellC));}
   const t=rows.length+1,u=rows.length;
   rows.push(['','TOTAL','','','','','','',...[8,9,10,11,12,13,14].map(i=>r2(fs.reduce((s,_,j)=>s+Number(rows[3+j][i]),0))),'']);
@@ -714,9 +756,9 @@
    const d=f.fila.derecho,c=f.fila.conciliacion,x=f.fila.fiscal,confirmado=['LISTA','SIN_SALDO'].includes(f.fila.estado),dx=confirmado&&x?A().desgloseExencion(f.fila,f.x?.fiscal_anual,f.x?.aplicaciones):null;
    rows.push([f.w.no_trab??'',fullName(f.w),OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'',REVISION[f.estado_revision],
     motivosDe(f).join(' '),f.x.ciclo?.inicio||f.w.fecha_reingreso||f.w.fecha_alta||'',(d?.tramos||[]).map(t=>t.desde+' a '+t.hasta).join(' | '),
-    d?.dias_computables??'',Number(f.w.sd)||'',d?.bruto??'',c?.acreditado??'',c?.reservado??'',
+    d4(d?.dias_computables),Number(f.w.sd)||'',d?.bruto??'',c?.acreditado??'',c?.reservado??'',
     confirmado?c?.saldo??'':'',confirmado?x?.exento??'':'',confirmado?x?.gravado??'':'',confirmado?x?.isr??'':'',confirmado?x?.neto??'':'',
-    (c?.detalle||[]).map(e=>[e.id,e.origen,e.fecha_pago,e.clase].filter(Boolean).join(' · ')).join(' | '),p.ejercicio,p.corte,d?.dias_vinculo??'',d?.faltas_afectan??'',d?.dias_proyectados??'',f.huella||'',
+    (c?.detalle||[]).map(e=>[e.id,e.origen,e.fecha_pago,e.clase].filter(Boolean).join(' · ')).join(' | '),p.ejercicio,p.corte,d?.dias_vinculo??'',d4(d?.faltas_afectan),d?.dias_proyectados??'',f.huella||'',
     dx?dx.consumido:'',dx?dx.reservado:'',dx?dx.disponible:'',dx?.isr_tarifa??'',dx?dx.efecto_subsidio:'',dx?dx.referencias.map(r=>(r.uuid||r.documento_id)+' exento '+r.exento.toFixed(2)).join(' | '):'',
     ...(rc=>rc.aplica?[rc.inicio,rc.incorporacion,`${rc.origen_empresa}${rc.origen_obra?' '+rc.origen_obra:''} · traspaso ${rc.fecha_traspaso} · ${C().eslabones(rc.cadena).join(' | ')}`]:[f.x.ciclo?.inicio||'',f.x.ciclo?.incorporacion||f.x.ciclo?.inicio||'',''])(C().resumen(f.x?.ciclo))]);
    styles.push(rows[2].map((_,i)=>dinero.includes(i)?ST.money:i===1||i===4||i===6||i===17||i===29||i===32?ST.cell:ST.cellC));
@@ -759,7 +801,7 @@
    const cs=f.fila.componentes||{},r=cs.REGISTRADO,d=cs.DIFERENCIAL,dr=r?.derecho,dd=d?.derecho,fu=d?.fuente_salarial||f.x?.fuente_diferencial;
    const netR=fiscal(r,'neto'),entD=saldo(d),netM=['LISTA','SIN_SALDO'].includes(f.fila.estado)?n(f.fila.fiscal?.neto):'';
    const entrega=entD!==''&&(!incluido||netR!=='')?r2((incluido?netR:0)+entD):'',diferencia=entrega!==''&&netM!==''?r2(entrega-netM):'';
-   rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'',periodoPago(f.w),dr?.dias_vinculo??'',dr?.faltas_afectan??'',dr?.dias_computables??'',p.dias_pactados,
+   rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'',periodoPago(f.w),dr?.dias_vinculo??'',d4(dr?.faltas_afectan),d4(dr?.dias_computables),p.dias_pactados,
     dr?.salario_base??'',val(r,'bruto_causado'),val(r?.conciliacion,'acreditado'),val(r?.conciliacion,'reservado'),saldo(r),fiscal(r,'exento'),fiscal(r,'gravado'),fiscal(r,'isr'),netR,
     fu?.estado==='DETERMINADO'?n(fu.monto):'',fu?.estado==='DETERMINADO'?n(fu.divisor):'',fu?.estado==='DETERMINADO'?n(Number(fu.monto)/Number(fu.divisor)):'',val(d,'bruto_causado'),val(d?.conciliacion,'acreditado'),val(d?.conciliacion,'reservado'),entD,entD===''?'':0,entD,entrega,netM,diferencia,REVISION[f.estado_revision]||f.estado_revision||'',analisis?motivosDe(f).join(' '):'']);
    styles.push(encabezados.map((_,i)=>moneda.has(i)?ST.money:i===1||i===3||i===30||i===31?ST.cell:ST.cellC));

@@ -71,7 +71,8 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  eq(S.filas.map(f=>f.w.no_trab),[1,2,5],'incluidos: vínculo en el rango y activos hoy');
  const f1=S.filas[0],f2=S.filas[1],f5=S.filas[2];
  eq([f1.fila.derecho.dias_computables,f1.fila.bruto_causado],[212,4356.16],'caso de referencia: 212 días, $500, 15 días');
- eq([f2.fila.derecho.faltas_afectan,f2.fila.derecho.dias_computables,f2.fila.bruto_causado],[2,210,4315.07],'dos faltas (catálogo 2 y 9) → 210 días');
+ const r4=v=>Math.round(v*1e4)/1e4;
+ eq([r4(f2.fila.derecho.faltas_afectan),r4(f2.fila.derecho.dias_computables),f2.fila.bruto_causado,f2.fila.derecho.faltas_dias_naturales],[2.1667,209.8333,4311.64,2],'dos faltas: catálogo 2 con séptimo proporcional NOI (7/6) y catálogo 9 sin séptimo (1) → 209.83 días');
  eq([f1.dest.semana,f1.dest.desde,f1.dest.hasta,f1.dest.fecha_pago],[37,'2026-12-07','2026-12-13','2026-12-11'],'nómina destino por calendario del centro');
  eq([f1.fila.fiscal.exento,f1.fila.fiscal.gravado],[3519.3,836.86],'exento 30 UMA 2026 por fecha de pago');
  const N=box.nominaSemanal(w1,{faltas:0}),i96=A.isrArt96Semanal({bruto_ordinario:N.bruto,dias:7,gravado:836.86},box.FISC(),box.isrPeriodo);
@@ -82,8 +83,8 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  ok(S.fuera[0].sel.detalle.includes('2026-10-27'),'explica el límite del rango');
  ok([...S.sel].length===2,'preselecciona sólo filas listas');
  const tabla=$('agc-cuerpo').textContent;
- ok(tabla.includes('4,356.16')&&tabla.includes('4,315.07')&&tabla.includes('Fuera de esta corrida'),'tabla con bruto causado y sección de excluidos');
- ok(tabla.includes('8,671.23'),'total de filas seleccionadas');
+ ok(tabla.includes('4,356.16')&&tabla.includes('4,311.64')&&tabla.includes('Fuera de esta corrida'),'tabla con bruto causado y sección de excluidos');
+ ok(tabla.includes('8,667.80'),'total de filas seleccionadas');
  // Cambiar el rango a 28/10 incluye el alta del 28; FECHA_ALTA desde 30/03 sólo altas del rango.
  const p={...S.p,hasta:'2026-10-28'};
  eq(UI._pruebas.calcularPersona(w3,ctx.w3,p).sel.incluido,true,'mover el límite un día incluye el alta del 28/10');
@@ -280,11 +281,11 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  ok(/^[0-9a-f-]{36}$/.test(alta.clave_idempotencia),'clave de idempotencia');
  const stats=()=>[...host.querySelectorAll('#fh-resumen .stat .n')].map(x=>x.textContent);
  eq(stats().slice(0,5),['161','3','5','8','153'],'al día de hoy: 161 días base, digitales 3 + complemento 5 = 8 que afectan, 153 computables');
- // Falta posterior al corte → 9; importar una antigua del rango → sigue en 9.
+ // Falta posterior al corte → 8 + 7/6 = 9.17; importar una antigua del rango → sigue igual (el total ya está en días).
  ctx.fw.calendario.push({id:'d9',fecha:'2026-10-06',id_incidencia:2});host.querySelector('#fh-ej').dispatchEvent(new window.Event('change',{bubbles:true}));await tick(20);
- eq(stats()[3],'9','falta posterior suma');
+ eq(stats()[3],'9.17','falta posterior suma con su séptimo proporcional NOI (8 del total + 7/6)');
  ctx.fw.calendario.push({id:'d8',fecha:'2026-08-18',id_incidencia:2});host.querySelector('#fh-ej').dispatchEvent(new window.Event('change',{bubbles:true}));await tick(20);
- eq(stats()[3],'9','importar una falta antigua del rango no duplica');
+ eq(stats()[3],'9.17','importar una falta antigua del rango no duplica');
  // Corrección versionada y reversión.
  click(host.querySelector('[data-fh="corregir"]'));valor('fh-total','9');valor('fh-motivo','Se encontró otra hoja firmada');click(host.querySelector('[data-fh="guardar"]'));await tick(20);
  const cor=llamadas.filter(c=>c.args.p_accion==='CORREGIR').at(-1).args.p_datos;
@@ -313,9 +314,9 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
    {id:'f27',tipo:'FALTA',motivo:'2 FALTAS · NETO NOI -100',periodo:{desde:'2026-09-28',hasta:'2026-10-04'}}],
   papeles:[{id:'hist',fecha_baja:'2026-09-07',ejercicio:2026,revision:1,aguinaldo:null}]});
  const ciclo=await FH.resumen(reingreso,2026,'2026-11-04','2026-09-21');
- eq(ciclo.d.faltas_afectan,5,'el resumen anual reconoce las cinco faltas registradas');
+ eq([r4(ciclo.d.faltas_afectan),ciclo.d.faltas_dias_naturales],[5.8333,5],'el resumen anual reconoce las cinco faltas registradas, con su séptimo proporcional NOI (5 × 7/6)');
  eq(ciclo.conc.pendiente.length,1,'el histórico sin desglose sigue visible en el acumulado anual');
- eq([ciclo.ciclo.d.faltas_afectan,ciclo.ciclo.conc.pendiente.length],[5,0],'la baja anterior no bloquea el finiquito del reingreso');
+ eq([r4(ciclo.ciclo.d.faltas_afectan),ciclo.ciclo.conc.pendiente.length],[5.8333,0],'la baja anterior no bloquea el finiquito del reingreso');
  ctx.w6.papeles.push({id:'actual',fecha_baja:'2026-11-04',ejercicio:2026,revision:1,aguinaldo:100});
  let delCiclo=await FH.resumen(reingreso,2026,'2026-11-04','2026-09-21');
  eq([delCiclo.conc.acreditado,delCiclo.ciclo.conc.acreditado],[0,0],'el papel abierto aporta un cálculo pendiente de vincular');

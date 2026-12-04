@@ -52,9 +52,10 @@ eq(C.conflictos({details:'[{"trabajador_id":"a","motivo":"FUENTES_CAMBIARON"}]'}
 
 // 2) Cálculo de la corrida con el contexto real: mismos días que el servidor.
 const f=P.calcularPersona(w,X(),p),d=f.fila.derecho;
-eq([d.tramos[0].desde,d.tramos[0].hasta,d.dias_vinculo,d.faltas_afectan,d.dias_computables],['2026-02-10','2026-12-31',fx.derecho_servidor.dias_vinculo,fx.derecho_servidor.faltas_afectan,fx.derecho_servidor.dias_computables],
- 'periodo desde el ingreso reconocido; días = servidor (325 − 4 = 321)');
-eq(d.bruto,4960.11,'bruto 376 × 15 × 321 ÷ 365');
+const r4=v=>Math.round(v*1e4)/1e4;
+eq([d.tramos[0].desde,d.tramos[0].hasta,d.dias_vinculo,d.faltas_dias_naturales,r4(d.faltas_afectan),r4(d.dias_computables)],['2026-02-10','2026-12-31',fx.derecho_servidor.dias_vinculo,fx.derecho_servidor.faltas_afectan,4.6667,320.3333],
+ 'periodo desde el ingreso reconocido; mismas 4 faltas que el servidor, cada una con su séptimo proporcional NOI (325 − 4 × 7/6 = 320.33)');
+eq(d.bruto,4949.81,'bruto 376 × 15 × 320.33 ÷ 365');
 eq(f.fila.estado,'LISTA','lista para aplicar');eq(f.fila.observaciones.filter(o=>o.bloquea),[],'sin bloqueos');
 eq(d.ausencias.detalle.filter(a=>a.desde==='2026-05-11').length,1,'falta de la ficha JIRE recuperada');
 eq(d.ausencias.detalle.filter(a=>a.desde==='2026-11-23').length,1,'semana reflejada en ambas fichas: una vez');
@@ -62,7 +63,7 @@ ok(f.fila.fiscal.exento>0&&f.fila.fiscal.neto>0,'fiscal con el motor vigente');
 eq(f.fila.fiscal.exento_usado,0,'la exención usa el acumulado del RFC actual');
 const imp=P.importesDe(f,'REGISTRADO');
 eq([f.x.ciclo.inicio,f.x.ciclo.incorporacion,f.x.ciclo.continuidad.id,d.dias_computables,f.fila.conciliacion.acreditado,imp.bruto],
- ['2026-02-10','2026-11-23',fx.contexto.ciclo.continuidad.id,321,0,4960.11],'la proyección paga el ciclo reconocido completo');
+ ['2026-02-10','2026-11-23',fx.contexto.ciclo.continuidad.id,d.dias_computables,0,4949.81],'la proyección paga el ciclo reconocido completo');
 // Presentación: corrida y papel de cálculo.
 const html=P.vistaContinuidad({...f,x:X()}).replace(/\s+/g,' ');
 ok(/Antigüedad reconocida desde <b>10\/02\/2026<\/b>/.test(html)&&/origen <b>JIRE<\/b>/.test(html)&&/traspaso 24\/11\/2026/.test(html),'desglose: reconocida, incorporación, origen y traspaso');
@@ -71,14 +72,14 @@ ok(/Incidencias recuperadas de JIRE: 11\/05\/2026 a 17\/05\/2026/.test(html),'de
 
 // 3) Sin traspaso (mismo trabajador, ciclo de la ficha): resultado igual que antes de la corrección.
 const g=P.calcularPersona(w,sinContinuidad(X()),p);
-eq([g.fila.derecho.tramos[0].desde,g.fila.derecho.dias_vinculo,g.fila.derecho.faltas_afectan,g.fila.derecho.dias_computables,g.fila.derecho.bruto],['2026-11-23',39,3,36,556.27],'ciclo desde la incorporación de la ficha');
+eq([g.fila.derecho.tramos[0].desde,g.fila.derecho.dias_vinculo,g.fila.derecho.faltas_afectan,g.fila.derecho.dias_computables,g.fila.derecho.bruto],['2026-11-23',39,3.5,35.5,548.55],'ciclo desde la incorporación de la ficha (3 faltas × 7/6)');
 const sinModulo=box.PLATINUM_CONTINUIDAD;box.PLATINUM_CONTINUIDAD=undefined;
-eq(P.calcularPersona(w,sinContinuidad(X()),p).fila.derecho.bruto,556.27,'sin el módulo 87 el cálculo es el mismo');box.PLATINUM_CONTINUIDAD=sinModulo;
+eq(P.calcularPersona(w,sinContinuidad(X()),p).fila.derecho.bruto,548.55,'sin el módulo 87 el cálculo es el mismo');box.PLATINUM_CONTINUIDAD=sinModulo;
 
 // 4) Ingreso a JIRE en 2024 y continuidad por traspasos: devengo del ejercicio desde el 1 de enero, un solo año.
 const x24=X();x24.ciclo.inicio='2024-03-01';x24.ciclo.continuidad.inicio_reconocido='2024-03-01';
 const h=P.calcularPersona(w,x24,p);
-eq([h.fila.derecho.tramos[0].desde,h.fila.derecho.dias_vinculo,h.fila.derecho.dias_computables],['2026-01-01',365,361],'2024: desde el 1 de enero de 2026');
+eq([h.fila.derecho.tramos[0].desde,h.fila.derecho.dias_vinculo,r4(h.fila.derecho.dias_computables)],['2026-01-01',365,360.3333],'2024: desde el 1 de enero de 2026 (4 faltas × 7/6)');
 ok(h.fila.derecho.bruto<=376*15,'nunca más de un año de aguinaldo');
 
 // 5) Filtros: ingreso reconocido vs. incorporación a la razón social.
@@ -103,8 +104,8 @@ ok(!fi.fila.observaciones.some(o=>o.codigo==='CICLO_NO_ACTIVO'),'sin el aviso ge
 for(const [estado,clase] of [['PAGADO','acreditado'],['SIN_CIERRE','reservado']]){
  const xa=X();xa.evidencias_ciclo=[{id:'apl-jire',operacion:'APL:apl-jire',origen:'APLICACION',estado,importe_bruto:500,exento:500,fecha_pago:'2026-10-09',semana:10,obra_id:'O-JIRE',aplicado:true,empresa_origen:'JIRE',continuidad:true}];
  const fa=P.calcularPersona(w,xa,p),c=fa.fila.conciliacion;
- eq([c[clase],fa.fila.bruto_a_pagar,fa.fila.fiscal.exento_usado],[500,4460.11,0],`aplicación JIRE ${estado}: ${clase}, saldo 4,460.11, exención del RFC actual intacta`);
- eq(P.importesDe(fa,'REGISTRADO').bruto,4460.11,'la proyección paga sólo el saldo después de lo ya aplicado en JIRE');
+ eq([c[clase],fa.fila.bruto_a_pagar,fa.fila.fiscal.exento_usado],[500,4449.81,0],`aplicación JIRE ${estado}: ${clase}, saldo 4,449.81, exención del RFC actual intacta`);
+ eq(P.importesDe(fa,'REGISTRADO').bruto,4449.81,'la proyección paga sólo el saldo después de lo ya aplicado en JIRE');
 }
 const xd=X();xd.evidencias_ciclo=[{id:'d1',operacion:'CFDI:UUID-1',origen:'CFDI_DESGLOSADO',estado:'APLICADO',importe_bruto:300,exento:300,desglosado:true,empresa_origen:'JIRE',continuidad:true},
  {id:'d2',operacion:'CFDI:UUID-1',origen:'CFDI_DESGLOSADO',estado:'APLICADO',importe_bruto:300,exento:300,desglosado:true,empresa_origen:'JIRE',continuidad:true}];
@@ -114,7 +115,7 @@ eq(P.calcularPersona(w,xd,p).fila.conciliacion.acreditado,300,'PDF y XML del mis
 const wq={...w,id:'wq',obra_id:'O-Q',periodo_pago:'QUINCENAL',sd:500};
 const xq=X();xq.trabajador_id='wq';xq.obra_id='O-Q';
 const fq=P.calcularPersona(wq,xq,{...p,fecha_destino:'2026-12-07'});
-eq([fq.dest.periodicidad,fq.fila.derecho.dias_computables,fq.fila.derecho.bruto],['QUINCENAL',321,6595.89],'quincenal: 500 × 15 × 321 ÷ 365');
+eq([fq.dest.periodicidad,fq.fila.derecho.factor_falta,r4(fq.fila.derecho.dias_computables),fq.fila.derecho.bruto],['QUINCENAL',7/6,320.3333,6582.19],'quincenal: factor de falta del perfil del centro (7/6) → 500 × 15 × 320.33 ÷ 365');
 ok(fq.fila.fiscal&&fq.fila.estado==='LISTA','quincenal con fiscal del motor quincenal');
 
 // 9) Excel de análisis: columnas de continuidad.
