@@ -82,3 +82,15 @@ errores 5xx antes del cambio); RLS de lectura evaluada una vez por consulta (his
 Pruebas de presupuesto: `scripts/test_rendimiento_recorridos.cjs` (solicitudes, bytes, páginas, tareas largas, P50/P95 con
 margen; ninguna solicitud por `updated_at` en tablas sin la columna), `test_rendimiento_aguinaldo_lotes`,
 `test_rendimiento_pagos_sabado_sondeo` y las pruebas PostgreSQL `test_rendimiento_*_pg` (sin el paquete privado se omiten).
+
+Pruebas de regresión registradas en la suite (`npm test --prefix scripts`): `test_rendimiento_recorridos` (presupuestos de
+solicitudes, bytes, páginas y tareas largas; se omite con exit 0 sin Chromium), `test_rendimiento_realtime` (cliente
+Realtime real sin red: canal por centro, cambios de centro, espera acotada y relectura tras hueco),
+`test_rendimiento_conciliador_cache`, `test_rendimiento_conciliador_semanal_ui`, `test_rendimiento_generadores` (archivos
+idénticos entrada por entrada contra la versión previa) y las pruebas PostgreSQL `test_rendimiento_*_pg` (huella canónica
+antes/después/revertida; sin el paquete privado se omiten).
+
+Limitaciones conocidas: la carga completa del centro grande queda cerca del presupuesto (55 de 60 solicitudes, 19.3 de
+20 MB) porque documentos se lee completo; la reconexión relee completas las tablas sin `updated_at` mantenido (14 MB en el
+centro grande). supabase-js se carga como `@2` desde el CDN (sin versión fija).
+
