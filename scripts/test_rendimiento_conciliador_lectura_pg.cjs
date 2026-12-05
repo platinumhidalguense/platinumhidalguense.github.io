@@ -13,6 +13,7 @@ const huella=v=>crypto.createHash('sha256').update(JSON.stringify(canon(typeof v
 const O='11111111-1111-1111-1111-111111111111';
 (async()=>{const db=new PGlite();try{
  for(const f of ['01_esquema.sql','02_funciones_prod.sql','03_funciones_semanal_prod.sql','04_datos.sql'])await db.exec(fs.readFileSync(path.join(FIX,f),'utf8'));
+ await db.exec("do $r$begin if not exists(select 1 from pg_roles where rolname='anon') then create role anon nologin;end if;if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin;end if;end $r$"); // roles de Supabase que usan los REVOKE de las migraciones
  await db.exec("set bench.hoy='2026-11-25'");
  const cierres=(await db.query('select id,semana from public.control_cierres_nomina order by semana')).rows,c30=cierres.at(-1).id;
  const texto=async(sql,p)=>(await db.query(sql,p)).rows[0].t;

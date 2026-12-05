@@ -17,6 +17,7 @@ const huella=v=>crypto.createHash('sha256').update(JSON.stringify(canon(v))).dig
 const N_PREVIA=Number(process.env.N_PREVIA||400),N_CONF=Number(process.env.N_CONF||60);
 (async()=>{const db=new PGlite();try{
  for(const f of ARCH)await db.exec(fs.readFileSync(path.join(FIX,f),'utf8'));
+ await db.exec("do $r$begin if not exists(select 1 from pg_roles where rolname='anon') then create role anon nologin;end if;if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin;end if;end $r$"); // roles de Supabase que usan los REVOKE de las migraciones
  const ar=(await db.query("select md5('imp29')::uuid id")).rows[0].id;
  const call=async(a,j)=>(await db.query('select public.control_importacion_bancaria($1,$2) r',[a,JSON.stringify(j)])).rows[0].r;
  const estado=async()=>(await db.query(`select jsonb_build_object(

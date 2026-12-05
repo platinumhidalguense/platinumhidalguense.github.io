@@ -14,6 +14,7 @@ function canon(x){if(Array.isArray(x))return x.map(canon).map(v=>[JSON.stringify
 const huella=v=>crypto.createHash('sha256').update(JSON.stringify(canon(v))).digest('hex');
 (async()=>{const db=new PGlite();try{
  for(const f of ARCH)await db.exec(fs.readFileSync(path.join(FIX,f),'utf8'));
+ await db.exec("do $r$begin if not exists(select 1 from pg_roles where rolname='anon') then create role anon nologin;end if;if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin;end if;end $r$"); // roles de Supabase que usan los REVOKE de las migraciones
  const c=(await db.query("select id,snapshot_sha256 from public.control_cierres_nomina where semana=30")).rows[0];
  const filas=(await db.query(`select jsonb_agg(jsonb_build_object('trabajador_id',i->>'trabajador_id','trabajador_numero',(i->>'numero')::int,'trabajador_nombre',i->>'nombre','tipo_calculo',i->>'tipo',
    'monto_noi',round((i->>'monto')::numeric-case when i->>'tipo'='NOMINA' then least(coalesce((i->>'prevision_social')::numeric,0),(i->>'monto')::numeric) else 0 end,2)+case when (i->>'numero')::int%97=0 then 1 else 0 end,
