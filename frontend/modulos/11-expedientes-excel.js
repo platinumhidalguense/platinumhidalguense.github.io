@@ -26,18 +26,28 @@ function expVal(v,fmt){
    [etiqueta, valor, formato]. Se saca aparte porque lo usan tanto el
    expediente individual como el export global de la obra. */
 /* Índices por trabajador para el export de toda la obra (mismo orden que los filtros originales): una pasada por
-   fuente en lugar de recorrer cheques, créditos, actas, NOM-035 y sueldos por cada persona. */
-function expIndices(){
+   fuente en lugar de recorrer cheques, créditos, actas, NOM-035 y sueldos por cada persona.
+   Con `gente`, además, copia al inicio lo que cada hoja lee del centro (obra, cuadrilla y su cabeza, vacaciones, ausencia,
+   recibos, VIP y usuario): el libro se arma en bloques con pausas y nada de lo que cambie mientras tanto entra en él. */
+function expIndices(gente=null){
   const por=(arr,ok)=>{const m=new Map();for(const x of arr||[]){if(!ok(x))continue;let l=m.get(x.trabajador_id);if(!l)m.set(x.trabajador_id,l=[]);l.push(x);}return m;};
   const sueldos=new Map();for(const x of SUELDOSINT||[])if(!sueldos.has(x.trabajador_id))sueldos.set(x.trabajador_id,x);
-  return {chq:por(CHEQUES,c=>!c.eliminado),des:por(DESC,x=>x.activo),actas:por(ACTAS,a=>a.activo!==false),nom:por(NOM,n=>n.activo!==false),sueldos};
+  const idx={chq:por(CHEQUES,c=>!c.eliminado),des:por(DESC,x=>x.activo),actas:por(ACTAS,a=>a.activo!==false),nom:por(NOM,n=>n.activo!==false),sueldos};
+  if(gente){
+    idx.obra=OBRA?Object.freeze({...OBRA}):null;idx.vip=esVip();idx.email=USER&&USER.email;
+    idx.persona=new Map(gente.map(w=>{const cu=cuadDe(w);
+      return [w.id,{cu:cu?{nombre:cu.nombre,lider:cuadLider(cu)}:null,vac:saldoVac(w),fh:fueraHoy(w),recs:recibosDe(w.id).length}];}));
+  }
+  return idx;
 }
 function expedienteCampos(w,idx=null){
-  const cu=cuadDe(w), si=idx?(idx.sueldos.get(w.id)||null):sueldoInternoDe(w.id), d=w.docs||{};
-  const vac=saldoVac(w), fh=fueraHoy(w);
+  // p: copia tomada al iniciar el export de toda la obra (expIndices con gente); sin ella, las fuentes vigentes.
+  const p=idx&&idx.persona?idx.persona.get(w.id)||null:null, obra=p?idx.obra:OBRA;
+  const cu=p?p.cu:cuadDe(w), si=idx?(idx.sueldos.get(w.id)||null):sueldoInternoDe(w.id), d=w.docs||{};
+  const vac=p?p.vac:saldoVac(w), fh=p?p.fh:fueraHoy(w);
   const chq=idx?(idx.chq.get(w.id)||[]):(CHEQUES||[]).filter(c=>c.trabajador_id===w.id&&!c.eliminado);
   const des=idx?(idx.des.get(w.id)||[]):(DESC||[]).filter(x=>x.trabajador_id===w.id&&x.activo);
-  const recs=recibosDe(w.id);
+  const nRecs=p?p.recs:recibosDe(w.id).length;
   const nActas=idx?(idx.actas.get(w.id)||[]).length:(ACTAS||[]).filter(a=>a.trabajador_id===w.id&&a.activo!==false).length;
   const nom=(idx?[...(idx.nom.get(w.id)||[])]:(NOM||[]).filter(n=>n.trabajador_id===w.id&&n.activo!==false))
     .sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)))[0];
@@ -65,10 +75,10 @@ function expedienteCampos(w,idx=null){
     ['Teléfono',w.telefono],
     ['Correo electrónico',w.correo],
     'ADSCRIPCIÓN',
-    ['Obra',(OBRA&&OBRA.nombre)||null],
+    ['Obra',(obra&&obra.nombre)||null],
     ['Contratista',w.contratista],
     ['Cuadrilla',cu?cu.nombre:null],
-    ['Cabeza de la cuadrilla',cu?cuadLider(cu):null],
+    ['Cabeza de la cuadrilla',cu?(p?cu.lider:cuadLider(cu)):null],
     ['Puesto',puestoNombre(w)],
     ['Funciones',w.funciones],
     ['Turno',w.turno],
@@ -77,8 +87,8 @@ function expedienteCampos(w,idx=null){
     ['Fecha de alta',w.fecha_alta,'fecha'],
     ['Semana de ingreso',w.semana_ingreso],
     ['Fecha de reingreso',w.fecha_reingreso,'fecha'],
-    ['Tipo de contrato',camposContratoTrabajador(w,OBRA).tipo_contrato],
-    ['Fin de contrato',camposContratoTrabajador(w,OBRA).fecha_fin_contrato,'fecha'],
+    ['Tipo de contrato',camposContratoTrabajador(w,obra).tipo_contrato],
+    ['Fin de contrato',camposContratoTrabajador(w,obra).fecha_fin_contrato,'fecha'],
     ['Fecha de baja',w.fecha_baja,'fecha'],
     ['Motivo de baja',w.motivo_baja],
     ['Monto de finiquito',w.monto_finiquito,'money'],
@@ -115,13 +125,13 @@ function expedienteCampos(w,idx=null){
     ['NOM-035',nom?`${nom.guia} · ${fmtD(nom.fecha)} · ${nom.resultado}`:null],
     'EXPEDIENTE',
     ...DOCS.map(k=>[k,d[k]]),
-    ['Recibos de nómina archivados',recs.length||null],
+    ['Recibos de nómina archivados',nRecs||null],
     ['Cheques emitidos',chq.length||null],
     ['Carpeta en Drive',w.drive_link],
   ];
   /* El control interno salarial SOLO va si quien exporta es VIP: si no,
      ni siquiera tiene las cifras (la base no se las manda). */
-  if(esVip()){
+  if(p?idx.vip:esVip()){
     F.push('CONTROL INTERNO SALARIAL (SOLO VIP)',
       ['Sueldo registrado (IMSS)',si?si.sueldo_imss:null,'money'],
       ['Sueldo real',si?si.sueldo_real:null,'money'],
@@ -132,7 +142,7 @@ function expedienteCampos(w,idx=null){
     ['Capturado por',w.creado_por],
     ['Última modificación',w.actualizado_por],
     ['Fecha de la última modificación',w.updated_at,'fecha'],
-    ['Exportado por',USER&&USER.email],
+    ['Exportado por',p?idx.email:(USER&&USER.email)],
     ['Fecha de exportación',new Date().toLocaleString('es-MX')]);
   return F;
 }
@@ -207,15 +217,23 @@ async function exportExpedientesGlobal(){
     .sort((a,b)=>((a.no_trab??9e9)-(b.no_trab??9e9))||fullName(a).localeCompare(fullName(b),'es'));
   if(!gente.length){toast('No hay trabajadores activos con el filtro actual.','err');return;}
   if(!confirm(`¿Generar un Excel con ${gente.length} expediente(s) de ${OBRA.nombre}?\n\nUna pestaña por trabajador, con todos sus datos. Lo que no esté capturado sale como "${EXP_VACIO}".${gente.length>120?'\n\nSon muchas hojas: el archivo puede tardar y pesar bastante.':''}`))return;
-  const wb=XLSX.utils.book_new(), usados=new Set(), idx=expIndices(), obra=OBRA;
+  // Fuentes copiadas al inicio (expIndices con gente): las pausas no mezclan datos de otro momento ni de otro centro.
+  const wb=XLSX.utils.book_new(), usados=new Set(), idx=expIndices(gente), obra=idx.obra, usuario=USER&&USER.id;
   let faltan=0;
-  // Hojas en bloques de 50 con pausa entre bloques: la página sigue respondiendo mientras se arma el libro.
+  // Hojas en bloques de 50 con pausa entre bloques: la página sigue respondiendo mientras se arma el libro. Si tras una
+  // pausa cambió el centro o la sesión, se cancela sin descargar.
   for(let i=0;i<gente.length;i++){
     const w=gente[i],r=expedienteWS(w,idx);
     faltan+=r.faltan;
     XLSX.utils.book_append_sheet(wb,r.ws,expNombreHoja(fullName(w),usados));
-    if(i%50===49&&i+1<gente.length)await new Promise(res=>setTimeout(res,0));
+    if(i%50===49&&i+1<gente.length){
+      await new Promise(res=>setTimeout(res,0));
+      if(OBRA?.id!==obra.id||(USER&&USER.id)!==usuario){
+        toast(`Se canceló la exportación de expedientes de ${obra.nombre}: cambió el centro o la sesión mientras se armaba el libro. No se descargó ningún archivo.`,'err');return;}
+    }
   }
+  // El libro queda ligado al centro con el que se armó: razón social de cada hoja y bitácora no dependen de la descarga.
+  wb.__auditObraIds=[obra.id];wb.__empresaPorHoja={};wb.SheetNames.forEach(n=>{wb.__empresaPorHoja[n]=empresaHoja(wb,n);});
   const safeObra=String(obra.nombre||'OBRA').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9]+/g,'_').slice(0,50);
   dl(wb,`EXPEDIENTES_${safeObra}_${new Date().toISOString().slice(0,10)}.xlsx`);
   toast(`${gente.length} expediente(s) exportados · ${faltan} campo(s) sin información en total.`,'ok');
