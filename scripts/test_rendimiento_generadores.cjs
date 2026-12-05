@@ -99,6 +99,24 @@ async function correr(version,{datos,G}){
     fila.tablero_errores[tabla]=vista;
    }
    server.manejar=manejar;await page.evaluate(()=>closeModal(true));
+   /* Expedientes de toda la obra con cambios durante las pausas entre bloques de hojas:
+      (a) mismo centro, fuentes recargadas o vaciadas (OBRA con otros campos, CUADS, DOCSX, VAC): el libro sale idéntico,
+          armado con la copia tomada al inicio; (b) clic en otro centro (selectObra): se cancela y no se descarga nada. */
+   const exp={};let nb=await page.evaluate(()=>__BLOBS.length);
+   exp.copia_pausa=await page.evaluate(async()=>{const o=OBRA,c=CUADS,d=DOCSX,v=VAC;let pausa=false;
+    const p=exportExpedientesGlobal();pausa=true;
+    OBRA={...o,nombre:'CENTRO CAMBIADO DURANTE LA EXPORTACION',tipo:'OFICINA',empresa_codigo:'OTRA'};CUADS=[];DOCSX=[];VAC=[];
+    try{await p;}finally{OBRA=o;CUADS=c;DOCSX=d;VAC=v;}return pausa;});
+   await hasta(`__BLOBS.length>${nb}`,120000);
+   exp.copia=await contenidoXlsx(await page.evaluate(i=>__b64(i),nb));
+   await page.evaluate(()=>new Promise(r=>setTimeout(r,500)));nb=await page.evaluate(()=>__BLOBS.length);
+   exp.otro=await page.evaluate(async()=>{const antes=OBRA.id,otra=OBRAS.find(o=>o.id!==antes&&o.activa!==false);
+    const p=exportExpedientesGlobal();selectObra(otra.id);const cambio=OBRA.id!==antes;await p;
+    const aviso=[...document.querySelectorAll('body *')].some(e=>e.children.length===0&&/Se canceló la exportación de expedientes/.test(e.textContent||''));
+    return {cambio,aviso};});
+   await page.evaluate(()=>new Promise(r=>setTimeout(r,2500)));
+   exp.otro.descargas=await page.evaluate(n=>__BLOBS.length-n,nb);
+   fila.expedientes_cambios=exp;
   }
   fila.segundo_plano=await page.evaluate(()=>typeof XLSX_SEGUNDO_PLANO==='undefined'?null:{usos:XLSX_SEGUNDO_PLANO.usos,respaldos:XLSX_SEGUNDO_PLANO.respaldos});
   fila.errores=errores;res.push(fila);await ctx.close();
@@ -109,7 +127,13 @@ const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.lengt
 (async()=>{
  const d=sim.crearDatos();const antes=await correr('antes',d),despues=await correr('despues',d);
  for(const [n,v] of [['antes',antes],['después',despues]])assert.deepEqual(v.flatMap(x=>x.errores),[],'Errores de página ('+n+')');
- const pasos=Object.keys(despues[0]).filter(k=>!['errores','segundo_plano','tablero_errores'].includes(k));const lineas=[];
+ const pasos=Object.keys(despues[0]).filter(k=>!['errores','segundo_plano','tablero_errores','expedientes_cambios'].includes(k));const lineas=[];
+ {const x=despues[0].expedientes_cambios;assert(x,'faltan los casos de expedientes con cambios durante la exportación');
+  assert.equal(x.copia_pausa,true,'la exportación hizo pausa con el libro a medias');
+  assert.deepEqual(Object.keys(x.copia),Object.keys(despues[0].expedientes_11.archivo),'expedientes con fuentes recargadas: mismas entradas');
+  for(const n of Object.keys(x.copia))assert.equal(x.copia[n],despues[0].expedientes_11.archivo[n],'expedientes con fuentes recargadas a la mitad: mismo contenido en '+n);
+  assert.equal(x.otro.cambio,true,'selectObra cambió de centro durante la exportación');assert.equal(x.otro.aviso,true,'aviso de exportación cancelada');
+  assert.equal(x.otro.descargas,0,'sin descarga cuando cambia el centro durante la exportación');}
  const fuentes={trabajadores:'Trabajadores',cheques:'Cheques',descuentos:'Créditos activos',documentos:'Acuses IMSS'};
  for(const [tabla,v] of Object.entries(despues[0].tablero_errores||{})){
   assert.equal(v.dash,null,tabla+': sin datos del tablero tras el error');assert.equal(v.cuerpo,false,tabla+': sin indicadores tras el error');assert.equal(v.graficas,0,tabla+': sin gráficas tras el error');
@@ -127,6 +151,7 @@ const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.lengt
  }
  console.log('Excel en segundo plano (versión actual):',JSON.stringify(despues.map(x=>x.segundo_plano)));
  console.log(`Generadores en Chromium (centro G sintético, ${REPS} rep., latencia ${BASE_MS} ms):\n`+lineas.join('\n'));
+ console.log('Expedientes de toda la obra: con fuentes recargadas a la mitad, mismo libro (copia al inicio); con clic en otro centro, cancelada sin descarga.');
  console.log('Tablero con fuente caída (trabajadores, cheques, créditos, acuses): aviso con causa y «Reintentar», sin indicadores; al reintentar, mismo tablero.');
  console.log('PASS rendimiento generadores: mismos archivos (todas las entradas XLSX salvo fecha de creación) y mismo tablero antes/después.');
 })().catch(e=>{console.error(e.stack||e);process.exitCode=1;});
