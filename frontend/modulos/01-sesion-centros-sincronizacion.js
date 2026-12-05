@@ -328,13 +328,15 @@ async function selectObra(id){
   renderObraBar();
   $('nav-loading').classList.remove('hide');
   let revertido=false;
-  const revertir=()=>{revertido=true;OBRA=anterior;EMPRESA_ACTIVA=empresaAnterior;repintarInstantaneaObra();window._PLATINUM_RT?.enfocar?.();};
+  // Realtime nunca impide abrir ni revertir un centro: cualquier fallo del canal se degrada a «sin conexión en vivo».
+  const enfocarCanal=()=>Promise.resolve().then(()=>window._PLATINUM_RT?.enfocar?.()).catch(()=>false);
+  const revertir=()=>{revertido=true;OBRA=anterior;EMPRESA_ACTIVA=empresaAnterior;repintarInstantaneaObra();enfocarCanal();};
   try{
     /* Calendario ∥ (canal en vivo del centro → padrón). El canal se enfoca antes de leer para no perder cambios
        entre la lectura y la suscripción; el padrón sólo se publica si el calendario también se confirmó. */
     const periodos=window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.cargar(id,null,true):Promise.resolve(null);
     periodos.catch(()=>{});
-    const enfoque=Promise.resolve(window._PLATINUM_RT?.enfocar?.()).catch(()=>false);
+    const enfoque=enfocarCanal();
     const [,loaded]=await Promise.all([periodos,enfoque.then(()=>loadPadronRapido(id,{espera:periodos}))]);
     if(loaded===false){revertir();return;}
     if(!anterior||anterior.id!==id)resetWorkerFilters();

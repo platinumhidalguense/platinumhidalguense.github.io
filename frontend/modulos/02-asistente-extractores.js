@@ -165,7 +165,9 @@ const IA_CALCULOS={
         cuales_justificados:con.slice(0,50).map(n=>_cfPad(n))};}},
   revision_pagos_semana:{
     desc:'Cruce de una semana: quién tiene pago, quién cheque, a quién le rebotó y a quién NO se le pagó. Parámetro: semana (número).',
-    fn:(a)=>{const S='S'+(parseInt(a&&a.semana)||semObra());
+    // Asegura el desglose de la fotografía de esa semana (sólo las 8 recientes se precargan con el centro).
+    fn:async(a)=>{const S='S'+(parseInt(a&&a.semana)||semObra());
+      await window.PLATINUM_CIERRES?.asegurarSemana(Number(S.slice(1)));
       const f=conciliaSemanaDatos(S);
       return {semana:S,con_pago:f.filter(x=>x.estado==='OK').length,
         cheques_expedidos:f.filter(x=>x.estado==='CHEQUE EXPEDIDO').length,

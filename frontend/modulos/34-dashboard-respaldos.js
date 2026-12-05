@@ -27,7 +27,7 @@ async function openDashboard(){
   toast('Calculando indicadores...');
   const fallo=(fuente,e)=>fuente+': '+(e?.message||'respuesta incompleta');
   const mostrarError=motivos=>{
-    window._DASH=null;
+    window._DASH=null;window._DASHF=null;_destroyDashCharts();
     modal(`
     <div class="m-head"><h2>📊 Dashboard ejecutivo</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><div class="fhint" role="alert" style="color:var(--red)"><b>No se pudieron comprobar los datos del tablero.</b> No se muestran indicadores con información incompleta.

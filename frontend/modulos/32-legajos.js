@@ -294,6 +294,10 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
       if(c.estado==='CANCELADO')continue;
       if(!c.resumen||typeof c.resumen!=='object')throw Error('Cierre S'+(c.semana??'?')+' sin resumen verificado. Actualiza el centro antes de revisar faltantes.');
       if(!Array.isArray(c.resumen.trabajadores))continue;
+      /* Fotografía sin renglones (snapshot NULL o sin arreglo items): antes no contaba como cierre del centro. El
+         resumen la entrega con listas vacías; se excluye igual (un indicador explícito con_items del servidor manda). */
+      const r=c.resumen,vacio=!r.trabajadores.length&&!(r.numeros||[]).length;
+      if(r.con_items===false||vacio&&r.con_items!==true)continue;
       vigentes.push(c);
       for(const t of c.resumen.trabajadores)agregar(porId,t,c);
       for(const n of c.resumen.numeros||[]){const k=Number(n);if(!Number.isNaN(k))agregar(porNum,k,c);}

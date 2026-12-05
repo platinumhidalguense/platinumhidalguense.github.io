@@ -59,7 +59,7 @@ async function fetchAllRows(makeQuery,orden,medirPagina,opciones={}){
         continue;
       }
       // Sin columna de desempate: se conserva el orden principal (misma página, sin datos aceptados).
-      if(!sinOrden&&desempate&&/column|does not exist|42703/i.test(error.message||'')&&String(error.message||'').includes(desempate)){
+      if(!sinOrden&&desempate&&/column|does not exist|42703/i.test(error.message||'')&&new RegExp('(?:^|[\\s."])'+desempate.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:["\\s]|$)').test(String(error.message||''))){
         FETCH_SIN_DESEMPATE.add(ruta+'|'+col+'|'+desempate);desempate=null;from=0;all=[];continue;
       }
       // si la tabla no tuviera esa columna, se reintenta sin ordenar en vez de

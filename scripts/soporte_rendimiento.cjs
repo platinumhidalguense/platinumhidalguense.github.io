@@ -216,7 +216,7 @@ function crearServidor({datos,latencia={base:80,porCien:2},rpcExtra={},sinFotogr
 // Cliente que se inyecta en la página en lugar de supabase-js (CDN). Todo método encadenado se registra y se envía en `then`.
 const CLIENTE=String.raw`(function(){
  const URL_MOCK='https://mock.supabase.co/__q';
- window.__SIM={canales:[],suscripciones:0,solicitudes:0};
+ window.__SIM={canales:[],activos:[],suscripciones:0,solicitudes:0};
  const enviar=spec=>{window.__SIM.solicitudes++;return fetch(URL_MOCK,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(spec)}).then(r=>r.json()).catch(e=>({data:null,error:{message:e.message}}));};
  function consulta(base){
   const ops=[];let p=null;
@@ -238,8 +238,18 @@ const CLIENTE=String.raw`(function(){
    signInWithPassword:async()=>({data:{user:usuario,session:{user:usuario}},error:null}),signOut:async()=>({error:null}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),refreshSession:async()=>({data:{session:{user:usuario}},error:null})},
   storage:{from:()=>({download:async()=>({data:null,error:{message:'storage no simulado'}}),upload:async()=>({data:null,error:{message:'storage no simulado'}}),createSignedUrl:async()=>({data:null,error:{message:'storage no simulado'}}),list:async()=>({data:[],error:null}),remove:async()=>({data:[],error:null})})},
   functions:{invoke:async()=>({data:null,error:{message:'funciones no simuladas'}})},
-  channel:(nombre)=>{const c={nombre,tablas:[],on(tipo,cfg){if(tipo==='postgres_changes')c.tablas.push((cfg&&cfg.table||'')+(cfg&&cfg.filter?'?'+cfg.filter:''));return c;},subscribe(cb){window.__SIM.suscripciones++;setTimeout(()=>cb&&cb('SUBSCRIBED'),50);return c;},presenceState:()=>({}),track:async()=>'ok',untrack:async()=>'ok',send:async()=>'ok',unsubscribe:async()=>'ok'};window.__SIM.canales.push(c);return c;},
-  removeChannel:async()=>'ok',removeAllChannels:async()=>[]
+  // Igual que realtime-js 2.x: el mismo nombre devuelve el canal existente (hasta que se retira) y no se pueden
+  // agregar postgres_changes ni presence a un canal que ya se está uniendo o está unido.
+  channel:(nombre,params)=>{
+   const existente=window.__SIM.activos.find(c=>c.nombre===nombre);if(existente)return existente;
+   const c={nombre,params,estado:'cerrado',tablas:[],presencia:false,
+    on(tipo,cfg){if((tipo==='postgres_changes'||tipo==='presence')&&(c.estado==='uniendo'||c.estado==='unido'))throw Error('cannot add '+tipo+' callbacks for realtime:'+nombre+' after subscribe().');
+     if(tipo==='postgres_changes')c.tablas.push((cfg&&cfg.table||'')+(cfg&&cfg.filter?'?'+cfg.filter:'')+(cfg&&cfg.event&&cfg.event!=='*'?'#'+cfg.event:''));if(tipo==='presence')c.presencia=true;return c;},
+    subscribe(cb){window.__SIM.suscripciones++;c.estado='uniendo';setTimeout(()=>{if(c.estado!=='uniendo')return;c.estado='unido';cb&&cb('SUBSCRIBED');},window.__SIM.esperaUnion??50);return c;},
+    presenceState:()=>({}),track:async()=>'ok',untrack:async()=>'ok',send:async()=>'ok',unsubscribe:async()=>{c.estado='cerrado';return 'ok';}};
+   window.__SIM.canales.push(c);window.__SIM.activos.push(c);return c;},
+  removeChannel:async c=>{await new Promise(r=>setTimeout(r,10));if(c)c.estado='cerrado';window.__SIM.activos=window.__SIM.activos.filter(x=>x!==c);return 'ok';},
+  removeAllChannels:async()=>{window.__SIM.activos=[];return [];}
  };
  window.supabase={createClient:()=>cliente};
 })();`;

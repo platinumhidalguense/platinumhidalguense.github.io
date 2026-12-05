@@ -124,7 +124,8 @@ async function cargarAcusesTrabajadores(trabajadores,opciones={}){
     for(;;){const i=siguiente++;if(i>=lotes.length)return;
       respuestas[i]=await fetchAllRows(()=>{
         const q=sb.from('documentos').select('*').eq('categoria','ACUSE_IMSS').eq('anulado',false).in('trabajador_id',lotes[i]);
-        return opciones.excluirObra?q.neq('obra_id',opciones.excluirObra):q;
+        // Otros centros o sin centro: neq excluiría los acuses con obra_id NULL.
+        return opciones.excluirObra?q.or('obra_id.is.null,obra_id.neq.'+opciones.excluirObra):q;
       });
     }
   }));

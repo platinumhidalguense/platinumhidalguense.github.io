@@ -2,7 +2,7 @@
 // en Chromium con datos sintéticos del centro G y Supabase simulado (scripts/soporte_rendimiento.cjs). Compara la versión
 // anterior de ESTOS módulos (git a1c6cfa o BASE_REF; el resto, igual) con la actual: mismo archivo generado (todas las entradas del XLSX:
 // hojas, celdas, estilos resueltos por celda, filas y combinaciones; salvo la fecha de creación de docProps y la hora impresa)
-// y mismo tablero, y mide tareas largas.
+// y mismo tablero, y mide tareas largas. En la versión actual, además, el tablero ante la falla de cada fuente.
 // Uso: node scripts/test_rendimiento_generadores.cjs   (REPS=n para más repeticiones; BASE_MS=latencia por solicitud)
 'use strict';
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),http=require('http'),{execFileSync}=require('child_process');
@@ -81,6 +81,25 @@ async function correr(version,{datos,G}){
   await paso('idse_100_abrir',boton('Altas y bajas para IDSE'),`!!document.getElementById('idse-semana')&&!document.getElementById('idse-semana').disabled`);
   await page.evaluate(()=>closeModal(true));
   await paso('expedientes_11',boton('Exportar expedientes (filtro actual)'),`__BLOBS.length>nb`,true);
+  /* Tablero con una fuente que falla (sólo versión actual, primera repetición): aviso con la causa y «Reintentar», sin
+     indicadores ni ceros; al reintentar con la fuente ya disponible, el mismo tablero que sin error. */
+  if(version==='despues'&&rep===0){
+   const manejar=server.manejar;let falla=null;
+   server.manejar=async spec=>spec.table&&spec.table===falla?JSON.stringify({data:null,error:{message:'fallo simulado de '+falla},count:null}):manejar(spec);
+   fila.tablero_errores={};
+   for(const tabla of ['trabajadores','cheques','descuentos','documentos']){
+    await page.evaluate(()=>closeModal(true));falla=tabla;
+    await page.evaluate(boton('Dashboard ejecutivo'));await hasta(()=>!!document.getElementById('dash-reintentar'),30000);
+    const vista=await page.evaluate(()=>({dash:window._DASH,cuerpo:!!document.getElementById('dash-body'),graficas:document.querySelectorAll('#modal canvas,.modal canvas').length,
+     alerta:document.querySelector('#modals .modal [role="alert"]')?.textContent.replace(/\s+/g,' ').trim()||''}));
+    falla=null;await page.evaluate(()=>document.getElementById('dash-reintentar').click());
+    await hasta(()=>!!document.getElementById('dash-body')&&document.getElementById('dash-body').innerHTML.length>0,60000);
+    await page.evaluate(()=>new Promise(r=>setTimeout(r,300)));
+    vista.reintento=await page.evaluate(()=>document.getElementById('dash-body')?.textContent.replace(/\s+/g,' '));
+    fila.tablero_errores[tabla]=vista;
+   }
+   server.manejar=manejar;await page.evaluate(()=>closeModal(true));
+  }
   fila.segundo_plano=await page.evaluate(()=>typeof XLSX_SEGUNDO_PLANO==='undefined'?null:{usos:XLSX_SEGUNDO_PLANO.usos,respaldos:XLSX_SEGUNDO_PLANO.respaldos});
   fila.errores=errores;res.push(fila);await ctx.close();
  }}finally{await browser.close();s.close();}
@@ -90,7 +109,14 @@ const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.lengt
 (async()=>{
  const d=sim.crearDatos();const antes=await correr('antes',d),despues=await correr('despues',d);
  for(const [n,v] of [['antes',antes],['después',despues]])assert.deepEqual(v.flatMap(x=>x.errores),[],'Errores de página ('+n+')');
- const pasos=Object.keys(despues[0]).filter(k=>!['errores','segundo_plano'].includes(k));const lineas=[];
+ const pasos=Object.keys(despues[0]).filter(k=>!['errores','segundo_plano','tablero_errores'].includes(k));const lineas=[];
+ const fuentes={trabajadores:'Trabajadores',cheques:'Cheques',descuentos:'Créditos activos',documentos:'Acuses IMSS'};
+ for(const [tabla,v] of Object.entries(despues[0].tablero_errores||{})){
+  assert.equal(v.dash,null,tabla+': sin datos del tablero tras el error');assert.equal(v.cuerpo,false,tabla+': sin indicadores tras el error');assert.equal(v.graficas,0,tabla+': sin gráficas tras el error');
+  assert(v.alerta.includes(fuentes[tabla])&&v.alerta.includes('fallo simulado de '+tabla),tabla+': el aviso nombra la fuente y la causa ('+v.alerta+')');
+  assert.equal(v.reintento,despues[0].tablero_34.tablero,tabla+': «Reintentar» muestra el mismo tablero');
+ }
+ assert.equal(Object.keys(despues[0].tablero_errores||{}).length,4,'se probaron los errores de las 4 fuentes del tablero');
  for(const k of pasos){
   const a=antes[0][k],b=despues[0][k];assert(!b.err,k+': '+b.err);
   if(a.archivo||b.archivo){assert(a.archivo&&b.archivo,k+': falta el archivo generado');assert.deepEqual(Object.keys(b.archivo),Object.keys(a.archivo),k+': mismas entradas del XLSX');
@@ -101,5 +127,6 @@ const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.lengt
  }
  console.log('Excel en segundo plano (versión actual):',JSON.stringify(despues.map(x=>x.segundo_plano)));
  console.log(`Generadores en Chromium (centro G sintético, ${REPS} rep., latencia ${BASE_MS} ms):\n`+lineas.join('\n'));
+ console.log('Tablero con fuente caída (trabajadores, cheques, créditos, acuses): aviso con causa y «Reintentar», sin indicadores; al reintentar, mismo tablero.');
  console.log('PASS rendimiento generadores: mismos archivos (todas las entradas XLSX salvo fecha de creación) y mismo tablero antes/después.');
 })().catch(e=>{console.error(e.stack||e);process.exitCode=1;});

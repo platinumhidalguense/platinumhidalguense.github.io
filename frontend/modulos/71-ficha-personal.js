@@ -56,7 +56,7 @@
    $('ficha-editar').disabled=!puedeEditarTrabajador();
    accionBaja(w);
    // La marca de reversión vive en el encabezado de la ficha: una consulta por versión del trabajador, no por sección.
-   if(typeof cargarMarcaReversion==='function'&&s.marcaReversion!==(w.updated_at||'')){s.marcaReversion=w.updated_at||'';cargarMarcaReversion(w);}
+   if(typeof cargarMarcaReversion==='function'&&s.marcaReversion!==(w.updated_at||''))marcaReversion(s,w);
    if(seccion==='incidencias'){
     cuerpo.innerHTML='<section id="cal-contenido" data-worker-id="'+esc(w.id)+'" aria-label="Calendario de incidencias"></section><section id="ficha-incidencias-datos"></section>';
     window.PLATINUM_CALENDARIO?.montar(w.id,s.mes);
@@ -96,6 +96,13 @@
    }
    met.fin(vigente()?'error':'descartada');
   }
+ }
+ /* Marca de reversión en el encabezado: una consulta por versión del trabajador. Un fallo no se conserva: la
+    siguiente sección vuelve a consultar. */
+ function marcaReversion(s,w){
+  const version=w.updated_at||'';s.marcaReversion=version;
+  const fallo=()=>{if(s.marcaReversion===version)s.marcaReversion=null;};
+  Promise.resolve().then(()=>cargarMarcaReversion(w)).then(()=>{if(/No se pudo consultar/.test($('ficha-reversion-aviso')?.textContent||''))fallo();},fallo);
  }
  // Las herramientas de escritura conservan además sus propias guardas.
  function podar(raiz){
@@ -238,7 +245,7 @@
   s.w=w;s.pendiente=Promise.resolve(w);
   $('ficha-personal-estado').innerHTML=estadoTrabajador(w);
   accionBaja(w);
-   if(typeof cargarMarcaReversion==='function'){s.marcaReversion=w.updated_at||'';cargarMarcaReversion(w);}
+   if(typeof cargarMarcaReversion==='function')marcaReversion(s,w);
   mostrar(s,s.seccion);
  }
  window.PLATINUM_FICHA=Object.freeze({abrir,actual,antesCerrar,actualizar,documentosCambiaron});
