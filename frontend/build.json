@@ -1,8 +1,8 @@
 {
   "version": "2026-12-05.1",
-  "entry": "assets/platinum-app.6fe04393764e4f5e.js",
-  "sha256": "6fe04393764e4f5e4a558d3fa16651ebb32ef31617f9e7fc8814abc59c2474d7",
-  "integrity": "sha384-xQkpfXYFqRLBLxH2okmXnMCdKr2HQo+kACrerFO8e8icjyEVNTgnbin4H86wWSxJ",
+  "entry": "assets/platinum-app.4ffbfb916375b65e.js",
+  "sha256": "4ffbfb916375b65ee83618b21c1968c67d0f026fa5014090b03feb418a5945d3",
+  "integrity": "sha384-t0g7Bgkd50PXAE0O8uTSdBHWI1p+wtfbRFOXSMIy8u9C0g37kAnuhXbHSVHikEL2",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -50,7 +50,7 @@
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
-      "sha256": "a5b6cac99cf00a10bae52be130686e6bf65cb407309a2dc95786f6a46b0fbff4"
+      "sha256": "feaba785b651877e3c7a60b6b8605e5ba82b9ccc5bc244d3aa5e8b1bae7f715c"
     },
     {
       "path": "frontend/modulos/12-bloques-entregas.js",

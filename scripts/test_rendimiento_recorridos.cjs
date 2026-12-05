@@ -17,7 +17,9 @@ const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo 
  // Cierres sin renglones (snapshot NULL y snapshot sin items): deben comportarse igual que con la fotografía.
  const plantilla=datos.control_cierres_nomina.find(c=>c.obra_id===G.id&&c.semana===5);
  datos.control_cierres_nomina.push({...plantilla,id:S.uuid('cierre-nulo',5),created_at:'2026-11-30T12:00:00Z',updated_at:'2026-11-30T12:00:00Z',snapshot:null},
-  {...plantilla,id:S.uuid('cierre-sin-items',6),semana:6,created_at:'2026-11-30T12:00:00Z',updated_at:'2026-11-30T12:00:00Z',snapshot:{desde:plantilla.snapshot.desde,hasta:plantilla.snapshot.hasta}});
+  {...plantilla,id:S.uuid('cierre-sin-items',6),semana:6,created_at:'2026-11-30T12:00:00Z',updated_at:'2026-11-30T12:00:00Z',snapshot:{desde:plantilla.snapshot.desde,hasta:plantilla.snapshot.hasta}},
+  // items: [] explícito sí es un cierre del centro (con_items=true), como en a1c6cfa.
+  {...plantilla,id:S.uuid('cierre-items-vacio',7),semana:7,created_at:'2026-11-30T12:00:00Z',updated_at:'2026-11-30T12:00:00Z',snapshot:{desde:plantilla.snapshot.desde,hasta:plantilla.snapshot.hasta,items:[]}});
  let estatico=null;
  const reporte={};
  try{
@@ -73,7 +75,7 @@ const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo 
    acuses:DOCSX.filter(d=>d.categoria==='ACUSE_IMSS').map(d=>d.id).sort(),docs:DOCSX.length}));
   const idsG=new Set(datos.trabajadores.filter(w=>w.obra_id===G.id).map(w=>w.id));
   eq(estado.acuses,datos.documentos.filter(d=>d.categoria==='ACUSE_IMSS'&&!d.anulado&&idsG.has(d.trabajador_id)).map(d=>d.id).sort(),'Mismos acuses que la consulta por trabajador');
-  ok(estado.cierres===38&&estado.conFoto===0&&estado.sinResumen===0,'CIERRES con resumen y sin propiedad snapshot');
+  ok(estado.cierres===39&&estado.conFoto===0&&estado.sinResumen===0,'CIERRES con resumen y sin propiedad snapshot');
   ok(errores.length===0,'Sin errores de página: '+errores.join(' | '));
 
   // 5) CPU: alertas y búsqueda con el centro completo (márgenes holgados para máquinas lentas).
@@ -147,12 +149,24 @@ const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo 
    // Desglose sin cargar: la revisión se detiene en vez de calcular con el padrón del día.
    let detiene=false;const cambiado=CIERRES.map(c=>c.semana===20?{...c,updated_at:'2026-12-05T20:00:00Z'}:c);__fijarCierres(cambiado);
    try{ctrlEsperadosPagoSemana('S20');}catch(e){detiene=/no está cargada/.test(e.message);}finally{__fijarCierres(resumen);}
+   // Cierres sin renglones, cada uno como único cierre del centro: items [] cuenta (nada exigible a quien no aparece);
+   // snapshot NULL y fotografía sin items no cuentan (se calcula por semanas). Igual que la versión con fotografía.
+   const solo=async id=>{const nuevo=resumen.filter(c=>c.id===id),viejo=completos.filter(c=>c.id===id);
+    __fijarCierres(nuevo);const n=WORKERS.map(w=>faltantesReciboDe(w,recSet));
+    __fijarCierres(viejo);const v=WORKERS.map(w=>vieja.faltantesReciboDe(w,recSet));__fijarCierres(resumen);
+    return {igual:JSON.stringify(n)===JSON.stringify(v),conFaltantes:n.filter(x=>x.length).length,conItems:nuevo[0]?.resumen?.con_items};};
+   const sinRenglones={vacio:await solo(resumen.find(c=>c.semana===7&&c.resumen.con_items&&!c.resumen.trabajadores.length)?.id),
+    nulo:await solo(completos.find(c=>c.snapshot===null)?.id),sinItems:await solo(completos.find(c=>c.snapshot&&!('items' in c.snapshot))?.id)};
    const cuenta=o=>({falt:o.falt.filter(x=>x.length).length,esp:o.esp.flat().length,banca:o.banca.flat().length,alertas:o.alertas.reduce((a,x)=>a+x[1].length,0),recibos:o.recibos.flat().length});
-   return {iguales:Object.fromEntries(Object.keys(nueva).map(k=>[k,JSON.stringify(nueva[k])===JSON.stringify(anterior[k])])),cuenta:cuenta(nueva),detiene};
+   return {iguales:Object.fromEntries(Object.keys(nueva).map(k=>[k,JSON.stringify(nueva[k])===JSON.stringify(anterior[k])])),cuenta:cuenta(nueva),detiene,sinRenglones};
   },ref);
   for(const [k,v] of Object.entries(igual.iguales))ok(v,'Mismo resultado que con fotografía: '+k);
   ok(igual.cuenta.falt>0&&igual.cuenta.esp>0&&igual.cuenta.banca>0&&igual.cuenta.alertas>0&&igual.cuenta.recibos>0,'La equivalencia cubre casos no vacíos: '+JSON.stringify(igual.cuenta));
   ok(igual.detiene,'Sin desglose cargado la revisión se detiene a la vista');
+  const sr=igual.sinRenglones;
+  ok(sr.vacio.igual&&sr.vacio.conItems===true&&sr.vacio.conFaltantes===0,'items [] explícito cuenta como cierre del centro (con_items) igual que a1c6cfa: '+JSON.stringify(sr.vacio));
+  ok(sr.nulo.igual&&sr.nulo.conItems===false&&sr.nulo.conFaltantes>0,'snapshot NULL no cuenta como cierre del centro: '+JSON.stringify(sr.nulo));
+  ok(sr.sinItems.igual&&sr.sinItems.conItems===false&&sr.sinItems.conFaltantes>0,'Fotografía sin items no cuenta como cierre del centro: '+JSON.stringify(sr.sinItems));
   ok(errores.length===0,'Sin errores de página: '+errores.join(' | '));
   // 9) Cambio de centro repetido (canal en vivo por centro; mismo nombre → mismo canal en el cliente simulado).
   const cambios=[];

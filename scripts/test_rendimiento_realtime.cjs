@@ -47,6 +47,12 @@ const esperar=ms=>new Promise(r=>setTimeout(r,ms));
  ok(r2===true&&relee===0,'SUBSCRIBED a tiempo: no relee (la lectura del centro es posterior)');
  obra2='B';demora=300;r2=await rt2.enfocar(100);ok(r2===false,'Espera agotada: enfocar resuelve sin suscripción');
  await esperar(400);ok(relee===1,'SUBSCRIBED tardío tras espera agotada: relee como reconexión ('+relee+')');
+ // Volver a elegir el mismo centro mientras su canal aún se une: espera acotada y relectura al llegar SUBSCRIBED.
+ obra2='C';demora=400;const previa=relee;r2=await rt2.enfocar(100);ok(r2===false,'Centro C: espera agotada');
+ let t0=Date.now();r2=await rt2.enfocar(100);const tardo=Date.now()-t0;
+ ok(r2===false&&tardo<250,'Mismo centro aún uniéndose: espera acotada ('+tardo+' ms), no indefinida');
+ await esperar(450);ok(relee===previa+1,'El SUBSCRIBED tardío del mismo centro relee una vez ('+(relee-previa)+')');
+ t0=Date.now();r2=await rt2.enfocar(100);ok(r2===true&&Date.now()-t0<50,'Mismo centro ya unido: resuelve de inmediato');
  rt2.stop();
  clearTimeout(limite);
  console.log('PASS '+checks+' comprobaciones de Realtime por centro con @supabase/realtime-js real (sin red) y relectura tras espera agotada.');

@@ -58,7 +58,12 @@
  }
  function actual(){const d=service.estado().data;if(!d||d.obra_id!==OBRA?.id||VIEW!=='conciliador')throw Error('Recupera la semana antes de continuar');return d;}
  function seguro(fn){return(...a)=>Promise.resolve().then(()=>fn(...a)).catch(e=>toast(e.message,'err'));}
- function firmaDatos(sem){const xs=[typeof CHEQUES==='undefined'?[]:CHEQUES,typeof PAGOS==='undefined'?[]:PAGOS,typeof CIERRES==='undefined'?[]:CIERRES,typeof CTRLNOI==='undefined'?[]:CTRLNOI,typeof DOCSX==='undefined'?[]:DOCSX];return JSON.stringify(xs.map(rows=>rows.filter(x=>Number(String(x.semana||'').replace(/\D/g,''))===sem).map(x=>[x.id,x.updated_at,x.estatus,x.estado,x.importe,x.monto_noi,x.nomina_neto,x.hash,x.snapshot_sha256])));}
+ const fuentesFirma=()=>[typeof CHEQUES==='undefined'?[]:CHEQUES,typeof PAGOS==='undefined'?[]:PAGOS,typeof CIERRES==='undefined'?[]:CIERRES,typeof CTRLNOI==='undefined'?[]:CTRLNOI,typeof DOCSX==='undefined'?[]:DOCSX];
+ const semanaFirma=x=>Number(String(x.semana||'').replace(/\D/g,'')),tuplaFirma=x=>[x.id,x.updated_at,x.estatus,x.estado,x.importe,x.monto_noi,x.nomina_neto,x.hash,x.snapshot_sha256];
+ function firmaDatos(sem){return JSON.stringify(fuentesFirma().map(rows=>rows.filter(x=>semanaFirma(x)===sem).map(tuplaFirma)));}
+ // La misma firma para la semana que se pida después, con las fuentes como están ahora: la caché la toma al pedir la
+ // semana vigente (aún sin número), para no guardar una respuesta con la firma de datos que llegaron durante la consulta.
+ function instantaneaDatos(){const filas=fuentesFirma().map(rows=>rows.map(x=>[semanaFirma(x),tuplaFirma(x)]));return sem=>JSON.stringify(filas.map(rows=>rows.filter(r=>r[0]===sem).map(r=>r[1])));}
  function montar(inmediato=false){if(VIEW!=='conciliador')return;if(tab==='cheques'){if(centroLista===OBRA?.id+':'+USER?.id&&$s('cheques')&&(typeof chequesCentroVerificados!=='function'||chequesCentroVerificados())){sincronizarPresentacion();window.PLATINUM_GESTION_CHEQUES?.refrescar();return;}return montarListaCheques();}if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
   const node=$('conciliador-root');if(node){node.innerHTML='<h2>⚖️ Conciliador General</h2><p role="status">Preparando las fuentes del flujo de conciliación…</p><button type="button" class="btn" id="cs-ir-cheques">Abrir Gestión de Cheques</button>';$s('ir-cheques').onclick=seguro(()=>abrirPestana('cheques'));}
   return conCentroCompleto(()=>{if(VIEW==='conciliador'&&tab==='flujo')return montar();});
@@ -75,7 +80,7 @@ const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contex
   if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA)return conCentroCompleto(()=>{if(VIEW==='conciliador'&&tab==='flujo')return cargar(semana,cierre,paso,conservar,usarCache);});
   if(temporizador){clearTimeout(temporizador);temporizador=null;}
   window.PLATINUM_CONCILIADOR.desmontar();ultimo=null;local={tipo:'PERSONAS',q:'',persona:null};
-  const version=derivados,obra=OBRA?.id,usuario=USER?.id,d=await service.cargar(semana,cierre,{conservar,cache:usarCache,firma:firmaDatos});if(!d||OBRA?.id!==obra||USER?.id!==usuario||d.obra_id!==obra)return;leidos=version;firma=firmaDatos(d.semana);if(derivados!==leidos)programarDerivados();
+  const version=derivados,obra=OBRA?.id,usuario=USER?.id,d=await service.cargar(semana,cierre,{conservar,cache:usarCache,firma:firmaDatos,instantanea:instantaneaDatos});if(!d||OBRA?.id!==obra||USER?.id!==usuario||d.obra_id!==obra)return;leidos=version;firma=firmaDatos(d.semana);if(derivados!==leidos)programarDerivados();
   window._CTRLCIERRES=d.cierres;
   await mostrarExpediente(d,paso);
  }

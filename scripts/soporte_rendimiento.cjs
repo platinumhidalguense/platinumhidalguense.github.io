@@ -163,7 +163,8 @@ function crearServidor({datos,latencia={base:80,porCien:2},rpcExtra={},sinFotogr
   conciliacion_documental_semana:({p_obra,p_semana})=>{const m=new Map();for(const d of idx('documentos',p_obra)){if(d.anulado||!['RECIBO_NOMINA','CFDI_NOMINA'].includes(d.categoria)||String(d.semana).replace(/\D/g,'')!==String(p_semana))continue;let x=m.get(d.trabajador_id);if(!x){x={trabajador_id:d.trabajador_id,recibos_pdf:0,cfdi_xml:0,cfdi_total:0,ultimo_documento:d.created_at};m.set(d.trabajador_id,x);}if(d.categoria==='RECIBO_NOMINA')x.recibos_pdf++;else x.cfdi_xml++;}return [...m.values()];},
   // Contrato del agente de base de datos: un jsonb por fila, todas las columnas excepto snapshot, más resumen.
   control_cierres_resumen:({p_obra,p_cierre})=>idx('control_cierres_nomina',p_obra).filter(c=>!p_cierre||c.id===p_cierre).map(({snapshot,...c})=>({...c,
-   resumen:{desde:snapshot?.desde??null,hasta:snapshot?.hasta??null,semana:c.semana,periodo:c.periodo,
+   // con_items = coalesce(jsonb_typeof(snapshot->'items')='array', false), como la migración M6b.
+   resumen:{desde:snapshot?.desde??null,hasta:snapshot?.hasta??null,semana:c.semana,periodo:c.periodo,con_items:Array.isArray(snapshot?.items),
     trabajadores:[...new Set((snapshot?.items||[]).map(i=>i.trabajador_id).filter(Boolean))],numeros:[...new Set((snapshot?.items||[]).map(i=>i.numero).filter(n=>n!=null))]}})),
   control_aguinaldo:({p_accion})=>p_accion==='PROYECCION'?{lineas:[]}:null,
   ...rpcExtra

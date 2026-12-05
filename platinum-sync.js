@@ -141,18 +141,23 @@
     }
     if(porCentro)crearPresencia();
     let actual=crear(false);
+    function esperarUnion(meta,espera){
+      if(!meta.primera)return Promise.resolve(true);
+      const t=options.setTimer||setTimeout;
+      return Promise.race([meta.listo.then(()=>true),new Promise(r=>t(()=>{if(meta.primera)meta.agotado=true;r(false);},espera))]);
+    }
     function enfocar(espera=1000){
       try{
         if(!active)return Promise.resolve(false);
         const obra=options.getObraId?.()||null;
-        if(obra===obraCanal&&channel)return actual.listo.then(()=>true);
+        // Mismo centro con su canal aún uniéndose: misma espera acotada; si se agota, el SUBSCRIBED tardío relee.
+        if(obra===obraCanal&&channel)return esperarUnion(actual,espera);
         const previo=channel,conectado=transport==='connected';
         actual=crear(true);
         if(previo&&previo!==channel)retirar(previo);
         // Sin conexión no se espera: la primera suscripción del canal nuevo relee al llegar.
         if(!conectado||!channel)return Promise.resolve(false);
-        const meta=actual,t=options.setTimer||setTimeout;
-        return Promise.race([meta.listo.then(()=>true),new Promise(r=>t(()=>{if(meta.primera)meta.agotado=true;r(false);},espera))]);
+        return esperarUnion(actual,espera);
       }catch(e){return Promise.resolve(false);}
     }
     const focus=()=>{
