@@ -15,7 +15,13 @@
  const revisable=(s,r)=>retiro(s)||(fin(s)?r.estado==='LISTO_TRANSFERENCIA':!['TRANSFERENCIA_REGISTRADA','PAGO_CHEQUE_REGISTRADO','SIN_OBLIGACION','SIN_SERVICIO_O_EN_REVISION'].includes(r.estado));
  function filas(s){return retiro(s)?s.data.retiros:s.data.filas;}
  function elegidos(s){return [...s.selected].map(id=>s.selection.get(id)).filter(Boolean);}
- function configure(options){cfg=options;if(poll)clearInterval(poll);poll=setInterval(()=>avisarDesdeContexto(),60000);}
+ // Sondeo del aviso: uno por pestaña (un intervalo y un pedido en curso), en pausa con la pestaña oculta y con espera
+ // creciente tras error (2, 4, 8… hasta 10 min). Cambiar de centro reinicia la espera; un éxito la limpia.
+ const SONDEO_MS=60000,SONDEO_MAX_MS=600000,sondeo={enCurso:null,obra:null,errores:0,siguiente:0,visibilidad:null};
+ const oculta=()=>root.document?.visibilityState==='hidden';
+ function configure(options){cfg=options;if(poll)clearInterval(poll);poll=setInterval(()=>sondear(),SONDEO_MS);
+  if(!sondeo.visibilidad&&typeof root.document?.addEventListener==='function'){sondeo.visibilidad=()=>{if(!oculta())sondear();};root.document.addEventListener('visibilitychange',sondeo.visibilidad);}}
+ function sondear(){if(!cfg||oculta())return null;return avisarDesdeContexto();}
  function current(){if(!state||context().obra?.id!==state.obraId)throw Error('Cambió el centro de trabajo. Vuelve a abrir la revisión.');return state;}
  function valid(s,t){return state===s&&sequence===t&&context().obra?.id===s.obraId&&!!el('pago-sabado-body');}
  async function call(a,j){const r=await context().sb.rpc('control_pagos_sabado',{p_accion:a,p_datos:j});if(r.error)throw Error(r.error.message||'No se pudo verificar la revisión');if(!r.data||typeof r.data!=='object')throw Error('La base no confirmó una respuesta completa');return r.data;}
@@ -87,9 +93,15 @@
  }
  async function abrirCierre(id){const s=current();if(!filas(s).some(r=>r.cierre_id===id))throw Error('El cierre no pertenece a esta revisión.');if(!cfg.openCierre)throw Error('El módulo de cierres no está disponible.');cerrar();await cfg.openCierre(id);}
  function avisarCambio(){if(!state)return;state.stale=true;if(el('pago-sabado-stale'))el('pago-sabado-stale').hidden=false;}
- async function avisarDesdeContexto(){if(!cfg)return;const obraId=context().obra?.id;if(!obraId){cfg.banner(null);return;}try{const d=await call('AVISO',{obra_id:obraId});if(context().obra?.id===obraId)cfg.banner(d);}catch(e){if(context().obra?.id===obraId)cfg.banner({error:true});}}
+ async function avisarDesdeContexto(){if(!cfg)return;const obraId=context().obra?.id;if(!obraId){cfg.banner(null);return;}
+  if(sondeo.obra!==obraId){sondeo.obra=obraId;sondeo.errores=0;sondeo.siguiente=0;}
+  if(sondeo.enCurso)return sondeo.enCurso;if(Date.now()<sondeo.siguiente)return;
+  const p=sondeo.enCurso=(async()=>{try{const d=await call('AVISO',{obra_id:obraId});if(sondeo.obra===obraId){sondeo.errores=0;sondeo.siguiente=0;}if(context().obra?.id===obraId)cfg.banner(d);}
+   catch(e){if(sondeo.obra===obraId){sondeo.errores++;sondeo.siguiente=Date.now()+Math.min(SONDEO_MS*2**sondeo.errores,SONDEO_MAX_MS);}if(context().obra?.id===obraId)cfg.banner({error:true});}
+   finally{if(sondeo.enCurso===p)sondeo.enCurso=null;}})();
+  return p;}
  function cerrar(){sequence++;state=null;cfg.close();}
  function manual(){current();el('pago-sabado-body').innerHTML=`<h3>Guía de revisión</h3><ol><li>Verifica y concilia NOI o recibo individual. La nómina normal permanece pendiente de pago y no genera cheque por carecer de cuenta.</li><li>Importa pagos globales e individuales, incluidos otros bancos. Rechazado no cuenta como pagado.</li><li>Desde el sábado 12:00 CDMX abre la revisión. Sólo son elegibles los importes positivos, conciliados y autorizados, sin pagos, parciales, aplicaciones ni cheque vigente.</li><li>Revisa nombres e importes, selecciona, escribe el motivo y confirma. Se crean pendientes, nunca cheques expedidos. Después captura número, consecutivo y entrega en Cheques.</li><li>Si llega una transferencia después, la expedición se detiene. Revisa el pendiente; no pagues dos veces.</li><li>Retirar automáticos anteriores requiere permiso y doble confirmación. Conserva comprobantes e historial; nunca toca finiquitos, manuales, foliados ni entregados.</li></ol><p class="fhint">El cheque de finiquito sigue por defecto; su excepción de transferencia conserva la autorización existente. No se modifican nóminas ni cálculos.</p>${button('Volver','cargar()')}`;}
  const guard=f=>(...a)=>{try{const r=f(...a);return r?.catch?r.catch(e=>cfg?.toast(e.message,'err')):r;}catch(e){cfg?.toast(e.message,'err');}};
- root.PLATINUM_PAGOS_SABADO=Object.freeze({configure,avisarCambio,avisarDesdeContexto,...Object.fromEntries(Object.entries({abrir,cargar,modo,semana,pagina,filtrar,seleccionar,seleccionarVisibles,seleccionarListos,limpiar,confirmar,abrirCierre,cerrar,manual}).map(([k,f])=>[k,guard(f)]))});
+ root.PLATINUM_PAGOS_SABADO=Object.freeze({configure,avisarCambio,avisarDesdeContexto,_sondeo:Object.freeze({sondear,estado:()=>({...sondeo,enCurso:!!sondeo.enCurso}),SONDEO_MS,SONDEO_MAX_MS}),...Object.fromEntries(Object.entries({abrir,cargar,modo,semana,pagina,filtrar,seleccionar,seleccionarVisibles,seleccionarListos,limpiar,confirmar,abrirCierre,cerrar,manual}).map(([k,f])=>[k,guard(f)]))});
 })(typeof window==='undefined'?globalThis:window);

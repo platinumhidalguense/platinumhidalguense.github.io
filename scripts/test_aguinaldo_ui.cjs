@@ -367,7 +367,7 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  const iniciar=()=>{UI.abrir();valor('agc-fecha_destino','2026-12-09');valor('agc-metodo_isr','ART174');click(document.querySelector('[data-agc-acc="calcular"]'));};
  const tMG=Date.now();iniciar();await tick(80);const mg=UI._pruebas.estado();
  eq([mg.calculado,mg.filas.length,mg.filas.filter(f=>f.puede_aplicar).length],[true,275,275],'MG sintético completo, sin omisiones');
- eq(lotesLeidos,[48,48,48,48,48,35],'seis solicitudes acotadas');eq(maxParalelos,2,'concurrencia limitada a dos');
+ ok(lotesLeidos.every(n=>n>=1&&n<=48)&&lotesLeidos.reduce((a,b)=>a+b,0)===275,'lotes acotados (1–48) sin repetir personas');eq(maxParalelos,1,'un solo pedido a la vez');
  ok(mg.filas.every(f=>f.fila.derecho.dias_computables===123),'todos usan el ciclo desde31agosto');
  ok(mg.metricas.every(m=>m.trabajadores<=48&&m.ms>=0),'duración y tamaño por lote registrados');
  const rNormal=mg.filas[0],externa=UI._pruebas.calcularPersona(rNormal.w,{...rNormal.x,evidencias_ciclo:[{id:'fiscal-previo',operacion:'CFDI:UNO',origen:'CFDI_DESGLOSADO',estado:'APLICADO',desglosado:true,importe_bruto:50,exento:50,fecha_pago:'2026-10-09'}],fiscal_anual:{exento_usado:550.12,pendientes:[]}},mg.p);
@@ -390,7 +390,7 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  // Un 57014 divide sólo el lote afectado y conserva los confirmados.
  let falloTimeout=true;const intentos=[];
  rpc=async(fn,a)=>{if(a.p_accion==='CONTEXTO'){intentos.push(a.p_datos.trabajadores.length);if(falloTimeout&&a.p_datos.trabajadores.length===48){falloTimeout=false;return {error:{code:'57014',message:'statement timeout ficticio'}};}}return servidor(fn,a);};
- box.closeModal();iniciar();await tick(80);eq(UI._pruebas.estado().filas.length,275);ok(UI._pruebas.estado().calculado&&intentos.filter(n=>n===24).length===2,'timeout se divide en24+24 sin duplicar personas');
+ box.closeModal();iniciar();await tick(80);eq(UI._pruebas.estado().filas.length,275);ok(UI._pruebas.estado().calculado&&intentos[0]===48&&intentos[1]===24&&intentos.slice(1).reduce((a,b)=>a+b,0)===275,'timeout: un único reintento con la mitad; el resto se lee después sin duplicar personas');
  // Error no transitorio: la corrida queda explícitamente incompleta, no firmable/aplicable.
  let permitirPendiente=false;const pedidos=[];
  rpc=async(fn,a)=>{if(a.p_accion==='CONTEXTO'){pedidos.push([...a.p_datos.trabajadores]);if(!permitirPendiente&&a.p_datos.trabajadores.includes('mg-250'))return {error:{message:'RED_FICTICIA'}};}return servidor(fn,a);};
@@ -402,7 +402,7 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  eq(pedidos.slice(pedidosAntes).map(p=>p.length),[35],'reintento conserva240 lecturas confirmadas');ok(UI._pruebas.estado().calculado,'la reanudación completa la corrida');
  // Cerrar mientras lee cancela y una respuesta tardía no invade la corrida siguiente.
  const pendientesRed=[];rpc=(fn,a)=>a.p_accion==='CONTEXTO'?new Promise(resolve=>pendientesRed.push(()=>resolve(servidor(fn,a)))):servidor(fn,a);
- box.closeModal();iniciar();await tick(8);const abandonada=UI._pruebas.estado();ok(pendientesRed.length===2,'se lanzan únicamente dos lecturas');
+ box.closeModal();iniciar();await tick(8);const abandonada=UI._pruebas.estado();ok(pendientesRed.length===1,'se lanza una sola lectura a la vez');
  box.closeModal();ok(abandonada.abortLectura.signal.aborted,'salir cancela el controlador de lectura');
  rpc=servidor;iniciar();await tick(80);const vigente=UI._pruebas.estado();for(const resolver of pendientesRed)resolver();await tick(20);
  ok(UI._pruebas.estado()===vigente&&vigente.calculado&&vigente.filas.length===275,'respuestas anteriores ignoradas al reabrir');

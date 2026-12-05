@@ -139,41 +139,70 @@
    &&(!p.contratista||norm(w.contratista)===norm(p.contratista))&&(!p.cuadrilla||w.id_cuadrilla===p.cuadrilla)&&(!p.siroc||w.siroc===p.siroc)&&(!rp||rpDeW(w)===rp)
    &&(!t||String(w.no_trab)===t||norm(fullName(w)).includes(t)||norm(w.curp)===t));
  }
+ /* Lectura del ciclo vigente (CONTEXTO): UN solo pedido a la vez y lote adaptativo según los ms por persona medidos
+    (objetivo ≤ 2.5 s por llamada, entre 1 y 48 personas). Ante un tiempo agotado (57014) se reintenta UNA vez con la
+    mitad del lote; si vuelve a agotarse, la lectura se detiene y todo lo no leído queda pendiente con «Reintentar»
+    (↻ Recalcular conserva lo confirmado). Nunca se marca como completa una lectura parcial. */
+ const LOTE_CICLO=Object.freeze({inicial:12,max:48,objetivoMs:2500});
+ const RITMO_CICLO={msPorPersona:null};
+ const MOTIVO_TIEMPO='El servidor agotó el tiempo dos veces seguidas. Reintentar con «↻ Recalcular»: se conserva lo ya confirmado y sólo se leen las pendientes.';
+ const esTiempoAgotado=e=>e?.code==='57014'||/statement timeout|canceling statement|timeout/i.test(e?.message||'');
+ function tamanoLote(ritmo){const m=Number(ritmo?.msPorPersona);return m>0?Math.max(1,Math.min(LOTE_CICLO.max,Math.floor(LOTE_CICLO.objetivoMs/m))):LOTE_CICLO.inicial;}
+ async function leerCicloPorLotes(ids,llamar,{vivo=()=>true,progreso=()=>{},ritmo=RITMO_CICLO,ahora=()=>Date.now()}={}){
+  const personas=new Map(),coberturas=new Map(),pendientes=[],metricas=[];let salud=null,i=0;
+  const intentar=async lote=>{const inicio=ahora();
+   try{const data=await llamar(lote);const ms=Math.max(1,ahora()-inicio);metricas.push({trabajadores:lote.length,ms,error:null});
+    const actual=ms/lote.length;ritmo.msPorPersona=ritmo.msPorPersona?(ritmo.msPorPersona+actual)/2:actual;return {data};}
+   catch(error){metricas.push({trabajadores:lote.length,ms:ahora()-inicio,error:error?.code||null});return esTiempoAgotado(error)?{tiempo:true}:{error};}};
+  while(i<ids.length){
+   if(!vivo())return null;
+   let lote=ids.slice(i,i+tamanoLote(ritmo)),r=await intentar(lote);if(!vivo())return null;
+   if(r.tiempo){
+    // Un solo reintento con la mitad; el resto del lote se lee después con el ritmo ya ajustado.
+    lote=lote.slice(0,Math.max(1,Math.ceil(lote.length/2)));r=await intentar(lote);if(!vivo())return null;
+    if(r.tiempo){for(const id of ids.slice(i))pendientes.push({id,motivo:MOTIVO_TIEMPO});return {personas,coberturas,salud,pendientes,metricas,agotado:true};}
+    ritmo.msPorPersona=Math.max(Number(ritmo.msPorPersona)||0,LOTE_CICLO.objetivoMs/lote.length);
+   }
+   if(r.error)for(const id of lote)pendientes.push({id,motivo:r.error.message||'Lectura no confirmada'});
+   else{const data=r.data;
+    for(const x of data.personas)if(lote.includes(x.trabajador_id))personas.set(x.trabajador_id,x);
+    for(const c of data.coberturas||[])coberturas.set(c.obra_id,c);salud=!!data.salud;
+    for(const id of lote)if(!personas.has(id))pendientes.push({id,motivo:'El servidor no devolvió esta persona.'});}
+   i+=lote.length;progreso(personas.size,ids.length);
+  }
+  return {personas,coberturas,salud,pendientes,metricas,agotado:false};
+ }
+ // Pedido de un lote al servidor (y fuentes diferenciales si se piden). Lanza el error del servidor tal cual.
+ function llamarCiclo(ej,p,senal){
+  return async lote=>{
+   let req=sb.rpc('control_aguinaldo',{p_accion:'CONTEXTO',p_datos:{ejercicio:ej,trabajadores:lote,alcance:'CICLO_VIGENTE_V1',corte:p.corte,fecha_destino:p.fecha_destino}});
+   if(senal&&typeof req.abortSignal==='function')req=req.abortSignal(senal);
+   const {data,error}=await req;if(error)throw error;
+   if(data?.contrato_version!=='AG_CICLO_V1'||!Array.isArray(data.personas)||data.personas.some(x=>x.contrato_version!=='AG_CICLO_V1'))throw Error('El servidor no confirmó el cálculo por ciclo vigente. Actualiza la plataforma o solicita completar su actualización.');
+   if(p.componentes&&p.componentes!=='REGISTRADO'){
+    let zq=sb.rpc('control_aguinaldo',{p_accion:'DIFERENCIALES',p_datos:{ejercicio:ej,corte:p.corte,trabajadores:lote}});
+    if(senal&&typeof zq.abortSignal==='function')zq=zq.abortSignal(senal);
+    const z=await zq;if(z.error)throw z.error;
+    for(const x of data.personas){const f=z.data?.personas?.find(a=>a.trabajador_id===x.trabajador_id);x.fuente_diferencial=f?.fuente;x.opciones_diferencial=f?.opciones||[];}
+   }
+   return data;
+  };
+ }
  async function contexto(ids,ej,t){
   const p=S.p,key=A().canonico({ids,ej,p,empresa:S.empresa});
   if(!S.reanudacion||S.reanudacion.key!==key||S.reanudacion.completa)S.reanudacion={key,personas:new Map(),coberturas:new Map(),metricas:[],completa:false};
-  const sesion=S,r=S.reanudacion,pendientes=[],cola=[];let indice=0;
+  const sesion=S,r=S.reanudacion;
   S.abortLectura?.abort();const controlador=new AbortController();S.abortLectura=controlador;
   const vivo=()=>S===sesion&&activo(t)&&!controlador.signal.aborted;
-  for(let i=0;i<ids.length;i+=48){const lote=ids.slice(i,i+48).filter(id=>!r.personas.has(id));if(lote.length)cola.push(lote);}
-  async function leer(lote){
-   if(!vivo()||!lote.length)return;const inicio=Date.now();
-   try{
-    let req=sb.rpc('control_aguinaldo',{p_accion:'CONTEXTO',p_datos:{ejercicio:ej,trabajadores:lote,alcance:'CICLO_VIGENTE_V1',corte:p.corte,fecha_destino:p.fecha_destino}});
-    if(typeof req.abortSignal==='function')req=req.abortSignal(controlador.signal);
-    const {data,error}=await req;if(!vivo())return;
-    r.metricas.push({trabajadores:lote.length,ms:Date.now()-inicio,error:error?.code||null});
-    if(error)throw error;
-    if(data?.contrato_version!=='AG_CICLO_V1'||!Array.isArray(data.personas)||data.personas.some(x=>x.contrato_version!=='AG_CICLO_V1'))throw Error('El servidor no confirmó el cálculo por ciclo vigente. Actualiza la plataforma o solicita completar su actualización.');
-    if(p.componentes&&p.componentes!=='REGISTRADO'){
-     const z=await sb.rpc('control_aguinaldo',{p_accion:'DIFERENCIALES',p_datos:{ejercicio:ej,corte:p.corte,trabajadores:lote}});
-     if(z.error)throw z.error;if(!vivo())return;
-     for(const x of data.personas){const f=z.data?.personas?.find(a=>a.trabajador_id===x.trabajador_id);x.fuente_diferencial=f?.fuente;x.opciones_diferencial=f?.opciones||[];}
-    }
-    for(const x of data.personas)if(lote.includes(x.trabajador_id))r.personas.set(x.trabajador_id,x);
-    for(const c of data.coberturas||[])r.coberturas.set(c.obra_id,c);r.salud=!!data.salud;
-    for(const id of lote)if(!r.personas.has(id))pendientes.push({id,motivo:'El servidor no devolvió esta persona.'});
-    aviso(`Leyendo ciclo vigente: ${r.personas.size} de ${ids.length} personas confirmadas…`);
-   }catch(error){
-    if(!vivo())return;
-    if((error.code==='57014'||/timeout/i.test(error.message||''))&&lote.length>1){const m=Math.ceil(lote.length/2);await leer(lote.slice(0,m));await leer(lote.slice(m));}
-    else for(const id of lote)pendientes.push({id,motivo:error.message||'Lectura no confirmada'});
-   }
-  }
-  async function trabajador(){while(vivo()&&indice<cola.length){const lote=cola[indice++];await leer(lote);}}
-  await Promise.all([trabajador(),trabajador()]);if(!vivo())return null;
-  r.completa=pendientes.length===0&&ids.every(id=>r.personas.has(id));
-  return {personas:ids.map(id=>r.personas.get(id)).filter(Boolean),coberturas:[...r.coberturas.values()],salud:r.salud,pendientes,metricas:r.metricas,completa:r.completa};
+  const faltan=ids.filter(id=>!r.personas.has(id));
+  const res=await leerCicloPorLotes(faltan,llamarCiclo(ej,p,controlador.signal),{vivo,progreso:(k)=>aviso(`Leyendo ciclo vigente: ${r.personas.size+k} de ${ids.length} personas confirmadas…`)});
+  if(!res||!vivo())return null;
+  for(const [id,x] of res.personas)r.personas.set(id,x);
+  for(const [id,c] of res.coberturas)r.coberturas.set(id,c);if(res.salud!==null)r.salud=res.salud;
+  r.metricas.push(...res.metricas);
+  if(res.agotado)toast('Lectura incompleta: el servidor agotó el tiempo. Usa «↻ Recalcular» para reintentar las personas pendientes.','err');
+  r.completa=res.pendientes.length===0&&ids.every(id=>r.personas.has(id));
+  return {personas:ids.map(id=>r.personas.get(id)).filter(Boolean),coberturas:[...r.coberturas.values()],salud:r.salud,pendientes:res.pendientes,metricas:r.metricas,completa:r.completa};
  }
  function eventosDe(w,movs){
   return A().eventosCorregidos(w,movs);
@@ -898,5 +927,5 @@
  }
  // Lectura común de fuentes: la ficha (faltas históricas) y el finiquito usan las mismas reglas.
  function antesCerrar(overlay){if(!S||overlay&&!overlay.querySelector('#agc'))return true;S.abortLectura?.abort();S.turno=++SECUENCIA;return true;}
- window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{hojaComponentesColumnas,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
+ window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
 })();

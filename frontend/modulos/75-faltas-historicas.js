@@ -13,10 +13,19 @@
  const dd=n=>n==null?'—':Number.isInteger(Number(n))?String(Number(n)):Number(n).toFixed(2);
  const ESTADOS={VIGENTE:'Vigente',SUSTITUIDA:'Sustituida por corrección',REVERTIDA:'Revertida'};
 
+ /* Contexto de aguinaldo de UNA persona: ante tiempo agotado (57014) un único reintento; si vuelve a agotarse, error
+    claro marcado como reintentable (la vista ofrece «Reintentar»). Otros errores se devuelven igual que antes. */
+ const esTiempoAgotado=e=>e?.code==='57014'||/statement timeout|canceling statement|timeout/i.test(e?.message||'');
+ async function contextoPersona(p_datos){
+  let r=await sb.rpc('control_aguinaldo',{p_accion:'CONTEXTO',p_datos});
+  if(r.error&&esTiempoAgotado(r.error))r=await sb.rpc('control_aguinaldo',{p_accion:'CONTEXTO',p_datos});
+  if(r.error&&esTiempoAgotado(r.error)){const e=Error('El servidor tardó demasiado en leer el ejercicio (dos intentos). Reintentar en unos momentos.');e.reintentable=true;throw e;}
+  return r;
+ }
  /* Resumen del ejercicio con las mismas reglas del aguinaldo. */
  async function resumen(w,ejercicio,corte,inicioCiclo=null){
   if(!A()||!F())throw Error('No cargaron las reglas de aguinaldo. Recarga la plataforma.');
-  const {data,error}=await sb.rpc('control_aguinaldo',{p_accion:'CONTEXTO',p_datos:{ejercicio,trabajadores:[w.id]}});
+  const {data,error}=await contextoPersona({ejercicio,trabajadores:[w.id]});
   if(error){if(/control_aguinaldo|could not find the function|PGRST202/i.test(error.message+' '+(error.code||'')))throw Error('El servidor todavía no tiene la migración de faltas históricas.');throw Error(error.message);}
   let x=(data.personas||[])[0];if(!x)throw Error('Este trabajador está fuera de tu alcance.');
   const fin=`${ejercicio}-12-31`,c=corte&&corte<fin?corte:fin;
@@ -24,7 +33,7 @@
   /* Continuidad reconocida entre razones sociales: el resumen usa el mismo contexto del ciclo que la corrida
      (inicio reconocido, tramos e incidencias de toda la cadena, sin duplicar). */
   if(!inicioCiclo&&continuidad?.estado==='VIGENTE'&&String(w.estatus||'').toUpperCase()==='ACTIVO'){
-   const ciclo=await sb.rpc('control_aguinaldo',{p_accion:'CONTEXTO',p_datos:{ejercicio,trabajadores:[w.id],alcance:'CICLO_VIGENTE_V1',corte:fin,fecha_destino:today()}});
+   const ciclo=await contextoPersona({ejercicio,trabajadores:[w.id],alcance:'CICLO_VIGENTE_V1',corte:fin,fecha_destino:today()}).catch(error=>({error}));
    const y=ciclo.error?null:(ciclo.data?.personas||[])[0];
    if(y?.contrato_version==='AG_CICLO_V1'){
     x=y;tramos=[{desde:y.ciclo.inicio,hasta:null}];avisos=window.PLATINUM_CONTINUIDAD?.avisos(y.ciclo)||[];continuidad=y.ciclo.continuidad;
@@ -78,7 +87,7 @@
     if(!ok()||t!==est.turno)return;
     if(l.error)throw Error(l.error.message);
     est.leer=l.data;est.res=r;pintar();
-   }catch(e){if(ok()&&t===est.turno){$h('fh-resumen').innerHTML=`<p class="fhint" role="alert" style="color:var(--red)">${esc(e.message)}</p>`;$h('fh-acciones').innerHTML='';$h('fh-registros').innerHTML='';}}
+   }catch(e){if(ok()&&t===est.turno){$h('fh-resumen').innerHTML=`<p class="fhint" role="alert" style="color:var(--red)">${esc(e.message)}</p>${e.reintentable?'<button type="button" class="btn" data-fh-reintentar>Reintentar</button>':''}`;$h('fh-resumen').querySelector('[data-fh-reintentar]')?.addEventListener('click',()=>{cargar();});$h('fh-acciones').innerHTML='';$h('fh-registros').innerHTML='';}}
   }
   function pintar(){
    const r=est.res,d=r.d,c=r.conc,p=est.leer.permisos||{};
@@ -234,5 +243,5 @@
     ${c.acreditado+c.reservado>0?'<p class="fhint">Si ya se pagó o aplicó aguinaldo este año, el finiquito sólo debe incluir el saldo.</p>':''}</div>`;
   }catch(e){if(host.isConnected&&turno===host._turno)host.innerHTML=`<p class="fhint">${esc(e.message)}</p>`;}
  }
- window.PLATINUM_FALTAS_HIST=Object.freeze({montar,panelFiniquito,resumen,_pruebas:{digitalesEnRango}});
+ window.PLATINUM_FALTAS_HIST=Object.freeze({montar,panelFiniquito,resumen,_pruebas:{digitalesEnRango,contextoPersona}});
 })();
