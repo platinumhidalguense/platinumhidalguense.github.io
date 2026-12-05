@@ -38,8 +38,8 @@ const esperar=ms=>new Promise(r=>setTimeout(r,ms));
  rt.stop();await esperar(20);ok(client.getChannels().length===0,'stop() retira datos y presencia');client.disconnect();
 
  // 2) Cliente simulado conectado: SUBSCRIBED tardío (espera agotada) relee; a tiempo no relee.
- const canales=[];let demora=10;
- const falso={channel:(nombre)=>{const c={nombre,on(){return c;},subscribe(cb){const d=demora;setTimeout(()=>cb('SUBSCRIBED'),d);return c;},presenceState:()=>({}),track:async()=>'ok'};canales.push(c);return c;},removeChannel:async()=>'ok'};
+ const canales=[];let demora=10,secuencia=null;
+ const falso={channel:(nombre)=>{const c={nombre,on(){return c;},subscribe(cb){const s=secuencia||[[demora,'SUBSCRIBED']];for(const [d,st] of s)setTimeout(()=>cb(st),d);return c;},presenceState:()=>({}),track:async()=>'ok'};canales.push(c);return c;},removeChannel:async()=>'ok'};
  let obra2=null,relee=0;
  const rt2=core.connect({client:falso,userId:'u',getObraId:()=>obra2,filtros,onStatus(){},canRefresh:()=>true,refresh:async()=>{relee++;return true;},apply:()=>true,setTimer:setTimeout,clearTimer:clearTimeout,delay:5});
  await esperar(50);
@@ -53,6 +53,9 @@ const esperar=ms=>new Promise(r=>setTimeout(r,ms));
  ok(r2===false&&tardo<250,'Mismo centro aún uniéndose: espera acotada ('+tardo+' ms), no indefinida');
  await esperar(450);ok(relee===previa+1,'El SUBSCRIBED tardío del mismo centro relee una vez ('+(relee-previa)+')');
  t0=Date.now();r2=await rt2.enfocar(100);ok(r2===true&&Date.now()-t0<50,'Mismo centro ya unido: resuelve de inmediato');
+ // Error del canal antes de la primera unión y nueva unión dentro de la espera: el hueco entre ambos debe releerse.
+ obra2='D';secuencia=[[10,'CHANNEL_ERROR'],[100,'SUBSCRIBED']];const previaD=relee;r2=await rt2.enfocar(300);
+ await esperar(450);secuencia=null;ok(relee===previaD+1,'CHANNEL_ERROR antes del primer SUBSCRIBED: la unión posterior relee una vez ('+(relee-previaD)+')');
  rt2.stop();
  clearTimeout(limite);
  console.log('PASS '+checks+' comprobaciones de Realtime por centro con @supabase/realtime-js real (sin red) y relectura tras espera agotada.');

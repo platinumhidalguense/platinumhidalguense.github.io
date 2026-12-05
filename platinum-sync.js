@@ -128,6 +128,8 @@
             if(subscribed||options.apply&&options.getObraId())queue.request();
             subscribed=true;
           }else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)){
+            // Un error antes del primer SUBSCRIBED deja un hueco sin suscripción: la unión posterior relee como reconexión.
+            if(meta.primera)meta.sinConexion=true;
             transport='offline';state();meta.resolver();
           }
         });
