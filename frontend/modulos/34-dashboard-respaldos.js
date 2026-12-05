@@ -4,14 +4,47 @@ function _paletaObras(n){
   const base=['#14213d','#0b57d0','#0f7b4d','#c9a227','#b3261e','#7c3aed','#0aa3a3','#9a6700','#6b7482','#d4468c'];
   const out=[];for(let i=0;i<n;i++)out.push(base[i%base.length]);return out;
 }
+/* 2026-12-05 (rendimiento): el tablero lee sólo las columnas que usa (tablero, impresión y reporte ejecutivo) y comprueba
+   cada fuente. Si trabajadores, cheques, créditos o acuses fallan o llegan incompletos, no se muestran indicadores (nunca
+   ceros): aviso con la causa y «Reintentar». */
+const DASH_COLUMNAS={
+  trabajadores:'id,obra_id,estatus,periodo_pago,sal_semanal,fecha_alta,fecha_baja,fecha_reingreso,fecha_nacimiento,docs,puesto,observaciones,movimiento_imss,fecha_mov_imss',
+  cheques:'id,obra_id,estatus,tipo_pago,importe,eliminado',descuentos:'id,obra_id,recurrente,activo',
+  acuses:'id,trabajador_id,obra_id,categoria,subtipo,fecha_doc,anulado'};
+/* Acuses IMSS de los trabajadores del tablero: mismos lotes y filtros que cargarAcusesTrabajadores, columnas acotadas. */
+async function dashLeerAcuses(trabajadores){
+  const ids=[...new Set((trabajadores||[]).map(w=>w.id).filter(Boolean))],lotes=[];
+  for(let i=0;i<ids.length;i+=100)lotes.push(ids.slice(i,i+100));
+  const respuestas=new Array(lotes.length);let siguiente=0;
+  await Promise.all(Array.from({length:Math.min(4,lotes.length)},async()=>{
+    for(;;){const i=siguiente++;if(i>=lotes.length)return;
+      respuestas[i]=await fetchAllRows(()=>sb.from('documentos').select(DASH_COLUMNAS.acuses).eq('categoria','ACUSE_IMSS').eq('anulado',false).in('trabajador_id',lotes[i]));}
+  }));
+  const fallo=respuestas.find(r=>r?.error||!Array.isArray(r?.data));
+  return fallo?{data:null,error:fallo.error||{message:'Respuesta incompleta de acuses'}}:{data:respuestas.flatMap(r=>r.data),error:null};
+}
 async function openDashboard(){
   toast('Calculando indicadores...');
-  const [{data:tw,error:eTw},{data:ch},{data:ds}]=await Promise.all([
-    fetchAllRows(()=>sb.from('trabajadores').select('*').eq('eliminado',false)),fetchAllRows(()=>sb.from('cheques').select('*')),fetchAllRows(()=>sb.from('descuentos').select('*').eq('activo',true))]);
-  if(!tw||eTw){toast('No se pudieron comprobar los trabajadores.','err');return;}
-  const acuses=await cargarAcusesTrabajadores(tw);
-  if(acuses.error){toast('No se pudieron comprobar los acuses IMSS: '+acuses.error.message,'err');return;}
-  window._DASH={tw,ch:(ch||[]).filter(c=>!c.eliminado),ds:ds||[],acuses:indiceAcusesIMSS(acuses.data)};
+  const fallo=(fuente,e)=>fuente+': '+(e?.message||'respuesta incompleta');
+  const mostrarError=motivos=>{
+    window._DASH=null;
+    modal(`
+    <div class="m-head"><h2>📊 Dashboard ejecutivo</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-body"><div class="fhint" role="alert" style="color:var(--red)"><b>No se pudieron comprobar los datos del tablero.</b> No se muestran indicadores con información incompleta.
+      <ul>${motivos.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></div></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="dash-reintentar" onclick="openDashboard()">Reintentar</button></div>`,'md');
+    toast('No se pudo comprobar el tablero: '+motivos[0],'err');
+  };
+  const [{data:tw,error:eTw},{data:ch,error:eCh},{data:ds,error:eDs}]=await Promise.all([
+    fetchAllRows(()=>sb.from('trabajadores').select(DASH_COLUMNAS.trabajadores).eq('eliminado',false)),fetchAllRows(()=>sb.from('cheques').select(DASH_COLUMNAS.cheques)),fetchAllRows(()=>sb.from('descuentos').select(DASH_COLUMNAS.descuentos).eq('activo',true))]);
+  const motivos=[];
+  if(eTw||!Array.isArray(tw))motivos.push(fallo('Trabajadores',eTw));
+  if(eCh||!Array.isArray(ch))motivos.push(fallo('Cheques',eCh));
+  if(eDs||!Array.isArray(ds))motivos.push(fallo('Créditos activos',eDs));
+  if(motivos.length){mostrarError(motivos);return;}
+  const acuses=await dashLeerAcuses(tw);
+  if(acuses.error){mostrarError([fallo('Acuses IMSS',acuses.error)]);return;}
+  window._DASH={tw,ch:ch.filter(c=>!c.eliminado),ds,acuses:indiceAcusesIMSS(acuses.data)};
   modal(`
     <div class="m-head"><h2>📊 Dashboard ejecutivo</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">

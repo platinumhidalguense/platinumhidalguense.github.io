@@ -1,13 +1,14 @@
-// Rendimiento de la importación bancaria del Conciliador: records extraído una vez (PREVISUALIZAR, CONFIRMAR, banco_previo).
+// Rendimiento de la importación bancaria del Conciliador: records extraído una vez (PREVISUALIZAR, CONFIRMAR, banco_previo)
+// e índice pagos(obra_id,importe) para «pagos similares».
 // PGlite con copias privadas de producción y un global sintético de 400 operaciones. HUELLA CANÓNICA (claves y arreglos
 // ordenados + sha256; sin ids/fechas generados al insertar) de la vista previa completa, de la confirmación de un tramo y del
 // estado financiero resultante (pagos, evidencias, aplicaciones, resoluciones, obligaciones y cheques): antes, después y revertida.
 'use strict';
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),crypto=require('crypto');
 const RAIZ=path.join(__dirname,'..'),FIX=path.join(RAIZ,'work/fixtures_privadas/rendimiento_conciliador');
-const MIG=path.join(RAIZ,'supabase/migrations/20261205150200_rendimiento_conciliador_banco.sql');
+const MIG=path.join(RAIZ,'supabase/migrations/20261205150200_rendimiento_conciliador_banco.sql'),MIG_IDX=path.join(RAIZ,'supabase/migrations/20261205150210_rendimiento_conciliador_banco_indices.sql');
 const ARCH=['01_esquema.sql','02_funciones_prod.sql','03_funciones_semanal_prod.sql','04_datos.sql','05_banco_prod.sql','06_banco_prod_b.sql'];
-if(!fs.existsSync(MIG)||!ARCH.every(f=>fs.existsSync(path.join(FIX,f)))){console.log('ALCANCE PÚBLICO test_rendimiento_conciliador_banco_pg: faltan copias privadas de producción o la migración de rendimiento; se omite.');process.exit(0);}
+if(!fs.existsSync(MIG)||!fs.existsSync(MIG_IDX)||!ARCH.every(f=>fs.existsSync(path.join(FIX,f)))){console.log('ALCANCE PÚBLICO test_rendimiento_conciliador_banco_pg: faltan copias privadas de producción o la migración de rendimiento; se omite.');process.exit(0);}
 const {PGlite}=require('./node_modules/@electric-sql/pglite');
 const VOLATIL=new Set(['id','created_at','updated_at','resolucion_id','aplicacion_id','aplicacion_prevision_id','evidencia_id','retirado_en','registrado_en','actualizado_en','operacion_id_bitacora']);
 function canon(x){if(Array.isArray(x))return x.map(canon).map(v=>[JSON.stringify(v),v]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(p=>p[1]);
@@ -34,14 +35,15 @@ const N_PREVIA=Number(process.env.N_PREVIA||400),N_CONF=Number(process.env.N_CON
   return {h:{previa:huella(previa),confirmar:huella(r),estado:huella(s)},tPrevia:Math.round(tPrevia),tConf:Math.round(tConf),n:conf.length,est,filas:previa.filas.length};}
  const antes=await fase();
  assert.equal(antes.filas,Math.min(400,N_PREVIA));assert(antes.n>=Math.min(20,N_CONF),'Se necesitan operaciones confirmables');assert(Object.keys(antes.est).length>=2,'La confirmación debe cubrir varios resultados');
- for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG,'utf8'));
+ for(let i=0;i<2;i++){await db.exec(fs.readFileSync(MIG,'utf8'));await db.exec(fs.readFileSync(MIG_IDX,'utf8'));}await db.exec('analyze public.pagos');
  const defs=(await db.query("select pg_get_functiondef('public.control_importacion_bancaria(text,jsonb)'::regprocedure)||pg_get_functiondef('platinum_internal.banco_previo(uuid,integer,jsonb)'::regprocedure) t")).rows[0].t;
  assert(defs.includes('to_jsonb(lista)')&&!/a\.propuesta->'records'->\(idx-1\)/.test(defs)&&!defs.includes("jsonb_array_elements(a.propuesta->'records') with ordinality"),'Migración bancaria no aplicada');
  const despues=await fase();
  assert.deepEqual(despues.h,antes.h,'La importación bancaria cambió su resultado');
- await db.exec(fs.readFileSync(path.join(FIX,'reversion_banco.sql'),'utf8'));
+ await db.exec(fs.readFileSync(path.join(FIX,'reversion_banco_indices.sql'),'utf8'));await db.exec(fs.readFileSync(path.join(FIX,'reversion_banco.sql'),'utf8'));
  const revertida=await fase();assert.deepEqual(revertida.h,antes.h,'La reversión no restauró el resultado');
  assert((await db.query("select pg_get_functiondef('platinum_internal.banco_previo(uuid,integer,jsonb)'::regprocedure) t")).rows[0].t.includes("jsonb_array_elements(a.propuesta->'records') with ordinality"));
+ assert.equal((await db.query("select count(*)::int n from pg_indexes where indexname='rendimiento_pagos_obra_importe'")).rows[0].n,0,'La reversión retira el índice');
  console.log('PASS rendimiento conciliador banco: huellas canónicas iguales (vista previa',antes.filas,'filas, confirmación',antes.n,'filas',JSON.stringify(antes.est)+', estado financiero) antes/después/revertida.',
   'PREVISUALIZAR',antes.tPrevia,'→',despues.tPrevia,'ms; CONFIRMAR',antes.tConf,'→',despues.tConf,'ms; revertida',revertida.tPrevia,'/',revertida.tConf,'ms (PGlite, sintético).');
 }finally{await db.close();}})().catch(e=>{console.error(e.stack||e);process.exitCode=1;});
