@@ -120,9 +120,11 @@
  // Primero los metadatos completos confirmados por la ficha: la réplica del padrón ligero puede recortar la fila de DOCSX.
  const documento=id=>documentosFicha().get(id)||DOCSX.find(d=>d.id===id)||null;
  function invalidarDocumentos(ids){documentosFicha();for(const id of new Set([].concat(ids||[]).filter(Boolean)))versiones.set(id,(versiones.get(id)||0)+1);}
- /* Refleja en DOCSX (sin columnas propias de la consulta). Con la carga completa del centro sólo agrega o actualiza: abrir
-    una ficha no cambia lo que ven alertas y legajos. En el padrón ligero, con el historial completo, sustituye las del trabajador. */
+ /* Refleja en DOCSX (sin columnas propias de la consulta) sólo recibos y CFDI del centro abierto: DOCSX es la caché del
+    centro y alertas/legajos emparejan por su numeración. Con la carga completa sólo agrega o actualiza; en el padrón ligero,
+    con el historial completo, sustituye las del trabajador. Lo de otros centros visibles queda sólo en la ficha. */
  function reflejar(w,filas,categorias,completo){
+  if(!categorias.includes('ACUSE_IMSS'))filas=filas.filter(f=>f.obra_id===OBRA?.id);
   const ids=new Set(filas.map(f=>f.id)),previas=new Map(DOCSX.filter(d=>ids.has(d.id)).map(d=>[d.id,d]));
   const propia=d=>d.trabajador_id===w.id&&categorias.includes(String(d.categoria||'').trim().toUpperCase());
   const sustituir=completo&&!OBRA_CARGA_COMPLETA;

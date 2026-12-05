@@ -1,8 +1,8 @@
 {
   "version": "2026-12-04.7",
-  "entry": "assets/platinum-app.1a2089b30f20e979.js",
-  "sha256": "1a2089b30f20e9798ef93eb089cd169a968d04f5a273637513d80863fe9f8411",
-  "integrity": "sha384-x95iaY47K9oZ/NffSFBfEzXCTs6rwaOS9tmfc1ywqNdWIUT+i8m4HtSBObckzD7k",
+  "entry": "assets/platinum-app.df2816f4c035d888.js",
+  "sha256": "df2816f4c035d888da5362971b5e776c1fa82b61a0f3c8c9b06cc0f0021f6dc4",
+  "integrity": "sha384-EDN1YEk8m+VizMX4fhU/uUNrZKmABKdLh9pIdqqPOtCwWS+UEl0NQN5Skgol4Vus",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -22,7 +22,7 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "215da2b3546cc5375cbbf403e1ab32db2cab15c0f2ae68af9f53911dc658e206"
+      "sha256": "060c135c0dcea3c296cb93eb0aaa8e86d4e21d47c58500e5506d5cce196fbed9"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
@@ -134,7 +134,7 @@
     },
     {
       "path": "frontend/modulos/32-legajos.js",
-      "sha256": "fcf60004a29bad62af4f56f4e2e239bc0b5ee4fe9dec8ea855b61689fb9c7a34"
+      "sha256": "3d71d3eaa5e011bfc4064265b605a1750ff72ff4605dceaa5393659155a9fc95"
     },
     {
       "path": "frontend/modulos/33-finiquitos.js",
@@ -282,7 +282,7 @@
     },
     {
       "path": "frontend/modulos/69-personal-lecturas.js",
-      "sha256": "67b6c12806d937598a2e4608f68204dd6a8b98758503a592e1b27348442cc15b"
+      "sha256": "321ea785349014cb7cab42e07e98507a362634e4fbd7c31c4a78fa37a405dc5c"
     },
     {
       "path": "frontend/modulos/70-padron-movimientos.js",
@@ -290,7 +290,7 @@
     },
     {
       "path": "frontend/modulos/71-ficha-personal.js",
-      "sha256": "6c9b51a75795036e20c96f73ed23003eccd0bd65a9dbbf8dacf1d607ca0842e1"
+      "sha256": "57b5c7f73a5df7a2302a977c43578ca6984a0bf058d76c0d08bb78eae9d8abfd"
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",

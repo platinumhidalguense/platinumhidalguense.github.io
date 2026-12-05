@@ -227,15 +227,21 @@ function fichaDocsHTML(w,exp){
   const cierres=Array.isArray(exp.cierres)?exp.cierres:[],recSet=new Set((exp.semanas_recibo||[]).map(x=>w.id+'|'+String(x)));
   const completo=typeof OBRA_CARGA_COMPLETA==='undefined'||OBRA_CARGA_COMPLETA;
   const verificable=!exp.errorActualizar&&!exp.actualizando;
-  const falt=!verificable?null:cierres.length?faltantesReciboDe(w,recSet,cierres):exp.centro_con_cierres?[]:completo?faltantesReciboDe(w,recSet,[]):null;
-  const exigibles=new Set(cierres.filter(c=>c.concluido===true&&c.estado!=='CANCELADO').map(c=>Number(c.semana))).size;
-  const primero=falt?.length?cierres.find(c=>Number(c.semana)===falt[0]&&c.concluido===true):null;
+  // Con cierres: un faltante por PERIODO (concluido y sin recibo según el servidor); sin cierres, la regla del centro.
+  const faltP=verificable&&cierres.length?cierresSinRecibo(cierres):null;
+  const falt=!verificable?null:faltP?faltP.map(c=>Number(c.semana)):exp.centro_con_cierres?[]:completo?faltantesReciboDe(w,recSet,[]):null;
+  const exigibles=new Set(cierres.filter(c=>c.concluido===true&&c.estado!=='CANCELADO').map(c=>(c.desde||'')+'|'+c.semana)).size;
+  const primero=faltP?.[0]||null,repetidas=new Set((faltP||[]).map(c=>c.semana)).size!==(faltP||[]).length;
+  // Mismos datos que abre el archivo por periodo desde un cierre: año, y mes/quincena si es quincenal, tomados de «desde».
+  const periodoDe=c=>{const de=/^\d{4}-\d{2}-\d{2}$/.test(String(c?.desde||''))?c.desde:null,q=c?.periodo==='QUINCENAL'&&de;
+    return {obra:exp.obra_id,semana:c?.semana,fecha:de,periodicidad:c?.periodo,anio:de?.slice(0,4),mes:q?Number(de.slice(5,7)):null,quincena:q?(Number(de.slice(8,10))<16?1:2):null};};
+  const etiqueta=(W,c)=>'<span class="badge PENDIENTE" style="font-size:10px;margin:1px"'+(c?.desde?' title="'+esc(fmtD(c.desde)+' al '+fmtD(c.hasta))+'"':'')+'>S'+esc(W)+(repetidas&&c?.desde?' · '+esc(fmtD(c.desde)):'')+'</span>';
   const faltHtml=exp.errorActualizar
     ?`<div class="kv" role="alert" style="background:var(--amber-bg)"><b style="color:var(--amber)">Sin verificar</b><span>No se pudo actualizar el expediente: ${esc(exp.errorActualizar)}. No se calculan faltantes con datos incompletos. <button class="btn" type="button" style="padding:2px 10px;font-size:11px;margin-left:6px" data-exp-reintentar>Reintentar</button></span></div>`
     :exp.actualizando?'<p class="fhint" role="status" data-exp-actualizando>Actualizando el expediente… Los faltantes se muestran al confirmar la consulta.</p>'
     :falt===null?'<p class="fhint">La verificación de faltantes por periodo de este centro está en Pagos y conciliación.</p>'
-    :falt.length?`<div class="kv" data-exp-faltantes="${falt.length}" style="background:var(--amber-bg)"><b style="color:var(--amber)">⚠ Faltan ${falt.length}</b><span>${falt.map(W=>'<span class="badge PENDIENTE" style="font-size:10px;margin:1px">S'+esc(W)+'</span>').join(' ')} ${abrir('📎 Importar recibos',{obra:exp.obra_id,semana:falt[0],fecha:primero?.desde,periodicidad:primero?.periodo})}</span></div>`
-    :`<div class="kv" data-exp-faltantes="0"><b style="color:var(--green)">✔ Completos</b><span>${exigibles?`Tiene recibo PDF de ${exigibles===1?'la semana cerrada y concluida':'las '+exigibles+' semanas cerradas y concluidas'} en que aparece.`:'Sin periodos concluidos exigibles por ahora.'}</span></div>`;
+    :falt.length?`<div class="kv" data-exp-faltantes="${falt.length}" style="background:var(--amber-bg)"><b style="color:var(--amber)">⚠ Faltan ${falt.length}</b><span>${falt.map((W,i)=>etiqueta(W,faltP?.[i])).join(' ')} ${abrir('📎 Importar recibos',primero?periodoDe(primero):{obra:exp.obra_id,semana:falt[0]})}</span></div>`
+    :`<div class="kv" data-exp-faltantes="0"><b style="color:var(--green)">✔ Completos</b><span>${!cierres.length?'No falta ningún recibo de nómina de los periodos concluidos.':exigibles?`Tiene recibo PDF de ${exigibles===1?'el periodo cerrado y concluido':'los '+exigibles+' periodos cerrados y concluidos'} en que aparece.`:'Sin periodos concluidos exigibles por ahora.'}</span></div>`;
   const pend=Array.isArray(exp.pendientes_archivo)?exp.pendientes_archivo:[];
   const pendHtml=pend.length?`<div class="sect">Originales recibidos sin registrar (${pend.length})</div><p class="fhint">Ya están guardados en el archivo por periodo; no hace falta volver a subirlos. Ábrelos en su periodo para confirmar o corregir la lectura. No cuentan como recibos hasta registrarse.</p>
         ${pend.map(a=>`<div class="kv" data-exp-pendiente="${id(a.id)}"><b>${esc(a.formato||'ORIGINAL')}${a.semana?' · S'+esc(a.semana):''}${centro(a.obra_id)}</b><span>${a.desde&&a.hasta?esc(fmtD(a.desde))+' al '+esc(fmtD(a.hasta))+' · ':''}${esc(a.motivo||'Pendiente de revisión')} ${abrir('Abrir periodo',{obra:a.obra_id,semana:a.semana,fecha:a.desde,periodicidad:a.periodicidad,anio:a.anio,mes:a.mes,quincena:a.quincena})}</span></div>`).join('')}`:'';

@@ -250,6 +250,24 @@ ${RENUNCIA_CSS}`;
 /* Faltantes documentales: cuando hay cierres, el padrón exigible sale de sus
    snapshots (incluye nómina y finiquitos). Así una baja no se exige en semanas
    en las que ya no formó parte del cierre. */
+/* Recibos PDF por trabajador y centro con su periodo (se arma una vez por versión de DOCSX). */
+function recibosPeriodoIndice(){
+  const docs=typeof DOCSX!=='undefined'&&Array.isArray(DOCSX)?DOCSX:[];
+  if(recibosPeriodoIndice.docs!==docs){
+    const m=new Map();
+    for(const d of docs){if(!esReciboPdf(d))continue;const k=d.trabajador_id+'|'+(d.obra_id||'');if(!m.has(k))m.set(k,[]);
+      m.get(k).push({pi:d.periodo_inicio||null,pf:d.periodo_fin||d.periodo_inicio||null,s:Number(normSem(d.semana))||null});}
+    recibosPeriodoIndice.docs=docs;recibosPeriodoIndice.m=m;
+  }
+  return recibosPeriodoIndice.m;
+}
+/* Periodos concluidos sin recibo PDF según la consulta canónica de la ficha: uno por periodo (no por número de semana). */
+function cierresSinRecibo(cierres){
+  const vistos=new Set();
+  return (cierres||[]).filter(c=>c&&c.estado!=='CANCELADO'&&c.concluido===true&&c.con_recibo===false)
+    .sort((a,b)=>String(a.desde||'').localeCompare(String(b.desde||''))||Number(a.semana)-Number(b.semana))
+    .filter(c=>{const k=(c.desde||'')+'|'+c.semana;if(vistos.has(k))return false;vistos.add(k);return true;});
+}
 function hoyMexico(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});}catch(e){return today();}}
 function lunesDe(f){const d=new Date(String(f).slice(0,10)+'T12:00');
   d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toISOString().slice(0,10);}
@@ -267,8 +285,14 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
     /* Sólo periodos concluidos: la semana en curso (o una futura) todavía no tiene recibo exigible. */
     const concluido=c=>typeof c.concluido==='boolean'?c.concluido
       :/^\d{4}-\d{2}-\d{2}$/.test(String(c.snapshot?.hasta||''))&&String(c.snapshot.hasta)<hoyCentro();
-    const tiene=c=>typeof c.con_recibo==='boolean'?c.con_recibo
-      :(recSet?recSet.has(w.id+'|'+String(Number(c.semana))):recibosDe(w.id,Number(c.semana)).length>0);
+    /* Misma regla que el servidor: por fechas cuando el recibo y el cierre las tienen; si no, por número de semana. */
+    const propios=canonicos?null:recibosPeriodoIndice().get(w.id+'|'+(w.obra_id||''));
+    const tiene=c=>{
+      if(typeof c.con_recibo==='boolean')return c.con_recibo;
+      const de=String(c.snapshot?.desde||''),ha=String(c.snapshot?.hasta||''),fechas=/^\d{4}-\d{2}-\d{2}$/.test(de)&&/^\d{4}-\d{2}-\d{2}$/.test(ha);
+      if(propios?.length)return propios.some(r=>r.pi&&fechas?r.pi<=ha&&r.pf>=de:r.s===Number(c.semana));
+      return recSet?recSet.has(w.id+'|'+String(Number(c.semana))):recibosDe(w.id,Number(c.semana)).length>0;
+    };
     return [...new Set(cs.filter(c=>concluido(c)&&!tiene(c)).map(c=>Number(c.semana)).filter(Boolean))].sort((a,b)=>a-b);
   }
   /* Centro con cierres en los que la persona no aparece: ningún periodo le es exigible (misma regla que la ficha). */

@@ -128,7 +128,7 @@ async function escenario(srv){
  const montar=h=>{
   const {c}=h,st={hold:null,error:null,malformado:false,llamadas:[]};
   c.USER={id:U.admin,email:'qa@example.test'};
-  c.cargar=h.cargar;h.cargar('32-legajos.js',['faltantesReciboDe','lunesDe']);
+  c.cargar=h.cargar;h.cargar('32-legajos.js',['faltantesReciboDe','lunesDe','cierresSinRecibo','recibosPeriodoIndice']);
   h.cargar('16-control-pagos-folios.js',['verDoc']);
   c.sb.rpc=async(nombre,args)=>{
    if(nombre!=='control_expediente_documental')return {data:{encontrado:false}};
@@ -191,7 +191,7 @@ async function escenario(srv){
  h.c.closeModal();h.c.DOCSX=[];h.c.sb={...h.c.sb};const antesRecarga=st.llamadas.length;
  await expediente(W1);
  ok(st.llamadas.length===antesRecarga+1&&[ids.pdf30,ids.xml30,ids.pdf31,ids.xml31,ids.acuse].every(x=>docsEnPanel().includes(x))&&faltantes()==='0',m+': tras recargar se ve lo mismo sin depender de la caché');
- ok(h.c.DOCSX.filter(d=>d.trabajador_id===W1).length===6,m+': la caché se reconstruye sólo con lo confirmado (5 de A + 1 de B)');
+ ok(h.c.DOCSX.filter(d=>d.trabajador_id===W1).length===5&&!h.c.DOCSX.some(d=>d.id===ids.enB)&&docsEnPanel().includes(ids.enB),m+': la caché del centro sólo recibe lo confirmado de este centro (5); lo del centro B queda en la ficha');
  h.c.closeModal();
 
  // 3) Reintentos: varias consultas y avisos no duplican filas en la caché ni crean documentos u originales.
@@ -308,6 +308,19 @@ async function escenario(srv){
  ok(!h.c.DOCSX.find(d=>d.id===ids.acuse)?.archivo,m+': (la réplica recorta el acuse en la caché global)');
  st.firmado=null;await h.c.verDoc(ids.acuse);
  ok(st.firmado?.ruta==='w1/alta.pdf',m+': «Ver» abre el acuse con la ruta de los metadatos completos');
+ if(m==='memoria'){
+  const base={obra_id:A,trabajador_id:W1,documentos:[],acuses:[],conteos:{recibos_pdf:0,cfdi_xml:0,acuses:0},semanas_recibo:[10],semanas_xml:[],pendientes_archivo:[],revision:[],centro_con_cierres:true};
+  const C=(semana,desde,hasta,con_recibo,periodo='SEMANAL')=>({semana,desde,hasta,periodo,estado:'AUTORIZADO',concluido:true,con_recibo});
+  const html=x=>{const d=h.document.createElement('div');d.innerHTML=h.c.fichaDocsHTML(PERSONAS[0],{...base,...x});return d;};
+  let d=html({cierres:[C(10,'2025-03-03','2025-03-09',false),C(10,'2026-03-02','2026-03-08',true),C(10,'2027-03-01','2027-03-07',false)]});
+  let b=d.querySelector('[data-exp-faltantes] [data-exp-abrir]');
+  ok(d.querySelector('[data-exp-faltantes]').dataset.expFaltantes==='2'&&/S10 · 2025-03-03/.test(d.textContent)&&/S10 · 2027-03-01/.test(d.textContent),m+': faltantes por periodo: misma semana en dos años = dos faltantes con su fecha');
+  ok(b.dataset.fecha==='2025-03-03'&&b.dataset.anio==='2025'&&b.dataset.semana==='10',m+': «Importar recibos» abre el primer periodo SIN recibo (no el de 2026 que sí tiene)');
+  d=html({cierres:[C(12,'2026-12-16','2026-12-31',false,'QUINCENAL')]});b=d.querySelector('[data-exp-faltantes] [data-exp-abrir]');
+  ok(b.dataset.periodicidad==='QUINCENAL'&&b.dataset.mes==='12'&&b.dataset.quincena==='2'&&b.dataset.anio==='2026',m+': quincenal: año, mes y quincena del periodo');
+  d=html({cierres:[C(1,'2026-12-28','2027-01-03',false)]});b=d.querySelector('[data-exp-faltantes] [data-exp-abrir]');
+  ok(b.dataset.anio==='2026'&&b.dataset.fecha==='2026-12-28',m+': semana que cruza de año: misma convención que abrir desde el cierre (año de «desde»)');
+ }
  // Abrir un documento aunque la réplica en vivo del padrón ligero lo haya retirado de la caché global.
  h.window.PLATINUM_DATOS.aplicar({table:'documentos',eventType:'UPDATE',new:{id:ids.pdf30,trabajador_id:W1,obra_id:A,categoria:'RECIBO_NOMINA',anulado:false,nombre_archivo:'S30 RENOMBRADO.pdf'},commit_timestamp:new Date().toISOString()});
  ok(!h.c.DOCSX.some(d=>d.id===ids.pdf30),m+': (el padrón ligero retira de la caché global los comprobantes al recibir eventos)');
@@ -329,11 +342,18 @@ async function guardas(){
   $:id=>id==='alert-badge'||id==='sb-alert-badge'?badge:null,computeAlertas:()=>{llamadas.push('alertas');return [];},fullName:w=>w.id,recSetGlobal:()=>new Set(['w|33']),
   conCentroCompleto:async accion=>{llamadas.push('centro');return g.cargaOk?accion():undefined;},cargaOk:false};
  vm.createContext(g);
- vm.runInContext(tomar('32-legajos.js',['faltantesReciboDe','lunesDe'])+'\n'+tomar('30-contratistas-alertas.js',['updateAlertas'])+'\n'+tomar('02-asistente-extractores.js',['iaConCentroCompleto'])+
+ vm.runInContext(tomar('32-legajos.js',['faltantesReciboDe','lunesDe','cierresSinRecibo','recibosPeriodoIndice'])+'\n'+tomar('30-contratistas-alertas.js',['updateAlertas'])+'\n'+tomar('02-asistente-extractores.js',['iaConCentroCompleto'])+
   '\nvar IA=(function(){'+tomar('02-asistente-extractores.js',['IA_CALCULOS'])+';return IA_CALCULOS;})();',g);
  const f=g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33']));
  ok(JSON.stringify(f)==='[35]','Faltantes del centro: S35 concluida; ni la semana en curso (S36) ni la cancelada (S34): '+JSON.stringify(f));
  ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(),[{semana:40,estado:'AUTORIZADO',concluido:true},{semana:41,estado:'BORRADOR',concluido:false}]))==='[40]','Cierres de la consulta canónica: sólo concluidos');
+ g.esReciboPdf=d=>d&&!d.anulado&&d.categoria==='RECIBO_NOMINA';g.normSem=x=>String(x||'').replace(/\D/g,'');
+ g.CIERRES[0].snapshot.desde='2026-11-23';
+ g.DOCSX=[{trabajador_id:'w',categoria:'RECIBO_NOMINA',semana:'S99',periodo_inicio:'2026-11-23',periodo_fin:'2026-11-29'}];
+ ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33'])))==='[33]','Alertas: el recibo con fechas del periodo S35 lo cubre aunque su etiqueta diga otra semana (misma regla que la ficha)');
+ g.DOCSX=[{trabajador_id:'w',categoria:'RECIBO_NOMINA',semana:'S35',periodo_inicio:'2025-11-24',periodo_fin:'2025-11-30'}];
+ ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33','w|35'])))==='[33,35]','Alertas: un recibo «S35» de otro año no cubre el periodo');
+ delete g.DOCSX;delete g.CIERRES[0].snapshot.desde;
  const nueva={id:'n',no_trab:9,fecha_alta:'2026-11-20',periodo_pago:'SEMANAL'};
  ok(JSON.stringify(g.faltantesReciboDe(nueva,new Set()))==='[]','Centro con cierres y persona en ninguno: nada exigible (misma regla que la ficha)');
  ok(JSON.stringify(g.faltantesReciboDe({...g.WORKERS[0],fecha_alta:null},new Set(['w|33'])))==='[35]','Sin fecha de alta pero en cierres: los faltantes no se ocultan');

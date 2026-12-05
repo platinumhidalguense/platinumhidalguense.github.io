@@ -114,7 +114,8 @@
   const host=s.host.querySelector('#fd-docs');
   if(!host||!s.exp||!visible(s)||s.seccion!=='expediente')return;
   host.innerHTML=fichaDocsHTML(s.w,s.exp);podar(host);conectarExpediente(s);
-  if(enfocar)host.querySelector(enfocar)?.focus?.({preventScroll:true});
+  const foco=enfocar?host.querySelector(enfocar):null;
+  if(foco){foco.focus?.({preventScroll:true});foco.scrollIntoView?.({block:'nearest'});}
  }
  function conectarExpediente(s){
   const host=s.host.querySelector('#fd-docs');if(!host)return;
