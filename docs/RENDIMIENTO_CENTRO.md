@@ -42,6 +42,10 @@ Medición con el paquete real en Chromium local y Supabase simulado (80 ms + 2 m
 | Alertas | índices por trabajador y semana; `alertasSemanasPagoGlobal` | tras la carga completa | cambios de datos del centro |
 | Pagos del sábado (aviso) | `control_pagos_sabado('AVISO')` | sondeo cada 60 s sólo con pestaña visible; espera 2/4/8 min (tope 10) tras error | — |
 | Aguinaldo (corrida) | `control_aguinaldo('CONTEXTO')` por lotes adaptativos (12 → ≤ 48), un pedido a la vez | al calcular | un reintento con la mitad; después «Reintentar» |
+| Conciliador semanal | `control_conciliacion_semanal` (sin `snapshot.modelo`); DETALLE y ESTADO en paralelo | al abrir la semana | caché por semana: firma de datos, aviso en vivo (agrupado 1.2 s, tope 3 s) o escritura del conciliador |
+| Guardado NOI | ESTADO, DETALLE, `IMPORTAR_NOI` (items de la fotografía leídos una vez), PROPUESTA | al guardar | — |
+| Importación bancaria | `control_importacion_bancaria` PREVISUALIZAR/CONFIRMAR (`records` leído una vez por llamada) | al previsualizar/confirmar | — |
+| Generadores Excel (07, 09, 11, 34) | datos ya cargados o lectura directa con columnas necesarias; libros de ≥ 20 000 celdas se escriben en un Worker | al exportar | — |
 
 ### Antes y después (centro G)
 
@@ -58,6 +62,18 @@ Medición con el paquete real en Chromium local y Supabase simulado (80 ms + 2 m
 | Alertas (tarea larga) | 216 ms | 66/97 ms | ≤ 100 ms |
 | Faltan recibos | 615 ms · 4.8 MB | 129 ms · 17 KB | — |
 | Búsqueda por tecla | 36–50 ms síncrono | 0 ms (con espera de tecleo) | ≤ 30 ms |
+| Cambio de centro (G ↔ P) | — | 171/287 ms, sin errores | — |
+| Conciliador: volver a una semana ya vista | 1 sol. | 0 sol. (caché) | — |
+| Conciliador: 5 avisos en vivo | 3 recargas | 1 recarga | — |
+| Guardado NOI | 8 sol. en 8 rondas, 566 ms | 7 sol. en 5 rondas, 365 ms | — |
+| Expedientes (tarea larga máx.) | 891/910 ms | 0/51 ms | ≤ 300 ms |
+| Reporte de documentación (generador) | 184/186 ms | 70/87 ms | ≤ 300 ms |
+
+Conciliador (PGlite local, copia de las definiciones de producción, centro grande sintético; huella canónica idéntica antes,
+después y revertida): semanal 2.9–7.4 s → 0.50–1.2 s y 2 577 → 1 921 KB; `respaldo_timbrado` 1.5–2.9 s → 59–95 ms; ESTADO
+1.3–1.9 s → 95–110 ms; DETALLE 3.1–3.5 s → 0.30–0.69 s; PREVISUALIZAR 400 operaciones ≈2.2 s → ≈0.9 s; CONFIRMAR 60 ≈1.0 s →
+≈0.5 s; IMPORTAR_NOI 0.54–0.61 → 0.25–0.37 s. Índice `pagos (obra_id, importe)` justificado por plan (Seq Scan por operación en
+producción); `cheques (trabajador_id)` descartado (producción ya usa `idx_chq_no_eliminado`).
 
 Servidor (producción/local): `control_aguinaldo` CONTEXTO de 48 personas 283 → 107 ms local (P50 en producción 9.2 s con 51 % de
 errores 5xx antes del cambio); RLS de lectura evaluada una vez por consulta (historial 2 912 → 44 ms local); índice

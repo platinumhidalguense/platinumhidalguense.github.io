@@ -7,13 +7,22 @@ const assert=require('node:assert/strict');
 const S=require('./soporte_rendimiento.cjs');
 let checks=0;const ok=(v,m)=>{assert(v,m);checks++;},eq=(a,b,m)=>{assert.deepEqual(a,b,m);checks++;};
 const MB=1048576;
+// Sin Playwright/Chromium (CI público) se omite sin colgar el proceso; en cualquier caso hay un tiempo límite global.
+const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo límite global agotado');process.exit(1);},240000);
 (async()=>{
- const {datos,G}=S.crearDatos();
- const {s:estatico,base}=await S.servidorEstatico();
- const server=S.crearServidor({datos,latencia:{base:40,porCien:0}});
- const {chromium}=S.playwright();const browser=await chromium.launch({headless:true});
+ let chromium,browser;
+ try{({chromium}=S.playwright());browser=await chromium.launch({headless:true});}
+ catch(e){console.log('ALCANCE PÚBLICO test_rendimiento_recorridos: falta Playwright/Chromium ('+String(e.message).slice(0,80)+'); se omite.');clearTimeout(limite);process.exit(0);}
+ const {datos,G,P}=S.crearDatos();
+ // Cierres sin renglones (snapshot NULL y snapshot sin items): deben comportarse igual que con la fotografía.
+ const plantilla=datos.control_cierres_nomina.find(c=>c.obra_id===G.id&&c.semana===5);
+ datos.control_cierres_nomina.push({...plantilla,id:S.uuid('cierre-nulo',5),created_at:'2026-11-30T12:00:00Z',updated_at:'2026-11-30T12:00:00Z',snapshot:null},
+  {...plantilla,id:S.uuid('cierre-sin-items',6),semana:6,created_at:'2026-11-30T12:00:00Z',updated_at:'2026-11-30T12:00:00Z',snapshot:{desde:plantilla.snapshot.desde,hasta:plantilla.snapshot.hasta}});
+ let estatico=null;
  const reporte={};
  try{
+  const est=await S.servidorEstatico();estatico=est.s;const base=est.base;
+  const server=S.crearServidor({datos,latencia:{base:40,porCien:0}});
   const ctx=await browser.newContext({viewport:{width:1366,height:768}}),page=await ctx.newPage(),errores=[];
   page.on('pageerror',e=>errores.push(e.message));page.on('dialog',d=>d.accept().catch(()=>{}));
   await S.conectarPagina(page,{base,server});
@@ -59,12 +68,12 @@ const MB=1048576;
   ok(fr.solicitudes<=60,'Primera herramienta: ≤ 60 solicitudes ('+fr.solicitudes+')');
   ok(fr.bytes<=20*MB,'Primera herramienta: ≤ 20 MB ('+(fr.bytes/MB).toFixed(1)+' MB)');
   ok(!r.some(x=>x.t==='control_cierres_nomina'&&x.select==='*'),'Sin fotografías completas en la carga del centro');
-  ok(r.filter(x=>x.t==='documentos'&&/categoria/.test(x.filtros)).every(x=>/neq:obra_id/.test(x.filtros)),'Acuses: sólo los de otros centros');
+  ok(r.filter(x=>x.t==='documentos'&&/categoria/.test(x.filtros)).every(x=>/or:obra_id\.is\.null,obra_id\.neq\./.test(x.filtros)),'Acuses: sólo los de otros centros o sin centro');
   const estado=await page.evaluate(()=>({cierres:CIERRES.length,conFoto:CIERRES.filter(c=>Object.hasOwn(c,'snapshot')).length,sinResumen:CIERRES.filter(c=>!c.resumen).length,
    acuses:DOCSX.filter(d=>d.categoria==='ACUSE_IMSS').map(d=>d.id).sort(),docs:DOCSX.length}));
   const idsG=new Set(datos.trabajadores.filter(w=>w.obra_id===G.id).map(w=>w.id));
   eq(estado.acuses,datos.documentos.filter(d=>d.categoria==='ACUSE_IMSS'&&!d.anulado&&idsG.has(d.trabajador_id)).map(d=>d.id).sort(),'Mismos acuses que la consulta por trabajador');
-  ok(estado.cierres===36&&estado.conFoto===0&&estado.sinResumen===0,'CIERRES con resumen y sin propiedad snapshot');
+  ok(estado.cierres===38&&estado.conFoto===0&&estado.sinResumen===0,'CIERRES con resumen y sin propiedad snapshot');
   ok(errores.length===0,'Sin errores de página: '+errores.join(' | '));
 
   // 5) CPU: alertas y búsqueda con el centro completo (márgenes holgados para máquinas lentas).
@@ -145,7 +154,20 @@ const MB=1048576;
   ok(igual.cuenta.falt>0&&igual.cuenta.esp>0&&igual.cuenta.banca>0&&igual.cuenta.alertas>0&&igual.cuenta.recibos>0,'La equivalencia cubre casos no vacíos: '+JSON.stringify(igual.cuenta));
   ok(igual.detiene,'Sin desglose cargado la revisión se detiene a la vista');
   ok(errores.length===0,'Sin errores de página: '+errores.join(' | '));
+  // 9) Cambio de centro repetido (canal en vivo por centro; mismo nombre → mismo canal en el cliente simulado).
+  const cambios=[];
+  for(const destino of [P,G,P,G]){
+   const t=Date.now();
+   await page.evaluate(()=>{closeModal(true);showNavStep('obra');});
+   await page.evaluate(id=>[...document.querySelectorAll('.obra-tab')].find(b=>b.getAttribute('onclick')?.includes(id)).click(),destino.id);
+   await esperar(id=>OBRA?.id===id&&OBRA_DATOS_ID===id&&document.getElementById('scr-app').dataset.nav==='trabajadores'&&document.getElementById('nav-loading').classList.contains('hide'),destino.id);
+   cambios.push(Date.now()-t);
+  }
+  const canales=await page.evaluate(()=>({activos:window.__SIM.activos.map(c=>c.nombre),creados:window.__SIM.canales.length}));
+  reporte.cambio_centro_ms=cambios;
+  ok(canales.activos.filter(n=>n==='platinum-rt').length===1&&canales.activos.length===2&&canales.activos.some(n=>n.startsWith('platinum-rt-datos:'+G.id+':')),'Tras cuatro cambios: presencia y un solo canal de datos del centro abierto ('+canales.activos.join(',')+')');
+  ok(errores.length===0,'Cambios de centro sin errores de página: '+errores.join(' | '));
   await ctx.close();
- }finally{await browser.close();estatico.close();}
+ }finally{await browser.close().catch(()=>{});if(estatico)estatico.close();clearTimeout(limite);}
  console.log('PASS '+checks+' comprobaciones de rendimiento y equivalencia (datos sintéticos, sin red). '+JSON.stringify(reporte));
 })().catch(e=>{console.error(e);process.exitCode=1;});

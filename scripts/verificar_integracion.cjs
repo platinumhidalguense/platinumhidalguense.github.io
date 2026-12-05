@@ -142,7 +142,7 @@ if(respaldoPrivate)suites.push('test_respaldo_pg');
 if(!tableroPrivate||!respaldoPrivate)console.log('ALCANCE PÚBLICO TABLERO/RESPALDO: modelo, vista, interfaz y exportación se prueban; las comprobaciones PostgreSQL requieren las migraciones privadas y no se cuentan.');
 // Rendimiento y timeouts (05/12/2026): recorridos medidos con presupuesto (navegador), lotes de aguinaldo, sondeo de pagos y
 // pruebas PostgreSQL de las migraciones privadas *_rendimiento_* (se omiten con exit 0 sin el paquete privado).
-suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_sondeo','test_rendimiento_recorridos');
+suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_sondeo','test_rendimiento_realtime','test_rendimiento_recorridos');
 suites.push('test_rendimiento_pagos_aviso_pg','test_rendimiento_rls_lectura_pg','test_rendimiento_actividad_pg','test_rendimiento_documentos_pg','test_rendimiento_aguinaldo_contexto_pg','test_rendimiento_cierres_resumen_pg');
 // Conciliador y generadores: mismo resultado visible/financiero y archivo idéntico contra la versión previa; PostgreSQL con huella canónica.
 suites.push('test_rendimiento_conciliador_semanal_ui','test_rendimiento_generadores','test_rendimiento_conciliador_banco_pg','test_rendimiento_conciliador_noi_pg','test_rendimiento_conciliador_lectura_pg');

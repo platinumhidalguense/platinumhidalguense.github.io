@@ -284,5 +284,6 @@
   "openReporteDocs": "05/12/2026 (rendimiento): lee sólo las columnas que usa el reporte de documentación; mismo alcance de la razón social, mismo control de error y misma salida.",
   "rdObraCambia": "05/12/2026 (rendimiento): la semana de ingreso se calcula una vez por persona en lugar de por celda; mismas filas, filtros y totales.",
   "expedienteWS": "05/12/2026 (rendimiento): recibe índices por trabajador (documentos, cheques, incidencias) en lugar de recorrer las colecciones completas por persona; misma hoja y mismas columnas.",
-  "exportExpedientesGlobal": "05/12/2026 (rendimiento): índices por trabajador y hojas construidas en bloques de 50 con pausa al hilo principal; mismo libro (verificado entrada por entrada) y escritura en Worker para libros grandes."
+  "exportExpedientesGlobal": "05/12/2026 (rendimiento): índices por trabajador y hojas construidas en bloques de 50 con pausa al hilo principal; mismo libro (verificado entrada por entrada) y escritura en Worker para libros grandes.",
+  "openDashboard": "05/12/2026 (rendimiento): lee sólo las columnas que usan el tablero, la impresión y el reporte ejecutivo (trabajadores, cheques, créditos activos y acuses IMSS, éstos en lotes de 100 con los mismos filtros) y comprueba cada lectura; si una falla o llega incompleta no calcula indicadores (nunca ceros): muestra la causa con «Reintentar». Sin error, el mismo tablero y el mismo reporte; no usa PLATINUM_TABLERO ni PLATINUM_RESPALDO."
 }

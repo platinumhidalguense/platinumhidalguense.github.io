@@ -7,6 +7,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.10",
+    "@supabase/realtime-js": "2.120.0",
     "acorn": "8.15.0",
     "jszip": "3.10.1",
     "linkedom": "0.18.12",

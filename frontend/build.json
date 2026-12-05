@@ -1,20 +1,20 @@
 {
   "version": "2026-12-05.1",
-  "entry": "assets/platinum-app.d394922f72d6df7e.js",
-  "sha256": "d394922f72d6df7ef5fb2b333d540947378d5b5c6f711d8fb281e549fdb7e466",
-  "integrity": "sha384-NSD8DXwelmj9wLqlw4kCF/CgIAS542zTy5EiMSQX6xjy6cKrVdGxP7fr5yJ8FA5l",
+  "entry": "assets/platinum-app.6fe04393764e4f5e.js",
+  "sha256": "6fe04393764e4f5e4a558d3fa16651ebb32ef31617f9e7fc8814abc59c2474d7",
+  "integrity": "sha384-xQkpfXYFqRLBLxH2okmXnMCdKr2HQo+kACrerFO8e8icjyEVNTgnbin4H86wWSxJ",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "8b570aca3cc6186d4bf1f40e3a516f7c97ddd70c66c4fa43365517203e606d2c"
+      "sha256": "cc769d6c789deea9e6fafa18c3b955670cdbfed8299e6de09e97f357d1718663"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "15a9b3b6e37aa9dd8c810927ca6c118f8a0b51a44f49e358defd1bbe1c35ad6f"
+      "sha256": "e2c5d5d4095cabf32cdff9ea8bf1c86e53932f49aaa3971a854ac0cd09ba6ac6"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
-      "sha256": "964f5d55896288e8e23f007ac54e6b369fb7249712eed10ad77c51febf857104"
+      "sha256": "8ca311c31b8a0a23ea1d3090282ff45346a9affc6d32e742597fc39a11972fbe"
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
@@ -22,7 +22,7 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "ebcac2d5aa0595e6ca779b15a3c024f6b095f6e26c5e243e5421af224867b181"
+      "sha256": "9e6874f9c6498d8b698dd1c58bec638b219ba9f565a8b20ba9622348f1cbbd00"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
@@ -134,7 +134,7 @@
     },
     {
       "path": "frontend/modulos/32-legajos.js",
-      "sha256": "f7fd8728f96eac7a1d5380d4b6771434a910035957d8dbebbb63744b04722627"
+      "sha256": "5d321933ae471d784b770a3447db207bc21a6bdb3d430ad156fef98e6b91de8e"
     },
     {
       "path": "frontend/modulos/33-finiquitos.js",
@@ -142,7 +142,7 @@
     },
     {
       "path": "frontend/modulos/34-dashboard-respaldos.js",
-      "sha256": "a793b9fe199fdbc369f349c31b4af4a921550dbb9b8ca9d97d95910bac4945f7"
+      "sha256": "20fb333e72457aa75f198e53e2d0b83a63e7c2dfdc6e29bd9a332d4ef943665a"
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
@@ -290,7 +290,7 @@
     },
     {
       "path": "frontend/modulos/71-ficha-personal.js",
-      "sha256": "5dcc4283e7ec5c114fc6ffb65339e5b71039cf03642087897c272485f7df6879"
+      "sha256": "a679139de9bf49cf1b1ea884dab4657ae946b05d3435138997217f219b3361e5"
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
