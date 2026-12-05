@@ -104,4 +104,4 @@ supabase/migrations/*_numeracion_centros.sql
 supabase/migrations/*_numeracion_centros_finiquito.sql
 supabase/migrations/*_conciliador_aguinaldo_reemplazo.sql
 supabase/migrations/*_aguinaldo_incidencias_noi.sql
-supabase/migrations/*_expediente_documental_ficha.sql
+supabase/migrations/*_expediente_documental_ficha*.sql

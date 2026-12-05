@@ -208,33 +208,41 @@ function abrirTrabajadorVecino(id,dir){
    cuando llega la consulta dirigida del trabajador (ver refrescaDocsDe). */
 function fichaDocsHTML(w,exp){
   /* 04/12/2026: la ficha se arma con la consulta canónica del servidor (control_expediente_documental), no con la
-     caché global DOCSX. Lista, conteos y faltantes salen de la MISMA respuesta; sin respuesta confirmada no hay
-     faltantes. Los originales recibidos sin registrar se muestran aparte y no cuentan como recibos. */
+     caché global DOCSX. Lista, conteos y faltantes salen de la MISMA respuesta; sin respuesta confirmada (o mientras se
+     actualiza) no hay faltantes. Los originales recibidos sin registrar se muestran aparte y no cuentan como recibos. */
   if(!exp||exp.trabajador_id!==w.id)return '<p class="fhint" role="status">Consultando recibos, CFDI y acuses del expediente…</p>';
+  const id=v=>String(v??'').replace(/[^0-9A-Za-z-]/g,''),wid=id(w.id);
   const docs=(exp.documentos||[]).filter(x=>x.trabajador_id===w.id);
   const ac=(exp.acuses||[]).filter(x=>x.trabajador_id===w.id);
   const re=docs.filter(x=>x.categoria==='RECIBO_NOMINA'),cf=docs.filter(x=>x.categoria==='CFDI_NOMINA');
   const n=exp.conteos||{},total=k=>Number(n[k])||0;
-  const item=x=>`<div class="kv" data-ficha-documento="${esc(x.id)}"><b>${esc(x.subtipo||'DOC')} ${esc(x.semana||'')}</b><span>${esc(x.nombre_archivo)} · ${fmtD(x.periodo_inicio||x.fecha_doc||x.created_at)}${x.periodo_inicio&&x.periodo_fin?' al '+fmtD(x.periodo_fin):''} <button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="verDoc('${esc(x.id)}')">📄 Ver</button> <button class="btn" style="padding:2px 8px;font-size:11px" onclick="openRenombrarDoc('${esc(x.id)}','${esc(w.id)}')" title="Cambiar el nombre y el tipo de movimiento (ALTA, BAJA...)">✎</button> <button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="anularDoc('${esc(x.id)}','${esc(w.id)}')" title="Quitar del expediente (queda rastro de quién y por qué)">🗑</button></span></div>`;
+  const centro=o=>o&&o!==exp.obra_id?' · '+esc((typeof OBRAS!=='undefined'&&OBRAS.find(z=>z.id===o)?.nombre)||'otro centro'):'';
+  const item=x=>`<div class="kv" data-ficha-documento="${id(x.id)}"><b>${esc(x.subtipo||'DOC')} ${esc(x.semana||'')}</b><span>${esc(x.nombre_archivo)} · ${fmtD(x.periodo_inicio||x.fecha_doc||x.created_at)}${x.periodo_inicio&&x.periodo_fin?' al '+fmtD(x.periodo_fin):''}${centro(x.obra_id)} <button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="verDoc('${id(x.id)}')">📄 Ver</button> <button class="btn" style="padding:2px 8px;font-size:11px" onclick="openRenombrarDoc('${id(x.id)}','${wid}')" title="Cambiar el nombre y el tipo de movimiento (ALTA, BAJA...)">✎</button> <button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="anularDoc('${id(x.id)}','${wid}')" title="Quitar del expediente (queda rastro de quién y por qué)">🗑</button></span></div>`;
   const caja=(filas,vacio)=>{const l=filas.length?filas.map(item).join(''):`<div class="kv"><b>—</b><span>${vacio}</span></div>`;
     return filas.length>8?`<div style="max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:8px;margin-top:4px">${l}</div>`:l;};
   const cuenta=(cargados,k)=>exp.siguiente&&cargados<total(k)?`${total(k)} · ${cargados} cargados`:String(total(k));
-  // Faltantes: periodos CONCLUIDOS de los cierres que incluyen a la persona menos las semanas con recibo PDF del centro.
+  // Abrir el periodo exacto en el archivo por periodo (centro, fecha, periodicidad); sin código en atributos.
+  const abrir=(texto,p)=>`<button class="btn" type="button" style="padding:2px 10px;font-size:11px;margin-left:6px" data-exp-abrir ${Object.entries(p).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`data-${k}="${esc(v)}"`).join(' ')}>${texto}</button>`;
+  // Faltantes: periodos CONCLUIDOS de los cierres que incluyen a la persona sin recibo PDF de ese periodo.
   const cierres=Array.isArray(exp.cierres)?exp.cierres:[],recSet=new Set((exp.semanas_recibo||[]).map(x=>w.id+'|'+String(x)));
   const completo=typeof OBRA_CARGA_COMPLETA==='undefined'||OBRA_CARGA_COMPLETA;
-  const falt=exp.errorActualizar?null:cierres.length?faltantesReciboDe(w,recSet,cierres):exp.centro_con_cierres?[]:completo?faltantesReciboDe(w,recSet,[]):null;
-  const exigibles=cierres.filter(c=>c.concluido===true&&c.estado!=='CANCELADO').length;
+  const verificable=!exp.errorActualizar&&!exp.actualizando;
+  const falt=!verificable?null:cierres.length?faltantesReciboDe(w,recSet,cierres):exp.centro_con_cierres?[]:completo?faltantesReciboDe(w,recSet,[]):null;
+  const exigibles=new Set(cierres.filter(c=>c.concluido===true&&c.estado!=='CANCELADO').map(c=>Number(c.semana))).size;
+  const primero=falt?.length?cierres.find(c=>Number(c.semana)===falt[0]&&c.concluido===true):null;
   const faltHtml=exp.errorActualizar
     ?`<div class="kv" role="alert" style="background:var(--amber-bg)"><b style="color:var(--amber)">Sin verificar</b><span>No se pudo actualizar el expediente: ${esc(exp.errorActualizar)}. No se calculan faltantes con datos incompletos. <button class="btn" type="button" style="padding:2px 10px;font-size:11px;margin-left:6px" data-exp-reintentar>Reintentar</button></span></div>`
+    :exp.actualizando?'<p class="fhint" role="status" data-exp-actualizando>Actualizando el expediente… Los faltantes se muestran al confirmar la consulta.</p>'
     :falt===null?'<p class="fhint">La verificación de faltantes por periodo de este centro está en Pagos y conciliación.</p>'
-    :falt.length?`<div class="kv" data-exp-faltantes="${falt.length}" style="background:var(--amber-bg)"><b style="color:var(--amber)">⚠ Faltan ${falt.length}</b><span>${falt.map(W=>'<span class="badge PENDIENTE" style="font-size:10px;margin:1px">S'+esc(W)+'</span>').join(' ')} <button class="btn" style="padding:2px 10px;font-size:11px;margin-left:6px" onclick="openCfdiImport({semana:'${esc(falt[0])}',volver:'ficha',trabajador_id:'${esc(w.id)}'})">📎 Importar recibos</button></span></div>`
-    :`<div class="kv" data-exp-faltantes="0"><b style="color:var(--green)">✔ Completos</b><span>${exigibles?`Tiene recibo PDF de ${exigibles===1?'el periodo cerrado y concluido':'los '+exigibles+' periodos cerrados y concluidos'} en que aparece.`:'Sin periodos concluidos exigibles por ahora.'}</span></div>`;
+    :falt.length?`<div class="kv" data-exp-faltantes="${falt.length}" style="background:var(--amber-bg)"><b style="color:var(--amber)">⚠ Faltan ${falt.length}</b><span>${falt.map(W=>'<span class="badge PENDIENTE" style="font-size:10px;margin:1px">S'+esc(W)+'</span>').join(' ')} ${abrir('📎 Importar recibos',{obra:exp.obra_id,semana:falt[0],fecha:primero?.desde,periodicidad:primero?.periodo})}</span></div>`
+    :`<div class="kv" data-exp-faltantes="0"><b style="color:var(--green)">✔ Completos</b><span>${exigibles?`Tiene recibo PDF de ${exigibles===1?'la semana cerrada y concluida':'las '+exigibles+' semanas cerradas y concluidas'} en que aparece.`:'Sin periodos concluidos exigibles por ahora.'}</span></div>`;
   const pend=Array.isArray(exp.pendientes_archivo)?exp.pendientes_archivo:[];
   const pendHtml=pend.length?`<div class="sect">Originales recibidos sin registrar (${pend.length})</div><p class="fhint">Ya están guardados en el archivo por periodo; no hace falta volver a subirlos. Ábrelos en su periodo para confirmar o corregir la lectura. No cuentan como recibos hasta registrarse.</p>
-        ${pend.map(a=>`<div class="kv" data-exp-pendiente="${esc(a.id)}"><b>${esc(a.formato||'ORIGINAL')}${a.semana?' · S'+esc(a.semana):''}</b><span>${a.desde&&a.hasta?esc(fmtD(a.desde))+' al '+esc(fmtD(a.hasta))+' · ':''}${esc(a.motivo||'Pendiente de revisión')} <button class="btn" type="button" style="padding:2px 10px;font-size:11px;margin-left:6px" onclick="openCfdiImport({semana:'${esc(a.semana||'')}',volver:'ficha',trabajador_id:'${esc(w.id)}'})">Abrir periodo</button></span></div>`).join('')}`:'';
+        ${pend.map(a=>`<div class="kv" data-exp-pendiente="${id(a.id)}"><b>${esc(a.formato||'ORIGINAL')}${a.semana?' · S'+esc(a.semana):''}${centro(a.obra_id)}</b><span>${a.desde&&a.hasta?esc(fmtD(a.desde))+' al '+esc(fmtD(a.hasta))+' · ':''}${esc(a.motivo||'Pendiente de revisión')} ${abrir('Abrir periodo',{obra:a.obra_id,semana:a.semana,fecha:a.desde,periodicidad:a.periodicidad,anio:a.anio,mes:a.mes,quincena:a.quincena})}</span></div>`).join('')}`:'';
   const rev=Array.isArray(exp.revision)?exp.revision:[];
-  const revHtml=rev.length?`<div class="kv" role="note" data-exp-revision="${rev.length}" style="background:var(--amber-bg)"><b style="color:var(--amber)">Revisión</b><span>${rev.length} documento(s) archivado(s) quedaron ligados a otra ficha o centro, o su registro no existe. No se muestran aquí ni cuentan como recibos hasta revisarse.</span></div>`:'';
-  const mas=exp.siguiente?`<div class="ficha-section-actions">${exp.errorMas?`<span class="fhint" role="alert">No se cargó la siguiente página: ${esc(exp.errorMas)}</span>`:''}<button class="btn" type="button" data-exp-mas ${exp.cargandoMas?'disabled aria-busy="true"':''}>${exp.cargandoMas?'Cargando…':exp.errorMas?'Reintentar':'Cargar más recibos y CFDI'}</button></div>`:'';
+  const revHtml=rev.length?`<div class="kv" role="note" data-exp-revision="${rev.length}" style="background:var(--amber-bg)"><b style="color:var(--amber)">Revisión</b><span>${rev.length} documento(s) archivado(s) quedaron ligados a otra ficha o centro, o su registro no existe o está anulado. No se muestran aquí ni cuentan como recibos hasta revisarse.</span></div>`:'';
+  const cargados=docs.length,totalDocs=total('recibos_pdf')+total('cfdi_xml');
+  const mas=exp.siguiente?`<div class="ficha-section-actions"><span class="fhint" role="status">Mostrando ${cargados} de ${totalDocs} recibos y CFDI.</span>${exp.errorMas?`<span class="fhint" role="alert">No se cargó la siguiente página: ${esc(exp.errorMas)}</span>`:''}<button class="btn" type="button" data-exp-mas ${exp.cargandoMas||exp.actualizando?'disabled aria-busy="true"':''}>${exp.cargandoMas?'Cargando…':exp.errorMas?'Reintentar':'Cargar más recibos y CFDI'}</button></div>`:'';
   return `${revHtml}<div class="sect">Acuses IMSS (${ac.length})</div>${ac.length?ac.map(item).join(''):'<div class="kv"><b>—</b><span>Sin acuses archivados. Súbelos con 📎 Importar PDFs.</span></div>'}${exp.acuses_completos===false?'<p class="fhint">Se muestran los 500 acuses más recientes.</p>':''}
         <div class="sect">Recibos de nómina PDF (${cuenta(re.length,'recibos_pdf')})</div>${faltHtml}${caja(re,'Sin representaciones PDF archivadas.')}
         <div class="sect">CFDI de nómina XML (${cuenta(cf.length,'cfdi_xml')})</div>${caja(cf,'Sin XML fiscales archivados.')}${mas}${pendHtml}`;
@@ -350,7 +358,7 @@ ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
       <div class="sect">Incidentes e incapacidades IMSS</div>
       ${kv('Expediente de salud',`<button class="btn" onclick="openFichaIncidentes('${w.id}')">Ver incidentes, certificados, calendario y ST-7</button>`)}
       ${kv('Avisos INFONAVIT',`<button class="btn" onclick="openAvisosInfonavit('${String(w.nss||'').replace(/\D/g,'')}','${String(rpDe(w)||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}')">Comparar avisos de su registro patronal</button> <small>Consulta sin modificar su crédito.</small>`)}`;
-  if(seccion==="expediente")return `<div id="fd-docs" aria-live="polite">${fichaDocsHTML(w,expediente)}</div>
+  if(seccion==="expediente")return `<div id="fd-docs">${fichaDocsHTML(w,expediente)}</div>
       <div class="sect">Documentación (${docsOk(w)}/${DOCS.length} entregados)</div>
       ${DOCS.map(k=>`<div class="kv"><b>${k}</b><span>${d[k]==='ENTREGADO'?'✅ ENTREGADO':(d[k]==='NO APLICA'?'➖ NO APLICA':'⬜ PENDIENTE')}</span></div>`).join('')}
       ${kv('Carpeta en Drive',w.drive_link?`<a href="${esc(w.drive_link)}" target="_blank">${esc(w.drive_link)}</a>`:'')}

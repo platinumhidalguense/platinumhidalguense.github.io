@@ -6,7 +6,7 @@
   RESULTADO={CONFIRMADO:'Confirmado',YA_EXISTENTE:'Ya existente',FALLIDO:'Fallido',PENDIENTE:'Pendiente',PROCESANDO:'Procesando'};
  const totalesTexto=t=>`Confirmados ${t.CONFIRMADO} · ya existentes ${t.YA_EXISTENTE} · fallidos ${t.FALLIDO} · pendientes ${t.PENDIENTE}`;
  function resumenTexto(r){
-  return `Se confirmará el registro documental de ${r.listos.length} original(es) listos (${r.cfdi} CFDI; PDF y XML del mismo UUID quedan como un solo comprobante).`+
+  return `Se confirmará el registro documental de ${r.listos.length} original(es) listos (${r.cfdi} CFDI; PDF y XML del mismo UUID son dos originales de un solo comprobante fiscal: cada uno queda en su apartado de la ficha y el importe cuenta una vez).`+
    (r.omitidos?`\nExcluidos por ti: ${r.omitidos}.`:'')+Object.entries(CATEGORIAS).map(([k,t])=>r.excluidos[k].length?`\n${t} (no se incluyen): ${r.excluidos[k].length}`:'').join('')+
    '\nCada registro conserva sus validaciones de identidad, emisor, periodo, importe, documento y permisos. No autoriza nómina, no timbra y no registra pagos.\n¿Continuar sin preguntar por cada fila?';
  }

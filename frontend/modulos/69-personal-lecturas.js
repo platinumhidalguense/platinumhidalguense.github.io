@@ -117,12 +117,16 @@
  const COMPROBANTES=['RECIBO_NOMINA','CFDI_NOMINA'];
  let fichaDocs=new Map(),versiones=new Map(),fichaFirma='';
  function documentosFicha(){const f=contexto().firma;if(f!==fichaFirma){fichaFirma=f;fichaDocs=new Map();versiones=new Map();}return fichaDocs;}
- const documento=id=>DOCSX.find(d=>d.id===id)||documentosFicha().get(id)||null;
+ // Primero los metadatos completos confirmados por la ficha: la réplica del padrón ligero puede recortar la fila de DOCSX.
+ const documento=id=>documentosFicha().get(id)||DOCSX.find(d=>d.id===id)||null;
  function invalidarDocumentos(ids){documentosFicha();for(const id of new Set([].concat(ids||[]).filter(Boolean)))versiones.set(id,(versiones.get(id)||0)+1);}
+ /* Refleja en DOCSX (sin columnas propias de la consulta). Con la carga completa del centro sólo agrega o actualiza: abrir
+    una ficha no cambia lo que ven alertas y legajos. En el padrón ligero, con el historial completo, sustituye las del trabajador. */
  function reflejar(w,filas,categorias,completo){
   const ids=new Set(filas.map(f=>f.id)),previas=new Map(DOCSX.filter(d=>ids.has(d.id)).map(d=>[d.id,d]));
   const propia=d=>d.trabajador_id===w.id&&categorias.includes(String(d.categoria||'').trim().toUpperCase());
-  DOCSX=DOCSX.filter(d=>!ids.has(d.id)&&!(completo&&propia(d))).concat(filas.map(f=>({...previas.get(f.id),...f})));
+  const sustituir=completo&&!OBRA_CARGA_COMPLETA;
+  DOCSX=DOCSX.filter(d=>!ids.has(d.id)&&!(sustituir&&propia(d))).concat(filas.map(({orden,semana_num,...f})=>({...previas.get(f.id),...f})));
  }
  async function expediente(w,c,opciones={},medicion){
   if(!vigente(c)||!w?.id||w.obra_id!==OBRA?.id)throw Error('El contexto de lectura cambió.');
@@ -144,6 +148,9 @@
    if(docs.length!==d.documentos.length||acuses.length!==d.acuses.length)throw Error('El expediente devolvió documentos de otra ficha. Reintenta o repórtalo.');
    // Una versión más nueva (importación o cambio en vivo) gana: esta respuesta ya no se publica.
    if(version!==(versiones.get(w.id)||0))throw Object.assign(Error('El expediente cambió mientras se consultaba.'),{obsoleta:true});
+   // Metadatos para abrir/renombrar/anular; con el historial completo se retiran los que ya no son de esta ficha.
+   const vigentes=new Set(docs.concat(acuses).map(x=>x.id));
+   for(const [k,x] of mapa)if(x.trabajador_id===w.id&&!vigentes.has(k)&&(x.categoria==='ACUSE_IMSS'?d.acuses_completos!==false:!cursor&&!d.siguiente))mapa.delete(k);
    for(const x of docs.concat(acuses))mapa.set(x.id,x);
    reflejar(w,acuses,['ACUSE_IMSS'],d.acuses_completos!==false);
    reflejar(w,docs,COMPROBANTES,!cursor&&!d.siguiente);

@@ -250,25 +250,33 @@ ${RENUNCIA_CSS}`;
 /* Faltantes documentales: cuando hay cierres, el padrón exigible sale de sus
    snapshots (incluye nómina y finiquitos). Así una baja no se exige en semanas
    en las que ya no formó parte del cierre. */
+function hoyMexico(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});}catch(e){return today();}}
 function lunesDe(f){const d=new Date(String(f).slice(0,10)+'T12:00');
   d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toISOString().slice(0,10);}
 function faltantesReciboDe(w,recSet,cierresTrabajador){
-  if(!w||!w.fecha_alta)return [];
+  if(!w)return [];
   /* cierresTrabajador (opcional): cierres que incluyen a la persona según la consulta canónica de la ficha, ya con
-     `concluido` calculado en el servidor. Sin él, se toman de CIERRES (carga completa del centro). */
-  const cs=Array.isArray(cierresTrabajador)?cierresTrabajador.filter(c=>c&&c.estado!=='CANCELADO')
-    :(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&c.snapshot&&Array.isArray(c.snapshot.items)
-    &&c.snapshot.items.some(x=>x.trabajador_id===w.id||Number(x.numero)===Number(w.no_trab)));
+     `concluido` y `con_recibo` calculados en el servidor. Sin él, se toman de CIERRES (carga completa del centro). */
+  const canonicos=Array.isArray(cierresTrabajador);
+  const delCentro=canonicos?[]:(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&c.snapshot&&Array.isArray(c.snapshot.items)&&(!c.obra_id||!w.obra_id||c.obra_id===w.obra_id));
+  const cs=canonicos?cierresTrabajador.filter(c=>c&&c.estado!=='CANCELADO')
+    :delCentro.filter(c=>c.snapshot.items.some(x=>x.trabajador_id===w.id||Number(x.numero)===Number(w.no_trab)));
+  /* Fecha del centro (Ciudad de México), igual que el servidor; today() es UTC. */
+  let hoy=null;const hoyCentro=()=>hoy??=(typeof hoyMexico==='function'?hoyMexico():today());
   if(cs.length){
     /* Sólo periodos concluidos: la semana en curso (o una futura) todavía no tiene recibo exigible. */
-    const hoy=today(),concluido=c=>typeof c.concluido==='boolean'?c.concluido
-      :/^\d{4}-\d{2}-\d{2}$/.test(String(c.snapshot?.hasta||''))&&String(c.snapshot.hasta)<hoy;
-    return [...new Set(cs.filter(concluido).map(c=>Number(c.semana)).filter(Boolean))].sort((a,b)=>a-b)
-      .filter(W=>!(recSet?recSet.has(w.id+'|'+String(W)):recibosDe(w.id,W).length));
+    const concluido=c=>typeof c.concluido==='boolean'?c.concluido
+      :/^\d{4}-\d{2}-\d{2}$/.test(String(c.snapshot?.hasta||''))&&String(c.snapshot.hasta)<hoyCentro();
+    const tiene=c=>typeof c.con_recibo==='boolean'?c.con_recibo
+      :(recSet?recSet.has(w.id+'|'+String(Number(c.semana))):recibosDe(w.id,Number(c.semana)).length>0);
+    return [...new Set(cs.filter(c=>concluido(c)&&!tiene(c)).map(c=>Number(c.semana)).filter(Boolean))].sort((a,b)=>a-b);
   }
+  /* Centro con cierres en los que la persona no aparece: ningún periodo le es exigible (misma regla que la ficha). */
+  if(delCentro.length)return [];
+  if(!w.fecha_alta)return [];
   /* En JIRE sólo se exigen periodos documentados, nunca semanas fabricadas. */
   if(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.estricto(OBRA)){
-    return window.PLATINUM_PERIODOS.lista(OBRA.id).filter(p=>p.clase==='ORDINARIO'&&p.periodicidad===(w.periodo_pago||'SEMANAL')&&p.hasta<today()&&p.hasta>=w.fecha_alta&&(!w.fecha_baja||p.desde<=w.fecha_baja)&&activoEn(w,p.desde))
+    return window.PLATINUM_PERIODOS.lista(OBRA.id).filter(p=>p.clase==='ORDINARIO'&&p.periodicidad===(w.periodo_pago||'SEMANAL')&&p.hasta<hoyCentro()&&p.hasta>=w.fecha_alta&&(!w.fecha_baja||p.desde<=w.fecha_baja)&&activoEn(w,p.desde))
       .map(p=>p.semana).filter(W=>!(recSet?recSet.has(w.id+'|'+String(W)):recibosDe(w.id,W).length));
   }
   /* Compatibilidad con obras que todavía no tienen cierres guardados. */

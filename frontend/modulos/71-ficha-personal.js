@@ -114,25 +114,32 @@
   const host=s.host.querySelector('#fd-docs');
   if(!host||!s.exp||!visible(s)||s.seccion!=='expediente')return;
   host.innerHTML=fichaDocsHTML(s.w,s.exp);podar(host);conectarExpediente(s);
-  if(enfocar)(host.querySelector(enfocar)||host.querySelector('.sect'))?.focus?.({preventScroll:true});
+  if(enfocar)host.querySelector(enfocar)?.focus?.({preventScroll:true});
  }
  function conectarExpediente(s){
   const host=s.host.querySelector('#fd-docs');if(!host)return;
   const mas=host.querySelector('[data-exp-mas]'),otra=host.querySelector('[data-exp-reintentar]');
   if(mas)mas.onclick=()=>cargarMas(s);
   if(otra)otra.onclick=()=>refrescarExpediente(s);
+  // Abre el periodo exacto del original o del faltante en el archivo por periodo; al cerrarlo vuelve a esta ficha.
+  host.querySelectorAll('[data-exp-abrir]').forEach(b=>{b.onclick=()=>{
+   if(!visible(s))return;const v=b.dataset,num=x=>Number(x)||undefined;
+   openCfdiImport({obra_id:v.obra||OBRA.id,fecha:v.fecha||null,semana:num(v.semana),anio:num(v.anio),periodicidad:v.periodicidad||undefined,
+    mes:num(v.mes),quincena:num(v.quincena),volver:'ficha',trabajador_id:s.id});
+  };});
  }
  async function cargarMas(s){
-  const exp=s.exp;if(!exp?.siguiente||exp.cargandoMas||s.seccion!=='expediente'||!visible(s))return;
+  const exp=s.exp;if(!exp?.siguiente||exp.cargandoMas||exp.actualizando||s.seccion!=='expediente'||!visible(s))return;
   const turno=s.turno,version=s.expTurno,vigente=()=>visible(s)&&s.turno===turno&&s.expTurno===version&&s.exp===exp;
   const met=api().medir('ficha-expediente-pagina','sesion');
   exp.cargandoMas=true;exp.errorMas=null;pintarDocs(s);
   try{
    const r=await consultarExpediente(s,s.w,met,{cursor:exp.siguiente});
    if(!vigente()){met.fin('descartada');return;}
-   const ids=new Set(exp.documentos.map(d=>d.id));
-   s.exp={...r,documentos:exp.documentos.concat(r.documentos.filter(d=>!ids.has(d.id)))};
-   pintarDocs(s,'[data-exp-mas]');met.fin();
+   const ids=new Set(exp.documentos.map(d=>d.id)),nuevos=r.documentos.filter(d=>!ids.has(d.id));
+   s.exp={...r,documentos:exp.documentos.concat(nuevos)};
+   // El foco pasa al primer documento recién cargado (o al botón, si no llegó ninguno).
+   pintarDocs(s,nuevos.length?`[data-ficha-documento="${String(nuevos[0].id).replace(/[^0-9A-Za-z-]/g,'')}"] button`:'[data-exp-mas]');met.fin();
   }catch(e){
    if(!vigente()){met.fin('descartada');return;}
    exp.cargandoMas=false;exp.errorMas=e.message;pintarDocs(s,'[data-exp-mas]');met.fin('error');
@@ -141,15 +148,23 @@
  async function refrescarExpediente(s){
   if(!visible(s)||s.seccion!=='expediente')return;
   if(!s.exp)return mostrar(s,'expediente');
-  const turno=s.turno,version=++s.expTurno,previo=s.exp,vigente=()=>visible(s)&&s.turno===turno&&s.expTurno===version;
+  const turno=s.turno,version=++s.expTurno,previo={...s.exp,actualizando:false,errorActualizar:null,cargandoMas:false,errorMas:null},vigente=()=>visible(s)&&s.turno===turno&&s.expTurno===version;
   const met=api().medir('ficha-expediente-actualizar','sesion');
+  // Mientras se actualiza: lista visible, sin faltantes ni «Cargar más» (una página tardía no puede mezclarse).
+  s.exp={...previo,actualizando:true};pintarDocs(s);
   try{
-   const r=await consultarExpediente(s,s.w,met,{limite:Math.min(200,Math.max(100,previo.documentos.length))});
+   // Vuelve a traer al menos tantas filas como las ya cargadas, página por página.
+   let r=await consultarExpediente(s,s.w,met,{limite:200}),docs=[...r.documentos];
+   for(let i=0;r.siguiente&&docs.length<previo.documentos.length&&i<50;i++){
+    if(!vigente()){met.fin('descartada');return;}
+    r=await consultarExpediente(s,s.w,met,{cursor:r.siguiente,limite:200});
+    const ids=new Set(docs.map(d=>d.id));docs=docs.concat(r.documentos.filter(d=>!ids.has(d.id)));
+   }
    if(!vigente()){met.fin('descartada');return;}
-   s.exp=r;pintarDocs(s);met.fin();
+   s.exp={...r,documentos:docs};pintarDocs(s);met.fin();
   }catch(e){
    if(!vigente()){met.fin('descartada');return;}
-   s.exp={...previo,errorActualizar:e.message,cargandoMas:false};pintarDocs(s,'[data-exp-reintentar]');met.fin('error');
+   s.exp={...previo,errorActualizar:e.message};pintarDocs(s,'[data-exp-reintentar]');met.fin('error');
   }
  }
  // Importaciones confirmadas y cambios en vivo: invalida y, si la ficha afectada muestra su expediente, lo actualiza.

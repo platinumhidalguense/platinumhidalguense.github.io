@@ -34,7 +34,7 @@ function servidorMemoria(){
   async ligar(archivo,documento){Object.assign(T.archivo.find(a=>a.id===archivo),{documento_id:documento,estado:'ARCHIVADO'});},
   async conteo(){return {documentos:T.documentos.length,archivo:T.archivo.length};},
   async conciliar(){let reparados=0;for(const a of T.archivo.filter(a=>!a.documento_id)){
-    const c=T.documentos.filter(d=>d.obra_id===a.obra_id&&d.hash===a.huella&&d.archivo===a.ruta&&!d.anulado&&d.trabajador_id&&(!a.trabajador_id||a.trabajador_id===d.trabajador_id)&&d.categoria===(a.formato==='XML'?'CFDI_NOMINA':'RECIBO_NOMINA'));
+    const c=T.documentos.filter(d=>d.obra_id===a.obra_id&&d.hash===a.huella&&d.archivo===a.ruta&&!d.anulado&&d.trabajador_id&&(!a.trabajador_id||a.trabajador_id===d.trabajador_id)&&(a.formato==='XML'?['CFDI_NOMINA','RECIBO_NOMINA'].includes(d.categoria):d.categoria==='RECIBO_NOMINA'));
     if(c.length===1){Object.assign(a,{documento_id:c[0].id,trabajador_id:c[0].trabajador_id,estado:'ARCHIVADO'});reparados++;}}
    return {reparados};},
   async rpc(d,u){
@@ -55,9 +55,11 @@ function servidorMemoria(){
    const acuses=suyos.filter(x=>x.categoria==='ACUSE_IMSS');
    const enCentro=comp.filter(x=>x.obra_id===o);
    const cierres=T.cierres.filter(c=>c.obra_id===o&&c.estado!=='CANCELADO'&&c.items.includes(t)).sort((a,b)=>a.semana-b.semana)
-    .map(c=>({semana:c.semana,estado:c.estado,periodo:'SEMANAL',desde:c.desde,hasta:c.hasta,concluido:c.hasta<hoy}));
+    .map(c=>({semana:c.semana,estado:c.estado,periodo:'SEMANAL',desde:c.desde,hasta:c.hasta,concluido:c.hasta<hoy,
+     con_recibo:enCentro.some(x=>x.categoria==='RECIBO_NOMINA'&&(x.periodo_inicio?x.periodo_inicio<=c.hasta&&(x.periodo_fin||x.periodo_inicio)>=c.desde:sem(x.semana)===c.semana))}));
    const pend=T.archivo.filter(a=>a.trabajador_id===t&&!a.documento_id&&vis.includes(a.obra_id)).map(a=>({id:a.id,obra_id:a.obra_id,formato:a.formato,estado:a.estado,resultado:a.datos?.resultado?.estado,
-    motivo:a.datos?.resultado?.motivo||(a.datos?.resultado?.estado==='VALIDO'?'Lectura válida; falta confirmar su registro en el archivo por periodo':'Pendiente de revisión'),semana:a.contexto?.semana,desde:a.contexto?.desde,hasta:a.contexto?.hasta,nombre:a.datos?.nombre,creado_en:a.creado_en}));
+    motivo:a.datos?.resultado?.motivo||(a.datos?.resultado?.estado==='VALIDO'?'Lectura válida; falta confirmar su registro en el archivo por periodo':'Pendiente de revisión'),semana:a.contexto?.semana,desde:a.contexto?.desde,hasta:a.contexto?.hasta,
+    anio:a.contexto?.anio,periodicidad:a.contexto?.periodicidad,mes:a.contexto?.mes,quincena:a.contexto?.quincena,nombre:a.datos?.nombre,creado_en:a.creado_en}));
    const revision=T.documentos.filter(x=>x.trabajador_id===t&&!x.anulado&&vis.includes(x.obra_id)&&ajena(x)).map(x=>({documento_id:x.id,causa:'ORIGINAL_LIGADO_A_OTRA_FICHA'}));
    return {obra_id:o,trabajador_id:t,documentos:pagina,siguiente:lista.length>lim?{f:ult.orden,id:ult.id}:null,acuses:acuses.map(x=>({...meta(x),anulado:false})),acuses_completos:true,
     conteos:{recibos_pdf:comp.filter(x=>x.categoria==='RECIBO_NOMINA').length,cfdi_xml:comp.filter(x=>x.categoria==='CFDI_NOMINA').length,acuses:acuses.length},
@@ -111,13 +113,13 @@ async function escenario(srv){
  await srv.archivo({obra_id:A,trabajador_id:W1,ruta:'w1/s30.pdf',huella:'h30p',formato:'PDF',uuid_fiscal:U30,documento_id:ids.pdf30,estado:'ARCHIVADO',contexto:{semana:'30'}});
  await srv.archivo({obra_id:A,trabajador_id:W1,ruta:'w1/s30.xml',huella:'h30x',formato:'XML',uuid_fiscal:U30,documento_id:ids.xml30,estado:'ARCHIVADO',contexto:{semana:'30'}});
  ids.acuse=await srv.doc({trabajador_id:W1,obra_id:A,categoria:'ACUSE_IMSS',subtipo:'ALTA',fecha_doc:'2025-01-06',archivo:'w1/alta.pdf',nombre_archivo:'ALTA.pdf',hash:'hac'});
- ids.pend31=await srv.archivo({obra_id:A,trabajador_id:W1,ruta:'w1/s31.xml',huella:'h31x',formato:'XML',datos:{nombre:'S31.xml',resultado:{estado:'VALIDO'}},contexto:{semana:'31',desde:dia(hoy,-19),hasta:dia(hoy,-13)}});
+ ids.pend31=await srv.archivo({obra_id:A,trabajador_id:W1,ruta:'w1/s31.xml',huella:'h31x',formato:'XML',datos:{nombre:'S31.xml',resultado:{estado:'VALIDO'}},contexto:{semana:'31',desde:dia(hoy,-19),hasta:dia(hoy,-13),anio:2026,periodicidad:'SEMANAL'}});
  ids.ajeno=await srv.doc({trabajador_id:W1,obra_id:A,categoria:'RECIBO_NOMINA',semana:'S99',archivo:'w1/s99.pdf',nombre_archivo:'S99.pdf',hash:'h99',periodo_inicio:dia(hoy,-5)});
  await srv.archivo({obra_id:A,trabajador_id:W2,ruta:'w1/s99.pdf',huella:'h99',formato:'PDF',documento_id:ids.ajeno,estado:'ARCHIVADO'});
  ids.enB=await srv.doc({trabajador_id:W1,obra_id:B,categoria:'RECIBO_NOMINA',semana:'S28',archivo:'w1/b28.pdf',nombre_archivo:'B28.pdf',hash:'hb28',periodo_inicio:dia(hoy,-40)});
  ids.deWB=await srv.doc({trabajador_id:WB,obra_id:B,categoria:'RECIBO_NOMINA',semana:'S30',archivo:'wb/s30.pdf',nombre_archivo:'WB30.pdf',hash:'hwb'});
  // W2: 115 semanas con PDF y XML = 230 documentos (más de dos páginas de 100).
- for(let s=1;s<=115;s++){const d=dia('2024-01-01',7*s);
+ for(let s=1;s<=115;s++){const d=s===30?dia(hoy,-26):dia('2024-01-01',7*s);
   await srv.doc({trabajador_id:W2,obra_id:A,categoria:'RECIBO_NOMINA',semana:'S'+s,archivo:'w2/'+s+'.pdf',nombre_archivo:'R'+s+'.pdf',hash:'w2p'+s,periodo_inicio:d});
   await srv.doc({trabajador_id:W2,obra_id:A,categoria:'CFDI_NOMINA',semana:'S'+s,archivo:'w2/'+s+'.xml',nombre_archivo:'R'+s+'.xml',hash:'w2x'+s,periodo_inicio:d,cfdi_uuid:'b0000000-0000-4000-8000-'+String(s).padStart(12,'0'),mime_type:'application/xml'});}
 
@@ -157,6 +159,13 @@ async function escenario(srv){
  ok(/Acuses IMSS \(1\)/.test(txt)&&/Recibos de nómina PDF \(2\)/.test(txt)&&/CFDI de nómina XML \(1\)/.test(txt),m+': conteos completos (PDF del centro B visible para quien lo ve): '+txt.match(/Recibos[^)]*\)/));
  ok(faltantes()==='1'&&/S31/.test($('fd-docs').querySelector('[data-exp-faltantes]').textContent)&&!/S36|S29/.test($('fd-docs').querySelector('[data-exp-faltantes]').textContent),m+': faltan sólo los periodos concluidos (S31)');
  ok($('fd-docs').querySelector(`[data-exp-pendiente="${ids.pend31}"]`)&&/no hace falta volver a subirlos/.test(txt),m+': original recibido sin registrar visible aparte, sin contar como recibo');
+ // Botones al archivo por periodo: abren el centro, la fecha, el año y la periodicidad del original o del faltante.
+ const abiertos=[];h.c.openCfdiImport=o=>abiertos.push(o);
+ $('fd-docs').querySelector(`[data-exp-pendiente="${ids.pend31}"] [data-exp-abrir]`).onclick();
+ $('fd-docs').querySelector('[data-exp-faltantes] [data-exp-abrir]').onclick();
+ ok(abiertos.length===2&&abiertos[0].obra_id===A&&abiertos[0].fecha===dia(hoy,-19)&&abiertos[0].semana===31&&abiertos[0].anio===2026&&abiertos[0].periodicidad==='SEMANAL'&&abiertos[0].volver==='ficha'&&abiertos[0].trabajador_id===W1,m+': «Abrir periodo» lleva centro, fecha, año y periodicidad del original: '+JSON.stringify(abiertos[0]));
+ ok(abiertos[1].obra_id===A&&abiertos[1].semana===31&&abiertos[1].fecha===dia(hoy,-19)&&abiertos[1].periodicidad==='SEMANAL'&&abiertos[1].volver==='ficha',m+': «Importar recibos» abre el primer periodo faltante');
+ ok(![...$('fd-docs').querySelectorAll('[onclick]')].some(b=>/openCfdiImport/.test(b.getAttribute('onclick'))),m+': sin código con datos del servidor en atributos onclick');
  // 5) Otra ficha u otro centro: no se muestra y queda para revisión.
  ok(!docsEnPanel().includes(ids.ajeno)&&$('fd-docs').querySelector('[data-exp-revision="1"]'),m+': documento con original ligado a otra ficha oculto y en revisión');
  ok(!docsEnPanel().includes(ids.deWB),m+': documento de otra persona/centro ausente');
@@ -258,6 +267,47 @@ async function escenario(srv){
  st.error=null;$('fd-docs').querySelector('[data-exp-reintentar]').onclick();await asentar();
  ok(faltantes()==='0'&&!/Sin verificar/.test(panel()),m+': reintento de actualización recupera');
 
+ // Actualización en curso: la lista sigue visible, sin faltantes ni «Cargar más»; al terminar conserva lo ya cargado.
+ h.c.closeModal();await expediente(W2);
+ for(let i=0;i<4&&$('fd-docs').querySelector('[data-exp-mas]');i++){$('fd-docs').querySelector('[data-exp-mas]').onclick();await asentar();}
+ ok(docsEnPanel().length===230,m+': historial completo antes de actualizar');
+ st.hold=d=>d.trabajador_id===W2?new Promise(r=>soltar=r):null;
+ h.window.PLATINUM_FICHA.documentosCambiaron([W2]);await espera(320);await asentar();
+ ok($('fd-docs').querySelector('[data-exp-actualizando]')&&!faltantes()&&docsEnPanel().length===230,m+': mientras se actualiza: «Actualizando…», sin faltantes y con la lista anterior');
+ st.hold=null;soltar();await asentar();await asentar();
+ ok(docsEnPanel().length===230&&new Set(docsEnPanel()).size===230&&faltantes()==='0'&&!$('fd-docs').querySelector('[data-exp-mas]'),m+': la actualización vuelve a traer todas las páginas ya cargadas');
+ st.hold=null;
+ // Con una página pendiente, «Cargar más» queda deshabilitado durante la actualización.
+ h.c.closeModal();await expediente(W2);
+ st.hold=d=>d.trabajador_id===W2?new Promise(r=>soltar=r):null;
+ h.window.PLATINUM_FICHA.documentosCambiaron([W2]);await espera(320);await asentar();
+ const masBoton=$('fd-docs').querySelector('[data-exp-mas]');
+ ok(masBoton?.hasAttribute('disabled'),m+': «Cargar más» deshabilitado mientras se actualiza');
+ st.hold=null;soltar();await asentar();await asentar();
+ ok(docsEnPanel().length===200&&$('fd-docs').querySelector('[data-exp-mas]')&&!$('fd-docs').querySelector('[data-exp-mas]').hasAttribute('disabled'),m+': tras actualizar, «Cargar más» disponible otra vez');
+ // Cambio de centro con consulta en curso: la respuesta se descarta.
+ h.c.closeModal();
+ st.hold=d=>d.trabajador_id===W1?new Promise(r=>soltar=r):null;
+ const abre3=h.c.openDetail(W1,undefined,{seccion:'expediente'});await asentar();
+ const obraA=h.c.OBRA;h.c.OBRA=OBRAS[1];st.hold=null;soltar();await abre3;await asentar();
+ ok(!$('fd-docs')||!docsEnPanel().length,m+': cambio de centro con consulta en curso: no se pinta el expediente anterior');
+ h.c.OBRA=obraA;h.c.closeModal();
+ // Sólo lectura: al actualizar no reaparecen renombrar ni anular.
+ h.estado.editar=false;await expediente(W1);
+ h.window.PLATINUM_FICHA.documentosCambiaron([W1]);await espera(320);await asentar();
+ ok(docsEnPanel().length>0&&!$('fd-docs').querySelector('[onclick^="anularDoc"],[onclick^="openRenombrarDoc"]')&&$('fd-docs').querySelector('[onclick^="verDoc"]'),m+': sólo lectura: «Ver» sí; renombrar y anular no, tampoco tras actualizar');
+ h.estado.editar=true;h.c.closeModal();
+ // Carga completa del centro: abrir la ficha no retira de la caché global filas que la consulta excluye.
+ h.c.OBRA_CARGA_COMPLETA=true;h.c.DOCSX=h.c.DOCSX.filter(d=>d.id!==ids.ajeno).concat({id:ids.ajeno,trabajador_id:W1,obra_id:A,categoria:'RECIBO_NOMINA',semana:'S99',anulado:false});
+ await expediente(W1);
+ ok(h.c.DOCSX.some(d=>d.id===ids.ajeno)&&!docsEnPanel().includes(ids.ajeno),m+': con carga completa la ficha no altera lo que ven alertas y legajos');
+ ok(!h.c.DOCSX.some(d=>'orden' in d||'semana_num' in d),m+': la caché global no recibe columnas propias de la consulta');
+ h.c.OBRA_CARGA_COMPLETA=false;h.c.closeModal();await expediente(W1);
+ // Un acuse recortado por la réplica del padrón ligero se sigue abriendo con su ruta completa.
+ h.window.PLATINUM_DATOS.aplicar({table:'documentos',eventType:'UPDATE',new:{id:ids.acuse,trabajador_id:W1,obra_id:A,categoria:'ACUSE_IMSS',subtipo:'ALTA',fecha_doc:'2025-01-06',anulado:false},commit_timestamp:new Date().toISOString()});
+ ok(!h.c.DOCSX.find(d=>d.id===ids.acuse)?.archivo,m+': (la réplica recorta el acuse en la caché global)');
+ st.firmado=null;await h.c.verDoc(ids.acuse);
+ ok(st.firmado?.ruta==='w1/alta.pdf',m+': «Ver» abre el acuse con la ruta de los metadatos completos');
  // Abrir un documento aunque la réplica en vivo del padrón ligero lo haya retirado de la caché global.
  h.window.PLATINUM_DATOS.aplicar({table:'documentos',eventType:'UPDATE',new:{id:ids.pdf30,trabajador_id:W1,obra_id:A,categoria:'RECIBO_NOMINA',anulado:false,nombre_archivo:'S30 RENOMBRADO.pdf'},commit_timestamp:new Date().toISOString()});
  ok(!h.c.DOCSX.some(d=>d.id===ids.pdf30),m+': (el padrón ligero retira de la caché global los comprobantes al recibir eventos)');
@@ -284,6 +334,15 @@ async function guardas(){
  const f=g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33']));
  ok(JSON.stringify(f)==='[35]','Faltantes del centro: S35 concluida; ni la semana en curso (S36) ni la cancelada (S34): '+JSON.stringify(f));
  ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(),[{semana:40,estado:'AUTORIZADO',concluido:true},{semana:41,estado:'BORRADOR',concluido:false}]))==='[40]','Cierres de la consulta canónica: sólo concluidos');
+ const nueva={id:'n',no_trab:9,fecha_alta:'2026-11-20',periodo_pago:'SEMANAL'};
+ ok(JSON.stringify(g.faltantesReciboDe(nueva,new Set()))==='[]','Centro con cierres y persona en ninguno: nada exigible (misma regla que la ficha)');
+ ok(JSON.stringify(g.faltantesReciboDe({...g.WORKERS[0],fecha_alta:null},new Set(['w|33'])))==='[35]','Sin fecha de alta pero en cierres: los faltantes no se ocultan');
+ g.hoyMexico=()=>'2026-11-29';ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33'])))==='[]','Con fecha del centro 29/11 la S35 (hasta 29/11) aún no concluye');
+ g.hoyMexico=()=>'2026-11-30';ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33'])))==='[35]','Con fecha del centro 30/11 la S35 ya concluyó');
+ delete g.hoyMexico;
+ vm.runInContext(tomar('32-legajos.js',['hoyMexico']),g);
+ ok(/^\d{4}-\d{2}-\d{2}$/.test(g.hoyMexico())&&g.hoyMexico()===new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}),'Fecha del centro en horario de la Ciudad de México');
+ g.hoyMexico=()=>'2026-12-04';
  g.updateAlertas();
  ok(!llamadas.includes('alertas')&&badge.style.display==='none','Sin carga completa no se calculan alertas y se oculta el contador anterior');
  g.OBRA_CARGA_COMPLETA=true;g.updateAlertas();ok(llamadas.includes('alertas'),'Con carga completa sí se calculan');

@@ -332,8 +332,8 @@ function exportConciliacion(){
 }
 async function verDoc(docId){
   // También los metadatos confirmados por la ficha: la caché global puede no tenerlos en el padrón ligero.
-  const d=DOCSX.find(x=>x.id===docId)||(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId);
-  if(!d){toast('No encontré ese documento. Actualiza la ficha e inténtalo de nuevo.','err');return;}
+  const d=(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId)||DOCSX.find(x=>x.id===docId);
+  if(!d?.archivo){toast('No encontré el archivo de ese documento. Actualiza la ficha e inténtalo de nuevo.','err');return;}
   const {data,error}=await sb.storage.from('expedientes').createSignedUrl(d.archivo,3600);
   if(error||!data){toast('No se pudo abrir el documento: '+(error?error.message:''),'err');return;}
   window.open(data.signedUrl,'_blank');

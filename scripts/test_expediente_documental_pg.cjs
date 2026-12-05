@@ -67,8 +67,31 @@ const hex=i=>String(i).padStart(64,'0').replace(/^0/,'a');
  const c10=pagina.cierres.find(c=>c.semana===10),c200=pagina.cierres.find(c=>c.semana===200);
  ok(c10?.concluido===true&&c200?.concluido===false&&!pagina.cierres.some(c=>c.semana===11||c.semana===12),'Cierres: concluido, en curso; cancelado y ajeno fuera');
  ok(pagina.centro_con_cierres===true,'El centro informa que tiene cierres vigentes');
- ok(pagina.pendientes_archivo.length===1&&/falta confirmar su registro/.test(pagina.pendientes_archivo[0].motivo),'Original válido sin registrar visible como pendiente');
+ ok(pagina.pendientes_archivo.length===1&&/falta confirmar su registro/.test(pagina.pendientes_archivo[0].motivo)&&pagina.pendientes_archivo[0].desde==='2026-06-01'&&'periodicidad' in pagina.pendientes_archivo[0]&&'anio' in pagina.pendientes_archivo[0],'Original válido sin registrar visible como pendiente, con los datos de su periodo');
  ok(pagina.revision.some(r=>r.causa==='ORIGINAL_LIGADO_A_OTRA_FICHA'&&r.documento_id===otroDoc),'Original ligado a otra ficha en revisión');
+ // Revisión: original cuyo documento no existe, está anulado o es de otro centro (sin exponer ids no visibles).
+ await db.exec('reset role');
+ const anul=(await db.query(`insert into public.documentos(trabajador_id,obra_id,categoria,semana,archivo,hash,anulado) values($1,$2,'RECIBO_NOMINA','S400','rv/a.pdf','rv-a',true) returning id`,[W,O])).rows[0].id;
+ const enP=(await db.query(`insert into public.documentos(trabajador_id,obra_id,categoria,semana,archivo,hash) values($1,$2,'RECIBO_NOMINA','S401','rv/p.pdf','rv-p') returning id`,[W,P])).rows[0].id;
+ await db.query(`insert into platinum_internal.archivo_recibo_periodo(obra_id,trabajador_id,ruta,huella,formato,documento_id,estado) values($1,$2,'rv/x.pdf','rv-x','PDF','90000000-0000-4000-8000-000000000001','ARCHIVADO'),($1,$2,'rv/a.pdf','rv-a','PDF',$3,'ARCHIVADO'),($1,$2,'rv/p.pdf','rv-p','PDF',$4,'ARCHIVADO')`,[O,W,anul,enP]);
+ await como(U.admin);let rv=(await rpc({obra_id:O,trabajador_id:W})).revision;
+ const causa=c=>rv.filter(x=>x.causa===c);
+ ok(causa('DOCUMENTO_INEXISTENTE').length===1&&causa('DOCUMENTO_ANULADO').length===1&&causa('DOCUMENTO_DE_OTRO_CENTRO').length===1&&causa('ORIGINAL_LIGADO_A_OTRA_FICHA').length===1,'Revisión: inexistente, anulado, otro centro y original de otra ficha: '+JSON.stringify(rv.map(x=>x.causa)));
+ await como(U.limitado);rv=(await rpc({obra_id:O,trabajador_id:W})).revision;
+ ok(causa('DOCUMENTO_DE_OTRO_CENTRO').length===1&&causa('DOCUMENTO_DE_OTRO_CENTRO')[0].documento_id===null,'Sin id del documento de un centro no visible');
+ await db.exec('reset role');await db.query(`delete from platinum_internal.archivo_recibo_periodo where ruta like 'rv/%'`);await db.query(`delete from public.documentos where archivo like 'rv/%'`);
+ // Recibo del cierre por fechas: S10 tiene recibo con periodo que cubre sus fechas aunque su número no coincida; S12 no.
+ await db.query(`insert into public.control_cierres_nomina(obra_id,semana,periodo,estado,snapshot) values($1,77,'SEMANAL','AUTORIZADO',jsonb_build_object('desde','2031-03-10','hasta','2031-03-16','items',jsonb_build_array(jsonb_build_object('trabajador_id',$2::text))))`,[O,W]);
+ const d77=(await db.query(`insert into public.documentos(trabajador_id,obra_id,categoria,semana,archivo,hash,periodo_inicio,periodo_fin) values($1,$2,'RECIBO_NOMINA','S5','cr/77.pdf','cr77','2031-03-10','2031-03-16') returning id`,[W,O])).rows[0].id;
+ await db.query(`insert into public.documentos(trabajador_id,obra_id,categoria,semana,archivo,hash,periodo_inicio,periodo_fin) values($1,$2,'RECIBO_NOMINA','S78','cr/78.pdf','cr78','2030-03-11','2030-03-17')`,[W,O]);
+ await db.query(`insert into public.control_cierres_nomina(obra_id,semana,periodo,estado,snapshot) values($1,78,'SEMANAL','AUTORIZADO',jsonb_build_object('desde','2031-03-17','hasta','2031-03-23','items',jsonb_build_array(jsonb_build_object('trabajador_id',$2::text))))`,[O,W]);
+ await como(U.admin);const cr=(await rpc({obra_id:O,trabajador_id:W})).cierres;
+ ok(cr.find(c=>c.semana===77)?.con_recibo===true&&cr.find(c=>c.semana===78)?.con_recibo===false,'Recibo por fechas: S77 cubierto aunque su número difiera; S78 de otro año no cuenta');
+ await db.exec('reset role');await db.query(`delete from public.control_cierres_nomina where semana in(77,78)`);await db.query(`delete from public.documentos where archivo like 'cr/%'`);
+ ok(d77&&true,'Datos temporales retirados');
+ // Funciones internas: sin EXECUTE para anon ni authenticated.
+ const priv=(await db.query(`select bool_or(has_function_privilege(r,f,'execute')) x from unnest(array['anon','authenticated']) r,unnest(array['platinum_internal.expediente_documental_conciliar(boolean)','platinum_internal.expediente_documental_diagnostico()']) f`)).rows[0].x;
+ ok(priv===false,'Conciliación y diagnóstico sin acceso desde la API');
  // Usuario limitado al centro O: no ve el documento del centro P.
  await como(U.limitado);
  let lim=await rpc({obra_id:O,trabajador_id:W,limite:200}),todosLim=[...lim.documentos];while(lim.siguiente){lim=await rpc({obra_id:O,trabajador_id:W,limite:200,cursor:lim.siguiente});todosLim.push(...lim.documentos);}
@@ -100,7 +123,7 @@ const hex=i=>String(i).padStart(64,'0').replace(/^0/,'a');
  ok(rep2.reparados===0&&await huellaArchivo()===archTrasReparar,'Segunda ejecución: sin cambios');
  ok(['rp/y.pdf','rp/z.pdf'].every(async r=>true)&&(await db.query(`select count(*) n from platinum_internal.archivo_recibo_periodo where ruta in('rp/y.pdf','rp/z.pdf') and documento_id is null`)).rows[0].n==2,'Ambiguo y otra ficha sin tocar');
  // Archivo por periodo parcheado: resultados claros y vínculo sin duplicar.
- await db.query(`insert into storage.objects values('expedientes','recibos-periodo/libre/${O}/${hex(1)}.xml','{"size":"10"}'),('expedientes','recibos-periodo/libre/${O}/${hex(2)}.xml','{"size":"10"}'),('expedientes','recibos-periodo/libre/${O}/${hex(3)}.pdf','{"size":"10"}')`);
+ await db.query(`insert into storage.objects values('expedientes','recibos-periodo/libre/${O}/${hex(1)}.xml','{"size":"10"}'),('expedientes','recibos-periodo/libre/${O}/${hex(2)}.xml','{"size":"10"}'),('expedientes','recibos-periodo/libre/${O}/${hex(3)}.pdf','{"size":"10"}'),('expedientes','recibos-periodo/libre/${O}/${hex(4)}.xml','{"size":"10"}'),('expedientes','recibos-periodo/libre/${O}/${hex(5)}.xml','{"size":"10"}')`);
  await como(U.limitado);
  const libreRpc=async(accion,datos)=>(await db.query('select platinum_internal.control_recibo_libre($1,$2::jsonb) r',[accion,JSON.stringify({obra_id:O,...datos})])).rows[0].r;
  await db.exec('reset role');await db.exec(`grant usage on schema storage to authenticated;grant select on storage.objects to authenticated;grant select,insert,update on platinum_internal.archivo_recibo_periodo to authenticated;grant insert,update on public.documentos to authenticated;grant execute on all functions in schema platinum_internal to authenticated;`);await como(U.limitado);
@@ -124,7 +147,23 @@ const hex=i=>String(i).padStart(64,'0').replace(/^0/,'a');
  a=await libreRpc('INICIAR',{contexto:ctx,archivo:{formato:'XML',huella:hex(2),nombre:'m.xml',tamano:'10'}});await libreRpc('RECIBIDO',{contexto:ctx,archivo_id:a.id});
  await libreRpc('LECTURA',{contexto:ctx,archivo_id:a.id,lectura:{_trabajador:W,uuid:uuidAjeno,desde:'2026-06-01',hasta:'2026-06-07',concepto:'NOMINA',neto:'100'}});
  const nDocs2=(await huellaDocs()).n;r=await libreRpc('REGISTRAR',{contexto:ctx,archivo_id:a.id,confirmado:true});
- ok(r.estado==='CONFLICTO'&&/otra persona, centro o periodo/.test(r.motivo)&&(await huellaDocs()).n===nDocs2,'UUID de otra persona: conflicto claro sin duplicar');
+ ok(r.estado==='CONFLICTO'&&/^El UUID ya está registrado con otra persona; el original se conserva/.test(r.motivo)&&(await huellaDocs()).n===nDocs2,'UUID de otra persona: conflicto con el motivo real, sin duplicar: '+r.motivo);
+ // Mismo UUID, persona, centro y periodo pero neto distinto al canónico ya verificado: no se vincula; motivo preciso.
+ await db.exec('reset role');const uuidNeto='ABCDEF01-0000-4000-8000-000000000003';
+ await db.query(`insert into public.documentos(trabajador_id,obra_id,categoria,semana,archivo,hash,cfdi_uuid,periodo_inicio,periodo_fin,nomina_tipo,cfdi_total) values($1,$2,'CFDI_NOMINA','S130','neto.xml','nt',$3,'2026-06-01','2026-06-07','NOMINA',250)`,[W,O,uuidNeto]);
+ await como(U.limitado);
+ a=await libreRpc('INICIAR',{contexto:ctx,archivo:{formato:'XML',huella:hex(4),nombre:'q.xml',tamano:'10'}});await libreRpc('RECIBIDO',{contexto:ctx,archivo_id:a.id});
+ await libreRpc('LECTURA',{contexto:ctx,archivo_id:a.id,lectura:{_trabajador:W,uuid:uuidNeto,desde:'2026-06-01',hasta:'2026-06-07',concepto:'NOMINA',neto:'100'}});
+ const nDocs3=(await huellaDocs()).n;r=await libreRpc('REGISTRAR',{contexto:ctx,archivo_id:a.id,confirmado:true});
+ ok(r.estado==='CONFLICTO'&&/otro concepto o neto/.test(r.motivo)&&!r.documento_id&&(await huellaDocs()).n===nDocs3,'Neto distinto: no se liga al CFDI canónico: '+r.motivo);
+ // UUID ocupado por otro tipo de comprobante de la misma persona.
+ await db.exec('reset role');const uuidTipo='ABCDEF01-0000-4000-8000-000000000004';
+ await db.query(`insert into public.documentos(trabajador_id,obra_id,categoria,semana,archivo,hash,cfdi_uuid,periodo_inicio,periodo_fin) values($1,$2,'RECIBO_NOMINA','S130','tipo.pdf','tp',$3,'2026-06-01','2026-06-07')`,[W,O,uuidTipo]);
+ await como(U.limitado);
+ a=await libreRpc('INICIAR',{contexto:ctx,archivo:{formato:'XML',huella:hex(5),nombre:'t.xml',tamano:'10'}});await libreRpc('RECIBIDO',{contexto:ctx,archivo_id:a.id});
+ await libreRpc('LECTURA',{contexto:ctx,archivo_id:a.id,lectura:{_trabajador:W,uuid:uuidTipo,desde:'2026-06-01',hasta:'2026-06-07',concepto:'NOMINA',neto:'100'}});
+ r=await libreRpc('REGISTRAR',{contexto:ctx,archivo_id:a.id,confirmado:true});
+ ok(r.estado==='CONFLICTO'&&/otro tipo de comprobante de esta persona/.test(r.motivo),'UUID en un recibo PDF de la misma persona: motivo preciso: '+r.motivo);
  // PDF del mismo UUID con XML verificado: crea SU recibo PDF (no se liga al XML).
  await db.exec('reset role');await db.query(`update public.documentos set nomina_tipo='NOMINA',cfdi_total=100 where id=$1`,[previo]);await como(U.limitado);
  a=await libreRpc('INICIAR',{contexto:ctx,archivo:{formato:'PDF',huella:hex(3),nombre:'n.pdf',tamano:'10'}});await libreRpc('RECIBIDO',{contexto:ctx,archivo_id:a.id});

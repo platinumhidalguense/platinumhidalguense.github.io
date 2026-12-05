@@ -1,8 +1,8 @@
 {
   "version": "2026-12-04.7",
-  "entry": "assets/platinum-app.413f175889a86580.js",
-  "sha256": "413f175889a865805ff80047011ef06a13102ad9d48f1a3588ae4bd290fe9336",
-  "integrity": "sha384-nHYiB3Lr4uk3zf+rJXHMrMRyfBhoGhu+RdKyWyYndW7phsgb2E/2KxNznf9P7Okx",
+  "entry": "assets/platinum-app.1a2089b30f20e979.js",
+  "sha256": "1a2089b30f20e9798ef93eb089cd169a968d04f5a273637513d80863fe9f8411",
+  "integrity": "sha384-x95iaY47K9oZ/NffSFBfEzXCTs6rwaOS9tmfc1ywqNdWIUT+i8m4HtSBObckzD7k",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -22,7 +22,7 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "715f554f2c9cd9fbda2e8909795f44efb08450da05062a776f6ca0228299519a"
+      "sha256": "215da2b3546cc5375cbbf403e1ab32db2cab15c0f2ae68af9f53911dc658e206"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
@@ -70,11 +70,11 @@
     },
     {
       "path": "frontend/modulos/16-control-pagos-folios.js",
-      "sha256": "7080f0a7b6c7fd041f4d0389eb44d220f0edf5fb8047ea8d55b629200e5dc5cd"
+      "sha256": "b6205035b221063fff78b6bfc9bc29a953374e35f995e1499f88464b13875499"
     },
     {
       "path": "frontend/modulos/17-recepcion-papeles.js",
-      "sha256": "2973d0a2cf4959075a7b764a81a27b7ba5824b42920d5775cc1f1a52a4ae0c7d"
+      "sha256": "c1301602153e629a1478bf5097c188a8dce6e011005d4fe962bd4d27905b651b"
     },
     {
       "path": "frontend/modulos/18-exportacion-banca-tarjetas.js",
@@ -134,7 +134,7 @@
     },
     {
       "path": "frontend/modulos/32-legajos.js",
-      "sha256": "5abab79fd23f4ff723f2a36aac9f86b63075439a63c2b0d52ff6bb7a6b705216"
+      "sha256": "fcf60004a29bad62af4f56f4e2e239bc0b5ee4fe9dec8ea855b61689fb9c7a34"
     },
     {
       "path": "frontend/modulos/33-finiquitos.js",
@@ -282,7 +282,7 @@
     },
     {
       "path": "frontend/modulos/69-personal-lecturas.js",
-      "sha256": "80df41852a11133663810833589d34af24b0cfa732e607e5196a4e28774046e6"
+      "sha256": "67b6c12806d937598a2e4608f68204dd6a8b98758503a592e1b27348442cc15b"
     },
     {
       "path": "frontend/modulos/70-padron-movimientos.js",
@@ -290,7 +290,7 @@
     },
     {
       "path": "frontend/modulos/71-ficha-personal.js",
-      "sha256": "0a807ac80724a246a8e548507f0857e491abd30917faeeb14a30fa6e2a85ea99"
+      "sha256": "6c9b51a75795036e20c96f73ed23003eccd0bd65a9dbbf8dacf1d607ca0842e1"
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
@@ -350,7 +350,7 @@
     },
     {
       "path": "frontend/modulos/84-recibos-contexto-interfaz.js",
-      "sha256": "793b092a431b2cfa6d92005fc46b2314ee02fc9e1d3e339558b73bb3f908ebdb"
+      "sha256": "dc405d1337c1a8ceee7adcce464cfd92f31298e7910135665f53800383fe57a9"
     },
     {
       "path": "frontend/modulos/85-lectura-asistida.js",

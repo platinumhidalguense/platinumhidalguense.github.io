@@ -6,12 +6,14 @@ const raiz=path.resolve(__dirname,'..');
 exports.archivos=()=>{
  const migracion=fs.readdirSync(path.join(raiz,'supabase/migrations')).find(x=>/_expediente_documental_ficha\.sql$/.test(x));
  const libre=path.join(raiz,'work/fixtures_privadas/control_recibo_libre_20261204.sql');
- return migracion&&fs.existsSync(libre)?{migracion:path.join(raiz,'supabase/migrations',migracion),libre}:null;
+ // Migraciones del expediente en orden (la base y sus ajustes posteriores).
+ const todas=fs.readdirSync(path.join(raiz,'supabase/migrations')).filter(x=>/_expediente_documental_ficha.*\.sql$/.test(x)).sort().map(x=>path.join(raiz,'supabase/migrations',x));
+ return migracion&&fs.existsSync(libre)?{migracion:path.join(raiz,'supabase/migrations',migracion),migraciones:todas,libre}:null;
 };
 exports.crearBase=async()=>{
  const privados=exports.archivos();if(!privados)return null;
  let PGlite;try{({PGlite}=require('@electric-sql/pglite'));}catch{({PGlite}=require('../work/integracion_global_20261016/runtime/node_modules/@electric-sql/pglite'));}
- const {libre}=privados,migracion=privados.migracion;
+ const {libre}=privados;
  const db=new PGlite();
  await db.exec(`create role anon;create role authenticated;create schema auth;create schema platinum_internal;create schema storage;
  create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
@@ -44,9 +46,8 @@ exports.crearBase=async()=>{
  create function platinum_internal.recibo_libre_validar(o uuid,c jsonb,d jsonb) returns jsonb language sql as $$select jsonb_build_object('estado',coalesce(d->>'_estado','VALIDO'),'trabajador_id',d->>'_trabajador')$$;
  grant usage on schema public,auth,platinum_internal to authenticated,anon;`);
  await db.exec(fs.readFileSync(libre,'utf8'));
- await db.exec(fs.readFileSync(migracion,'utf8'));
+ for(const m of privados.migraciones){await db.exec(fs.readFileSync(m,'utf8'));await db.exec(fs.readFileSync(m,'utf8'));}
  // Segunda aplicación: idempotente (el parche detecta que ya está aplicado; CREATE OR REPLACE e índice IF NOT EXISTS).
- await db.exec(fs.readFileSync(migracion,'utf8'));
  await db.exec(`grant execute on function public.control_expediente_documental(jsonb) to authenticated;
   grant select on all tables in schema public to authenticated;`);
  const como=async u=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(u?{sub:u,role:'authenticated',email:'qa@example.test'}:{})]);await db.exec('set role authenticated');};
