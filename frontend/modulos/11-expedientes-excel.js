@@ -25,14 +25,21 @@ function expVal(v,fmt){
    quedar en la hoja. Una cadena suelta abre sección; un arreglo es
    [etiqueta, valor, formato]. Se saca aparte porque lo usan tanto el
    expediente individual como el export global de la obra. */
-function expedienteCampos(w){
-  const cu=cuadDe(w), si=sueldoInternoDe(w.id), d=w.docs||{};
+/* Índices por trabajador para el export de toda la obra (mismo orden que los filtros originales): una pasada por
+   fuente en lugar de recorrer cheques, créditos, actas, NOM-035 y sueldos por cada persona. */
+function expIndices(){
+  const por=(arr,ok)=>{const m=new Map();for(const x of arr||[]){if(!ok(x))continue;let l=m.get(x.trabajador_id);if(!l)m.set(x.trabajador_id,l=[]);l.push(x);}return m;};
+  const sueldos=new Map();for(const x of SUELDOSINT||[])if(!sueldos.has(x.trabajador_id))sueldos.set(x.trabajador_id,x);
+  return {chq:por(CHEQUES,c=>!c.eliminado),des:por(DESC,x=>x.activo),actas:por(ACTAS,a=>a.activo!==false),nom:por(NOM,n=>n.activo!==false),sueldos};
+}
+function expedienteCampos(w,idx=null){
+  const cu=cuadDe(w), si=idx?(idx.sueldos.get(w.id)||null):sueldoInternoDe(w.id), d=w.docs||{};
   const vac=saldoVac(w), fh=fueraHoy(w);
-  const chq=(CHEQUES||[]).filter(c=>c.trabajador_id===w.id&&!c.eliminado);
-  const des=(DESC||[]).filter(x=>x.trabajador_id===w.id&&x.activo);
+  const chq=idx?(idx.chq.get(w.id)||[]):(CHEQUES||[]).filter(c=>c.trabajador_id===w.id&&!c.eliminado);
+  const des=idx?(idx.des.get(w.id)||[]):(DESC||[]).filter(x=>x.trabajador_id===w.id&&x.activo);
   const recs=recibosDe(w.id);
-  const nActas=(ACTAS||[]).filter(a=>a.trabajador_id===w.id&&a.activo!==false).length;
-  const nom=(NOM||[]).filter(n=>n.trabajador_id===w.id&&n.activo!==false)
+  const nActas=idx?(idx.actas.get(w.id)||[]).length:(ACTAS||[]).filter(a=>a.trabajador_id===w.id&&a.activo!==false).length;
+  const nom=(idx?[...(idx.nom.get(w.id)||[])]:(NOM||[]).filter(n=>n.trabajador_id===w.id&&n.activo!==false))
     .sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)))[0];
 
   /* [etiqueta, valor, formato] · una cadena sola = título de sección */
@@ -140,8 +147,8 @@ const EX={
   };
 /* La hoja de UN trabajador. Devuelve también cuántos campos salieron
    vacíos, que es lo que se le reporta al usuario al terminar. */
-function expedienteWS(w){
-  const F=expedienteCampos(w);
+function expedienteWS(w,idx=null){
+  const F=expedienteCampos(w,idx);
   const rows=[],styles=[],hs=[];
   rows.push(['EXPEDIENTE DEL TRABAJADOR','']); styles.push(EX.tit); hs.push({hpt:26});
   rows.push([fullName(w)+'   ·   No. '+expVal(w.no_trab),'']); styles.push(EX.sub); hs.push({hpt:18});
@@ -192,7 +199,7 @@ function expNombreHoja(nombre,usados){
   const ult=String(Date.now()).slice(-6);
   usados.add(ult); return ult;
 }
-function exportExpedientesGlobal(){
+async function exportExpedientesGlobal(){
   if(!OBRA){toast('Abre una obra primero.','err');return;}
   // Respeta el filtro que tengas puesto arriba (contratista, puesto, periodo):
   // así el mismo botón saca toda la obra o nada más la oficina quincenal.
@@ -200,14 +207,16 @@ function exportExpedientesGlobal(){
     .sort((a,b)=>((a.no_trab??9e9)-(b.no_trab??9e9))||fullName(a).localeCompare(fullName(b),'es'));
   if(!gente.length){toast('No hay trabajadores activos con el filtro actual.','err');return;}
   if(!confirm(`¿Generar un Excel con ${gente.length} expediente(s) de ${OBRA.nombre}?\n\nUna pestaña por trabajador, con todos sus datos. Lo que no esté capturado sale como "${EXP_VACIO}".${gente.length>120?'\n\nSon muchas hojas: el archivo puede tardar y pesar bastante.':''}`))return;
-  const wb=XLSX.utils.book_new(), usados=new Set();
+  const wb=XLSX.utils.book_new(), usados=new Set(), idx=expIndices(), obra=OBRA;
   let faltan=0;
-  gente.forEach(w=>{
-    const r=expedienteWS(w);
+  // Hojas en bloques de 50 con pausa entre bloques: la página sigue respondiendo mientras se arma el libro.
+  for(let i=0;i<gente.length;i++){
+    const w=gente[i],r=expedienteWS(w,idx);
     faltan+=r.faltan;
     XLSX.utils.book_append_sheet(wb,r.ws,expNombreHoja(fullName(w),usados));
-  });
-  const safeObra=String(OBRA.nombre||'OBRA').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9]+/g,'_').slice(0,50);
+    if(i%50===49&&i+1<gente.length)await new Promise(res=>setTimeout(res,0));
+  }
+  const safeObra=String(obra.nombre||'OBRA').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9]+/g,'_').slice(0,50);
   dl(wb,`EXPEDIENTES_${safeObra}_${new Date().toISOString().slice(0,10)}.xlsx`);
   toast(`${gente.length} expediente(s) exportados · ${faltan} campo(s) sin información en total.`,'ok');
 }

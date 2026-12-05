@@ -337,8 +337,9 @@ async function guardas(){
   .filter(x=>x.type==='FunctionDeclaration'&&nombres.includes(x.id.name)||x.type==='VariableDeclaration'&&x.declarations.some(d=>nombres.includes(d.id.name))).map(x=>js.slice(x.start,x.end)).join('\n');};
  const badge={style:{display:'block'},textContent:'7'},llamadas=[];
  const g={console,today:()=>'2026-12-04',OBRA:{id:'A'},OBRA_DATOS_ID:'A',OBRA_CARGA_COMPLETA:false,WORKERS:[{id:'w',no_trab:1,fecha_alta:'2026-01-05',periodo_pago:'SEMANAL'}],
-  CIERRES:[{semana:35,estado:'AUTORIZADO',snapshot:{hasta:'2026-11-29',items:[{trabajador_id:'w'}]}},{semana:36,estado:'BORRADOR',snapshot:{hasta:'2026-12-06',items:[{trabajador_id:'w'}]}},
-   {semana:34,estado:'CANCELADO',snapshot:{hasta:'2026-11-22',items:[{trabajador_id:'w'}]}},{semana:33,estado:'AUTORIZADO',snapshot:{hasta:'2026-11-15',items:[{trabajador_id:'w'}]}}],
+  // CIERRES con el resumen de control_cierres_resumen (sin fotografía) desde 2026-12-05.
+  CIERRES:[{semana:35,estado:'AUTORIZADO',resumen:{hasta:'2026-11-29',trabajadores:['w'],numeros:[]}},{semana:36,estado:'BORRADOR',resumen:{hasta:'2026-12-06',trabajadores:['w'],numeros:[]}},
+   {semana:34,estado:'CANCELADO',resumen:{hasta:'2026-11-22',trabajadores:['w'],numeros:[]}},{semana:33,estado:'AUTORIZADO',resumen:{hasta:'2026-11-15',trabajadores:['w'],numeros:[]}}],
   $:id=>id==='alert-badge'||id==='sb-alert-badge'?badge:null,computeAlertas:()=>{llamadas.push('alertas');return [];},fullName:w=>w.id,recSetGlobal:()=>new Set(['w|33']),
   conCentroCompleto:async accion=>{llamadas.push('centro');return g.cargaOk?accion():undefined;},cargaOk:false};
  vm.createContext(g);
@@ -348,12 +349,12 @@ async function guardas(){
  ok(JSON.stringify(f)==='[35]','Faltantes del centro: S35 concluida; ni la semana en curso (S36) ni la cancelada (S34): '+JSON.stringify(f));
  ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(),[{semana:40,estado:'AUTORIZADO',concluido:true},{semana:41,estado:'BORRADOR',concluido:false}]))==='[40]','Cierres de la consulta canónica: sólo concluidos');
  g.esReciboPdf=d=>d&&!d.anulado&&d.categoria==='RECIBO_NOMINA';g.normSem=x=>String(x||'').replace(/\D/g,'');
- g.CIERRES[0].snapshot.desde='2026-11-23';
+ g.CIERRES[0].resumen.desde='2026-11-23';
  g.DOCSX=[{trabajador_id:'w',categoria:'RECIBO_NOMINA',semana:'S99',periodo_inicio:'2026-11-23',periodo_fin:'2026-11-29'}];
  ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33'])))==='[33]','Alertas: el recibo con fechas del periodo S35 lo cubre aunque su etiqueta diga otra semana (misma regla que la ficha)');
  g.DOCSX=[{trabajador_id:'w',categoria:'RECIBO_NOMINA',semana:'S35',periodo_inicio:'2025-11-24',periodo_fin:'2025-11-30'}];
  ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33','w|35'])))==='[33,35]','Alertas: un recibo «S35» de otro año no cubre el periodo');
- delete g.DOCSX;delete g.CIERRES[0].snapshot.desde;
+ delete g.DOCSX;delete g.CIERRES[0].resumen.desde;
  const nueva={id:'n',no_trab:9,fecha_alta:'2026-11-20',periodo_pago:'SEMANAL'};
  ok(JSON.stringify(g.faltantesReciboDe(nueva,new Set()))==='[]','Centro con cierres y persona en ninguno: nada exigible (misma regla que la ficha)');
  ok(JSON.stringify(g.faltantesReciboDe({...g.WORKERS[0],fecha_alta:null},new Set(['w|33'])))==='[35]','Sin fecha de alta pero en cierres: los faltantes no se ocultan');

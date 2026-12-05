@@ -12,13 +12,17 @@ function mk(){
   cargarAcusesTrabajadores:async()=>({data:[]}),activarProgramados:async()=>{},sincronizarContratistas:async()=>{},cargarRecalcInfonavit:async()=>{},
   renderObraBar(){},resetWorkerFilters(){},setView(){},renderStats(){},renderTable(){},renderChqStats(){},renderCheques(){},updateAlertas(){},renderVacViews(){},renderActasView(){},renderNomView(){},renderAnualView(){},renderPagosView(){}};
  for(const key of arrays)ctx[key]=[{old:key}];
- ctx.sb={from:table=>({table,select(){return this;},eq(){return this;}})};
+ ctx.sb={from:table=>({table,select(){return this;},eq(){return this;}}),
+  // Cierres sin fotografía: control_cierres_resumen (2026-12-05).
+  rpc:async nombre=>nombre==='control_cierres_resumen'?{data:[],error:null}:{data:null,error:{message:'rpc no simulada'}}};
  ctx.fetchAllRows=async build=>({data:build().table==='trabajadores'?[{id:'worker',no_trab:1,contratista:'MG',estatus:'ACTIVO',puesto:'OFICIAL',semana_ingreso:29}]:[]});
  vm.createContext(ctx);vm.runInContext(html.slice(start,end)+'\n'+select,ctx);return {ctx,out,elements,a,b};
 }
 (async()=>{
  for(const table of tables){const {ctx}=mk(),old=arrays.map(k=>ctx[k]),ok=ctx.fetchAllRows;
   ctx.fetchAllRows=async build=>build().table===table?{data:null,error:{message:'fallo de prueba'}}:ok(build);
+  // Los cierres llegan por control_cierres_resumen (2026-12-05): su fallo se simula en la RPC.
+  if(table==='control_cierres_nomina')ctx.sb.rpc=async()=>({data:null,error:{message:'fallo de prueba'}});
   assert.equal(await ctx.loadObraData('a'),false,table);arrays.forEach((k,i)=>assert.equal(ctx[k],old[i],table+' conserva '+k));
  }
  for(const fail of ['throw','null','acuseError','acuseThrow','acuseNull']){

@@ -31,7 +31,8 @@ async function siGuardar(id){
     actualizado_por:USER.email,updated_at:new Date().toISOString()};
   const {error}=await sb.from('sueldos_internos').upsert(fila,{onConflict:'trabajador_id'});
   if(error){toast('No se pudo guardar: '+error.message,'err');return;}
-  const {data}=await fetchAllRows(()=>sb.from('sueldos_internos').select('*').eq('obra_id',OBRA.id));
+  // La llave de sueldos_internos es trabajador_id (no hay columna id): ordenar por ella evita el 42703 y el reintento sin orden.
+  const {data}=await fetchAllRows(()=>sb.from('sueldos_internos').select('*').eq('obra_id',OBRA.id),'trabajador_id',undefined,{desempate:false});
   SUELDOSINT=data||[];
   closeModal2(); openDetail(id);
   toast('Control interno salarial guardado.','ok');

@@ -85,7 +85,9 @@
  const etiqueta=(o,p)=>`${o.empresa_codigo} · ${o.nombre} · Ejercicio ${p.anio} · ${p.numero_noi?'Periodo NOI '+p.numero_noi:'Clave histórica S'+p.semana+' · NOI sin documentar'} · ${p.desde} al ${p.hasta}`;
  const rotulo=p=>p?.numero_noi?`NOI ${p.numero_noi}`:`SEMANA ${p?.semana??''}`;
  const estricto=o=>o?.empresa_codigo==='JIRE';
- const fechaLocal=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)?d:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(d));
+ // Formateador único: construir Intl.DateTimeFormat por llamada costaba ~45 µs (3.4 s en el tablero ejecutivo).
+ let FECHA_LOCAL_FMT=null;
+ const fechaLocal=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)?d:(FECHA_LOCAL_FMT||(FECHA_LOCAL_FMT=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}))).format(new Date(d));
  const hayDom=typeof document!=='undefined';
  const servicio=crear({usuario:()=>typeof USER==='undefined'?null:USER?.id,rpc:(...a)=>sb.rpc(...a)});
  /* Mensaje según el estado real del calendario: cargando, error de consulta o periodo inexistente. */

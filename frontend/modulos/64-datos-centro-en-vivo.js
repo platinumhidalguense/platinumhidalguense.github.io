@@ -29,12 +29,24 @@
   return rows;
  }
  function cache(n){return tablas[n]?.[0]();}
+ /* Índice id→posición por versión de cada arreglo (2026-12-05). Una ráfaga de eventos sobre 16 000 documentos
+    recorría el arreglo dos veces por evento; ahora la búsqueda es O(1) y el índice pasa a la versión siguiente
+    cuando la posición de las filas no cambia (reemplazo o alta al final). Un retiro lo reconstruye al usarse. */
+ const indices=new WeakMap();
+ function indice(rows,forzar=false){
+  let m=indices.get(rows);
+  // Un arreglo modificado en sitio (push/splice de otro módulo) cambia de longitud: se reconstruye.
+  if(!m||forzar||m.n!==rows.length){m=new Map();for(let i=0;i<rows.length;i++){const id=rows[i]?.id;if(id!=null&&!m.has(id))m.set(id,i);}m.n=rows.length;indices.set(rows,m);}
+  return m;
+ }
+ const posicion=(rows,id)=>{let i=indice(rows).get(id);if(i!==undefined&&rows[i]?.id!==id)i=indice(rows,true).get(id);return i===undefined?-1:i;};
+ const trabajadorDelCentro=id=>{const i=posicion(WORKERS,id);return i>=0&&WORKERS[i].obra_id===OBRA.id;};
  function combinar(rows,e,padron){
-  const i=rows.findIndex(r=>r.id===e.id),prev=rows[i],n=e.tabla;
+  const i=posicion(rows,e.id),prev=rows[i],n=e.tabla;
   if(prev&&e.fila&&fecha(prev.updated_at)>fecha(e.fila.updated_at)&&fecha(e.fila.updated_at))return rows;
   if(prev&&e.borrar&&e.stamp&&fecha(prev.updated_at)>e.stamp)return rows;
   const q=e.fila,obra=OBRA?.id;
-  const docAcuse=n==='documentos'&&acuse(q||prev),docVisible=docAcuse&&WORKERS.some(w=>w.id===(q||prev).trabajador_id);
+  const docAcuse=n==='documentos'&&acuse(q||prev),docVisible=docAcuse&&posicion(WORKERS,(q||prev).trabajador_id)>=0;
   const sale=e.borrar||!q||(q.obra_id&&q.obra_id!==obra&&!docVisible)
    ||(['trabajadores','cheques'].includes(n)&&q.eliminado)
    ||(n==='documentos'&&(q.anulado||(padron&&!docAcuse)))
@@ -45,8 +57,9 @@
   if(docAcuse&&padron)fila=Object.fromEntries('id obra_id trabajador_id categoria subtipo fecha_doc anulado'.split(' ').map(k=>[k,fila[k]??null]));
   if(n==='control_altas_bajas_cortas')fila=Object.fromEntries('id obra_id trabajador_id anio semana estado_servicio'.split(' ').map(k=>[k,fila[k]??null]));
   if(prev&&Object.keys(fila).length===Object.keys(prev).length&&Object.keys(fila).every(k=>Object.is(fila[k],prev[k])))return rows;
-  if(i<0)return rows.concat(fila);
-  const next=rows.slice();next[i]=fila;return next;
+  const m=indices.get(rows),vigente=m&&m.n===rows.length;
+  if(i<0){const next=rows.concat(fila);if(vigente&&fila.id!=null&&!m.has(fila.id)){m.set(fila.id,rows.length);m.n=next.length;indices.delete(rows);indices.set(next,m);}return next;}
+  const next=rows.slice();next[i]=fila;if(vigente){indices.delete(rows);indices.set(next,m);}return next;
  }
  function mostrar(n){
   pendientes.add(n);
@@ -84,11 +97,17 @@
   // La ficha abierta consulta su expediente en la fuente canónica: sólo se le avisa que cambió.
   if(tabla==='documentos')window.PLATINUM_FICHA?.documentosCambiaron?.([q?.trabajador_id,p.old?.trabajador_id]);
   if(!tablas[tabla]||!id)return true;
-  // Un cierre puede exceder el tamaño de fila de Realtime: no sustituir la
-  // fotografía con un payload parcial. El flujo vuelve a leer sólo ese alcance.
-  if(tabla==='control_cierres_nomina')return !OBRA_CARGA_COMPLETA||!!(q?.obra_id&&q.obra_id!==OBRA.id);
-  const current=cache(tabla),known=OBRA_DATOS_ID===OBRA.id&&current.some(r=>r.id===id);
-  const docRelacionado=tabla==='documentos'&&acuse(q)&&WORKERS.some(w=>w.id===q.trabajador_id&&w.obra_id===OBRA.id);
+  // Un cierre puede exceder el tamaño de fila de Realtime y CIERRES no lleva fotografía: nunca se aplica el payload;
+  // se relee sólo ese cierre (resumen) con control_cierres_resumen(p_cierre).
+  if(tabla==='control_cierres_nomina'){
+   const conocido=OBRA_DATOS_ID===OBRA.id&&posicion(CIERRES,id)>=0;
+   if(!OBRA_CARGA_COMPLETA||OBRA_DATOS_ID!==OBRA.id||(q?.obra_id&&q.obra_id!==OBRA.id&&!conocido)||borrar&&!conocido)return true;
+   if(borrar){fila(tabla,id,null);window.PLATINUM_CIERRES?.releer?.(id);return true;}
+   if(window.PLATINUM_CIERRES?.releer){window.PLATINUM_CIERRES.releer(id);return true;}
+   return false;
+  }
+  const current=cache(tabla),known=OBRA_DATOS_ID===OBRA.id&&posicion(current,id)>=0;
+  const docRelacionado=tabla==='documentos'&&acuse(q)&&trabajadorDelCentro(q.trabajador_id);
   if(q?.obra_id!==OBRA.id&&!known&&!docRelacionado&&!borrar&&!(lecturas.size&&tabla==='documentos'&&acuse(q)))return true;
   if(borrar&&!known&&!lecturas.size)return true;
   const stamp=fecha(p.commit_timestamp),e={tabla,id,fila:q,borrar,stamp},key=tabla+':'+id;
@@ -102,6 +121,15 @@
   const next=combinar(current,e,!OBRA_CARGA_COMPLETA);
   if(next!==current){tablas[tabla][1](next);window.PLATINUM_PADRON?.invalidar(tabla);mostrar(tabla);}
   return true;
+ }
+ /* Fila confirmada por una lectura dirigida (no por Realtime): se aplica ahora y también a las lecturas en curso. */
+ function fila(tabla,id,q){
+  comprobar();if(!OBRA||!USER||!tablas[tabla]||!id)return;
+  const e={tabla,id,fila:q||null,borrar:!q,stamp:q?fecha(q.updated_at):0};
+  for(const t of lecturas)if(t.scope===scope)t.eventos.push(e);
+  if(OBRA_DATOS_ID!==OBRA.id)return;
+  const current=cache(tabla),next=combinar(current,e,!OBRA_CARGA_COMPLETA);
+  if(next!==current){tablas[tabla][1](next);window.PLATINUM_PADRON?.invalidar(tabla);mostrar(tabla);}
  }
  function vista(tabla,rows){
   comprobar();if(!op.size)return rows;
@@ -143,5 +171,5 @@
   }finally{cerrar(t);}
  }
  const masReciente=(a,b)=>fecha(a?.updated_at)>fecha(b?.updated_at)&&!!fecha(b?.updated_at);
- window.PLATINUM_DATOS=Object.freeze({iniciar,cerrar,publicar,cache,aplicar,vista,pagina,optimista,reiniciar,mostrar,revalidarDescuentos,masReciente});
+ window.PLATINUM_DATOS=Object.freeze({iniciar,cerrar,publicar,cache,aplicar,fila,vista,pagina,optimista,reiniciar,mostrar,revalidarDescuentos,masReciente});
 })();

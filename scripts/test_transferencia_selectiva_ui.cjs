@@ -15,7 +15,11 @@ function fixture(){
   $:id=>nodes[id]||(nodes[id]={value:'',innerHTML:''}),esc:String,toast(){},skeletonTabla(){},renderTable(){},renderStats(){},updateAlertas(){},activarProgramados:async()=>{},sincronizarContratistas:async()=>{},cargarRecalcInfonavit:async()=>{},
   cargarAcusesTrabajadores:async()=>{acuseReads++;return {data:[{id:'acuse',trabajador_id:'w',categoria:'ACUSE_IMSS'}]};}};
  arrays.forEach(a=>box[a]=[]);
- box.sb={from:t=>({table:t,select(){return this;},eq(){return this;}})};
+ // Cierres: resumen sin fotografía (control_cierres_resumen) desde 2026-12-05; cuenta como su fuente.
+ box.sb={from:t=>({table:t,select(){return this;},eq(){return this;}}),rpc:async(nombre,p)=>{
+  if(nombre!=='control_cierres_resumen')return {data:null,error:{message:'rpc no simulada'}};
+  requests.push('control_cierres_nomina');const rows=structuredClone(data.control_cierres_nomina).map(r=>({...r,resumen:{desde:null,hasta:null,semana:null,periodo:null,trabajadores:[],numeros:[]}}));
+  bytes+=Buffer.byteLength(JSON.stringify(rows));return {data:rows,error:null};}};
  box.fetchAllRows=async factory=>{const table=factory().table;requests.push(table);const rows=structuredClone(data[table]);bytes+=Buffer.byteLength(JSON.stringify(rows));return {data:rows};};
  vm.createContext(box);vm.runInContext(reader,box);
  return{box,data,requests,clock:t=>now=t,vip:v=>vip=v,acuses:()=>acuseReads,bytes:()=>bytes,clear:()=>{requests.length=0;bytes=0;}};

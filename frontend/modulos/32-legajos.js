@@ -26,8 +26,11 @@ const esRecibo=esReciboPdf;
 function recibosDe(tid,sem){
   if(!tid)return [];
   const ns=(sem===undefined||sem===null||sem==='')?null:normSem(sem);
-  return (DOCSX||[]).filter(d=>esRecibo(d)&&d.trabajador_id===tid
-    &&(ns===null||normSem(d.semana)===ns));
+  // Índice por trabajador, una vez por versión de DOCSX (antes: recorrer todo DOCSX por cada trabajador).
+  const docs=typeof DOCSX!=='undefined'&&Array.isArray(DOCSX)?DOCSX:[];
+  if(recibosDe.docs!==docs){const m=new Map();for(const d of docs)if(esRecibo(d)){let l=m.get(d.trabajador_id);if(!l)m.set(d.trabajador_id,l=[]);l.push(d);}recibosDe.docs=docs;recibosDe.m=m;}
+  const propios=recibosDe.m.get(tid)||[];
+  return propios.filter(d=>ns===null||normSem(d.semana)===ns);
 }
 function cfdisDe(tid,sem){
   if(!tid)return [];
@@ -41,6 +44,7 @@ function recSetGlobal(){
   return new Set((DOCSX||[]).filter(esReciboPdf).map(d=>d.trabajador_id+'|'+normSem(d.semana)));
 }
 async function pdfBytesToImgs(bytes,scale){
+  if(typeof pdfjsListo==='function')pdfjsListo();
   const doc=await pdfjsLib.getDocument({data:bytes}).promise; const out=[];
   for(let p=1;p<=doc.numPages;p++){
     const page=await doc.getPage(p), vp=page.getViewport({scale:scale||1.6});
@@ -268,7 +272,8 @@ function cierresSinRecibo(cierres){
     .sort((a,b)=>String(a.desde||'').localeCompare(String(b.desde||''))||Number(a.semana)-Number(b.semana))
     .filter(c=>{const k=(c.desde||'')+'|'+c.semana;if(vistos.has(k))return false;vistos.add(k);return true;});
 }
-function hoyMexico(){try{return new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});}catch(e){return today();}}
+/* Formateador reutilizado (toLocaleDateString con zona creaba uno por llamada: ~44 µs por trabajador en las alertas). */
+function hoyMexico(){try{return (hoyMexico.fmt||(hoyMexico.fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}))).format(new Date());}catch(e){return today();}}
 function lunesDe(f){const d=new Date(String(f).slice(0,10)+'T12:00');
   d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toISOString().slice(0,10);}
 function faltantesReciboDe(w,recSet,cierresTrabajador){
@@ -276,20 +281,45 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   /* cierresTrabajador (opcional): cierres que incluyen a la persona según la consulta canónica de la ficha, ya con
      `concluido` y `con_recibo` calculados en el servidor. Sin él, se toman de CIERRES (carga completa del centro). */
   const canonicos=Array.isArray(cierresTrabajador);
-  const delCentro=canonicos?[]:(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&c.snapshot&&Array.isArray(c.snapshot.items)&&(!c.obra_id||!w.obra_id||c.obra_id===w.obra_id));
+  /* CIERRES trae el resumen sin fotografía (control_cierres_resumen): trabajadores y números incluidos, desde/hasta. */
+  /* Índice de CIERRES (resumen) por trabajador y por número, una vez por versión de CIERRES (antes: recorrer los
+     renglones de cada fotografía por cada persona). Mismo criterio que la fotografía: la persona aparece por su id o
+     por su número. Una fila sin resumen (lectura antigua o sin migrar) detiene el cálculo: no se infieren faltantes. */
+  const indiceCierres=()=>{
+    const lista=typeof CIERRES!=='undefined'&&Array.isArray(CIERRES)?CIERRES:[],memo=faltantesReciboDe.indice;
+    if(memo&&memo.cs===lista)return memo;
+    const vigentes=[],porId=new Map(),porNum=new Map();
+    const agregar=(m,k,c)=>{let l=m.get(k);if(!l)m.set(k,l=[]);if(l[l.length-1]!==c)l.push(c);};
+    for(const c of lista){
+      if(c.estado==='CANCELADO')continue;
+      if(!c.resumen||typeof c.resumen!=='object')throw Error('Cierre S'+(c.semana??'?')+' sin resumen verificado. Actualiza el centro antes de revisar faltantes.');
+      if(!Array.isArray(c.resumen.trabajadores))continue;
+      vigentes.push(c);
+      for(const t of c.resumen.trabajadores)agregar(porId,t,c);
+      for(const n of c.resumen.numeros||[]){const k=Number(n);if(!Number.isNaN(k))agregar(porNum,k,c);}
+    }
+    const orden=new Map(vigentes.map((c,i)=>[c,i]));
+    return faltantesReciboDe.indice={cs:lista,vigentes,de(p){
+      const a=porId.get(p.id)||[],k=Number(p.no_trab),b=Number.isNaN(k)?[]:porNum.get(k)||[];
+      if(!b.length)return a;if(!a.length)return b;
+      return [...new Set(a.concat(b))].sort((x,y)=>orden.get(x)-orden.get(y));
+    }};
+  };
+  const indice=canonicos?null:indiceCierres();
+  const delCentro=canonicos?[]:indice.vigentes.filter(c=>!c.obra_id||!w.obra_id||c.obra_id===w.obra_id);
   const cs=canonicos?cierresTrabajador.filter(c=>c&&c.estado!=='CANCELADO')
-    :delCentro.filter(c=>c.snapshot.items.some(x=>x.trabajador_id===w.id||Number(x.numero)===Number(w.no_trab)));
+    :indice.de(w).filter(c=>!c.obra_id||!w.obra_id||c.obra_id===w.obra_id);
   /* Fecha del centro (Ciudad de México), igual que el servidor; today() es UTC. */
   let hoy=null;const hoyCentro=()=>hoy??=(typeof hoyMexico==='function'?hoyMexico():today());
   if(cs.length){
     /* Sólo periodos concluidos: la semana en curso (o una futura) todavía no tiene recibo exigible. */
     const concluido=c=>typeof c.concluido==='boolean'?c.concluido
-      :/^\d{4}-\d{2}-\d{2}$/.test(String(c.snapshot?.hasta||''))&&String(c.snapshot.hasta)<hoyCentro();
+      :/^\d{4}-\d{2}-\d{2}$/.test(String(c.resumen?.hasta||''))&&String(c.resumen.hasta)<hoyCentro();
     /* Misma regla que el servidor: por fechas cuando el recibo y el cierre las tienen; si no, por número de semana. */
     const propios=canonicos?null:recibosPeriodoIndice().get(w.id+'|'+(w.obra_id||''));
     const tiene=c=>{
       if(typeof c.con_recibo==='boolean')return c.con_recibo;
-      const de=String(c.snapshot?.desde||''),ha=String(c.snapshot?.hasta||''),fechas=/^\d{4}-\d{2}-\d{2}$/.test(de)&&/^\d{4}-\d{2}-\d{2}$/.test(ha);
+      const de=String(c.resumen?.desde||''),ha=String(c.resumen?.hasta||''),fechas=/^\d{4}-\d{2}-\d{2}$/.test(de)&&/^\d{4}-\d{2}-\d{2}$/.test(ha);
       if(propios?.length)return propios.some(r=>r.pi&&fechas?r.pi<=ha&&r.pf>=de:r.s===Number(c.semana));
       return recSet?recSet.has(w.id+'|'+String(Number(c.semana))):recibosDe(w.id,Number(c.semana)).length>0;
     };

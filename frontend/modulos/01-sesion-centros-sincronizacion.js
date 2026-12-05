@@ -37,15 +37,16 @@ async function enterApp(){
   await cargaPermisos();          // define si es VIP (control interno salarial)
   if(SOLO_CONTRATOS){await window.PLATINUM_CONTRATOS_CONSULTA.abrir();return;}
   pintarLogo();renderCrumbs();initSidebar();iaMostrarFab();
-  const {data,error}=await sb.from('obras').select('*').order('orden');
-  if(error){toast('Error al cargar obras: '+error.message,'err');return;}
+  /* 2026-12-05: centros, configuración y contratistas son lecturas independientes; se piden juntas (antes, en cascada).
+     El perfil de sólo contratos no las hace: se decide con los permisos, que van primero. */
+  const [obras]=await Promise.all([(async()=>sb.from('obras').select('*').order('orden'))(),loadConfig(),cargarContratistas()]);
+  const {data,error}=obras||{};
+  if(error||!Array.isArray(data)){toast('Error al cargar obras: '+(error?.message||'respuesta incompleta'),'err');return;}
   OBRAS=data;
   try{const guardada=localStorage.getItem('platinum_empresa_activa');if(EMPRESAS[guardada])EMPRESA_ACTIVA=guardada;}catch(e){}
   if(!obrasEmpresa().length&&OBRAS.length)EMPRESA_ACTIVA=empresaDeObra(OBRAS[0]);
   renderObraBar();
-  await loadConfig();
   chequearVersion();
-  await cargarContratistas();
   if($('btn-papelera'))$('btn-papelera').classList.toggle('hide',!esAdmin());
   if($('btn-edit-centro'))$('btn-edit-centro').classList.toggle('hide',!esAdmin());
   showNavStep('empresa');
@@ -53,12 +54,26 @@ async function enterApp(){
 }
 
 /* ---------- tiempo real ---------- */
+/* Filtros Realtime por centro (2026-12-05). Las tablas con obra_id sólo entregan cambios del centro abierto; los
+   DELETE (sólo traen la llave) se reciben sin filtro. Excepciones documentadas:
+   - documentos: además, todos los ACUSE_IMSS (un acuse de una persona del centro puede archivarse en otro centro);
+   - los traslados de trabajadores llegan al centro anterior por control_eventos_integracion (SALIDA_CENTRO);
+   - una fila de otra tabla que cambie de centro sin SALIDA_CENTRO se corrige en la siguiente relectura
+     (reconexión, ↻ o cambio de centro): el centro anterior ya no recibe su UPDATE;
+   - pagos históricos de una persona del centro registrados en otro centro (sólo los ve la ficha) no se actualizan
+     en vivo; la ficha los vuelve a consultar al abrir su sección. */
+const RT_TABLAS_POR_OBRA=new Set(['trabajadores','cheques','descuentos','documentos','vacaciones','actas','nom035','pagos','prima_pagos','cuadrillas','diferenciales','bloques_cheques','control_cierres_nomina','control_conciliacion_noi','control_altas_bajas_cortas','control_finiquitos_transferencia','control_eventos_integracion','incidencias_empleados']);
+function rtFiltrosObra(tabla,obra){
+  if(!obra||!RT_TABLAS_POR_OBRA.has(tabla))return null;
+  return tabla==='documentos'?['obra_id=eq.'+obra,'categoria=eq.ACUSE_IMSS']:['obra_id=eq.'+obra];
+}
 function startRealtime(){
   window.PLATINUM_ACTIVIDAD?.start();
   if(window._PLATINUM_RT)window._PLATINUM_RT.stop();
   if(!window.PLATINUM_SYNC){$('rt-status').textContent='Actualización manual';return;}
   window._PLATINUM_RT=window.PLATINUM_SYNC.connect({client:sb,userId:USER.id,window,document,
     getObraId:()=>OBRA?.id,
+    filtros:rtFiltrosObra,
     apply:e=>{window.PLATINUM_RECORRIDO?.avisarCambio(e);return window.PLATINUM_DATOS?.aplicar(e);},
     onReconnect:()=>chequearVersionEnVivo(),
     canRefresh:()=>!NAV_BUSY&&!OBRA_APERTURA_HERRAMIENTAS&&!$('modals').innerHTML,
@@ -96,6 +111,13 @@ async function softRefresh(notify=true,cambio=null){
       EMPRESA_ACTIVA=empresaDeObra(OBRA);
       const lectura={segundoPlano:true,fuentes:fuentes?.filter(x=>x!=='obras')};
       const carga=typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA?loadPadronRapido:loadObraData;
+      // Reconexión o ↻ con el centro completo: sólo las fuentes con desfase (conteo y última modificación), no todo.
+      if(!fuentes&&carga===loadObraData&&typeof fuentesConDesfase==='function'&&OBRA_DATOS_ID===actualId){
+        const desfase=await fuentesConDesfase(actualId);
+        if(NAV_BUSY||OBRA?.id!==actualId||NAV_STEP!==step)return false;
+        if(desfase)lectura.fuentes=desfase;
+      }
+      if(Array.isArray(lectura.fuentes)&&!lectura.fuentes.length){renderObraBar();if(notify)toast('🔄 Información compartida actualizada.');return true;}
       if(!await carga(actualId,lectura))return lectura.diferida?'pending':false;
       if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA&&VIEW==='conciliador'&&window.PLATINUM_CONCILIADOR_SEMANAL?.pestana()==='cheques'){
         if(!await loadChequesRapido(actualId,true))return false;
@@ -305,16 +327,22 @@ async function selectObra(id){
   OBRA=nueva;EMPRESA_ACTIVA=empresaDeObra(nueva);
   renderObraBar();
   $('nav-loading').classList.remove('hide');
+  let revertido=false;
+  const revertir=()=>{revertido=true;OBRA=anterior;EMPRESA_ACTIVA=empresaAnterior;repintarInstantaneaObra();window._PLATINUM_RT?.enfocar?.();};
   try{
-    if(window.PLATINUM_PERIODOS)await window.PLATINUM_PERIODOS.cargar(id,null,true);
-    const loaded=await loadPadronRapido(id);
-    if(loaded===false){OBRA=anterior;EMPRESA_ACTIVA=empresaAnterior;repintarInstantaneaObra();return;}
+    /* Calendario ∥ (canal en vivo del centro → padrón). El canal se enfoca antes de leer para no perder cambios
+       entre la lectura y la suscripción; el padrón sólo se publica si el calendario también se confirmó. */
+    const periodos=window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.cargar(id,null,true):Promise.resolve(null);
+    periodos.catch(()=>{});
+    const enfoque=Promise.resolve(window._PLATINUM_RT?.enfocar?.()).catch(()=>false);
+    const [,loaded]=await Promise.all([periodos,enfoque.then(()=>loadPadronRapido(id,{espera:periodos}))]);
+    if(loaded===false){revertir();return;}
     if(!anterior||anterior.id!==id)resetWorkerFilters();
     try{localStorage.setItem('platinum_empresa_activa',EMPRESA_ACTIVA);localStorage.setItem('platinum_obra_'+EMPRESA_ACTIVA,id);}catch(e){}
     NAV_BUSY=false;
     setView('trab');
     activarPadronProgramado(id).catch(e=>{if(OBRA?.id===id)toast(e.message,'err');});
-  }catch(e){OBRA=anterior;EMPRESA_ACTIVA=empresaAnterior;repintarInstantaneaObra();toast('No se pudo abrir el centro: '+e.message,'err');}
+  }catch(e){if(!revertido)revertir();toast('No se pudo abrir el centro: '+e.message,'err');}
   finally{NAV_BUSY=false;$('nav-loading').classList.add('hide');renderObraBar();if(typeof window!=='undefined'&&window._PLATINUM_RT)window._PLATINUM_RT.resume();}
 }
 async function selectEmpresa(codigo){
@@ -342,8 +370,8 @@ function loadChequesRapido(id,actualizar=false){
   const vigente=()=>OBRA?.id===id&&USER?.id===uid&&OBRA_LECTURA_CHEQUES===lectura;
   lectura.promesa=(async()=>{try{
     const [w,q]=await Promise.all([
-      fetchAllRows(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false),null,null,{pagina:250}),
-      fetchAllRows(()=>sb.from('cheques').select('*').eq('obra_id',id),null,null,{pagina:250})
+      fetchAllRows(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false)),
+      fetchAllRows(()=>sb.from('cheques').select('*').eq('obra_id',id))
     ]);
     if(!vigente())return false;
     if([w,q].some(r=>r.error||!Array.isArray(r.data)))throw Error(w.error?.message||q.error?.message||'Respuesta incompleta');
@@ -372,13 +400,15 @@ function actualizarFiltrosPadron(){
     if(sel._opcionesPadron!==opciones.join('\u0000')){sel.innerHTML=html;sel._opcionesPadron=opciones.join('\u0000');if(opciones.includes(previo))sel.value=previo;}
   }
 }
-async function loadPadronRapido(id){
+async function loadPadronRapido(id,opciones={}){
   const secuencia=++OBRA_CARGA_SECUENCIA,uid=USER?.id,replica=window.PLATINUM_DATOS,t=replica?.iniciar();
   const vigente=()=>OBRA?.id===id&&USER?.id===uid&&secuencia===OBRA_CARGA_SECUENCIA;
   try{
     const {data:d,error}=await sb.rpc('control_padron_centro_rapido',{p_obra:id});
     if(!vigente())return false;
     if(error||d?.obra_id!==id||[d?.trabajadores,d?.acuses,d?.casos].some(x=>!Array.isArray(x)))throw Error(error?.message||'Respuesta incompleta del padrón');
+    // Lectura paralela que debe confirmarse antes de publicar (p. ej. el calendario del centro): si falla, no se publica.
+    if(opciones.espera){try{await opciones.espera;}catch(e){return false;}if(!vigente())return false;}
     const conservar=OBRA_DATOS_ID===id&&OBRA_CARGA_COMPLETA;
     if(conservar)return true; // una herramienta completó la lectura entretanto
     const publicar=(rows,tabla)=>replica?.publicar(t,rows,tabla,true)??rows;
@@ -449,6 +479,63 @@ function falloLecturaObra(id,mensaje){
   }
   return false;
 }
+/* ---------- cierres sin fotografía (2026-12-05) ----------
+   control_cierres_resumen(p_obra, p_cierre) devuelve un jsonb por fila: todas las columnas de control_cierres_nomina
+   excepto `snapshot`, más resumen {desde,hasta,semana,periodo,trabajadores:[uuid],numeros:[int]}. Las filas de CIERRES
+   nunca llevan `snapshot`: un consumidor no migrado falla a la vista en vez de calcular con una fotografía vacía. */
+function cierreResumenFila(x){
+  if(!x||typeof x!=='object')return null;
+  const {snapshot,...fila}=x;return fila;
+}
+async function leerCierresResumen(obra,cierre=null,medicion=null){
+  const t=typeof performance!=='undefined'?performance.now():0;
+  const r=await sb.rpc('control_cierres_resumen',cierre?{p_obra:obra,p_cierre:cierre}:{p_obra:obra});
+  medicion?.consulta?.(r?.data,(typeof performance!=='undefined'?performance.now():0)-t);
+  if(r?.error)return {data:null,error:r.error};
+  if(!Array.isArray(r?.data))return {data:null,error:{message:'Respuesta incompleta de cierres'}};
+  // Una respuesta del tamaño máximo de PostgREST podría venir recortada: no se acredita como completa.
+  if(r.data.length>=1000)return {data:null,error:{message:'La lista de cierres llegó al límite de una lectura; no se puede verificar completa'}};
+  const filas=r.data.map(cierreResumenFila);
+  if(filas.some(f=>!f?.id||f.obra_id!==obra||!f.resumen||typeof f.resumen!=='object'||cierre&&f.id!==cierre))return {data:null,error:{message:'Resumen de cierres incompleto'}};
+  return {data:filas,error:null};
+}
+/* Cierre vigente de una semana dentro de una lista (el más reciente no cancelado), igual que ctrlCierreDeSemana. */
+function cierreDeSemanaEn(lista,n){
+  return (lista||[]).filter(c=>c.semana===n&&c.estado!=='CANCELADO').sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]||null;
+}
+/* Reconexión / ↻ con el centro completo: sólo se sondean (conteo + última modificación) las tablas cuyo updated_at
+   mantiene un trigger (catálogo de producción, 05/12): trabajadores, cheques, descuentos, vacaciones, actas y
+   control_cierres_nomina. Las demás nunca se consultan por updated_at (documentos, pagos, nom035, prima_pagos y
+   control_conciliacion_noi no tienen la columna; cuadrillas y sueldos_internos no la mantienen; del resto no consta):
+   se releen completas. Pagos y documentos cambian en su lugar (estado, anulado), así que un conteo no bastaría.
+   Un error de la sonda cuenta como desfase. Devuelve null si no hay una lectura completa que comparar. */
+const HUELLA_SIN_FECHA=new Set();
+const HUELLAS_CENTRO={
+  trabajadores:{q:(b,id)=>b.eq('obra_id',id).eq('eliminado',false),local:id=>WORKERS.filter(w=>w.obra_id===id)},
+  cheques:{q:(b,id)=>b.eq('obra_id',id).or('eliminado.is.null,eliminado.eq.false'),local:id=>CHEQUES.filter(c=>c.obra_id===id)},
+  descuentos:{q:(b,id)=>b.eq('obra_id',id),local:id=>DESC.filter(d=>d.obra_id===id)},
+  vacaciones:{q:(b,id)=>b.eq('obra_id',id),local:id=>VAC.filter(v=>v.obra_id===id)},
+  actas:{q:(b,id)=>b.eq('obra_id',id),local:id=>ACTAS.filter(a=>a.obra_id===id)},
+  control_cierres_nomina:{q:(b,id)=>b.eq('obra_id',id),local:id=>CIERRES.filter(c=>c.obra_id===id)}
+};
+const FUENTES_SIN_SONDA=['documentos','pagos','nom035','prima_pagos','cuadrillas','diferenciales','bloques_cheques','sueldos_internos','control_conciliacion_noi','control_altas_bajas_cortas','control_finiquitos_transferencia'];
+function marcaTiempo(v){const s=String(v||''),ms=Date.parse(s);if(!ms)return 0;const m=s.match(/\.\d{3}(\d{1,3})/);return ms+(m?Number(m[1].padEnd(3,'0'))/1000:0);}
+async function fuentesConDesfase(id){
+  if(typeof OBRA_CARGA_COMPLETA==='undefined'||!OBRA_CARGA_COMPLETA||OBRA_DATOS_ID!==id||!OBRA_LECTURA_VERIFICADA||typeof window==='undefined'||!window.PLATINUM_DATOS)return null;
+  const claves=Object.keys(HUELLAS_CENTRO),uid=USER?.id;
+  const res=await cargarFuentesObra(claves.map(tabla=>async()=>{
+    const h=HUELLAS_CENTRO[tabla];
+    if(HUELLA_SIN_FECHA.has(tabla))return true;
+    try{
+      const r=await h.q(sb.from(tabla).select('updated_at',{count:'exact'}),id).order('updated_at',{ascending:false}).limit(1);
+      if(r?.error){if(/updated_at/.test(r.error.message||'')&&/column|does not exist|42703/i.test(r.error.message||''))HUELLA_SIN_FECHA.add(tabla);return true;}
+      const local=h.local(id),maxLocal=local.reduce((m,x)=>Math.max(m,marcaTiempo(x.updated_at)),0),maxServ=marcaTiempo(r.data?.[0]?.updated_at);
+      return maxLocal!==maxServ||r.count!==local.length;
+    }catch(e){return true;}
+  }));
+  if(OBRA?.id!==id||USER?.id!==uid)return null;
+  return claves.filter((k,i)=>res[i]).concat(FUENTES_SIN_SONDA);
+}
 async function loadObraData(id,opciones={}){
   const secuencia=++OBRA_CARGA_SECUENCIA;
   const sesionActual=()=>(typeof USER==='undefined'?'':USER?.id||'')+':'+(typeof esVip==='function'?esVip():false);
@@ -456,7 +543,8 @@ async function loadObraData(id,opciones={}){
   const vigente=()=>secuencia===OBRA_CARGA_SECUENCIA&&OBRA&&OBRA.id===id&&sesion===sesionActual();
   if(!vigente())return false;
   const replica=typeof window!=='undefined'?window.PLATINUM_DATOS:null,t=replica?.iniciar();
-  const medirFilas=(q,orden,pagina=250)=>fetchAllRows(q,orden,opciones.medicion?.consulta,{pagina});
+  // 2026-12-05: páginas de 1000 (fetchAllRows reduce la página ante 57014 y vuelve a crecer).
+  const medirFilas=(q,orden,extra={})=>fetchAllRows(q,orden,opciones.medicion?.consulta,extra);
   try{
   const conservarVista=OBRA_DATOS_ID===id;
   const tablas=['trabajadores','cheques','descuentos','documentos','vacaciones','actas','nom035','pagos','prima_pagos','cuadrillas','diferenciales','bloques_cheques','sueldos_internos','control_cierres_nomina','control_conciliacion_noi','control_altas_bajas_cortas','control_finiquitos_transferencia'];
@@ -477,9 +565,16 @@ async function loadObraData(id,opciones={}){
     skeletonTabla('chq-tbody',6,10,'Cargando cheques...');
     skeletonTabla('pg-v-tbody',5,9,'Cargando pagos...');
   }
+  /* Acuses IMSS de las personas del centro: los del propio centro ya llegan con `documentos`; sólo se consultan los
+     archivados en otros centros, en cuanto se confirma la lista de trabajadores (en paralelo con las demás fuentes). */
+  const reutilizarAcuses=parcial&&!fuentes.has('trabajadores')&&!fuentes.has('documentos');
+  const trabajadoresP=leer('trabajadores',()=>medirFilas(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false)));
+  const otrosAcusesP=reutilizarAcuses?Promise.resolve({data:[],error:null}):trabajadoresP.then(r=>r?.error||!Array.isArray(r?.data)?{data:null,error:r?.error||{message:'respuesta incompleta'}}:cargarAcusesTrabajadores(r.data,{excluirObra:id,concurrencia:2})).catch(e=>({data:null,error:{message:e.message}}));
+  // El estado del recálculo INFONAVIT no depende del centro: se consulta a la vez que las fuentes.
+  const recalcP=typeof cargarRecalcInfonavit==='function'?Promise.resolve().then(cargarRecalcInfonavit).catch(()=>null):Promise.resolve(null);
   let lecturas;
   try{lecturas=await cargarFuentesObra([
-    ()=>leer('trabajadores',()=>medirFilas(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false))),
+    ()=>trabajadoresP,
     ()=>leer('cheques',()=>medirFilas(()=>sb.from('cheques').select('*').eq('obra_id',id))),
     ()=>leer('descuentos',()=>medirFilas(()=>sb.from('descuentos').select('*').eq('obra_id',id))),
     ()=>leer('documentos',()=>medirFilas(()=>sb.from('documentos').select('*').eq('obra_id',id).eq('anulado',false))),
@@ -493,8 +588,10 @@ async function loadObraData(id,opciones={}){
     ()=>leer('bloques_cheques',()=>medirFilas(()=>sb.from('bloques_cheques').select('*').eq('obra_id',id))),
     /* Si el usuario NO es VIP, la política de la base devuelve cero filas: la
        cifra no llega al navegador, no es que se esconda con CSS. */
-    ()=>leer('sueldos_internos',()=>medirFilas(()=>sb.from('sueldos_internos').select('*').eq('obra_id',id))),
-    ()=>leer('control_cierres_nomina',()=>medirFilas(()=>sb.from('control_cierres_nomina').select('*').eq('obra_id',id),null,1)),
+    // Llave de sueldos_internos: trabajador_id (no tiene `id`; ordenar por id producía 42703).
+    ()=>leer('sueldos_internos',()=>medirFilas(()=>sb.from('sueldos_internos').select('*').eq('obra_id',id),'trabajador_id',{desempate:false})),
+    // Cierres SIN fotografía: resumen del servidor (fechas, trabajadores y números). La fotografía va por PLATINUM_CIERRES.
+    ()=>leer('control_cierres_nomina',()=>leerCierresResumen(id,null,opciones.medicion)),
     ()=>leer('control_conciliacion_noi',()=>medirFilas(()=>sb.from('control_conciliacion_noi').select('*').eq('obra_id',id))),
     ()=>leer('control_altas_bajas_cortas',()=>medirFilas(()=>sb.from('control_altas_bajas_cortas').select('id,trabajador_id,anio,semana,estado_servicio').eq('obra_id',id))),
     ()=>leer('control_finiquitos_transferencia',()=>medirFilas(()=>sb.from('control_finiquitos_transferencia').select('*').eq('obra_id',id)))
@@ -507,14 +604,33 @@ async function loadObraData(id,opciones={}){
   // El expediente pertenece al trabajador, incluso si el acuse se archivó
   // antes de un cambio de centro. Consulta dirigida y paginada; respeta RLS.
   let acuses;
-  try{acuses=parcial&&!fuentes.has('trabajadores')&&!fuentes.has('documentos')?{data:replica?DOCSX.filter(d=>d.categoria==='ACUSE_IMSS'):JSON.parse(JSON.stringify(cache.acuses))}:await cargarAcusesTrabajadores(tw);}catch(e){return vigente()?falloLecturaObra(id,'No se pudieron verificar los acuses IMSS: '+e.message):false;}
+  try{
+    if(reutilizarAcuses)acuses={data:replica?DOCSX.filter(d=>d.categoria==='ACUSE_IMSS'):JSON.parse(JSON.stringify(cache.acuses))};
+    else{
+      const otros=await otrosAcusesP;
+      if(otros?.error||!Array.isArray(otros?.data))acuses=otros;
+      else{
+        // Mismo conjunto que la consulta anterior por trabajador: categoría exacta, sin anulados, de cualquier centro visible.
+        const ids=new Set(tw.map(w=>w.id)),propios=dx.filter(d=>d.categoria==='ACUSE_IMSS'&&!d.anulado&&d.obra_id===id&&ids.has(d.trabajador_id));
+        const vistos=new Set(propios.map(d=>d.id));
+        acuses={data:propios.concat(otros.data.filter(d=>!vistos.has(d.id))),error:null};
+      }
+    }
+  }catch(e){return vigente()?falloLecturaObra(id,'No se pudieron verificar los acuses IMSS: '+e.message):false;}
   if(!vigente())return false;
   if(acuses?.error||!Array.isArray(acuses?.data))return falloLecturaObra(id,'No se pudieron verificar los acuses IMSS: '+(acuses?.error?.message||'respuesta incompleta'));
+  /* Desgloses (items) de las fotografías que usan las alertas de pago de esta lectura: se confirman ANTES de publicar.
+     Sin ellos no se calcula «sin pago» (nunca se sustituye la fotografía por un cálculo del día). */
+  try{
+    const precarga=(typeof window!=='undefined'?window.PLATINUM_CIERRES:null)?.precargarAlertas?.(cc,pg);
+    if(precarga)await precarga;
+  }catch(e){return vigente()?falloLecturaObra(id,'No se pudieron verificar las fotografías de cierre: '+e.message):false;}
+  if(!vigente())return false;
   if(opciones.segundoPlano&&typeof window!=='undefined'&&$('modals')?.innerHTML){window._pendingRT=true;opciones.diferida=true;return false;}
   const padronAnterior=conservarVista?JSON.stringify([WORKERS,DOCSX.filter(d=>String(d.categoria||'').trim().toUpperCase()==='ACUSE_IMSS'),ALTAS_CORTAS]):null;
   const aplicar=(rows,tabla)=>replica?.publicar(t,rows,tabla)??rows;
   WORKERS=aplicar(tw,'trabajadores');CHEQUES=aplicar(ch.filter(c=>!c.eliminado),'cheques');DESC=aplicar(ds,'descuentos');DOCSX=aplicar(dx.filter(d=>String(d.categoria||'').trim().toUpperCase()!=='ACUSE_IMSS').concat(acuses.data),'documentos');
-  VAC=aplicar(vc,'vacaciones');ACTAS=aplicar(ac,'actas');NOM=aplicar(nm,'nom035');PAGOS=aplicar(pg,'pagos');PRIMAS=aplicar(pr.filter(p=>p.activo!==false),'prima_pagos');CUADS=aplicar(cd,'cuadrillas');DIFS=aplicar(df,'diferenciales');BLOQUES=aplicar(bq,'bloques_cheques');SUELDOSINT=si;CIERRES=cc;CTRLNOI=aplicar(cn,'control_conciliacion_noi');ALTAS_CORTAS=aplicar(ab,'control_altas_bajas_cortas');FINTRANS=aplicar(ft,'control_finiquitos_transferencia');
+  VAC=aplicar(vc,'vacaciones');ACTAS=aplicar(ac,'actas');NOM=aplicar(nm,'nom035');PAGOS=aplicar(pg,'pagos');PRIMAS=aplicar(pr.filter(p=>p.activo!==false),'prima_pagos');CUADS=aplicar(cd,'cuadrillas');DIFS=aplicar(df,'diferenciales');BLOQUES=aplicar(bq,'bloques_cheques');SUELDOSINT=si;CIERRES=aplicar(cc,'control_cierres_nomina');CTRLNOI=aplicar(cn,'control_conciliacion_noi');ALTAS_CORTAS=aplicar(ab,'control_altas_bajas_cortas');FINTRANS=aplicar(ft,'control_finiquitos_transferencia');
   OBRA_DATOS_ID=id;
   OBRA_CARGA_COMPLETA=true;replica?.cerrar(t);
   await activarProgramados();
@@ -543,7 +659,7 @@ async function loadObraData(id,opciones={}){
   if(!vigente())return false;
   // el estado del recálculo automático del INFONAVIT (Script 63): la
   // campanita solo avisa si el bimestre en curso NO se ha aplicado
-  await cargarRecalcInfonavit();
+  await recalcP;
   if(!vigente())return false;
   updateAlertas();
   globalThis.PLATINUM_PAGOS_SABADO?.avisarDesdeContexto();
@@ -555,6 +671,88 @@ async function loadObraData(id,opciones={}){
   return true;
   }finally{replica?.cerrar(t);}
 }
+/* Fotografías de cierre bajo demanda (2026-12-05). Caché por cierre y updated_at, lecturas en curso compartidas,
+   alcance de un centro y un usuario. items(): sólo el desglose snapshot->items (lo que usan la revisión de pagos y las
+   alertas); completo(): la fila con la fotografía completa. releer(): un evento Realtime de cierre relee sólo ese
+   cierre con control_cierres_resumen(p_cierre). */
+(function(G){
+  'use strict';
+  if(!G)return;
+  const desgloses=new Map(),fotos=new Map(),enCurso=new Map(),releyendo=new Map();let alcance='';
+  const llave=c=>c.id+'|'+marcaTiempo(c.updated_at);
+  function contexto(){const k=[typeof OBRA!=='undefined'?OBRA?.id:'',typeof USER!=='undefined'?USER?.id:''].join(':');if(k!==alcance){alcance=k;desgloses.clear();fotos.clear();enCurso.clear();releyendo.clear();}return k;}
+  /* {items,desde,hasta} del cierre en su versión actual, o undefined si no se ha leído. */
+  function itemsDe(c){contexto();return c?desgloses.get(llave(c)):undefined;}
+  function items(lista){
+    const k0=contexto(),obra=OBRA?.id,esperas=[],nuevos=[];
+    for(const c of lista||[]){if(!c?.id||desgloses.has(llave(c)))continue;const k='i:'+llave(c);if(enCurso.has(k))esperas.push(enCurso.get(k));else if(!nuevos.includes(c))nuevos.push(c);}
+    for(let i=0;i<nuevos.length;i+=100){
+      const lote=nuevos.slice(i,i+100);
+      const p=(async()=>{
+        const r=await fetchAllRows(()=>sb.from('control_cierres_nomina').select('id,obra_id,updated_at,items:snapshot->items').eq('obra_id',obra).in('id',lote.map(c=>c.id)));
+        if(contexto()!==k0)throw Error('Cambió el centro durante la consulta de fotografías.');
+        if(r.error||!Array.isArray(r.data))throw Error(r.error?.message||'Respuesta incompleta de fotografías de cierre');
+        for(const c of lote){
+          const x=r.data.find(y=>y.id===c.id);
+          if(!x||x.obra_id!==obra)throw Error('No se encontró la fotografía del cierre S'+c.semana+'.');
+          if(x.items!=null&&!Array.isArray(x.items))throw Error('Fotografía del cierre S'+c.semana+' ilegible.');
+          // Se guarda con la versión leída: si el cierre cambió entretanto, la fila vieja sigue «sin cargar».
+          desgloses.set(x.id+'|'+marcaTiempo(x.updated_at),{items:x.items??null,desde:c.resumen?.desde??null,hasta:c.resumen?.hasta??null});
+        }
+      })();
+      for(const c of lote)enCurso.set('i:'+llave(c),p);
+      p.catch(()=>{}).finally(()=>{for(const c of lote)if(enCurso.get('i:'+llave(c))===p)enCurso.delete('i:'+llave(c));});
+      esperas.push(p);
+    }
+    return Promise.all(esperas).then(()=>true);
+  }
+  function asegurarSemana(n){const c=cierreDeSemanaEn(typeof CIERRES!=='undefined'?CIERRES:[],Number(n));return c?items([c]):Promise.resolve(true);}
+  /* Semanas que revisan las alertas «sin pago»: sus desgloses deben estar antes de calcularlas. */
+  function precargarAlertas(cierres,pagos){
+    if(typeof alertasSemanasPagoGlobal!=='function')return null;
+    const lista=alertasSemanasPagoGlobal(pagos).map(n=>cierreDeSemanaEn(cierres,n)).filter(Boolean);
+    return lista.length?items(lista):null;
+  }
+  function completo(id){
+    const k0=contexto(),obra=OBRA?.id,c=(typeof CIERRES!=='undefined'?CIERRES:[]).find(x=>x.id===id),k='f:'+id+'|'+(c?marcaTiempo(c.updated_at):'?');
+    if(fotos.has(k))return Promise.resolve(fotos.get(k));
+    if(enCurso.has(k))return enCurso.get(k);
+    const p=(async()=>{
+      const r=await sb.from('control_cierres_nomina').select('*').eq('obra_id',obra).eq('id',id).maybeSingle();
+      if(contexto()!==k0)throw Error('Cambió el centro durante la consulta del cierre.');
+      if(r.error)throw Error(r.error.message);if(!r.data)throw Error('No se encontró el cierre.');
+      fotos.set('f:'+id+'|'+marcaTiempo(r.data.updated_at),r.data);
+      while(fotos.size>4)fotos.delete(fotos.keys().next().value); // cada fotografía puede pesar más de 1 MB
+      return r.data;
+    })();
+    enCurso.set(k,p);p.catch(()=>{}).finally(()=>{if(enCurso.get(k)===p)enCurso.delete(k);});
+    return p;
+  }
+  function releer(id){
+    contexto();
+    const previo=releyendo.get(id);if(previo){previo.otra=true;return previo.p;}
+    const estado={otra:false};releyendo.set(id,estado);
+    estado.p=(async()=>{
+      await new Promise(r=>setTimeout(r,120)); // agrupa la ráfaga de cambios de una misma preparación
+      const k0=contexto(),obra=OBRA?.id;
+      do{
+        estado.otra=false;
+        const r=await leerCierresResumen(obra,id);
+        if(contexto()!==k0||OBRA_DATOS_ID!==obra||!OBRA_CARGA_COMPLETA)return false;
+        if(r.error){
+          // Sin confirmar el cierre no se conserva como vigente: se pide la relectura de la fuente de cierres.
+          G._PLATINUM_RT?.request(false,'control_cierres_nomina');return false;
+        }
+        G.PLATINUM_DATOS?.fila('control_cierres_nomina',id,r.data[0]||null);
+      }while(estado.otra);
+      try{const pre=precargarAlertas(CIERRES,PAGOS);if(pre)await pre;}catch(e){}
+      if(contexto()===k0&&typeof updateAlertas==='function')updateAlertas();
+      return true;
+    })().finally(()=>{if(releyendo.get(id)===estado)releyendo.delete(id);});
+    return estado.p;
+  }
+  G.PLATINUM_CIERRES=Object.freeze({items,itemsDe,asegurarSemana,precargarAlertas,completo,releer});
+})(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:null);
 let CFGEMP={};
 async function loadConfig(){
   try{const {data}=await sb.from('config').select('*');(data||[]).forEach(c=>CFGEMP[c.clave]=c.valor);}catch(e){}

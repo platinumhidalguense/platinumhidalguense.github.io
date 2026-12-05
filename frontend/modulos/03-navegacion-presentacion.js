@@ -170,8 +170,13 @@ function sbGo(fn,origen=null,completo=true){
   if(origen&&(origen.hidden||origen.disabled||origen.classList.contains('hide')))return;
   if(NAV_STEP!=='trabajadores'||!OBRA){showNavStep('obra');return;}
   if(origen&&origen.closest?.('.sb-nav'))navCerrarTemporal();
-  const ligeras=['openResumen','openPapelera','openSolicitudEmpleo','openNuevaObra','openContratistas','openCorreos','openAltasSemana','openIA','iaAbrir'];
-  const sinPaquete=!completo||origen?.dataset?.navLectura==='directa'||ligeras.includes(fn.name);
+  /* Lectura directa: herramientas que no usan las fuentes del centro. El tablero ejecutivo, el reporte de
+     documentación y el respaldo de fichas leen la razón social por su cuenta (2026-12-05): esperar la lectura completa
+     del centro sólo retrasaba su apertura. Para un envoltorio ()=>herramienta(…) cuenta el nombre de la herramienta. */
+  const ligeras=['openResumen','openPapelera','openSolicitudEmpleo','openNuevaObra','openContratistas','openCorreos','openAltasSemana','openIA','iaAbrir','openDashboard','openReporteDocs','exportRespaldo'];
+  const nombre=fn.name||(String(fn).match(/^\(\)\s*=>\s*([A-Za-z_$][\w$]*)\(/)?.[1])||'';
+  // El hito «utilizable» se marca al resolverse la promesa que devuelve la herramienta (abrir() la propaga).
+  const sinPaquete=!completo||origen?.dataset?.navLectura==='directa'||ligeras.includes(nombre);
   const alcance={obra:OBRA.id,usuario:USER?.id,empresa:EMPRESA_ACTIVA,origen};
   const med=window.PLATINUM_PERSONAL?.medir(sinPaquete?'herramienta-directa':'herramienta-completa',
     OBRA_CARGA_COMPLETA?'centro-completo':NAV_MENU_ACCION?'con-lectura-en-curso':'primer-clic');

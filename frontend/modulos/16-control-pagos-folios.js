@@ -211,24 +211,26 @@ function concSemanaDefault(){
 }
 async function concFuentesSemana(ns){
   const n=parseInt(normSem(ns))||0;if(!n)throw new Error('Semana inválida');
-  const [{data:ch,error:ech},{data:pg,error:epg},{data:cc,error:ecc},{data:cn,error:ecn},docRpc]=await Promise.all([
-    fetchAllRows(()=>sb.from('cheques').select('*').eq('obra_id',OBRA.id)),
-    fetchAllRows(()=>sb.from('pagos').select('*').eq('obra_id',OBRA.id)),
-    fetchAllRows(()=>sb.from('control_cierres_nomina').select('*').eq('obra_id',OBRA.id).eq('semana',n).neq('estado','CANCELADO')),
-    fetchAllRows(()=>sb.from('control_conciliacion_noi').select('*').eq('obra_id',OBRA.id)),
-    sb.rpc('conciliacion_documental_semana',{p_obra:OBRA.id,p_semana:n})
+  /* 2026-12-05: cheques, pagos, cierres y conciliación NOI vienen de la lectura completa del centro, que la réplica en
+     vivo mantiene al día; ya no se releen completos en cada revisión (≈4.8 MB en un centro grande) ni se sustituyen
+     las listas globales. Aquí se confirma el desglose del cierre de la semana y sus comprobantes. Sin la lectura
+     completa del centro no se revisa nada; una respuesta de otro centro o usuario se descarta. */
+  const obra=OBRA?.id,uid=USER?.id;
+  const vigente=()=>!!obra&&OBRA?.id===obra&&USER?.id===uid&&OBRA_DATOS_ID===obra&&OBRA_CARGA_COMPLETA;
+  if(!vigente())throw new Error('Las fuentes del centro no están verificadas. Abre de nuevo la herramienta.');
+  const [,docRpc]=await Promise.all([
+    window.PLATINUM_CIERRES?window.PLATINUM_CIERRES.asegurarSemana(n):Promise.resolve(true),
+    sb.rpc('conciliacion_documental_semana',{p_obra:obra,p_semana:n})
   ]);
-  if(ech||epg||ecc||ecn)throw new Error((ech||epg||ecc||ecn).message);
-  CHEQUES=(ch||[]).filter(c=>!c.eliminado);PAGOS=pg||[];
-  CIERRES=(CIERRES||[]).filter(c=>!(c.obra_id===OBRA.id&&Number(c.semana)===n)).concat(cc||[]);
-  CTRLNOI=cn||[];
+  if(!vigente())throw new Error('Cambió el centro o la sesión durante la consulta. Vuelve a abrir la revisión.');
   if(!docRpc.error)return docRpc.data||[];
   /* Compatibilidad durante el despliegue: si aún falta la migración 80,
      consulta los documentos paginados y filtrados por la obra. */
   const {data:docs,error:ed}=await fetchAllRows(()=>sb.from('documentos')
     .select('trabajador_id,categoria,semana,nombre_archivo,created_at')
-    .eq('obra_id',OBRA.id).eq('anulado',false).in('categoria',RECIBO_CATS));
+    .eq('obra_id',obra).eq('anulado',false).in('categoria',RECIBO_CATS));
   if(ed)throw new Error(ed.message);
+  if(!vigente())throw new Error('Cambió el centro o la sesión durante la consulta. Vuelve a abrir la revisión.');
   const m=new Map();
   (docs||[]).filter(d=>normSem(d.semana)===String(n)).forEach(d=>{
     let x=m.get(d.trabajador_id);if(!x){x={trabajador_id:d.trabajador_id,recibos_pdf:0,cfdi_xml:0,cfdi_total:0,ultimo_documento:d.created_at};m.set(d.trabajador_id,x);}

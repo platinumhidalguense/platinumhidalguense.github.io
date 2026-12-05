@@ -371,7 +371,8 @@
   for(const r of document.querySelectorAll('input[name="idse-tipo"]'))r.onchange=e=>{if(e.target.checked){st.tipo=e.target.value;cambiar();}};
   el('idse-excel').onclick=generar;
   el('idse-recargar').onclick=()=>abrir();
-  cargar(t,c,obra);
+  // Devuelve la carga interna: quien abre puede esperar a que la herramienta sea utilizable.
+  return cargar(t,c,obra);
  }
  async function cargar(t,c,obra){
   try{

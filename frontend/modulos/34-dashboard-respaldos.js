@@ -56,9 +56,10 @@ async function renderDash(obraId){
   // altas/bajas últimas 12 semanas
   const semanas=[];
   for(let i=11;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i*7);semanas.push({w:isoWeek(d),label:'S'+isoWeek(d),altas:0,bajas:0});}
-  g.forEach(w=>{semanas.forEach(sm=>{
-    if(w.fecha_alta&&isoWeek(new Date(w.fecha_alta+'T12:00'))===sm.w)sm.altas++;
-    if(w.fecha_baja&&isoWeek(new Date(w.fecha_baja+'T12:00'))===sm.w)sm.bajas++;
+  // Semana ISO de alta y baja una vez por persona (antes 24 resoluciones por persona).
+  g.forEach(w=>{const sa=w.fecha_alta?isoWeek(new Date(w.fecha_alta+'T12:00')):null,sbj=w.fecha_baja?isoWeek(new Date(w.fecha_baja+'T12:00')):null;semanas.forEach(sm=>{
+    if(w.fecha_alta&&sa===sm.w)sm.altas++;
+    if(w.fecha_baja&&sbj===sm.w)sm.bajas++;
   });});
   window._SEMS=semanas;
 

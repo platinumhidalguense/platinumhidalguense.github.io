@@ -31,6 +31,39 @@ function buildSheet(rows,styles,widths,merges,rowHeights){
   return ws;
 }
 function dlPlain(wb,name){XLSX.writeFile(wb,name);}
+/* XLSX.write fuera del hilo principal (2026-12-05): el mismo xlsx-js-style de la página se carga en un Worker y genera los
+   mismos bytes; la página sigue respondiendo con libros grandes (expedientes, asistencia). Si el Worker no está disponible,
+   falla o el libro no se puede copiar, se escribe en el hilo principal exactamente como antes. */
+const XLSX_SEGUNDO_PLANO={trabajador:null,usos:0,respaldos:0,turno:0};
+function xlsxTrabajador(){
+  const st=XLSX_SEGUNDO_PLANO;if(st.trabajador!==null)return st.trabajador;
+  try{
+    const src=typeof document!=='undefined'?[...document.scripts].map(s=>s.src).find(u=>/xlsx-js-style@[^/]+\/dist\/xlsx\.bundle\.js$/.test(u||'')):null;
+    if(!src||typeof Worker==='undefined'||typeof Blob==='undefined'){st.trabajador=false;return false;}
+    const codigo='importScripts('+JSON.stringify(src)+');onmessage=function(e){try{var d=XLSX.write(e.data.wb,e.data.o);var b=d instanceof ArrayBuffer?d:d.buffer;postMessage({id:e.data.id,ok:true,d:b},[b]);}catch(err){postMessage({id:e.data.id,ok:false,m:String(err&&err.message||err)});}};';
+    const w=new Worker(URL.createObjectURL(new Blob([codigo],{type:'text/javascript'})));
+    w.addEventListener('error',()=>{st.trabajador=false;try{w.terminate();}catch(e){}});
+    st.trabajador=w;
+  }catch(e){st.trabajador=false;}
+  return st.trabajador;
+}
+async function xlsxEscribir(wb,o){
+  // Libros chicos (< 20,000 celdas) se escriben en el hilo principal: tardan poco y evitan la copia al Worker.
+  let celdas=0;try{for(const k of wb.SheetNames||[]){const r=wb.Sheets[k]?.['!ref'];if(r){const d=XLSX.utils.decode_range(r);celdas+=(d.e.r-d.s.r+1)*(d.e.c-d.s.c+1);}}}catch(e){celdas=0;}
+  if(celdas<20000)return XLSX.write(wb,o);
+  const st=XLSX_SEGUNDO_PLANO,w=xlsxTrabajador();
+  if(w){try{
+    const d=await new Promise((res,rej)=>{const id=++st.turno;let fin=null;
+      const f=e=>{if(e.data?.id!==id)return;fin();if(e.data.ok)res(e.data.d);else rej(Error(e.data.m));};
+      const g=()=>{fin();rej(Error('Worker de Excel no disponible'));};
+      const tm=setTimeout(()=>{fin();rej(Error('Worker de Excel sin respuesta'));},120000);
+      fin=()=>{clearTimeout(tm);w.removeEventListener('message',f);w.removeEventListener('error',g);};
+      w.addEventListener('message',f);w.addEventListener('error',g);
+      w.postMessage({id,wb,o});});
+    st.usos++;return d;
+  }catch(e){st.respaldos++;}}
+  return XLSX.write(wb,o);
+}
 const MOTOR_NOMINA_VERSION='NOI-11.00.20/PLATINUM-MOTORES-2026-10-30.3';
 const _xmlEsc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function _dataUriBytes(uri){
@@ -57,7 +90,8 @@ function _siguienteRid(xml){
 /* xlsx-js-style conserva el control de estilos. El logo se integra, a escala
    discreta y respetando su proporción, en el extremo derecho de la franja de
    título. Nunca se coloca sobre los encabezados de columnas ni sobre los datos. */
-async function aplicarMarcaCorporativaXlsx(zip,wb){
+async function aplicarMarcaCorporativaXlsx(zip,wb,transformarHoja=null){
+  const tratadas=new Set();
   // xlsx-js-style 1.2.0 conserva el patrón pero omite bgColor al serializar.
   // Reponer sólo el fondo del patrón dual de este formato; no tocar importes,
   // otras exportaciones ni los colores de transferencias a otros bancos.
@@ -98,6 +132,7 @@ async function aplicarMarcaCorporativaXlsx(zip,wb){
     zip.file(relPath,rels);
 
     let xml=await sheetFile.async('string');
+    if(transformarHoja){xml=transformarHoja(xml);tratadas.add(sheetPath);}
     if(!/xmlns:r=/.test(xml))xml=xml.replace('<worksheet ','<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ');
     /* El número de asistencia vive en una celda al pie de cada pestaña. Excel
        reinicia algunos campos del pie al cambiar de hoja y repetía HOJA 1. */
@@ -113,6 +148,7 @@ async function aplicarMarcaCorporativaXlsx(zip,wb){
     zip.file(sheetPath,xml);
   }
   zip.file('[Content_Types].xml',ct);
+  return tratadas;
 }
 function _uuid(){
   if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();
@@ -163,15 +199,18 @@ async function dl(wb,name){
   try{
     if(!window.JSZip){dlPlain(wb,name);await registrarExportacion(wb,name);toast('Excel generado sin incrustar logo: falta el componente JSZip.','err');return;}
     const esAsistencia=!!wb.__asistencia;
-    const data=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+    const data=await xlsxEscribir(wb,{type:'array',bookType:'xlsx'});
     const zip=await JSZip.loadAsync(data);
     const files=Object.keys(zip.files).filter(f=>/^xl\/worksheets\/sheet\d+\.xml$/.test(f));
+    // Una sola lectura y escritura por hoja: la configuración de página se aplica dentro del paso de la marca
+    // (mismo orden: primero página, luego marca). Las hojas que la marca no toque se configuran aparte.
+    const tratadas=await aplicarMarcaCorporativaXlsx(zip,wb,xml=>configurarPaginaXlsx(xml,esAsistencia));
     for(const f of files){
+      if(tratadas.has(f))continue;
       let xml=await zip.file(f).async('string');
       xml=configurarPaginaXlsx(xml,esAsistencia);
       zip.file(f,xml);
     }
-    await aplicarMarcaCorporativaXlsx(zip,wb);
     const out=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     const a=document.createElement('a');a.href=URL.createObjectURL(out);a.download=name;
     document.body.appendChild(a);a.click();a.remove();

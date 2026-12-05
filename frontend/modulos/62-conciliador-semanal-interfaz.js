@@ -3,7 +3,9 @@
 (function(){
  'use strict';
  let tab='flujo',listaCheques=null,turnoLista=0,centroLista=null;
- let siguiente=null,local={tipo:'PERSONAS',q:'',persona:null},ultimo=null,firma=null,derivados=0,leidos=0,turno=false;
+ let siguiente=null,local={tipo:'PERSONAS',q:'',persona:null},ultimo=null,firma=null,derivados=0,leidos=0,temporizador=null,primerAviso=0;
+ /* Avisos en vivo agrupados: una sola recarga al final de la ráfaga (espera 1.2 s, máximo 3 s desde el primer aviso). */
+ const ESPERA_AVISOS=1200,ESPERA_MAXIMA=3000;
  const $s=id=>$('cs-'+id),context=()=>({obra_id:OBRA?.id,usuario_id:USER?.id,visible:VIEW==='conciliador'});
  const service=window.PLATINUM_CONCILIACION_SEMANAL.useConciliacionSemanal({context,rpc:(...a)=>sb.rpc(...a),onChange:pintar});
  const boton=(text,accion,extra='',disabled=false)=>`<button class="btn" data-cs="${accion}" ${extra} ${disabled?'disabled':''}>${text}</button>`;
@@ -57,20 +59,23 @@
  function actual(){const d=service.estado().data;if(!d||d.obra_id!==OBRA?.id||VIEW!=='conciliador')throw Error('Recupera la semana antes de continuar');return d;}
  function seguro(fn){return(...a)=>Promise.resolve().then(()=>fn(...a)).catch(e=>toast(e.message,'err'));}
  function firmaDatos(sem){const xs=[typeof CHEQUES==='undefined'?[]:CHEQUES,typeof PAGOS==='undefined'?[]:PAGOS,typeof CIERRES==='undefined'?[]:CIERRES,typeof CTRLNOI==='undefined'?[]:CTRLNOI,typeof DOCSX==='undefined'?[]:DOCSX];return JSON.stringify(xs.map(rows=>rows.filter(x=>Number(String(x.semana||'').replace(/\D/g,''))===sem).map(x=>[x.id,x.updated_at,x.estatus,x.estado,x.importe,x.monto_noi,x.nomina_neto,x.hash,x.snapshot_sha256])));}
- function montar(){if(VIEW!=='conciliador')return;if(tab==='cheques'){if(centroLista===OBRA?.id+':'+USER?.id&&$s('cheques')&&(typeof chequesCentroVerificados!=='function'||chequesCentroVerificados())){sincronizarPresentacion();window.PLATINUM_GESTION_CHEQUES?.refrescar();return;}return montarListaCheques();}if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
+ function montar(inmediato=false){if(VIEW!=='conciliador')return;if(tab==='cheques'){if(centroLista===OBRA?.id+':'+USER?.id&&$s('cheques')&&(typeof chequesCentroVerificados!=='function'||chequesCentroVerificados())){sincronizarPresentacion();window.PLATINUM_GESTION_CHEQUES?.refrescar();return;}return montarListaCheques();}if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
   const node=$('conciliador-root');if(node){node.innerHTML='<h2>⚖️ Conciliador General</h2><p role="status">Preparando las fuentes del flujo de conciliación…</p><button type="button" class="btn" id="cs-ir-cheques">Abrir Gestión de Cheques</button>';$s('ir-cheques').onclick=seguro(()=>abrirPestana('cheques'));}
   return conCentroCompleto(()=>{if(VIEW==='conciliador'&&tab==='flujo')return montar();});
  }
-const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contexto.usuario_id!==USER?.id))salir();if(service.estado().data?.obra_id!==OBRA?.id&&!service.estado().loading){const p=siguiente||{};siguiente=null;return cargar(p.semana??null,p.cierre??null,p.paso);}const d=service.estado().data;if(d&&firma!==null&&(firma!==firmaDatos(d.semana)||derivados!==leidos)&&!service.estado().loading){if(window.PLATINUM_CONCILIADOR.estaCapturando()){const e=$s('actualizando');if(e)e.textContent='Hay cambios disponibles. Termina la captura y actualiza.';}else return cargar(d.semana,d.detalle?.cierre.id||null,null,true);}const reconstruir=ultimo!==service.estado().data||!$s('stepper');pintar(service.estado());if(reconstruir&&d)return mostrarExpediente(d);}
+const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contexto.usuario_id!==USER?.id))salir();if(service.estado().data?.obra_id!==OBRA?.id&&!service.estado().loading){const p=siguiente||{};siguiente=null;return cargar(p.semana??null,p.cierre??null,p.paso);}const d=service.estado().data;if(d&&firma!==null&&(firma!==firmaDatos(d.semana)||derivados!==leidos)&&!service.estado().loading){if(window.PLATINUM_CONCILIADOR.estaCapturando()){const e=$s('actualizando');if(e)e.textContent='Hay cambios disponibles. Termina la captura y actualiza.';}else if(inmediato)return cargar(d.semana,d.detalle?.cierre.id||null,null,true);else{programarDerivados();const e=$s('actualizando');if(e)e.textContent='Hay cambios en las fuentes; actualizando en un momento…';}}const reconstruir=ultimo!==service.estado().data||!$s('stepper');pintar(service.estado());if(reconstruir&&d)return mostrarExpediente(d);}
  async function abrir(paso=null,semana=null,cierre=null){
   if(!OBRA)return;tab='flujo';closeModal();siguiente={paso,semana,cierre};
   if(VIEW!=='conciliador'){setView('conciliador');return;}
   siguiente=null;return cargar(cierre?null:semana??service.estado().data?.semana??null,cierre,paso);
  }
- async function cargar(semana,cierre=null,paso=null,conservar=false){
-  if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA)return conCentroCompleto(()=>{if(VIEW==='conciliador'&&tab==='flujo')return cargar(semana,cierre,paso,conservar);});
+ // usarCache: sólo la navegación por el selector de semana/periodo reutiliza una lectura previa sin cambios;
+ // abrir, actualizar y volver después de una escritura siempre consultan el servidor.
+ async function cargar(semana,cierre=null,paso=null,conservar=false,usarCache=false){
+  if(typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA)return conCentroCompleto(()=>{if(VIEW==='conciliador'&&tab==='flujo')return cargar(semana,cierre,paso,conservar,usarCache);});
+  if(temporizador){clearTimeout(temporizador);temporizador=null;}
   window.PLATINUM_CONCILIADOR.desmontar();ultimo=null;local={tipo:'PERSONAS',q:'',persona:null};
-  const version=derivados,d=await service.cargar(semana,cierre,{conservar});if(!d)return;leidos=version;firma=firmaDatos(d.semana);if(derivados!==leidos)programarDerivados();
+  const version=derivados,obra=OBRA?.id,usuario=USER?.id,d=await service.cargar(semana,cierre,{conservar,cache:usarCache,firma:firmaDatos});if(!d||OBRA?.id!==obra||USER?.id!==usuario||d.obra_id!==obra)return;leidos=version;firma=firmaDatos(d.semana);if(derivados!==leidos)programarDerivados();
   window._CTRLCIERRES=d.cierres;
   await mostrarExpediente(d,paso);
  }
@@ -101,8 +106,8 @@ const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contex
    <section id="cs-stepper">${d.detalle?'':'<div class="cs-historico">Esta semana aún no tiene fotografía de cierre. Sus comprobantes y cheques se pueden consultar arriba.</div>'+(!d.solo_lectura?boton('Crear fotografía de esta semana','nueva'):'')}</section></section><section id="cs-gestion" role="tabpanel" aria-labelledby="cs-tab-cheques" ${tab!=='cheques'?'hidden':''}><div id="cs-cheques"></div></section>`;
   if(window.PLATINUM_RECORRIDO?.coincide(d))node.querySelector('.cs-cabecera').insertAdjacentHTML('beforeend','<button class="btn" type="button" onclick="PLATINUM_RECORRIDO.abrir()">Volver a preparación</button>');
   node.onclick=e=>{const b=e.target.closest('[data-cs]');if(b)seguro(()=>accion(b))();};
-  $s('semana').onchange=e=>seguro(()=>cargar(Number(e.target.value)))();
-  if($s('periodo'))$s('periodo').onchange=e=>seguro(()=>cargar(d.semana,e.target.value))();
+  $s('semana').onchange=e=>seguro(()=>cargar(Number(e.target.value),null,null,false,true))();
+  if($s('periodo'))$s('periodo').onchange=e=>seguro(()=>cargar(d.semana,e.target.value,null,false,true))();
   $s('q').oninput=e=>{local.q=e.target.value;registros(d);};alertas(d);registros(d);
   $s('tabs').onkeydown=e=>{const keys=['ArrowLeft','ArrowRight','Home','End'];if(!keys.includes(e.key))return;e.preventDefault();const t=e.key==='Home'?'flujo':e.key==='End'?'cheques':tab==='flujo'?'cheques':'flujo';seleccionarTab(t);$s('tab-'+t).focus();};
   if(tab==='cheques')montarCheques();
@@ -145,8 +150,12 @@ const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contex
   if(VIEW!=='conciliador')return setView('conciliador');
   return montar();
  }
- function programarDerivados(){if(turno||VIEW!=='conciliador'||tab!=='flujo')return;turno=true;const centro=OBRA?.id,user=USER?.id;(window.requestAnimationFrame||((f)=>Promise.resolve().then(f)))(()=>{turno=false;if(OBRA?.id===centro&&USER?.id===user&&VIEW==='conciliador'&&tab==='flujo')seguro(montar)();});}
- function invalidarDerivados(){if(VIEW!=='conciliador')return;derivados++;programarDerivados();}
- function salir(){turnoLista++;listaCheques=null;centroLista=null;derivados=0;leidos=0;tab='flujo';sincronizarPresentacion();window.PLATINUM_GESTION_CHEQUES?.salir();service.invalidar();window.PLATINUM_CONCILIADOR.desmontar();ultimo=null;firma=null;}
- window.PLATINUM_CONCILIADOR_SEMANAL=Object.freeze({invalidarDerivados,montar:seguro(montar),abrir:seguro(abrir),cierre:seguro((id,paso)=>abrir(paso,null,id)),salir,refrescar:seguro(()=>{const d=actual();return cargar(d.semana,d.detalle?.cierre.id||null);}),estado:()=>service.estado(),cheques:seguro(()=>abrirPestana('cheques')),flujo:seguro(()=>abrirPestana('flujo')),pestana:()=>tab});
+ function programarDerivados(){
+  if(VIEW!=='conciliador'||tab!=='flujo')return;const ahora=Date.now();if(!temporizador)primerAviso=ahora;clearTimeout(temporizador);
+  const centro=OBRA?.id,user=USER?.id,espera=Math.max(0,Math.min(ESPERA_AVISOS,primerAviso+ESPERA_MAXIMA-ahora));
+  temporizador=setTimeout(()=>{temporizador=null;if(OBRA?.id===centro&&USER?.id===user&&VIEW==='conciliador'&&tab==='flujo')seguro(()=>montar(true))();},espera);
+ }
+ function invalidarDerivados(){service.invalidarCache();if(VIEW!=='conciliador')return;derivados++;programarDerivados();}
+ function salir(){if(temporizador){clearTimeout(temporizador);temporizador=null;}turnoLista++;listaCheques=null;centroLista=null;derivados=0;leidos=0;tab='flujo';sincronizarPresentacion();window.PLATINUM_GESTION_CHEQUES?.salir();service.invalidar();window.PLATINUM_CONCILIADOR.desmontar();ultimo=null;firma=null;}
+ window.PLATINUM_CONCILIADOR_SEMANAL=Object.freeze({invalidarDerivados,invalidarCache:()=>service.invalidarCache(),montar:seguro(()=>montar()),abrir:seguro(abrir),cierre:seguro((id,paso)=>abrir(paso,null,id)),salir,refrescar:seguro(()=>{const d=actual();return cargar(d.semana,d.detalle?.cierre.id||null);}),estado:()=>service.estado(),cheques:seguro(()=>abrirPestana('cheques')),flujo:seguro(()=>abrirPestana('flujo')),pestana:()=>tab});
 })();

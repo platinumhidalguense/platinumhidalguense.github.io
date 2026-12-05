@@ -29,7 +29,7 @@
    const filas=await fetchAllRows(()=>{
     if(!vigente(c))throw Error('El contexto de lectura cambió.');
     return construir(c.cliente.from(tabla));
-   },tabla==='sueldos_internos'?'trabajador_id':null,medicion?.consulta);
+   },tabla==='sueldos_internos'?'trabajador_id':null,medicion?.consulta,tabla==='sueldos_internos'?{desempate:false}:{});
    if(!vigente(c))throw Error('El contexto de lectura cambió.');
    if(filas.error||!Array.isArray(filas.data))throw Error(filas.error?.message||'Lectura incompleta.');
    return {filas:filas.data,t,c,replica};
@@ -100,15 +100,24 @@
   instalar(tabla,w,filas.filter(f=>f.trabajador_id===w.id||(tabla==='cheques'&&!f.trabajador_id&&w.curp&&f.curp===w.curp&&f.obra_id===w.obra_id)));
   // Pagos: estado de registro y aplicación comprobados en el servidor (resolución bancaria por pago).
   if(tabla==='pagos'&&typeof sb!=='undefined'&&sb?.from){const ids=filas.filter(f=>f.trabajador_id===w.id).map(f=>f.id).filter(Boolean),mapa=window.PAGOS_RESOLUCION||(window.PAGOS_RESOLUCION=new Map());
-   try{for(let i=0;i<ids.length;i+=100){const r=await sb.from('control_banco_resoluciones').select('pago_id,estado,obligacion_id,aplicacion_id,resultado').in('pago_id',ids.slice(i,i+100));if(r.error)throw r.error;if(!vigente(c))return;for(const x of r.data||[])mapa.set(x.pago_id,x);}}
+   // Lotes de 100 pagos en paralelo (antes, uno tras otro); se publican sólo si todos responden y el contexto sigue vigente.
+   try{const lotes=[];for(let i=0;i<ids.length;i+=100)lotes.push(ids.slice(i,i+100));
+    const rs=await Promise.all(lotes.map(l=>sb.from('control_banco_resoluciones').select('pago_id,estado,obligacion_id,aplicacion_id,resultado').in('pago_id',l)));
+    const err=rs.find(r=>r.error);if(err)throw err.error;if(!vigente(c))return;for(const r of rs)for(const x of r.data||[])mapa.set(x.pago_id,x);}
    catch(e){window.PAGOS_RESOLUCION_ERROR=e.message||'No se consultó la aplicación de los pagos';}}
  }
+ /* Catálogo de cuadrillas del padrón ligero: una lectura por centro y contexto; se vuelve a leer si el padrón
+    invalida 'cuadrillas' (cambio en vivo) o si otra lectura reemplazó CUADS. */
+ let cuadLeidas=null;
+ function olvidarCuadrillas(){cuadLeidas=null;}
  async function cuadrillas(c=contexto(),medicion,obra=OBRA.id){
   if(OBRA_CARGA_COMPLETA&&obra===OBRA.id)return CUADS;
+  if(obra===OBRA.id&&cuadLeidas?.c===c&&cuadLeidas.obra===obra&&cuadLeidas.lista===CUADS)return CUADS;
   const r=await leer('cuadrillas',obra,q=>q.select('*').eq('obra_id',obra),medicion);
   if(!vigente(c))return [];
   if(obra!==OBRA.id)return r.filas;
   CUADS=(r.replica?.publicar(r.t,r.filas,'cuadrillas')??r.filas).filter(q=>q.obra_id===obra);
+  cuadLeidas={c,obra,lista:CUADS};
   return CUADS;
  }
  /* Expediente documental de la ficha (04/12/2026): recibos PDF, CFDI XML y acuses IMSS desde la fuente canónica del
@@ -161,6 +170,6 @@
   })().finally(()=>{if(solicitudes.get(k)===p)solicitudes.delete(k);});
   solicitudes.set(k,p);return p;
  }
- window.PLATINUM_PERSONAL=Object.freeze({contexto,vigente,medir,leer,trabajador,seccion,cuadrillas,aplicarFila,expediente,documento,invalidarDocumentos,
+ window.PLATINUM_PERSONAL=Object.freeze({contexto,vigente,medir,leer,trabajador,seccion,cuadrillas,olvidarCuadrillas,aplicarFila,expediente,documento,invalidarDocumentos,
   metricas:()=>metricas.map(e=>({...e}))});
 })();

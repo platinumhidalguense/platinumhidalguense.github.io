@@ -9,7 +9,9 @@ function fixture(){
  let dataset={trabajadores:[{id:'w',no_trab:1,nombres:'PERSONA FICTICIA',estatus:'ACTIVO',puesto:'OFICIAL'}]},acuses=[];
  const c={OBRA:a,VIEW:'trab',window:{},document:{querySelector:()=>scroll},Array,Set,Map,String,Number,Date,JSON,parseInt,$:get,esc:String,toast(){},skeletonTabla:id=>{get(id).innerHTML='ESQUELETO';},renderTable:()=>{draws++;get('tbody').innerHTML=c.WORKERS.map(w=>w.nombres+':'+w.estatus).join('|');scroll.scrollTop=0;},renderStats(){},updateAlertas:()=>alerts++,activarProgramados:async()=>{},sincronizarContratistas:async()=>{},cargarRecalcInfonavit:async()=>{},cargarAcusesTrabajadores:async()=>({data:structuredClone(acuses)})};
  for(const x of arrays)c[x]=[];
- c.sb={from:table=>({table,select(){return this;},eq(){return this;}})};
+ c.sb={from:table=>({table,select(){return this;},eq(){return this;}}),
+  // Cierres sin fotografía: control_cierres_resumen (2026-12-05).
+  rpc:async nombre=>nombre==='control_cierres_resumen'?{data:[],error:null}:{data:null,error:{message:'rpc no simulada'}}};
  c.fetchAllRows=async build=>({data:structuredClone(dataset[build().table]||[])});
  vm.createContext(c);vm.runInContext(source,c);
  return{c,a,b,nodes,get,writes,scroll,arrays,set:(table,rows)=>dataset[table]=rows,acuses:x=>acuses=x,draws:()=>draws,alerts:()=>alerts};

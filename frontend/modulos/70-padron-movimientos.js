@@ -60,12 +60,14 @@
   const c=ajustarAlcance(),obra=OBRA.id;
   if(cuad||OBRA_CARGA_COMPLETA)return;
   const s={estado:'leyendo'};cuad=s;
+  // El padrón ligero ya trae id_cuadrilla por persona: sólo falta el catálogo. Si alguna fila no la trae, se consulta.
+  const conAsignacion=WORKERS.filter(w=>w.obra_id===obra&&!w.eliminado).every(w=>Object.hasOwn(w,'id_cuadrilla'));
   Promise.all([
    api().cuadrillas(c),
-   api().leer('trabajadores','cuadrillas:'+obra,q=>q.select('id,id_cuadrilla,updated_at').eq('obra_id',obra).eq('eliminado',false))
+   conAsignacion?null:api().leer('trabajadores','cuadrillas:'+obra,q=>q.select('id,id_cuadrilla,updated_at').eq('obra_id',obra).eq('eliminado',false))
   ]).then(([,r])=>{
    if(!api().vigente(c)||cuad!==s)return;
-   s.asignacion=new Map(r.filas.map(w=>[w.id,w.id_cuadrilla]));s.estado='ok';
+   s.asignacion=r?new Map(r.filas.map(w=>[w.id,w.id_cuadrilla])):new Map();s.estado='ok';
   }).catch(e=>{if(cuad===s){s.estado='error';s.error=e.message;}})
   .finally(()=>{if(api().vigente(c)&&cuad===s&&VIEW==='trab')window.PLATINUM_DATOS?.mostrar('trabajadores');});
  }
@@ -134,10 +136,13 @@
  }
  function invalidar(tabla){
   if(!alcance||!api().vigente(alcance))return;
-  if(tabla==='cuadrillas')cuad=null;
+  if(tabla==='cuadrillas'){cuad=null;api()?.olvidarCuadrillas?.();}
   if(tabla==='trabajadores'){historiales.clear();generacion++;}
  }
  function reset(){cuad=null;alcance=null;historiales.clear();generacion++;}
+ let COLL_ES=null,COLL_BASE=null;
+ const ordenEs=()=>COLL_ES||(COLL_ES=new Intl.Collator('es',{numeric:true}));
+ const ordenBase=()=>COLL_BASE||(COLL_BASE=new Intl.Collator());
  function personasDelCentro(base){
   const ids=new Set();return base.filter(w=>w.id&&w.obra_id===OBRA.id&&!w.eliminado&&!ids.has(w.id)&&!!ids.add(w.id));
  }
@@ -149,7 +154,9 @@
   if(!cuad&&!OBRA_CARGA_COMPLETA)setTimeout(()=>{if(alcance&&api().vigente(alcance)&&VIEW==='trab')catalogoCuadrillas();},0);
   dibujarCuadrillas();
   const rows=personasDelCentro(base).filter(coincideCuadrilla),valor=w=>SORT.k==='nombre'?fullName(w):SORT.k==='fecha_baja'?(w.estatus==='BAJA'?w.fecha_baja:null):w[SORT.k];
-  rows.sort((a,b)=>{const x=valor(a),y=valor(b);return x==null||x===''?(y==null||y===''?String(a.id).localeCompare(String(b.id)):1):y==null||y===''?-1:(SORT.asc?1:-1)*String(x).localeCompare(String(y),'es',{numeric:true})||String(a.id).localeCompare(String(b.id));});
+  // Collator reutilizado: mismo orden que localeCompare('es',{numeric:true}) sin crear uno por comparación (~12x).
+  const es=ordenEs(),porId=ordenBase(),llaves=new Map(rows.map(w=>[w,valor(w)]));
+  rows.sort((a,b)=>{const x=llaves.get(a),y=llaves.get(b);return x==null||x===''?(y==null||y===''?porId.compare(String(a.id),String(b.id)):1):y==null||y===''?-1:(SORT.asc?1:-1)*es.compare(String(x),String(y))||porId.compare(String(a.id),String(b.id));});
   window._NAVIDS=rows.map(w=>w.id);
   $('worker-count').textContent=rows.length+' visibles · '+personasDelCentro(WORKERS).length+' en el padrón del centro';
   const cols=[['Número','no_trab'],['Nombre completo','nombre'],['Contratista','contratista'],['Estatus laboral','estatus'],['Fecha de alta','fecha_alta'],['Fecha de baja','fecha_baja'],['Reingresos','fecha_reingreso'],['Estatus IMSS',''],['Acciones','']];

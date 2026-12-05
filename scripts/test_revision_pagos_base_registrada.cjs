@@ -50,10 +50,12 @@ function falta(w,sem,monto,extra={}){return {id:'d-'+w.id+'-'+sem,trabajador_id:
  b.CHEQUES[0].estatus='CANCELADO';assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'OK');b.CHEQUES=[];
  b.PAGOS=[pago(w,'S26',2124.64,{estado:'RECHAZADO'})];assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'RECHAZADO');b.PAGOS=[];assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'SIN PAGO');
  // Se respeta la fotografía; la previsión no forma parte del global NOI.
- b.CIERRES=[{id:'c',semana:26,estado:'AUTORIZADO',snapshot:{items:[{trabajador_id:w.id,tipo:'NOMINA',monto:3000,prevision_social:500}]}}];w.sal_semanal=9999;
+ // CIERRES trae el resumen sin fotografía (2026-12-05); el desglose llega por PLATINUM_CIERRES (aquí, simulado).
+ const fotos=new Map();b.PLATINUM_CIERRES={itemsDe:c=>fotos.get(c.id),asegurarSemana:async()=>true};
+ b.CIERRES=[{id:'c',semana:26,estado:'AUTORIZADO',resumen:{trabajadores:[w.id],numeros:[]}}];fotos.set('c',{items:[{trabajador_id:w.id,tipo:'NOMINA',monto:3000,prevision_social:500}]});w.sal_semanal=9999;
  b.PAGOS=[pago(w,'S26',2500)];assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'OK');
  b.CTRLNOI=[{cierre_id:'c',trabajador_id:w.id,tipo_calculo:'NOMINA',monto_noi:2499.99}];b.PAGOS=[pago(w,'S26',2499.99)];assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'OK');
- b.CTRLNOI=[];b.CIERRES[0].snapshot.items=[{trabajador_id:w.id,tipo:'FINIQUITO',monto:500,prevision_social:50,metodo_pago:'CHEQUE'}];b.PAGOS=[];b.CHEQUES=[{id:'fin',trabajador_id:w.id,semana:'S26',tipo_pago:'FINIQUITO',estatus:'PENDIENTE',importe:500}];
+ b.CTRLNOI=[];fotos.set('c',{items:[{trabajador_id:w.id,tipo:'FINIQUITO',monto:500,prevision_social:50,metodo_pago:'CHEQUE'}]});b.PAGOS=[];b.CHEQUES=[{id:'fin',trabajador_id:w.id,semana:'S26',tipo_pago:'FINIQUITO',estatus:'PENDIENTE',importe:500}];
  assert.equal(b.conciliaSemanaDatos('S26')[0].esperado,500);assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'CHEQUE PENDIENTE');
  // Validación fallida no muestra un certificado de pago ni conserva exportación vieja.
  b.CIERRES=[];b.CHEQUES=[];b.incAuditarCalculoGuardado=()=>({desactualizado:true,monto:10});b.DESC=[falta(w,'S26',9)];

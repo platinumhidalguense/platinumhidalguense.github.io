@@ -521,7 +521,8 @@ function _semRango(sem){const W=parseInt(normSem(sem))||0;return W?semRange(W):[
 
 function ctrlCierreDeSemana(sem){
   const n=parseInt(normSem(sem))||0;
-  return (CIERRES||[]).filter(c=>c.semana===n&&c.estado!=='CANCELADO').sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]||null;
+  return typeof cierreDeSemanaEn==='function'?cierreDeSemanaEn(CIERRES,n)
+    :(CIERRES||[]).filter(c=>c.semana===n&&c.estado!=='CANCELADO').sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))[0]||null;
 }
 function finTransDe(w,sem){
   const n=parseInt(normSem(sem))||0;
@@ -532,10 +533,21 @@ function finTransDe(w,sem){
 }
 function ctrlEsperadosPagoSemana(sem){
   const n=parseInt(normSem(sem))||0,c=ctrlCierreDeSemana(n);
-  if(c&&c.snapshot&&Array.isArray(c.snapshot.items)&&c.snapshot.items.length){
-    return c.snapshot.items.map(x=>{
-      const w=WORKERS.find(z=>z.id===x.trabajador_id)||WORKERS.find(z=>Number(z.no_trab)===Number(x.numero));if(!w)return null;
-      const cn=(CTRLNOI||[]).find(z=>z.cierre_id===c.id&&z.trabajador_id===w.id&&z.tipo_calculo===(x.tipo||'NOMINA'));
+  /* 2026-12-05: CIERRES trae el resumen sin fotografía; el desglose (items) se lee con PLATINUM_CIERRES. Un cierre
+     cuyo desglose no está cargado detiene la revisión: nunca se sustituye por el cálculo del día. */
+  const foto=c?window.PLATINUM_CIERRES?.itemsDe(c):null;
+  if(c&&foto===undefined)throw Error('La fotografía del cierre S'+n+' no está cargada. Vuelve a abrir la revisión o actualiza (↻).');
+  const items=foto?.items;
+  if(c&&Array.isArray(items)&&items.length){
+    // Primeras coincidencias por id y número (igual que WORKERS.find) y por cierre/persona/tipo (igual que CTRLNOI.find),
+    // una vez por versión de cada arreglo (antes: un recorrido completo por renglón de la fotografía).
+    const memo=ctrlEsperadosPagoSemana.memo||(ctrlEsperadosPagoSemana.memo={}),ws=WORKERS||[],cs=CTRLNOI||[];
+    if(memo.ws!==ws){const id=new Map(),num=new Map();for(const w of ws){if(!id.has(w.id))id.set(w.id,w);const k=Number(w.no_trab);if(!Number.isNaN(k)&&!num.has(k))num.set(k,w);}Object.assign(memo,{ws,id,num});}
+    if(memo.cs!==cs){const m=new Map();for(const z of cs){const k=z.cierre_id+'|'+z.trabajador_id+'|'+z.tipo_calculo;if(!m.has(k))m.set(k,z);}Object.assign(memo,{cs,noiMapa:m});}
+    const personal={id:memo.id,num:memo.num},noi=memo.noiMapa;
+    return items.map(x=>{
+      const k=Number(x.numero),w=personal.id.get(x.trabajador_id)||(Number.isNaN(k)?undefined:personal.num.get(k));if(!w)return null;
+      const cn=noi.get(c.id+'|'+w.id+'|'+(x.tipo||'NOMINA'));
       const finTrans=(x.tipo==='FINIQUITO')?finTransDe(w,n):null;
       // El global de nómina cubre el neto registrado. La previsión es un
       // concepto separado, igual que en la conciliación NOI del cierre.
@@ -604,7 +616,7 @@ async function conciliarSemana(sem){
   const S='S'+ns;
   const creados=await ctrlSincronizarChequesCierre(S);if(creados){await loadObraData(OBRA.id);toast(`${creados} cheque(s) pendiente(s) generado(s) desde el cierre.`,'ok');}
   let filas;
-  try{filas=conciliaSemanaDatos(S);}catch(e){window._CONC=null;toast('No se pudo verificar la revisión: '+e.message,'err');return;}
+  try{await window.PLATINUM_CIERRES?.asegurarSemana(Number(ns));filas=conciliaSemanaDatos(S);}catch(e){window._CONC=null;toast('No se pudo verificar la revisión: '+e.message,'err');return;}
   const sinPago=filas.filter(f=>f.estado==='SIN PAGO');
   const rech   =filas.filter(f=>f.estado==='RECHAZADO');
   const chqEnt =filas.filter(f=>f.estado==='CHEQUE ENTREGADO');

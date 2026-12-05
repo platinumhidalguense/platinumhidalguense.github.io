@@ -16,6 +16,10 @@
    exigir();
    const comprobarContexto=d=>{exigir();const x=d?.cierre;if(!x||x.id!==c.id||x.obra_id!==c.obra_id||x.semana!==c.semana||x.periodo!==c.periodo||x.snapshot?.empresa_codigo!==c.snapshot?.empresa_codigo)throw Error('El servidor devolvió otro periodo o razón social.');if(x.snapshot_sha256!==c.snapshot_sha256)throw Error('La fotografía cambió desde la lectura. Retoma el original archivado para compararlo con la fotografía actual.');return d;};
    const prueba=d=>d.cierre.archivo_noi_sha256===st.hash&&d.resumen?.noi?.guardado===true&&Number(d.resumen.noi.filas_guardadas)===st.rows.length&&d.resumen.noi.fotografia_sha256===c.snapshot_sha256;
+   // Estado del conciliador (ESTADO): mismo cierre y centro; la huella del reporte y de la fotografía vienen en resumen.noi.
+   const comprobarEstado=e=>{exigir();if(!e||e.cierre_id!==c.id||e.obra_id!==c.obra_id)throw Error('El servidor devolvió otro periodo o razón social.');if(e.resumen?.noi?.fotografia_sha256!==c.snapshot_sha256)throw Error('La fotografía cambió desde la lectura. Retoma el original archivado para compararlo con la fotografía actual.');return e;};
+   const pruebaEstado=e=>e.resumen?.noi?.reporte_sha256===st.hash&&e.resumen.noi.guardado===true&&Number(e.resumen.noi.filas_guardadas)===st.rows.length&&e.resumen.noi.fotografia_sha256===c.snapshot_sha256;
+   const leerEstado=cfg.leerEstado||(async()=>{const x=await cfg.leer();return {obra_id:x.cierre?.obra_id,cierre_id:x.cierre?.id,resumen:{...x.resumen,noi:{...x.resumen?.noi,reporte_sha256:x.resumen?.noi?.reporte_sha256??x.cierre?.archivo_noi_sha256}},archivos:x.archivos};});
    let d=comprobarContexto(await cfg.leer()),recuperado=prueba(d),respuesta=null;
    const actual=d.archivos?.find(x=>x.id===a.id);
    if(!actual||actual.sha256!==a.sha256||actual.propuesta?.hash!==st.hash||actual.propuesta?.snapshot_sha256!==c.snapshot_sha256||!igual(actual.propuesta.rows,st.rows))throw Error('Otro usuario cambió la propuesta seleccionada. Retoma el original para revisarla.');
@@ -29,8 +33,12 @@
    cfg.estado?.('Conciliación guardada; comprobando vínculo del original…');
    try{
     const original=d.archivos.find(x=>x.id===a.id);
-    if(!original.propuesta.guardado||original.propuesta.filas_guardadas!==st.rows.length)await cfg.vincular(original,{...original.propuesta,guardado:true,filas_guardadas:st.rows.length,snapshot_sha256:c.snapshot_sha256,hash:st.hash});
-    d=comprobarContexto(await cfg.leer());if(!prueba(d))throw Error('Otro reporte sustituyó la conciliación durante la comprobación.');
+    if(!original.propuesta.guardado||original.propuesta.filas_guardadas!==st.rows.length){
+     await cfg.vincular(original,{...original.propuesta,guardado:true,filas_guardadas:st.rows.length,snapshot_sha256:c.snapshot_sha256,hash:st.hash});
+     // Vincular sólo cambia el original: la comprobación usa el estado del conciliador; DETALLE (ya leído tras guardar) no cambia.
+     const e=comprobarEstado(await leerEstado());if(!pruebaEstado(e))throw Error('Otro reporte sustituyó la conciliación durante la comprobación.');
+     d={...d,resumen:e.resumen,archivos:e.archivos};
+    }else if(!prueba(d))throw Error('Otro reporte sustituyó la conciliación durante la comprobación.');
     const vinculado=d.archivos.find(x=>x.id===a.id);if(!vinculado?.propuesta?.guardado||vinculado.propuesta.snapshot_sha256!==c.snapshot_sha256||vinculado.propuesta.hash!==st.hash)throw Error('El original aún no confirma el vínculo.');
    }catch(error){exigir();return {guardado:true,vinculo_pendiente:true,recuperado,datos:d,error:error.message};}
    return {guardado:true,vinculo_pendiente:false,recuperado,datos:d};

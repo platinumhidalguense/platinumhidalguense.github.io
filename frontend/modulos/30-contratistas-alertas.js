@@ -167,6 +167,17 @@ async function marcarAbsorbidosMasivo(){
 }
 
 /* ---------- ALERTAS ---------- */
+/* Semanas (las 8 más recientes hasta la actual con pagos) que tienen pago GLOBAL: son las que revisa la alerta
+   «sin pago». Función pura de los pagos para poder precargar sus desgloses antes de publicar la lectura. */
+function alertasSemanasPagoGlobal(pagos=PAGOS,hoyW=isoWeekDe(OBRA,new Date())){
+  const lista=pagos||[],porSemana=new Map();
+  for(const p of lista){const k=normSem(p.semana);let l=porSemana.get(k);if(!l)porSemana.set(k,l=[]);l.push(p);}
+  return [...porSemana.keys()].map(s=>parseInt(s)).filter(n=>n>0&&n<=hoyW).sort((a,b)=>b-a).slice(0,8).filter(n=>{
+    const dela=porSemana.get(String(n))||[];
+    const folios={};dela.forEach(p=>{const f=p.folio_lote||'';if(f)folios[f]=(folios[f]||0)+1;});
+    return dela.some(p=>p.origen==='GLOBAL')||Object.values(folios).some(c=>c>1);
+  });
+}
 function computeAlertas(){
   const acuses=indiceAcusesIMSS(DOCSX);
   const hoy=today();
@@ -192,20 +203,19 @@ function computeAlertas(){
      trabajador activo se quedó SIN pago y SIN cheque (o su transferencia rebotó
      y nadie la repuso). Es la que más duele: alguien no cobró. */
   const sinPagar=[];
-  try{
-    [...pagWk].map(s=>parseInt(s)).filter(n=>n>0&&n<=hoyW).sort((a,b)=>b-a).slice(0,8).forEach(n=>{
-      const S='S'+n;
-      // solo si esa semana de verdad trae un pago GLOBAL (dispersión)
-      const dela=(PAGOS||[]).filter(p=>normSem(p.semana)===String(n));
-      const folios={};dela.forEach(p=>{const f=p.folio_lote||'';if(f)folios[f]=(folios[f]||0)+1;});
-      const tieneGlobal=dela.some(p=>p.origen==='GLOBAL')||Object.values(folios).some(c=>c>1);
-      if(!tieneGlobal)return;
+  // solo semanas que de verdad traen un pago GLOBAL (dispersión)
+  for(const n of alertasSemanasPagoGlobal(PAGOS,hoyW)){
+    const S='S'+n;
+    try{
       conciliaSemanaDatos(S).forEach(f=>{
         if(!['OK','CHEQUE EXPEDIDO','CHEQUE ENTREGADO'].includes(f.estado))
           sinPagar.push({nombre:`${S} · ${fullName(f.w)} — ${f.motivo}`,_sem:S,trabajador_id:f.w.id});
       });
-    });
-  }catch(e){/* nunca debe tumbar las alertas */}
+    }catch(e){
+      // Nunca debe tumbar las alertas, pero tampoco se oculta: una semana no verificada se anuncia (no es «cero»).
+      sinPagar.push({nombre:`${S} · No se pudo verificar la revisión de pagos: ${e.message}`,_sem:S});
+    }
+  }
   return [
     {k:'SINPAGO',icon:'🚨',txt:'URGENTE · Incidencias trabajador-semana pendientes de pago',items:sinPagar},
     {k:'PEND',icon:'⏳',txt:'Trabajadores PENDIENTES por activar',items:WORKERS.filter(w=>w.estatus==='PENDIENTE'&&(datosFaltantes(w).length>0||!w.fecha_alta||w.fecha_alta<=hoy))},

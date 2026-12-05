@@ -114,14 +114,18 @@ function acuseAltaPendiente(w,indice){
   const estado=estadoAcuseIMSS(w,'ALTA',indice);
   return !!(w&&w.estatus!=='BAJA'&&estado.presentada&&!estado.ok&&!estado.porCotejar);
 }
-async function cargarAcusesTrabajadores(trabajadores){
+/* opciones.excluirObra: sólo los acuses archivados en OTROS centros (los del centro ya llegan con sus documentos).
+   opciones.concurrencia: lotes simultáneos (4 por omisión). */
+async function cargarAcusesTrabajadores(trabajadores,opciones={}){
   const ids=[...new Set((trabajadores||[]).map(w=>w.id).filter(Boolean))],lotes=[];
   for(let i=0;i<ids.length;i+=100)lotes.push(ids.slice(i,i+100));
   const respuestas=new Array(lotes.length);let siguiente=0;
-  await Promise.all(Array.from({length:Math.min(4,lotes.length)},async()=>{
+  await Promise.all(Array.from({length:Math.min(Math.max(1,Number(opciones.concurrencia)||4),lotes.length)},async()=>{
     for(;;){const i=siguiente++;if(i>=lotes.length)return;
-      respuestas[i]=await fetchAllRows(()=>sb.from('documentos').select('*')
-        .eq('categoria','ACUSE_IMSS').eq('anulado',false).in('trabajador_id',lotes[i]));
+      respuestas[i]=await fetchAllRows(()=>{
+        const q=sb.from('documentos').select('*').eq('categoria','ACUSE_IMSS').eq('anulado',false).in('trabajador_id',lotes[i]);
+        return opciones.excluirObra?q.neq('obra_id',opciones.excluirObra):q;
+      });
     }
   }));
   const fallo=respuestas.find(r=>r?.error||!Array.isArray(r?.data));
@@ -188,6 +192,18 @@ function renderTable(){
   if(window.PLATINUM_PADRON?.render(rows))return;
   $('tbody').innerHTML='<tr><td colspan="9"><div class="empty">No se pudo cargar la vista del padrón. Recarga la plataforma.</div></td></tr>';
 }
+/* Búsqueda con espera breve (2026-12-05): cada tecla sólo reprograma el filtro; el padrón se dibuja 120 ms después
+   de la última. El campo conserva oninput="renderTable()" en la plantilla; este escucha de captura lo intercepta antes
+   para no dibujar en cada tecla. Cualquier otra llamada a renderTable() sigue siendo inmediata. */
+let PADRON_BUSQUEDA_ESPERA=null;
+function buscarPadron(){
+  clearTimeout(PADRON_BUSQUEDA_ESPERA);
+  PADRON_BUSQUEDA_ESPERA=setTimeout(()=>{PADRON_BUSQUEDA_ESPERA=null;renderTable();},120);
+}
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function')document.addEventListener('input',e=>{
+  if(e.target?.id!=='q'||e.target.closest?.('#view-trab')===null)return;
+  e.stopImmediatePropagation();buscarPadron();
+},true);
 
 /* ---------- navegación entre trabajadores (flechas de la ficha) ---------- */
 function navTrabajadores(){

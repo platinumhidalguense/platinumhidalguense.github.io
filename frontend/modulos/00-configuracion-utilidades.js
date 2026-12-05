@@ -34,19 +34,33 @@ let DIFS=[], BLOQUES=[], SUELDOSINT=[], ES_VIP=false;
    "duplicado", porque esa consulta va dirigida por hash) pero la ficha del
    trabajador decía "sin acuses importados": la fila nunca llegaba a DOCSX.
    Con `order by id` el orden es estable y ninguna página se salta nada. */
+/* 2026-12-05 (rendimiento): orden total con desempate por `id` cuando la columna de orden puede repetirse
+   (fecha, created_at…); `opciones.desempate=false` lo omite en tablas cuya llave no es `id` (p. ej.
+   sueldos_internos por trabajador_id). Ante 57014 la MISMA página se reduce a la mitad; tras 4 páginas
+   correctas vuelve a crecer hasta el tamaño pedido, y si el tamaño recuperado vuelve a agotar el tiempo ya no
+   crece más en esta lectura (a lo sumo una solicitud fallida extra, nunca un ciclo). */
+const FETCH_SIN_DESEMPATE=new Set();
 async function fetchAllRows(makeQuery,orden,medirPagina,opciones={}){
-  const col=orden||'id';
-  let CH=Math.max(1,Math.min(1000,Number(opciones.pagina)||1000)); let from=0, all=[], sinOrden=false;
+  const col=orden||'id',original=Math.max(1,Math.min(1000,Number(opciones.pagina)||1000));
+  let CH=original,from=0,all=[],sinOrden=false,seguidas=0,techo=original,crecio=false;
+  let desempate=opciones.desempate===false||opciones.desempate===null||col==='id'?null:(opciones.desempate||'id');
   for(;;){
     let q=makeQuery();
-    if(!sinOrden)q=q.order(col,{ascending:true});
+    const ruta=typeof q?.url?.pathname==='string'?q.url.pathname:'';
+    if(desempate&&FETCH_SIN_DESEMPATE.has(ruta+'|'+col+'|'+desempate))desempate=null;
+    if(!sinOrden){q=q.order(col,{ascending:true});if(desempate)q=q.order(desempate,{ascending:true});}
     const inicio=medirPagina?performance.now():0;
     const {data,error}=await q.range(from,from+CH-1);
     medirPagina?.(data,performance.now()-inicio);
     if(error){
       // Reducir la misma página; no avanzar ni aceptar datos parciales como completos.
       if((error.code==='57014'||/statement timeout|canceling statement due to/i.test(error.message||''))&&CH>1){
-        CH=Math.max(1,Math.floor(CH/2));continue;
+        CH=Math.max(1,Math.floor(CH/2));seguidas=0;if(crecio)techo=CH;
+        continue;
+      }
+      // Sin columna de desempate: se conserva el orden principal (misma página, sin datos aceptados).
+      if(!sinOrden&&desempate&&/column|does not exist|42703/i.test(error.message||'')&&String(error.message||'').includes(desempate)){
+        FETCH_SIN_DESEMPATE.add(ruta+'|'+col+'|'+desempate);desempate=null;from=0;all=[];continue;
       }
       // si la tabla no tuviera esa columna, se reintenta sin ordenar en vez de
       // quedarse sin datos (pero entonces sí puede saltarse filas: se avisa)
@@ -56,9 +70,11 @@ async function fetchAllRows(makeQuery,orden,medirPagina,opciones={}){
       }
       return {data:all,error};
     }
-    all=all.concat(data||[]);
+    const filas=data||[];
+    for(const fila of filas)all.push(fila);
     if(!data||data.length<CH)break;
     from+=CH;
+    if(CH<techo&&++seguidas>=4){CH=Math.min(techo,CH*2);seguidas=0;crecio=true;}
   }
   return {data:all,error:null};
 }
@@ -79,6 +95,9 @@ async function cargaPermisos(){
   ES_VIP=false;
   PUEDE_EDITAR_TRABAJADORES=false;
   PUEDE_ELIMINAR_CHEQUES=false;
+  // 2026-12-05: el permiso de eliminar cheques se consulta a la vez que el perfil (antes, después); su respuesta sólo
+  // se aplica si el perfil no es de sólo contratos. El perfil contratos_lectura de la sesión no lo consulta.
+  const eliminar=SOLO_CONTRATOS?null:Promise.resolve().then(()=>sb.rpc('control_puede_eliminar_cheques')).catch(()=>({data:null,error:{message:'sin respuesta'}}));
   try{
     const {data}=await sb.from('app_usuarios').select('full_access,activo,rol,puede_escribir,solo_contratos').eq('user_id',USER.id).limit(1);
     const u=(data||[])[0];
@@ -86,9 +105,9 @@ async function cargaPermisos(){
     ES_VIP=!!(u&&u.full_access&&u.activo!==false&&!SOLO_CONTRATOS);
     PUEDE_EDITAR_TRABAJADORES=!!(u&&u.activo!==false&&u.puede_escribir&&!SOLO_CONTRATOS);
   }catch(e){ ES_VIP=false;PUEDE_EDITAR_TRABAJADORES=false; }   // sin script 51 corrido: solo el administrador
-  if(SOLO_CONTRATOS)return;
+  if(SOLO_CONTRATOS||!eliminar)return;
   try{
-    const {data,error}=await sb.rpc('control_puede_eliminar_cheques');
+    const {data,error}=await eliminar;
     PUEDE_ELIMINAR_CHEQUES=!error&&data===true;
   }catch(e){PUEDE_ELIMINAR_CHEQUES=false;}
 }
@@ -113,7 +132,17 @@ function difDe(tid,sem){
 }
 /* Sueldos internos de un trabajador (Bloque 2). Vacío si no es VIP. */
 function sueldoInternoDe(tid){return (SUELDOSINT||[]).find(x=>x.trabajador_id===tid)||null;}
-if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+/* pdf.js puede cargarse con `defer` (después de este paquete): el worker se fija ahora si ya está y, si no, al
+   terminar de leer el documento o al cargar la página; pdfjsListo() lo asegura antes de cada uso. */
+function pdfjsListo(){
+  const lib=typeof window!=='undefined'?window.pdfjsLib:null;
+  if(lib?.GlobalWorkerOptions&&!lib.GlobalWorkerOptions.workerSrc)lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  return lib||null;
+}
+pdfjsListo();
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function'&&!window.pdfjsLib){
+  window.addEventListener('DOMContentLoaded',pdfjsListo,{once:true});window.addEventListener('load',pdfjsListo,{once:true});
+}
 let SORT={k:'no_trab',asc:true}, CSORT={k:'semana',asc:false};
 let lastLocalWrite=0, rtTimer=null;
 
@@ -190,8 +219,9 @@ const LOGO_JIRE="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAATsAAACKCAYAAADVP
 function semanaBaseObra(o){const v=o&&(o.semana_base||o.fecha_inicio);return v?String(v).slice(0,10):SEMANA1;}
 function semBase(){if(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.estricto(OBRA))throw Error('El calendario NOI de JIRE no se define por el inicio de obra');return semanaBaseObra(typeof OBRA!=='undefined'?OBRA:null);}
 function isoWeek(d=new Date()){
-  if(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{fecha:window.PLATINUM_PERIODOS.fechaLocal(d)}))return window.PLATINUM_PERIODOS.resolver(OBRA.id,{fecha:window.PLATINUM_PERIODOS.fechaLocal(d)}).semana;
-  if(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.estricto(OBRA))return window.PLATINUM_PERIODOS.resolver(OBRA.id,{fecha:window.PLATINUM_PERIODOS.fechaLocal(d)})?.semana||0;
+  // Una sola resolución por fecha (antes se resolvía hasta tres veces con el mismo resultado).
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
+  if(P){const r=P.resolver(OBRA?.id,{fecha:P.fechaLocal(d)});if(r)return r.semana;if(P.estricto(OBRA))return 0;}
   const a=new Date(semBase()+'T12:00');
   const x=new Date(d);x.setHours(12,0,0,0);
   x.setDate(x.getDate()-((x.getDay()+6)%7)); // lunes de esa semana

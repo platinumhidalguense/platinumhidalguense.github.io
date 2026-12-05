@@ -1,0 +1,102 @@
+// Rendimiento de generadores (07 dl, 09 reporte de documentación, 10 proyección, 11 expedientes, 34 tablero, 100 IDSE)
+// en Chromium con datos sintéticos del centro G y Supabase simulado (scripts/soporte_rendimiento.cjs). Compara la versión
+// anterior de ESTOS módulos (git HEAD; el resto, igual) con la actual: mismo archivo generado (todas las entradas del XLSX:
+// hojas, celdas, estilos resueltos por celda, filas y combinaciones; salvo la fecha de creación de docProps y la hora impresa)
+// y mismo tablero, y mide tareas largas.
+// Uso: node scripts/test_rendimiento_generadores.cjs   (REPS=n para más repeticiones; BASE_MS=latencia por solicitud)
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),http=require('http'),{execFileSync}=require('child_process');
+const RAIZ=path.join(__dirname,'..');
+let sim,chromium,JSZip;
+try{sim=require('./soporte_rendimiento.cjs');({chromium}=sim.playwright());JSZip=require('./node_modules/jszip');}
+catch(e){console.log('ALCANCE PÚBLICO test_rendimiento_generadores: falta Playwright/Chromium o el soporte de rendimiento ('+String(e.message).slice(0,80)+'); se omite.');process.exit(0);}
+const MIOS=['07-exportacion-corporativa','09-documentacion-reportes','10-proyeccion-nomina','11-expedientes-excel','34-dashboard-respaldos','100-reporte-idse'].map(n=>'frontend/modulos/'+n+'.js');
+const REPS=Number(process.env.REPS||1),BASE_MS=Number(process.env.BASE_MS||80);
+function app(version){
+ const manifest=JSON.parse(fs.readFileSync(path.join(RAIZ,'frontend/modulos.json'),'utf8'));
+ const src=manifest.modules.map(p=>{if(version==='antes'&&MIOS.includes(p))return execFileSync('git',['show','HEAD:'+p],{cwd:RAIZ,encoding:'utf8',maxBuffer:64<<20});return fs.readFileSync(path.join(RAIZ,p),'utf8');}).join('');
+ const plantilla=fs.readFileSync(path.join(RAIZ,'frontend/index.template.html'),'utf8');
+ return {html:plantilla.replace('<!-- PLATINUM_APP -->','<script src="__app.js"></script>'),app:src};
+}
+function servidor(pagina){return new Promise(res=>{const s=http.createServer((q,r)=>{const u=decodeURIComponent(new URL(q.url,'http://l').pathname);
+ if(u==='/'||u==='/index.html'){r.writeHead(200,{'content-type':'text/html; charset=utf-8'});r.end(pagina.html);return;}
+ if(u==='/__app.js'){r.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});r.end(pagina.app);return;}
+ const f=path.join(RAIZ,path.normalize(u));if(!f.startsWith(RAIZ+path.sep)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);r.end();return;}
+ r.writeHead(200,{'access-control-allow-origin':'*'});fs.createReadStream(f).pipe(r);});s.listen(0,'127.0.0.1',()=>res({s,base:'http://127.0.0.1:'+s.address().port}));});}
+const INIT=String.raw`(()=>{window.__LT=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__LT.push({s:e.startTime,d:e.duration});}).observe({type:'longtask',buffered:true});}catch(e){}
+ window.__BLOBS=[];const co=URL.createObjectURL;URL.createObjectURL=function(b){try{if(b&&b.size)window.__BLOBS.push({t:performance.now(),b});}catch(e){}return co.apply(this,arguments);};
+ window.__b64=async i=>{const u=new Uint8Array(await window.__BLOBS[i].b.arrayBuffer());let s='';for(let k=0;k<u.length;k+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(k,k+0x8000));return btoa(s);};})();`;
+/* xlsx-js-style numera fuentes/rellenos/bordes según los libros escritos antes en el mismo hilo: la comparación resuelve cada
+   índice de estilo (s="N") a su definición completa (fuente, relleno, borde, formato numérico, alineación) y compara eso. */
+function resolverEstilos(entradas){
+ const st=entradas['xl/styles.xml'];if(st==null)return entradas;
+ const bloque=(tag,item)=>{const m=st.match(new RegExp('<'+tag+'[^>]*>([\\s\\S]*?)</'+tag+'>'));if(!m)return [];return m[1].match(new RegExp('<'+item+'\\b[^>]*?(?:/>|>[\\s\\S]*?</'+item+'>)','g'))||[];};
+ const fonts=bloque('fonts','font'),fills=bloque('fills','fill'),borders=bloque('borders','border'),xfs=bloque('cellXfs','xf'),fmts={};
+ for(const m of st.matchAll(/<numFmt numFmtId="(\d+)" formatCode="([^"]*)"/g))fmts[m[1]]=m[2];
+ const res=xfs.map(x=>x.replace(/fontId="(\d+)"/,(_,i)=>'font='+fonts[+i]).replace(/fillId="(\d+)"/,(_,i)=>'fill='+fills[+i]).replace(/borderId="(\d+)"/,(_,i)=>'border='+borders[+i]).replace(/numFmtId="(\d+)"/,(_,i)=>'fmt='+(fmts[i]??i)));
+ const out={};for(const [n,v] of Object.entries(entradas)){if(n==='xl/styles.xml'){out[n]='(resuelto por celda)';continue;}
+  out[n]=/^xl\/worksheets\/sheet\d+\.xml$/.test(n)?v.replace(/<(c|row)\b([^>]*?)\ss="(\d+)"/g,(_,t,pre,i)=>'<'+t+pre+' s=«'+res[+i]+'»'):v;}
+ return out;}
+async function contenidoXlsx(b64){const zip=await JSZip.loadAsync(Buffer.from(b64,'base64'));const out={};for(const n of Object.keys(zip.files).sort()){if(zip.files[n].dir||n==='docProps/core.xml')continue;out[n]=(await zip.files[n].async('string')).replace(/\d{1,2}\/\d{1,2}\/\d{4},? \d{1,2}:\d{2}(:\d{2})?\s?[ap]\.\s?m\./g,'FECHA_HORA_EXPORTACION');}return resolverEstilos(out);}
+async function correr(version,{datos,G}){
+ const {s,base}=await servidor(app(version));const browser=await chromium.launch({headless:true});const res=[];
+ try{for(let rep=0;rep<REPS;rep++){
+  const server=sim.crearServidor({datos,latencia:{base:BASE_MS,porCien:2}});
+  const ctx=await browser.newContext({viewport:{width:1366,height:768},acceptDownloads:true});const page=await ctx.newPage();const errores=[];
+  page.on('pageerror',e=>errores.push(e.message.slice(0,160)));page.on('dialog',d=>d.accept().catch(()=>{}));
+  await page.addInitScript(INIT);await sim.conectarPagina(page,{base,server});
+  const hasta=async(cond,max=120000)=>{await page.waitForFunction(cond,null,{timeout:max,polling:50});};
+  await page.goto(base+'/index.html',{waitUntil:'domcontentloaded'});await hasta(()=>document.querySelector('#empresa-selector .empresa-btn')&&document.getElementById('scr-app')?.dataset.nav==='empresa');
+  await page.evaluate(()=>document.querySelector('#empresa-selector .empresa-btn').click());await hasta(()=>document.getElementById('scr-app').dataset.nav==='obra'&&document.querySelectorAll('.obra-tab').length>0);
+  await page.evaluate(id=>[...document.querySelectorAll('.obra-tab')].find(b=>b.getAttribute('onclick')?.includes(id)).click(),G.id);
+  await hasta(()=>document.getElementById('scr-app').dataset.nav==='trabajadores'&&document.querySelectorAll('#tbody tr[data-padron-trabajador]').length>0);
+  await page.evaluate(()=>navVista('vac'));await hasta(()=>typeof OBRA_CARGA_COMPLETA!=='undefined'&&OBRA_CARGA_COMPLETA,120000);await page.evaluate(()=>setView('trab'));
+  const boton=l=>`(()=>{const b=[...document.querySelectorAll('[data-nav-label]')].find(b=>b.dataset.navLabel===${JSON.stringify(l)});const code=b.getAttribute('onclick');return (new Function('return ('+code.replace(/;?\s*$/,'')+')')).call(b);})()`;
+  const fila={};
+  async function paso(nombre,accion,listo,archivo){
+   await page.evaluate(()=>new Promise(r=>setTimeout(r,300)));
+   const [nLT,nB]=await page.evaluate(()=>[__LT.length,__BLOBS.length]);
+   const r=await page.evaluate(async([acc,lis,nb])=>{const t0=performance.now();let err=null;try{await (new Function('return (async()=>{'+acc+'})()'))();}catch(e){err=e.message;}
+     const lim=t0+120000;while(performance.now()<lim){await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));let ok=false;try{ok=(new Function('nb','return ('+lis+')'))(nb);}catch(e){}if(ok)break;}
+     return {t0,listo:performance.now()-t0,err};},[accion,listo,nB]);
+   await page.evaluate(()=>new Promise(r=>setTimeout(r,400)));
+   const lts=await page.evaluate(([i,t0,f])=>__LT.slice(i).filter(x=>x.s>=t0-5&&x.s<=t0+f+5).map(x=>x.d),[nLT,r.t0,r.listo]);
+   const m={listo:Math.round(r.listo),lt_max:Math.round(Math.max(0,...lts)),lt_suma:Math.round(lts.reduce((a,b)=>a+b,0)),err:r.err};
+   if(archivo){const n=await page.evaluate(()=>__BLOBS.length);if(n>nB)m.archivo=await contenidoXlsx(await page.evaluate(i=>__b64(i),n-1));}
+   if(nombre==='tablero_34')m.tablero=await page.evaluate(()=>document.getElementById('dash-body')?.textContent.replace(/\s+/g,' '));
+   fila[nombre]=m;
+  }
+  await paso('reporte_docs_09_abrir',boton('Reporte de documentación'),`!!document.getElementById('rd-obra')`);
+  await paso('reporte_docs_09',`$('rd-obra').value=OBRA.id;rdObraCambia();await exportReporteDocs();`,`__BLOBS.length>nb`,true);
+  await page.evaluate(()=>closeModal(true));
+  await paso('tablero_34',boton('Dashboard ejecutivo'),`!!document.getElementById('dash-body')&&document.getElementById('dash-body').innerHTML.length>0`);
+  await paso('reporte_ejecutivo_34',`await exportReporteEjecutivo();`,`__BLOBS.length>nb`,true);
+  await page.evaluate(()=>closeModal(true));
+  await paso('proyeccion_10_abrir',boton('Proyección de nómina'),`!!document.getElementById('py-btn')&&!document.getElementById('py-btn').disabled`);
+  await paso('proyeccion_10',`await exportProyeccion();`,`__BLOBS.length>nb`,true);
+  await page.evaluate(()=>closeModal(true));
+  await paso('idse_100_abrir',boton('Altas y bajas para IDSE'),`!!document.getElementById('idse-semana')&&!document.getElementById('idse-semana').disabled`);
+  await page.evaluate(()=>closeModal(true));
+  await paso('expedientes_11',boton('Exportar expedientes (filtro actual)'),`__BLOBS.length>nb`,true);
+  fila.segundo_plano=await page.evaluate(()=>typeof XLSX_SEGUNDO_PLANO==='undefined'?null:{usos:XLSX_SEGUNDO_PLANO.usos,respaldos:XLSX_SEGUNDO_PLANO.respaldos});
+  fila.errores=errores;res.push(fila);await ctx.close();
+ }}finally{await browser.close();s.close();}
+ return res;
+}
+const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.ceil(p/100*a.length)-1)]:null;};
+(async()=>{
+ const d=sim.crearDatos();const antes=await correr('antes',d),despues=await correr('despues',d);
+ for(const [n,v] of [['antes',antes],['después',despues]])assert.deepEqual(v.flatMap(x=>x.errores),[],'Errores de página ('+n+')');
+ const pasos=Object.keys(despues[0]).filter(k=>!['errores','segundo_plano'].includes(k));const lineas=[];
+ for(const k of pasos){
+  const a=antes[0][k],b=despues[0][k];assert(!b.err,k+': '+b.err);
+  if(a.archivo||b.archivo){assert(a.archivo&&b.archivo,k+': falta el archivo generado');assert.deepEqual(Object.keys(b.archivo),Object.keys(a.archivo),k+': mismas entradas del XLSX');
+   for(const n of Object.keys(a.archivo)){if(b.archivo[n]!==a.archivo[n]){const x=a.archivo[n],y=b.archivo[n];let i=0;while(i<x.length&&x[i]===y[i])i++;console.error(k,n,'difiere en',i,'\nANTES  ',x.slice(Math.max(0,i-300),i+200),'\nDESPUÉS',y.slice(Math.max(0,i-300),i+200));}assert.equal(b.archivo[n],a.archivo[n],k+': mismo contenido en '+n);}}
+  if(a.tablero!=null)assert.equal(b.tablero,a.tablero,k+': mismo tablero');
+  const s=(v,c)=>`P50 ${pct(v.map(x=>x[k][c]),50)} / P95 ${pct(v.map(x=>x[k][c]),95)}`;
+  lineas.push(`  ${k}: listo ${s(antes,'listo')} → ${s(despues,'listo')} ms · tarea larga máx ${s(antes,'lt_max')} → ${s(despues,'lt_max')} ms${b.archivo?' · '+Object.keys(b.archivo).length+' entradas XLSX idénticas':''}`);
+ }
+ console.log('Excel en segundo plano (versión actual):',JSON.stringify(despues.map(x=>x.segundo_plano)));
+ console.log(`Generadores en Chromium (centro G sintético, ${REPS} rep., latencia ${BASE_MS} ms):\n`+lineas.join('\n'));
+ console.log('PASS rendimiento generadores: mismos archivos (todas las entradas XLSX salvo fecha de creación) y mismo tablero antes/después.');
+})().catch(e=>{console.error(e.stack||e);process.exitCode=1;});
