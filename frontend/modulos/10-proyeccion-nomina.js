@@ -111,7 +111,8 @@ async function pyDatosFrescos(entradas=null){
   }
   WORKERS=tw||[];DESC=ds||[];DIFS=df||[];ALTAS_CORTAS=ab||[];FINTRANS=ft||[];
   globalThis._PY_FRESCOS=true;
-  if($('py-prev'))await Promise.resolve(pyPreview()).catch(e=>console.error(e));
+  // La vista previa sigue en paralelo (exportar no la espera); quien abre la proyección puede esperarla.
+  if($('py-prev')){const vista=Promise.resolve(pyPreview());vista.catch(e=>console.error(e));globalThis._PY_VISTA_PREVIA=vista;}
   return true;
 }
 function openProyeccion(contexto=null){
@@ -146,7 +147,7 @@ function openProyeccion(contexto=null){
   // Centro con calendario documental: se resuelve el periodo (id, fechas, periodicidad y clave operativa) antes de calcular.
   // Devuelve la promesa de la carga interna (calendario + datos frescos + vista previa) para medir el punto utilizable.
   const montaje=window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.montar('py',{obra:OBRA,clave:seleccion?semana:null,fecha:seleccion?contexto?.desde:null,periodo_id:contexto?.periodo_id||null,cb:'pyPreview'}).catch(e=>{if($('py-prev'))$('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(e.message)}</div>`;}):null;
-  return Promise.all([montaje,pyDatosFrescos()]).then(()=>{},()=>{});
+  return Promise.all([montaje,pyDatosFrescos().then(ok=>ok?globalThis._PY_VISTA_PREVIA:null)]).then(()=>{},()=>{});
 }
 async function pyPreview(){
   const version=(window._PY_PREVIEW_VERSION||0)+1;window._PY_PREVIEW_VERSION=version;

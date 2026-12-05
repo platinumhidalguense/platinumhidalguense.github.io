@@ -86,7 +86,7 @@ function crearDatos({grande=1000,pequeno=50,otros=6,otrosN=150,escalaDocs=1}={})
  const datos={obras:[],trabajadores:[],documentos:[],pagos:[],cheques:[],descuentos:[],vacaciones:[],actas:[],nom035:[],prima_pagos:[],cuadrillas:[],diferenciales:[],bloques_cheques:[],sueldos_internos:[],
   control_cierres_nomina:[],control_conciliacion_noi:[],control_altas_bajas_cortas:[],control_finiquitos_transferencia:[],historial:[],
   app_usuarios:[{user_id:'00000000-0000-4000-a000-000000000001',full_access:true,activo:true,rol:'admin',puede_escribir:true,solo_contratos:false}],
-  config:[{clave:'admin_papelera',valor:{email:'qa@example.test'}},{clave:'app_version',valor:{v:'2026-12-04.7'}},{clave:'tabulador',valor:{'AYUDANTE GENERAL':362}}],
+  config:[{clave:'admin_papelera',valor:{email:'qa@example.test'}},{clave:'app_version',valor:{v:require('../frontend/modulos.json').version}},{clave:'tabulador',valor:{'AYUDANTE GENERAL':362}}],
   contratistas:CONTRATISTAS.map((c,i)=>({id:uuid('ct',i),nombre:c,activo:true,repse:'REPSE-'+i,vigencia:'2027-01-01'}))};
  const mk=(id,nombre,emp,orden)=>({id,nombre,empresa_codigo:emp,tipo:'OBRA',registro_patronal:'Y'+pad(orden,9)+'1',registro_siroc:'SIROC-'+orden,prima_rt:7.58875,fecha_inicio:INICIO,orden,activa:true,ubicacion:'UBICACION FICTICIA',sirocs:null});
  const G=mk(uuid('obra','G'),'CENTRO GRANDE','PLATINUM',1),P=mk(uuid('obra','P'),'CENTRO PEQUENO','PLATINUM',2);

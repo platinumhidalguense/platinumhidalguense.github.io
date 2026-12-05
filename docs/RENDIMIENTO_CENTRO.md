@@ -22,3 +22,47 @@ Cada módulo nuevo o modificado declara, en un comentario al inicio de la funci�
 8. **Pruebas**: toda herramienta nueva agrega su recorrido a las pruebas de rendimiento deterministas (`scripts/test_rendimiento_*.cjs`, solicitudes, bytes, páginas y tiempo de CPU con margen) y, si toca SQL, a su prueba PostgreSQL local con huella del resultado antes y después.
 
 Ninguna herramienta se agrega a la carga inicial del centro sin justificarlo aquí con medición.
+
+## Mapa de dependencias de datos (05/12/2026)
+
+Medición con el paquete real en Chromium local y Supabase simulado (80 ms + 2 ms por 100 filas); centro grande sintético G:
+1 000 trabajadores, 16 000 documentos y 36 cierres de 1.6 MB; centro pequeño P. Cifras P50/P95. Datos ficticios.
+
+| Vista / herramienta | Qué lee (tabla o RPC, alcance) | Cuándo | Qué la invalida o relee |
+|---|---|---|---|
+| Inicio de sesión | perfil (`app_usuarios`) a la vez que el permiso de cheques; obras, config, contratistas y actividad | al entrar | cambio de usuario |
+| Razón social | `control_conteo_centros_rapido` | al elegir | cambio de razón social |
+| Centro → padrón | `control_padron_centro_rapido` (columnas ligeras, acuses y casos) y periodos de nómina del centro; 3 solicitudes (antes 5) | al abrir el centro | evento en vivo de trabajadores del centro |
+| Carga completa del centro (`conCentroCompleto`) | 17 fuentes del centro en paralelo acotado, páginas de 1 000 con desempate por `id`; cierres por `control_cierres_resumen` (sin fotografía); acuses sólo de otros centros | primer clic en una herramienta operativa | cambio de centro; reconexión/↻ (sonda en 6 tablas con `updated_at` mantenido, relectura completa de las demás); evento en vivo por fila |
+| Fotografía de un cierre | `PLATINUM_CIERRES.asegurarSemana` → `control_cierres_nomina.snapshot` de esa semana | bajo demanda (recibos, legajos, conciliación) | evento del cierre: relee sólo ese cierre por `control_cierres_resumen(p_cierre)` |
+| Ficha | fila del trabajador; nómina, incidencias, expediente (`control_expediente_documental`) e historial por sección | al abrir la sección | eventos del trabajador; caché por centro y usuario |
+| Gestión de cheques | trabajadores y cheques del centro (lectura dirigida) | al abrir | eventos de cheques |
+| Faltan recibos | índices sobre cheques/pagos ya cargados; descarta respuestas de otro centro | al abrir | cambio de centro, eventos |
+| Tablero ejecutivo, reporte de documentación, respaldo de fichas | lectura directa de la razón social (no espera la carga del centro) | al abrir | al reabrir |
+| Alertas | índices por trabajador y semana; `alertasSemanasPagoGlobal` | tras la carga completa | cambios de datos del centro |
+| Pagos del sábado (aviso) | `control_pagos_sabado('AVISO')` | sondeo cada 60 s sólo con pestaña visible; espera 2/4/8 min (tope 10) tras error | — |
+| Aguinaldo (corrida) | `control_aguinaldo('CONTEXTO')` por lotes adaptativos (12 → ≤ 48), un pedido a la vez | al calcular | un reintento con la mitad; después «Reintentar» |
+
+### Antes y después (centro G)
+
+| Recorrido | Antes | Después | Objetivo |
+|---|---|---|---|
+| Sesión lista | 567/746 ms | 394/474 ms | — |
+| Primera herramienta en frío | 11.1/12.1 s · 174 sol. · 75 MB | 3.6/3.8 s · 55 sol. · 19.3 MB | ≤ 5.5 s · ≤ 60 sol. · ≤ 20 MB |
+| Primera herramienta en frío (P) | 3.97 s | 0.62 s | — |
+| Gestión de cheques | 1.6 s | 0.59 s | — |
+| Reconexión sin cambios | 12.3 s · 175 sol. · 75 MB | 3.3 s · 49 sol. · 14.2 MB | ≤ 55 sol. · ≤ 16 MB |
+| Evento de un cierre | 39 sol. · 55.8 MB | 2 sol. · 101 KB | ≤ 3 sol. · ≤ 1 MB |
+| Tablero ejecutivo | 4.9 s · tarea larga 3.2 s | 1.8 s · tarea máx. 136/214 ms | ≤ 500 ms |
+| Reporte de documentación | 2.4 s | 186/264 ms | ≤ 300 ms |
+| Alertas (tarea larga) | 216 ms | 66/97 ms | ≤ 100 ms |
+| Faltan recibos | 615 ms · 4.8 MB | 129 ms · 17 KB | — |
+| Búsqueda por tecla | 36–50 ms síncrono | 0 ms (con espera de tecleo) | ≤ 30 ms |
+
+Servidor (producción/local): `control_aguinaldo` CONTEXTO de 48 personas 283 → 107 ms local (P50 en producción 9.2 s con 51 % de
+errores 5xx antes del cambio); RLS de lectura evaluada una vez por consulta (historial 2 912 → 44 ms local); índice
+`documentos (obra_id, anulado, id)`; resumen de cierres sin fotografía (13 cierres: 5.06 → 0.51 MB).
+
+Pruebas de presupuesto: `scripts/test_rendimiento_recorridos.cjs` (solicitudes, bytes, páginas, tareas largas, P50/P95 con
+margen; ninguna solicitud por `updated_at` en tablas sin la columna), `test_rendimiento_aguinaldo_lotes`,
+`test_rendimiento_pagos_sabado_sondeo` y las pruebas PostgreSQL `test_rendimiento_*_pg` (sin el paquete privado se omiten).

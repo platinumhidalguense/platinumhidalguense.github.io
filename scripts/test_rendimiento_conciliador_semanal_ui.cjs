@@ -1,12 +1,12 @@
 // Rendimiento del Conciliador en el cliente (Supabase simulado con latencia, datos sintéticos, sin navegador):
 // número de solicitudes y rondas por recorrido (abrir, navegar, volver, evento en vivo, escritura, guardar NOI) con la versión
-// anterior (git HEAD) y la actual, y el mismo resultado visible/financiero en ambas.
+// anterior (git a1c6cfa, main al iniciar la auditoría; BASE_REF para otra) y la actual, y el mismo resultado visible/financiero en ambas.
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('node:assert/strict'),{execFileSync}=require('child_process'),{parseHTML}=require('linkedom');
 const RAIZ=path.join(__dirname,'..'),MOD=n=>'frontend/modulos/'+n+'.js';
 const LAT=Number(process.env.LAT||40);
 function fuente(rel,version){if(version==='actual')return fs.readFileSync(path.join(RAIZ,rel),'utf8');
- try{return execFileSync('git',['show','HEAD:'+rel],{cwd:RAIZ,encoding:'utf8',stdio:['ignore','pipe','ignore']});}catch{return null;}}
+ try{return execFileSync('git',['show',(process.env.BASE_REF||'a1c6cfa')+':'+rel],{cwd:RAIZ,encoding:'utf8',stdio:['ignore','pipe','ignore']});}catch{return null;}}
 const umd=src=>{const m={exports:{}};new Function('module','window',src)(m,undefined);return m.exports;};
 const dormir=ms=>new Promise(r=>setTimeout(r,ms));
 // ---------- Datos sintéticos (400 personas por semana) ----------
@@ -72,7 +72,7 @@ async function guardadoNOI(version){
  const ms=Date.now()-t0;let rondas=0,fin=-1;for(const s of [...sol].sort((a,b)=>a.t0-b.t0)){if(s.t0>=fin)rondas++;fin=Math.max(fin,s.t1);}
  return {r,ms,solicitudes:sol.length,rondas,detalle:sol.filter(s=>s.accion==='DETALLE').length,acciones:sol.map(s=>s.accion).join(',')};}
 (async()=>{
- const antes=await recorrido('HEAD'),despues=await recorrido('actual');
+ const antes=await recorrido('base'),despues=await recorrido('actual');
  assert(despues,'No se pudo montar la versión actual');assert.equal(despues.mensajes.length,0,despues.mensajes.join('\n'));
  const n=k=>despues.pasos.find(p=>p.nombre===k).solicitudes;
  assert.equal(n('abrir flujo S30'),1);assert.equal(n('navegar a S29'),1);
@@ -81,7 +81,7 @@ async function guardadoNOI(version){
  assert.equal(n('navegar a S29 tras escribir'),1,'Una escritura invalida la copia local');
  assert.equal(n('volver a S30 con fuentes cambiadas'),1,'Una firma distinta obliga a consultar');
  if(antes){for(const p of despues.pasos){const q=antes.pasos.find(x=>x.nombre===p.nombre);assert.equal(p.texto,q.texto,'Mismo contenido visible: '+p.nombre);}}
- const nA=await guardadoNOI('HEAD'),nD=await guardadoNOI('actual');
+ const nA=await guardadoNOI('base'),nD=await guardadoNOI('actual');
  assert(nD.r.guardado&&!nD.r.vinculo_pendiente,'El guardado NOI debe completarse');
  assert(nD.rondas<(nA?nA.rondas:99)&&nD.detalle<(nA?nA.detalle:99),'Menos rondas y lecturas DETALLE');
  if(nA){const sinDatos=x=>({...x,datos:undefined});assert.deepEqual(sinDatos(nD.r),sinDatos(nA.r));assert.deepEqual(nD.r.datos,nA.r.datos,'Mismos datos finales del guardado NOI');}

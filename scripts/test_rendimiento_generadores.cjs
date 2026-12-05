@@ -1,6 +1,6 @@
 // Rendimiento de generadores (07 dl, 09 reporte de documentación, 10 proyección, 11 expedientes, 34 tablero, 100 IDSE)
 // en Chromium con datos sintéticos del centro G y Supabase simulado (scripts/soporte_rendimiento.cjs). Compara la versión
-// anterior de ESTOS módulos (git HEAD; el resto, igual) con la actual: mismo archivo generado (todas las entradas del XLSX:
+// anterior de ESTOS módulos (git a1c6cfa o BASE_REF; el resto, igual) con la actual: mismo archivo generado (todas las entradas del XLSX:
 // hojas, celdas, estilos resueltos por celda, filas y combinaciones; salvo la fecha de creación de docProps y la hora impresa)
 // y mismo tablero, y mide tareas largas.
 // Uso: node scripts/test_rendimiento_generadores.cjs   (REPS=n para más repeticiones; BASE_MS=latencia por solicitud)
@@ -12,9 +12,12 @@ try{sim=require('./soporte_rendimiento.cjs');({chromium}=sim.playwright());JSZip
 catch(e){console.log('ALCANCE PÚBLICO test_rendimiento_generadores: falta Playwright/Chromium o el soporte de rendimiento ('+String(e.message).slice(0,80)+'); se omite.');process.exit(0);}
 const MIOS=['07-exportacion-corporativa','09-documentacion-reportes','10-proyeccion-nomina','11-expedientes-excel','34-dashboard-respaldos','100-reporte-idse'].map(n=>'frontend/modulos/'+n+'.js');
 const REPS=Number(process.env.REPS||1),BASE_MS=Number(process.env.BASE_MS||80);
+// Referencia «antes»: main al iniciar la auditoría de rendimiento (BASE_REF para otra). Sin esa versión, se omite.
+const BASE=process.env.BASE_REF||'a1c6cfa';
+try{execFileSync('git',['cat-file','-e',BASE+':frontend/modulos/11-expedientes-excel.js'],{cwd:RAIZ,stdio:'ignore'});}catch{console.log('ALCANCE PÚBLICO test_rendimiento_generadores: no está la versión de referencia '+BASE+'; se omite.');process.exit(0);}
 function app(version){
  const manifest=JSON.parse(fs.readFileSync(path.join(RAIZ,'frontend/modulos.json'),'utf8'));
- const src=manifest.modules.map(p=>{if(version==='antes'&&MIOS.includes(p))return execFileSync('git',['show','HEAD:'+p],{cwd:RAIZ,encoding:'utf8',maxBuffer:64<<20});return fs.readFileSync(path.join(RAIZ,p),'utf8');}).join('');
+ const src=manifest.modules.map(p=>{if(version==='antes'&&MIOS.includes(p))return execFileSync('git',['show',BASE+':'+p],{cwd:RAIZ,encoding:'utf8',maxBuffer:64<<20});return fs.readFileSync(path.join(RAIZ,p),'utf8');}).join('');
  const plantilla=fs.readFileSync(path.join(RAIZ,'frontend/index.template.html'),'utf8');
  return {html:plantilla.replace('<!-- PLATINUM_APP -->','<script src="__app.js"></script>'),app:src};
 }
@@ -24,7 +27,7 @@ function servidor(pagina){return new Promise(res=>{const s=http.createServer((q,
  const f=path.join(RAIZ,path.normalize(u));if(!f.startsWith(RAIZ+path.sep)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);r.end();return;}
  r.writeHead(200,{'access-control-allow-origin':'*'});fs.createReadStream(f).pipe(r);});s.listen(0,'127.0.0.1',()=>res({s,base:'http://127.0.0.1:'+s.address().port}));});}
 const INIT=String.raw`(()=>{window.__LT=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__LT.push({s:e.startTime,d:e.duration});}).observe({type:'longtask',buffered:true});}catch(e){}
- window.__BLOBS=[];const co=URL.createObjectURL;URL.createObjectURL=function(b){try{if(b&&b.size)window.__BLOBS.push({t:performance.now(),b});}catch(e){}return co.apply(this,arguments);};
+ window.__BLOBS=[];const co=URL.createObjectURL;URL.createObjectURL=function(b){try{if(b&&b.size&&!/javascript/i.test(b.type||''))window.__BLOBS.push({t:performance.now(),b});}catch(e){}return co.apply(this,arguments);};
  window.__b64=async i=>{const u=new Uint8Array(await window.__BLOBS[i].b.arrayBuffer());let s='';for(let k=0;k<u.length;k+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(k,k+0x8000));return btoa(s);};})();`;
 /* xlsx-js-style numera fuentes/rellenos/bordes según los libros escritos antes en el mismo hilo: la comparación resuelve cada
    índice de estilo (s="N") a su definición completa (fuente, relleno, borde, formato numérico, alineación) y compara eso. */

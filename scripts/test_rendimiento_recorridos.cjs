@@ -98,7 +98,8 @@ const MB=1048576;
   const rc=S.resumenSolicitudes(r),sondeables=['trabajadores','cheques','descuentos','vacaciones','actas','control_cierres_nomina'];
   ok(!r.some(x=>['trabajadores','cheques','descuentos','vacaciones','actas'].includes(x.t)&&x.select==='*'),'Reconexión sin cambios: no relee las tablas sondeadas');
   ok(['documentos','pagos'].every(t=>r.some(x=>x.t===t&&x.select==='*')),'Reconexión: pagos y documentos (sin updated_at) se releen completos');
-  ok(rc.solicitudes<=40&&rc.bytes<=20*MB,'Reconexión: ≤ 40 solicitudes y ≤ 20 MB ('+rc.solicitudes+', '+(rc.bytes/MB).toFixed(1)+' MB)');
+  // Sin fotografías ni tablas sondeadas: documentos (16 000) y pagos dominan; antes, 175 solicitudes y 75 MB.
+  ok(rc.solicitudes<=55&&rc.bytes<=16*MB,'Reconexión: ≤ 55 solicitudes y ≤ 16 MB ('+rc.solicitudes+', '+(rc.bytes/MB).toFixed(1)+' MB)');
   const pago=datos.pagos.find(p=>p.obra_id===G.id);pago.importe=12345.67;pago.estado='RECHAZADO';
   r=await relectura('reconexion_con_pago');
   ok(r.some(x=>x.t==='pagos'&&x.select==='*'),'Reconexión con un pago perdido: relee pagos');

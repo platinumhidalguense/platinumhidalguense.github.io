@@ -37,10 +37,11 @@
 <!-- v2: periodo de pago, importación de cuentas del banco, requisición con VERIFICAR,
      Excel con formato corporativo, finiquitos en proyección, módulo de cheques, tiempo real -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<!-- 05/12/2026: generadores (Excel, PDF, ZIP) diferidos: no bloquean la primera pantalla; se ejecutan en orden antes de DOMContentLoaded. -->
+<script defer src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 /* Chart.js v4.4.4 — incrustado directo en el archivo (ya NO depende de ningún CDN externo) para que el dashboard funcione siempre, sin importar bloqueadores, extensiones o restricciones de red. MIT License. https://www.chartjs.org */
 /*!
@@ -696,7 +697,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261204.7">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261205.1">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -1126,12 +1127,12 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
   <div class="ia-aviso">Responde con los datos que TÚ tienes permitido ver. Verifica cifras contra el recibo o NOI.</div>
 </div>
 
-<script src="platinum-sync.js?v=20261107.1"></script>
+<script src="platinum-sync.js?v=20261205.1"></script>
 <script src="platinum-workflows.js?v=20261119.3"></script>
 <script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261112.2"></script>
+<script src="platinum-pagos-sabado.js?v=20261205.1"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.df2816f4c035d888.js" integrity="sha384-EDN1YEk8m+VizMX4fhU/uUNrZKmABKdLh9pIdqqPOtCwWS+UEl0NQN5Skgol4Vus" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.d394922f72d6df7e.js" integrity="sha384-NSD8DXwelmj9wLqlw4kCF/CgIAS542zTy5EiMSQX6xjy6cKrVdGxP7fr5yJ8FA5l" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js"></script>
 </body>
 </html>
