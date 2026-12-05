@@ -7,3 +7,18 @@
 - El cierre lee entradas y huella en una sola llamada coherente y conserva las operaciones masivas existentes de preparación, conciliación y cheques. El guardado no vuelve a descargar todo el centro; se abre la semana afectada. Las fórmulas y validaciones fiscales siguen en sus módulos.
 
 La migración de funciones es transaccional. Los índices de lectura concurrentes están en el paquete local privado de mantenimiento y requieren una conexión PostgreSQL con autocommit, una instrucción por ejecución. Las pruebas del repositorio usan sesiones y datos ficticios; no miden tiempo de red de operadores.
+
+## Regla de rendimiento por herramienta (05/12/2026)
+
+Cada módulo nuevo o modificado declara, en un comentario al inicio de la función que abre la herramienta o vista, y en este documento:
+
+1. **Datos**: tabla o RPC, columnas que usa (no `select *` salvo que la herramienta use la fila completa) y alcance (empresa, centro, periodo, trabajador).
+2. **Momento**: se cargan al entrar a la herramienta, nunca al abrir el centro. Una precarga sólo se justifica si es independiente, barata y útil para la siguiente acción.
+3. **Volumen y paginación**: filas esperadas en el centro más grande, página (`fetchAllRows`, orden estable con desempate por `id`) o cursor. Sin lecturas sin límite.
+4. **Caché e invalidación**: clave (usuario, permisos, empresa, centro, periodo), qué evento en vivo o escritura la invalida y qué conserva mientras se refresca. Una respuesta de un contexto que ya no está activo se descarta.
+5. **Presupuesto**: solicitudes y bytes en el centro grande sintético de las pruebas, tareas largas del hilo principal (≤ 50 ms por fragmento; trabajo mayor en fragmentos o Web Worker) y tiempo hasta la primera respuesta visible (inmediata, con estado de carga útil).
+6. **Errores**: un timeout o error nunca se presenta como «cero», «sin datos» o «sin trabajadores»; se muestra el error con «Reintentar» y se conserva la última información completa. Sin reintentos automáticos que multipliquen la carga.
+7. **Servidor**: resúmenes y filtros en el servidor cuando evitan transferir conjuntos grandes; una fotografía JSONB grande (`snapshot`, `propuesta`) se lee una sola vez por fila (CTE materializada), nunca dentro de un filtro por fila. Nuevos índices sólo con plan y patrón de acceso que los usen. Sin ampliar `statement_timeout`, privilegios ni políticas.
+8. **Pruebas**: toda herramienta nueva agrega su recorrido a las pruebas de rendimiento deterministas (`scripts/test_rendimiento_*.cjs`, solicitudes, bytes, páginas y tiempo de CPU con margen) y, si toca SQL, a su prueba PostgreSQL local con huella del resultado antes y después.
+
+Ninguna herramienta se agrega a la carga inicial del centro sin justificarlo aquí con medición.

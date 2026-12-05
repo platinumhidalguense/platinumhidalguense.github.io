@@ -37,10 +37,11 @@
 <!-- v2: periodo de pago, importación de cuentas del banco, requisición con VERIFICAR,
      Excel con formato corporativo, finiquitos en proyección, módulo de cheques, tiempo real -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<!-- 05/12/2026: generadores (Excel, PDF, ZIP) diferidos: no bloquean la primera pantalla; se ejecutan en orden antes de DOMContentLoaded. -->
+<script defer src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 /* Chart.js v4.4.4 — incrustado directo en el archivo (ya NO depende de ningún CDN externo) para que el dashboard funcione siempre, sin importar bloqueadores, extensiones o restricciones de red. MIT License. https://www.chartjs.org */
 /*!

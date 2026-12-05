@@ -105,3 +105,5 @@ supabase/migrations/*_numeracion_centros_finiquito.sql
 supabase/migrations/*_conciliador_aguinaldo_reemplazo.sql
 supabase/migrations/*_aguinaldo_incidencias_noi.sql
 supabase/migrations/*_expediente_documental_ficha*.sql
+# Migraciones privadas de rendimiento (05/12/2026): definiciones del servidor, no se publican.
+supabase/migrations/*_rendimiento_*.sql
