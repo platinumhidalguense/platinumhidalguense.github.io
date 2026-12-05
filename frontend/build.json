@@ -1,8 +1,8 @@
 {
   "version": "2026-12-05.1",
-  "entry": "assets/platinum-app.4ffbfb916375b65e.js",
-  "sha256": "4ffbfb916375b65ee83618b21c1968c67d0f026fa5014090b03feb418a5945d3",
-  "integrity": "sha384-t0g7Bgkd50PXAE0O8uTSdBHWI1p+wtfbRFOXSMIy8u9C0g37kAnuhXbHSVHikEL2",
+  "entry": "assets/platinum-app.e2178b37ba61fa42.js",
+  "sha256": "e2178b37ba61fa426ea3d830fe78206411313a353fc1936e934db50e7535e2af",
+  "integrity": "sha384-fO7qXZSvgfHNPEnmuebmlFzEWrLnJ44fd1FtbPhNrJ7Am1qJSaY6MXGDgDLiv5qC",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -250,11 +250,11 @@
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
-      "sha256": "0f188d6cf11a0be59302b75fe6da69cc152d3b4a7ed43cb8f5070261e01eab05"
+      "sha256": "0d223596e02aa7deabc0965267263f72ab801170593a05ecbc8f61ac92b40fba"
     },
     {
       "path": "frontend/modulos/62-conciliador-semanal-interfaz.js",
-      "sha256": "36637542cd6b251938f09a310fd93ee44be73509a84a8b7d24f5158c3d583725"
+      "sha256": "8f5687c90d3267a2a46ba24f50a8cee91d54021e73e79d0148774813f072fa79"
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",

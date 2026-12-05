@@ -145,7 +145,7 @@ if(!tableroPrivate||!respaldoPrivate)console.log('ALCANCE PÚBLICO TABLERO/RESPA
 suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_sondeo','test_rendimiento_realtime','test_rendimiento_recorridos');
 suites.push('test_rendimiento_pagos_aviso_pg','test_rendimiento_rls_lectura_pg','test_rendimiento_actividad_pg','test_rendimiento_documentos_pg','test_rendimiento_aguinaldo_contexto_pg','test_rendimiento_cierres_resumen_pg');
 // Conciliador y generadores: mismo resultado visible/financiero y archivo idéntico contra la versión previa; PostgreSQL con huella canónica.
-suites.push('test_rendimiento_conciliador_semanal_ui','test_rendimiento_generadores','test_rendimiento_conciliador_banco_pg','test_rendimiento_conciliador_noi_pg','test_rendimiento_conciliador_lectura_pg');
+suites.push('test_rendimiento_conciliador_cache','test_rendimiento_conciliador_semanal_ui','test_rendimiento_generadores','test_rendimiento_conciliador_banco_pg','test_rendimiento_conciliador_noi_pg','test_rendimiento_conciliador_lectura_pg');
 for(const file of suites){
  const r=spawnSync(process.execPath,['scripts/'+file+'.cjs'],{encoding:'utf8',maxBuffer:4e6});
  process.stdout.write(r.stdout||'');process.stderr.write(r.stderr||'');if(r.status!==0)process.exit(r.status||1);
