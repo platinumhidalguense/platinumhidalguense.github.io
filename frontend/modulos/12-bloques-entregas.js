@@ -210,19 +210,28 @@ async function quitarChequeReunion(id,cid){
 }
 function openExpedirChequeReunion(id,cid){
   const st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q)return;
-  modal2(`<div class="m-head"><h2>✎ Expedir cheque</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p style="font-size:12.5px;color:var(--mut)"><b>${esc(q.nombre)}</b> · S${esc(normSem(q.semana))} · $${money(q.importe)}</p><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><label>Número de cheque *</label><input id="re-num" value="${esc(q.num_cheque||'')}"></div><div><label>Número consecutivo *</label><input id="re-con" value="${esc(q.consecutivo||'')}"></div></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="re-exp-btn" onclick="expedirChequeReunion('${id}','${cid}')">Guardar como expedido</button></div>`,'sm');
+  modal2(`<div class="m-head"><h2>✎ Expedir cheque</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p style="font-size:12.5px;color:var(--mut)"><b>${esc(q.nombre)}</b> · S${esc(normSem(q.semana))} · $${money(q.importe)}</p><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><label>Número de cheque *</label><input id="re-num" value="${esc(q.num_cheque||'')}"></div><div><label>Número consecutivo *</label><input id="re-con" value="${esc(q.consecutivo||'')}"></div></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="re-exp-btn" onclick="expedirChequeReunion('${id}','${cid}')">Guardar folios y expedir</button></div>`,'sm');
 }
+/* Folios y expedición por RPC con versión (control_cheque_operar): capturar folios no cambia el estatus;
+   «Expedir» es una operación aparte que valida importe y obligación en el servidor. Sin escrituras directas. */
 async function expedirChequeReunion(id,cid){
-  const num=$('re-num').value.trim(),con=$('re-con').value.trim(),st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q)return;if(!num||!con){toast('Captura el número de cheque y el consecutivo.','err');return;}$('re-exp-btn').innerHTML='<span class="spin"></span> Guardando...';markWrite();
-  const respaldo=await chqResolverNeto(q);
-  if(respaldo.error||Number(q.importe)!==respaldo.neto){$('re-exp-btn').textContent='Guardar como expedido';toast(respaldo.error||`El cheque es $${money(q.importe)} y el respaldo ${respaldo.origen} es $${money(respaldo.neto)}. Corrige el cheque antes de expedirlo.`,'err');return;}
-  const [dn,dc]=await Promise.all([
-    sb.from('cheques').select('id,nombre').eq('obra_id',q.obra_id).eq('num_cheque',num).neq('id',cid).neq('estatus','CANCELADO').or('eliminado.eq.false,eliminado.is.null').limit(1),
-    sb.from('cheques').select('id,nombre').eq('obra_id',q.obra_id).eq('consecutivo',con).neq('id',cid).neq('estatus','CANCELADO').or('eliminado.eq.false,eliminado.is.null').limit(1)
-  ]);
-  if(dn.error||dc.error){$('re-exp-btn').textContent='Guardar como expedido';toast('No se pudo validar el cheque: '+(dn.error||dc.error).message,'err');return;}
-  if((dn.data||[]).length||(dc.data||[]).length){$('re-exp-btn').textContent='Guardar como expedido';const d=((dn.data||[])[0]||(dc.data||[])[0]);toast(`Ese número de cheque o consecutivo ya está asignado a ${d.nombre}.`,'err');return;}
-  const {error}=await sb.from('cheques').update({num_cheque:num,consecutivo:con,estatus:'EXPEDIDO',actualizado_por:USER.email}).eq('id',cid).eq('obra_id',q.obra_id);if(error){$('re-exp-btn').textContent='Guardar como expedido';toast('No se pudo expedir: '+error.message,'err');return;}closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);toast('Cheque expedido; ya cuenta como pago cubierto.','ok');await openReunionEntrega(id);
+  const btn=$('re-exp-btn'),st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q||!btn||btn.disabled)return;
+  const num=$('re-num').value.trim(),con=$('re-con').value.trim();if(!num||!con){toast('Captura el número de cheque y el consecutivo.','err');return;}
+  const servicio=window.PLATINUM_CHEQUES_PRERREGISTRO?.servicio?.();if(!servicio){toast('El módulo de cheques no terminó de cargar. Recarga la página.','err');return;}
+  const listo=()=>window._REUNION_ENTREGA===st&&$('re-exp-btn')===btn,restaurar=()=>{if(listo()){btn.disabled=false;btn.textContent='Guardar folios y expedir';}};
+  btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';markWrite();
+  let actual={...q,version:q.updated_at},folios=false;
+  try{
+    if(String(q.num_cheque||'').trim()!==num||String(q.consecutivo||'').trim()!==con){
+      actual=await servicio.capturarFolios({id:q.id,version:q.updated_at,estatus:q.estatus},num,con);folios=true;
+      Object.assign(q,actual);if(typeof chqIncorporar==='function')chqIncorporar(actual);
+    }
+  }catch(error){restaurar();toast('No se guardaron los folios: '+error.message,'err');return;}
+  try{
+    const out=await servicio.expedir({id:q.id,version:actual.updated_at??actual.version});
+    Object.assign(q,out);if(typeof chqIncorporar==='function')chqIncorporar(out);
+  }catch(error){restaurar();toast((folios?'Folios guardados, pero ':'')+'la expedición no se completó: '+error.message,'err');if(folios&&listo()){closeModal2();await openReunionEntrega(id);}return;}
+  if(listo())closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);toast('Cheque expedido; el pago quedó registrado. Confirma la entrega en la reunión.','ok');await openReunionEntrega(id);
 }
 async function marcarChequeEntregado(id,cid){
   const st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q)return;if(!confirm(`¿Confirmar que se entregó físicamente el cheque ${q.num_cheque} a ${q.nombre}?`))return;markWrite();const {error}=await sb.rpc('reunion_marcar_entregado',{p_reunion:id,p_cheque:cid});if(error){toast(reError(error),'err');return;}await ctrlAuditar('REUNION_CHEQUES','ENTREGAR',{cheque_id:cid,num_cheque:q.num_cheque},'reunion_entrega',id);toast('Entrega confirmada y registrada.','ok');await openReunionEntrega(id);

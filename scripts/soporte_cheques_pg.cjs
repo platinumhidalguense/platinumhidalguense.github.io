@@ -11,6 +11,11 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const raiz=path.resolve(__dirname,'..');
 const PAQUETE=path.join(raiz,'work/fixtures_privadas/cheques_20261207');
 const ORDEN=['01_esquema.sql','03_stubs.sql','02_funciones_*.sql','04_triggers_rls_grants.sql','05_datos_sinteticos.sql'];
+// Migraciones privadas de la fase 2 (supabase/migrations, ignoradas por git), en el orden en que las aplica el coordinador.
+const MIGRACIONES={agente3:'20261207100000_cheques_integridad.sql',agente1:'20261207110000_cheques_obligaciones_prerregistro.sql'};
+const REVERSIONES={agente3:'reversiones/20261207100000_cheques_integridad_reversion.sql'};
+const rutaMigracion=k=>path.join(raiz,'supabase/migrations',MIGRACIONES[k]);
+const rutaReversion=k=>path.join(PAQUETE,REVERSIONES[k]);
 
 function disponible(){return fs.existsSync(path.join(PAQUETE,'00_manifiesto.json'))&&fs.existsSync(path.join(PAQUETE,'01_esquema.sql'));}
 function requerir(tema='cheques'){
@@ -54,7 +59,10 @@ function verificarManifiesto(){
  return vistos.size;
 }
 
-async function crear({semilla=true}={}){
+// migraciones: por omisión la del agente 3 si existe; 'todas' (las presentes, en orden), 'ninguna' o una lista ['agente3',...].
+// Se aplican sobre los datos sembrados, como en producción. La del agente 1 necesita sus copias y stubs: usar
+// scripts/soporte_cheques_obligaciones_pg.cjs. Una migración listada explícitamente y ausente es error.
+async function crear({semilla=true,migraciones=fs.existsSync(rutaMigracion('agente3'))?['agente3']:'ninguna'}={}){
  requerir();
  const funciones=verificarManifiesto();
  const db=new (PGlite())();
@@ -64,6 +72,10 @@ async function crear({semilla=true}={}){
   try{await db.exec(fs.readFileSync(f,'utf8'));}catch(e){e.message=path.basename(f)+': '+e.message;await db.close();throw e;}
  }
  await db.exec('set check_function_bodies=on');
+ const lista=migraciones==='todas'?Object.keys(MIGRACIONES).filter(k=>fs.existsSync(rutaMigracion(k))):migraciones==='ninguna'?[]:migraciones;
+ const aplicadas=[];
+ for(const k of lista){if(!fs.existsSync(rutaMigracion(k))){await db.close();throw Error('Falta la migración privada '+MIGRACIONES[k]);}
+  try{await db.exec(fs.readFileSync(rutaMigracion(k),'utf8'));aplicadas.push(k);}catch(e){e.message=MIGRACIONES[k]+': '+e.message;await db.close();throw e;}}
  const usuario=u=>{if(u===undefined||u===null||u==='postgres')return null;if(typeof u==='string'){if(!(u in USUARIOS))throw Error('Perfil desconocido: '+u);return u==='anon'?'anon':USUARIOS[u];}return u;};
  async function como(u){
   const p=usuario(u);await db.exec('reset role');
@@ -98,7 +110,7 @@ async function crear({semilla=true}={}){
  async function huella(){
   const q=async t=>(await sql(t)).rows;
   const estado={
-   cheques:await q(`select id,obra_id,trabajador_id,semana,tipo_pago,importe::text,estatus,num_cheque,consecutivo,eliminado,reemplaza_cheque_id,lote_nomina_id,cierre_id from public.cheques order by id`),
+   cheques:await q(`select id,obra_id,trabajador_id,semana,tipo_pago,importe::text,estatus,num_cheque,consecutivo,eliminado,reemplaza_cheque_id,lote_nomina_id,cierre_id,to_jsonb(c)->>'obligacion_id' obligacion_id from public.cheques c order by id`),
    obligaciones:await q(`select id,obra_id,trabajador_id,semana,tipo,importe::text,metodo,vigente from public.control_obligaciones_pago order by id`),
    aplicaciones:await q(`select id,obligacion_id,evidencia_id,importe::text,retirado_en is not null retirada from public.control_pago_aplicaciones order by id`),
    evidencias:await q(`select id,clave,importe::text,pago_id,cheque_id from public.control_evidencias_pago order by id`),
@@ -110,7 +122,9 @@ async function crear({semilla=true}={}){
  // Ejecuta fn dentro de una transacción que siempre se revierte (sonda sin efectos).
  async function sonda(fn){await db.exec('reset role');await db.exec('begin');enSonda=true;try{return await fn();}finally{enSonda=false;await db.exec('rollback');await db.exec('reset role');}}
  async function reloj(iso){await sql('update platinum_internal.prueba_reloj set ahora=$1::timestamptz',[iso]);}
- return {db,sql,rpc,como,huella,sonda,reloj,funciones,cerrar:()=>db.close()};
+ async function migrar(k){await db.exec('reset role');await db.exec(fs.readFileSync(rutaMigracion(k),'utf8'));}
+ async function revertir(k){await db.exec('reset role');await db.exec(fs.readFileSync(rutaReversion(k),'utf8'));}
+ return {db,sql,rpc,como,huella,sonda,reloj,migrar,revertir,funciones,migraciones:aplicadas,cerrar:()=>db.close()};
 }
-module.exports={crear,requerir,disponible,IDS,USUARIOS,PAQUETE};
-if(require.main===module)crear().then(async env=>{const h=await env.huella();console.log(`PASS entorno de cheques cargado: ${env.funciones} funciones verificadas contra producción; huella ${h.hash.slice(0,12)}.`);await env.cerrar();}).catch(e=>{console.error(e.message);process.exitCode=1;});
+module.exports={crear,requerir,disponible,IDS,USUARIOS,PAQUETE,MIGRACIONES,rutaMigracion,rutaReversion};
+if(require.main===module)crear().then(async env=>{const h=await env.huella();console.log(`PASS entorno de cheques cargado: ${env.funciones} funciones verificadas contra producción; migraciones [${env.migraciones.join(', ')||'ninguna'}]; huella ${h.hash.slice(0,12)}.`);await env.cerrar();}).catch(e=>{console.error(e.message);process.exitCode=1;});

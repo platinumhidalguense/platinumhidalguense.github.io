@@ -4,10 +4,19 @@ function cqNumero(v){const s=String(v??'').trim(),n=Number(s);return /^\d+$/.tes
 function cqBloque(v){const n=cqNumero(v);return n===null?null:Math.floor((n-1)/50)*50+1;}
 function cqEtiqueta(n){return n+'–'+(n+49);}
 function cqFisico(c){return cqNumero(c.consecutivo)!==null&&!!String(c.num_cheque||'').trim();}
+/* Ejercicio del cheque sólo de fuentes autoritativas: el que entrega la lista del servidor (ejercicio o periodo de su
+   obligación) o el resumen del cierre vinculado. La tabla cheques no tiene año y no se infiere de la fecha de captura:
+   sin ejercicio, el calendario resuelve la semana y, si fuera ambigua entre años, el legajo queda pendiente con motivo. */
+function cqEjercicio(c){
+  const de=v=>{const y=Number(String(v||'').slice(0,4));return Number.isInteger(y)&&y>2000?y:undefined;};
+  if(Number.isInteger(Number(c.ejercicio))&&Number(c.ejercicio)>2000)return Number(c.ejercicio);
+  const p=c.periodo&&typeof c.periodo==='object'?c.periodo:null,z=c.cierre_id&&typeof CIERRES!=='undefined'?(CIERRES||[]).find(x=>x.id===c.cierre_id):null;
+  return de(p?.hasta||p?.desde)??de(z?.resumen?.hasta||z?.resumen?.desde);
+}
 function cqPeriodo(c,obra){
   const m=String(c.semana??'').trim().match(/^(?:S(?:EMANA)?\s*)?(\d+)$/i),n=m&&cqNumero(m[1]);
   if(!n)throw Error('Semana no válida en el consecutivo '+c.consecutivo+'.');
-  const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(obra,{semana:n,anio:Number(c.anio)||undefined});if(central){const p=central;return{semana:String(p.semana),desde:p.desde,hasta:p.hasta,periodo_id:p.periodo_id};}
+  const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(obra,{semana:n,anio:cqEjercicio(c)});if(central){const p=central;return{semana:String(p.semana),desde:p.desde,hasta:p.hasta,periodo_id:p.periodo_id};}
   const base=String(obra.semana_base||obra.fecha_inicio||SEMANA1).slice(0,10),d=new Date(base+'T12:00:00Z');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(base)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==base||d.getUTCDay()!==1)throw Error('Configura el lunes inicial del calendario de '+obra.nombre+'.');
   d.setUTCDate(d.getUTCDate()+(n-1)*7);const desde=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);

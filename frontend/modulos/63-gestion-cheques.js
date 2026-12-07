@@ -1,13 +1,23 @@
-/* Tabla operativa de cheques: todas las semanas del centro, sin duplicar
-   el lector fiscal ni el motor. Los folios usan una ruta de metadatos físicos. */
+/* Tabla operativa de cheques: lista paginada y filtrada en el servidor (control_cheques_listar), sin duplicar el lector
+   fiscal ni el motor. Cada acción la autoriza el servidor (banderas `puede` con su motivo) y se ejecuta por RPC. */
 (function(){
  'use strict';
- let ctx=null,root=null,filtros={q:'',estatus:'',contratista:'',semana:'',orden:'consecutivo:asc'},revision=new Map(),token=0,ocupado=false;
+ const POR_PAGINA=100,ESTATUS=['PENDIENTE','EXPEDIDO','ENTREGADO','CANCELADO'];
+ const ORIGENES={MANUAL:'Captura manual',OBLIGACION:'Obligación de pago',CREAR_MANUAL:'Alta controlada',LOTE_SABADO:'Lote del sábado',BAJA_FINIQUITO:'Baja con finiquito',NOI_FINIQUITO:'Finiquito NOI',CIERRE_NOI:'Cierre NOI',SIN_CUENTA:'Sin cuenta bancaria',FINIQUITO:'Finiquito'};
+ const ACCIONES={capturar:'Capturar folios',expedir:'Expedir',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
+ const base=()=>({q:'',ejercicio:'',semana:'',centro:'',contratista:'',trabajador:'',estatus:'',concepto:'',origen:'',respaldo:'',sin_folio:false,papelera:false});
+ let ctx=null,root=null,filtros=base(),pag=0,datos=null,fallo=null,revision=new Map(),token=0,ocupado=false,consulta=0,enVuelo=null,repetir=false,espera=null;
  let menu=null, accesos={};
  const cents=v=>Number.isFinite(Number(v))?Math.round(Number(v)*100):null;
  const escape=val=>esc(String(val??'')),permiso=()=>puedeEditarTrabajador();
+ const sinAcentos=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'');
+ const fechaCorta=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'';
+ const periodoTexto=p=>p&&(p.desde||p.hasta)?fechaCorta(p.desde)+' al '+fechaCorta(p.hasta):'';
+ const conceptoTexto=c=>c==='FINIQUITO'?'Finiquito':'Nómina';
+ const servicio=()=>{const s=window.PLATINUM_CHEQUES_PRERREGISTRO?.servicio?.();if(!s)throw Error('El módulo de cheques no terminó de cargar. Recarga la página.');return s;};
  const vigente=c=>ctx===c&&OBRA?.id===c.obra&&USER?.id===c.user&&VIEW==='conciliador';
- const fuente=()=>vigente(ctx)?CHEQUES.filter(c=>c.obra_id===ctx.obra&&!c.eliminado):[];
+ const fuente=()=>vigente(ctx)&&datos?datos.filas:[];
+ const centros=()=>typeof obrasEmpresa==='function'?obrasEmpresa():[];
  const huellaFiscal=q=>JSON.stringify([typeof DOCSX==='undefined'?[]:DOCSX,typeof CTRLNOI==='undefined'?[]:CTRLNOI].map(rs=>rs.filter(d=>d.trabajador_id===q.trabajador_id&&normSem(d.semana)===normSem(q.semana)).map(d=>[d.id,d.hash,d.updated_at,d.nomina_neto,d.neto,d.monto_noi,d.cfdi_uuid,d.anulado])));
  const button=(label,a,id='',disabled=false)=>`<button type="button" class="btn" data-gq="${a}" ${id?`data-id="${escape(id)}"`:''} ${disabled?'disabled':''}>${label}</button>`;
  const etiquetasFiscal={COINCIDE:'Cuadra',DIFERENCIA:'Diferencia',REVISAR:'Revisar',SIN_VERIFICAR:'Sin verificar'};
@@ -21,23 +31,62 @@
   return `<span class="gq-fiscal-tag${movil?' gq-fiscal-movil':''}" data-fiscal="${estado}" title="${escape(texto)}">${etiquetasFiscal[estado]}</span>`;
  }
  const folio=(v,faltante)=>v?escape(v):`<span aria-hidden="true">—</span><span class="gq-sr">${faltante}</span>`;
- const cabeceras=[['Trabajador','gq-nombre'],['Contratista','gq-sec gq-contratista'],['Semana / periodo','gq-sec gq-periodo'],['Importe','gq-importe'],['Tipo','gq-sec gq-tipo'],['Núm. cheque','gq-sec gq-numero'],['Consecutivo','gq-sec gq-numero'],['Estatus','gq-estatus'],['Recibo','gq-sec gq-recibo'],['Acciones','gq-accion-fija']];
- function filas(visual=false){const q=filtros.q.trim().toLocaleUpperCase('es-MX'),[k,dir]=filtros.orden.split(':');const qs=fuente();return (visual?(window.PLATINUM_DATOS?.vista('cheques',qs)??qs):qs).filter(c=>(!filtros.estatus||c.estatus===filtros.estatus)&&(!filtros.contratista||c.contratista===filtros.contratista)&&(!filtros.semana||String(normSem(c.semana))===filtros.semana)&&(!q||[c.no_trab,c.nombre,c.contratista,c.curp,c.num_cheque,c.consecutivo,c.semana].join(' ').toLocaleUpperCase('es-MX').includes(q))).sort((a,b)=>{
-  let x=a[k],y=b[k];if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return-1;
-  const z=k==='importe'?Number(x)-Number(y):String(x).localeCompare(String(y),'es-MX',{numeric:true,sensitivity:'base'});return(dir==='desc'?-z:z)||String(a.nombre||'').localeCompare(String(b.nombre||''));
- });}
- function montar(host,herramientas={}){const c={obra:OBRA?.id,user:USER?.id};if(!c.obra||!c.user)return;if(ctx?.obra!==c.obra||ctx?.user!==c.user){salir();ctx=c;filtros={q:'',estatus:'',contratista:'',semana:'',orden:'consecutivo:asc'};revision.clear();}cerrarMenu(false);root=$(host);if(!root)return;
-  accesos=herramientas;
-  const qs=fuente(),op=(v,n,actual)=>`<option value="${escape(v)}" ${v===actual?'selected':''}>${escape(n)}</option>`;
-  root.innerHTML=`<div class="gq-superior"><div class="gq-acciones" aria-label="Acciones de cheques">${button('＋ Nuevo cheque','nuevo')}${button('Verificar recibos de la lista','verificar')}${button('Revisar fuentes','fuentes-lista')}${button('Detener','detener')}
+ const cabeceras=[['Trabajador','gq-nombre'],['Contratista','gq-sec gq-contratista'],['Centro','gq-sec'],['Semana / periodo','gq-sec gq-periodo'],['Concepto','gq-sec gq-tipo'],['Importe','gq-importe'],['Origen de la obligación','gq-sec'],['Respaldo bancario','gq-sec'],['Estado físico','gq-estatus'],['Recibo','gq-sec gq-recibo'],['Acciones','gq-accion-fija']];
+ function filas(){return fuente();}
+ function alcance(){const t=centros();if(filtros.centro==='TODOS')return t.length?t.map(o=>o.id):[OBRA.id];if(filtros.centro&&t.some(o=>o.id===filtros.centro))return [filtros.centro];return [OBRA.id];}
+ function parametros(p,por=POR_PAGINA){
+  const f=filtros,d={obra_ids:alcance(),pagina:p,por_pagina:por},q=sinAcentos(f.q.trim());
+  if(f.ejercicio)d.ejercicio=Number(f.ejercicio);if(Number(f.semana)>0)d.semana=Number(f.semana);if(f.contratista)d.contratista=f.contratista;
+  if(f.estatus)d.estatus=[f.estatus];if(f.trabajador)d.trabajador_id=f.trabajador;if(q)d.q=q;if(f.concepto)d.concepto=f.concepto;
+  if(f.origen)d.origen=f.origen;if(f.respaldo)d.respaldo=f.respaldo;if(f.sin_folio)d.sin_folio=true;if(f.papelera&&typeof esAdmin==='function'&&esAdmin())d.incluir_papelera=true;
+  return d;
+ }
+ async function consultar(){
+  const c=ctx;if(!vigente(c))return;const t=++consulta,pedido=parametros(pag),firma=JSON.stringify(pedido);
+  const p=$('gq-progreso');if(p&&!ocupado)p.textContent='Consultando cheques…';
+  let d=null,error=null;try{d=await servicio().listar(pedido);}catch(e){error=e;}
+  if(!vigente(c)||t!==consulta||firma!==JSON.stringify(parametros(pag)))return;
+  if(error){fallo=error.message;}
+  else if(!d.filas.length&&pag>0&&d.total>0){pag=Math.max(0,Math.ceil(d.total/d.por_pagina)-1);repetir=true;return;}
+  else{datos=d;fallo=null;}
+  if($('gq-progreso')&&!ocupado)$('gq-progreso').textContent='';
+  opcionesDinamicas();pintar();pintarConteos();
+ }
+ function cargar(){
+  if(enVuelo){repetir=true;return enVuelo;}
+  const p=(async()=>{try{do{repetir=false;await consultar();}while(repetir&&vigente(ctx));}finally{if(enVuelo===p)enVuelo=null;}})();
+  enVuelo=p;return p;
+ }
+ function op(v,n,actual){return `<option value="${escape(v)}" ${String(v)===String(actual)?'selected':''}>${escape(n)}</option>`;}
+ function opcionesContratista(){
+  const s=new Set([...(WORKERS||[]).map(w=>w.contratista),...fuente().map(q=>q.contratista),filtros.contratista].filter(Boolean));
+  return op('','Todos',filtros.contratista)+[...s].sort((a,b)=>String(a).localeCompare(String(b),'es-MX')).map(v=>op(v,v,filtros.contratista)).join('');
+ }
+ function opcionesTrabajador(){
+  const curp=c=>{const s=String(c||'');return s.length>=6?s.slice(0,4)+'••••••'+s.slice(-2):'';};
+  return op('','Todos',filtros.trabajador)+(WORKERS||[]).slice().sort((a,b)=>(Number(a.no_trab)||9e9)-(Number(b.no_trab)||9e9))
+   .map(w=>op(w.id,`#${w.no_trab??'—'} ${fullName(w)}${curp(w.curp)?' · '+curp(w.curp):''}`,filtros.trabajador)).join('');
+ }
+ function opcionesDinamicas(){const s=$('gq-contratista');if(s&&document.activeElement!==s)s.innerHTML=opcionesContratista();}
+ function montar(host,herramientas={}){const c={obra:OBRA?.id,user:USER?.id};if(!c.obra||!c.user)return;if(ctx?.obra!==c.obra||ctx?.user!==c.user){salir();ctx=c;filtros=base();pag=0;datos=null;fallo=null;revision.clear();}cerrarMenu(false);root=$(host);if(!root)return;
+  accesos=herramientas;const anio=new Date().getFullYear(),varios=centros().length>1,admin=typeof esAdmin==='function'&&esAdmin();
+  root.innerHTML=`<div class="gq-superior"><div class="gq-acciones" aria-label="Acciones de cheques">${button('＋ Nuevo cheque','nuevo')}${button('Pendientes y prerregistro','pendientes')}${button('Verificar recibos de la lista','verificar')}${button('Revisar fuentes','fuentes-lista')}${button('Detener','detener')}
    <button type="button" class="btn" data-gq="herramientas" aria-haspopup="menu" aria-expanded="false" aria-controls="gq-menu">Herramientas <span aria-hidden="true">▾</span></button>
    ${typeof iaDisponible==='function'&&iaDisponible()?button('Asistente','asistente'):''}</div>
-   <div class="stats" id="chq-stats" aria-label="Resumen de cheques del centro"></div></div>
-   <div class="gq-filtros"><label class="gq-buscar">Buscar<input type="search" id="gq-q" aria-label="Buscar cheques" placeholder="Nombre, número o folio" value="${escape(filtros.q)}"></label>
-   <label>Semana<select id="gq-semana">${op('','Todas',filtros.semana)}${[...new Set(qs.map(c=>normSem(c.semana)).filter(Boolean))].sort((a,b)=>Number(b)-Number(a)).map(v=>op(String(v),'S'+v,filtros.semana)).join('')}</select></label>
-   <label>Estatus<select id="gq-estatus">${op('','Todos',filtros.estatus)}${['PENDIENTE','EXPEDIDO','ENTREGADO','CANCELADO'].map(v=>op(v,v,filtros.estatus)).join('')}</select></label>
-   <label>Contratista<select id="gq-contratista">${op('','Todos',filtros.contratista)}${[...new Set(qs.map(c=>c.contratista).filter(Boolean))].sort().map(v=>op(v,v,filtros.contratista)).join('')}</select></label>
-   <label>Ordenar<select id="gq-orden">${[['consecutivo:asc','Consecutivo ↑'],['consecutivo:desc','Consecutivo ↓'],['num_cheque:asc','Núm. cheque ↑'],['num_cheque:desc','Núm. cheque ↓'],['importe:asc','Importe ↑'],['importe:desc','Importe ↓'],['no_trab:asc','Núm. trabajador ↑']].map(([v,n])=>op(v,n,filtros.orden)).join('')}</select></label></div>
+   <div class="stats" id="gq-stats" aria-label="Resumen de cheques con los filtros actuales"></div></div>
+   <div class="gq-filtros"><label class="gq-buscar">Buscar<input type="search" id="gq-q" aria-label="Buscar cheques" placeholder="Número, nombre, CURP o folio" value="${escape(filtros.q)}"></label>
+   <label>Ejercicio<select id="gq-ejercicio">${op('','Todos',filtros.ejercicio)}${[anio,anio-1,anio-2].map(y=>op(y,y,filtros.ejercicio)).join('')}</select></label>
+   <label>Semana<input type="number" id="gq-semana" min="1" max="53" inputmode="numeric" placeholder="Todas" value="${escape(filtros.semana)}"></label>
+   ${varios?`<label>Centro<select id="gq-centro">${op('','Este centro',filtros.centro)}${op('TODOS','Todos los visibles',filtros.centro)}${centros().filter(o=>o.id!==OBRA.id).map(o=>op(o.id,o.nombre,filtros.centro)).join('')}</select></label>`:''}
+   <label>Contratista<select id="gq-contratista">${opcionesContratista()}</select></label>
+   <label>Trabajador<select id="gq-trabajador">${opcionesTrabajador()}</select></label>
+   <label>Estatus<select id="gq-estatus">${op('','Todos',filtros.estatus)}${ESTATUS.map(v=>op(v,v,filtros.estatus)).join('')}</select></label>
+   <label>Concepto<select id="gq-concepto">${op('','Todos',filtros.concepto)}${op('NOMINA','Nómina',filtros.concepto)}${op('FINIQUITO','Finiquito',filtros.concepto)}</select></label>
+   <label>Origen<select id="gq-origen">${op('','Todos',filtros.origen)}${Object.entries(ORIGENES).map(([v,n])=>op(v,n,filtros.origen)).join('')}</select></label>
+   <label>Respaldo<select id="gq-respaldo">${op('','Todos',filtros.respaldo)}${op('SIN_PAGO','Sin pago bancario',filtros.respaldo)}${op('CON_PAGO','Con pago bancario',filtros.respaldo)}</select></label>
+   <label><input type="checkbox" id="gq-sin_folio" style="width:auto" ${filtros.sin_folio?'checked':''}> Sin folio</label>
+   ${admin?`<label><input type="checkbox" id="gq-papelera" style="width:auto" ${filtros.papelera?'checked':''}> Incluir papelera</label>`:''}
+   ${button('Limpiar filtros','limpiar')}</div>
    <div id="gq-lista" class="gq-lista" tabindex="0" role="region" aria-label="Lista desplazable de cheques"><table class="gq-tabla"><thead><tr>${cabeceras.map(([h,k])=>`<th class="${k}" scope="col">${h}</th>`).join('')}</tr></thead><tbody id="gq-tbody"></tbody></table></div>
    <footer class="gq-pie"><span id="gq-resultados"></span><span id="gq-progreso" role="status" aria-live="polite"></span><div id="gq-pagina" class="lista-pagina" aria-label="Páginas de cheques" hidden></div></footer>`;
   root.onclick=e=>{const b=e.target.closest('[data-gq]');if(b)despachar(b);};
@@ -45,27 +94,54 @@
    const b=e.target.closest('[aria-haspopup="menu"]');
    if(b&&['ArrowDown','ArrowUp'].includes(e.key)&&!b.disabled){e.preventDefault();abrirMenu(b,e.key==='ArrowUp');}
   };
-  for(const key of ['q','estatus','contratista','semana','orden']){const e=$('gq-'+key);e[key==='q'?'oninput':'onchange']=()=>{filtros[key]=e.value;$('gq-lista').scrollTop=0;pintar();};}
-  renderChqStats();pintar();
+  for(const key of Object.keys(base())){const e=$('gq-'+key);if(!e)continue;
+   const aplicar=()=>{const v=e.type==='checkbox'?e.checked:e.value;if(filtros[key]===v)return;filtros[key]=v;pag=0;$('gq-lista').scrollTop=0;cargar();};
+   if(key==='q'){e.oninput=()=>{clearTimeout(espera);espera=setTimeout(aplicar,350);};e.onchange=()=>{clearTimeout(espera);aplicar();};e.onkeydown=ev=>{if(ev.key==='Enter'){clearTimeout(espera);aplicar();}};}
+   else if(key==='semana'){e.onchange=()=>{const n=Number(e.value);if(e.value&&!(Number.isInteger(n)&&n>=1&&n<=53)){toast('Escribe una semana entre 1 y 53.','err');return;}aplicar();};}
+   else e.onchange=aplicar;
+  }
+  pintar();pintarConteos();return cargar();
+ }
+ function estadoFisico(c){
+  const folios=c.num_cheque||c.consecutivo?`<small style="display:block">Núm. ${folio(c.num_cheque,'Sin número de cheque')} · Consec. ${folio(c.consecutivo,'Sin consecutivo')}</small>`:'<small style="display:block">Sin folios</small>';
+  return `<span class="badge ${escape(c.estatus)}">${escape(c.estatus)}</span>${c.eliminado?' <small>En papelera</small>':''}${folios}`;
+ }
+ function origen(c){
+  const o=c.obligacion;
+  return `${escape(ORIGENES[c.origen]||c.origen||'Sin origen')}${o?.id?`<small style="display:block">Obligación ${escape(o.estado||'')} · saldo $${money(o.saldo)}</small>`:'<small style="display:block">Sin obligación vinculada</small>'}`;
+ }
+ function respaldo(c){
+  const r=c.respaldo||{},n=Number(r.pagos_exitosos)||0;
+  return n?`${n} pago${n===1?'':'s'} bancario${n===1?'':'s'} exitoso${n===1?'':'s'}${r.aplicado?'<small style="display:block">Aplicado a la obligación</small>':''}`:`Sin pago bancario${r.aplicado?'<small style="display:block">Pago aplicado (cheque)</small>':''}`;
  }
  function fila(c){
-  return `<tr data-cheque="${escape(c.id)}">
-   <td class="gq-nombre"><button type="button" class="gq-trabajador" data-gq="detalle" data-id="${escape(c.id)}" title="Ver detalle"><small>#${escape(c.no_trab??'—')}</small> <b>${escape(c.nombre)}</b></button>${c.reemplaza_cheque_id?`<small style="display:block">Reposición del cheque ${escape(CHEQUES.find(q=>q.id===c.reemplaza_cheque_id)?.num_cheque||c.reemplaza_cheque_id.slice(0,8))}</small>`:''}</td>
-   <td class="gq-sec">${escape(c.contratista)}</td><td class="gq-sec"><b>${escape(c.semana)}</b> <span class="gq-fechas">${escape(c.periodo)}</span></td>
-   <td class="gq-importe">$${money(c.importe)}</td><td class="gq-sec">${escape(c.tipo_pago)}</td>
-   <td class="gq-sec">${folio(c.num_cheque,'Sin número de cheque')}</td><td class="gq-sec">${folio(c.consecutivo,'Sin consecutivo')}</td>
-   <td class="gq-estatus"><span class="badge ${escape(c.estatus)}">${escape(c.estatus)}</span>${c._pendiente_visual?'<span class="gq-guardando">Guardando…</span>':''}<span data-recibo-movil>${fiscal(c,true)}</span></td>
+  const repo=c.reposicion||{},otro=id=>fuente().find(q=>q.id===id)||CHEQUES.find(q=>q.id===id);
+  const nota=repo.original_id?`<small style="display:block">Reposición del cheque ${escape(otro(repo.original_id)?.num_cheque||String(repo.original_id).slice(0,8))}</small>`:repo.reemplazo_id?`<small style="display:block">Repuesto por otro cheque</small>`:'';
+  const propio=c.obra_id===OBRA?.id&&!c.eliminado;
+  return `<tr data-cheque="${escape(c.id)}"${c.eliminado?' data-papelera="1"':''}>
+   <td class="gq-nombre"><button type="button" class="gq-trabajador" data-gq="detalle" data-id="${escape(c.id)}" title="Ver detalle"><small>#${escape(c.no_trab??'—')}</small> <b>${escape(c.nombre)}</b></button>${nota}</td>
+   <td class="gq-sec">${escape(c.contratista)}</td><td class="gq-sec">${escape(c.obra||'')}</td>
+   <td class="gq-sec"><b>S${escape(normSem(c.semana))}</b> <span class="gq-fechas">${escape(periodoTexto(c.periodo))}${c.ejercicio?' · '+escape(c.ejercicio):''}</span></td>
+   <td class="gq-sec">${conceptoTexto(c.concepto)}</td><td class="gq-importe">$${money(c.importe)}</td>
+   <td class="gq-sec">${origen(c)}</td><td class="gq-sec">${respaldo(c)}</td>
+   <td class="gq-estatus">${estadoFisico(c)}<span data-recibo-movil>${fiscal(c,true)}</span></td>
    <td class="gq-sec" data-recibo>${fiscal(c)}</td>
-   <td class="gq-accion-fija"><div class="gq-acciones-fila">${permiso()?`<button type="button" class="btn gq-captura" data-gq="captura" data-id="${escape(c.id)}" aria-label="Abrir captura de ${escape(c.nombre)}" title="Abrir captura" ${c._pendiente_visual?'disabled':''}><span class="gq-captura-icono" aria-hidden="true">✎</span><span class="gq-captura-texto">Abrir captura</span></button><button type="button" class="btn gq-mas" data-gq="fila-menu" data-id="${escape(c.id)}" aria-label="Acciones de ${escape(c.nombre)}" aria-haspopup="menu" aria-controls="gq-menu" aria-expanded="false">⋯</button>`:'<span aria-label="Sólo consulta">—</span>'}</div></td></tr>`;
+   <td class="gq-accion-fija"><div class="gq-acciones-fila">${permiso()?`<button type="button" class="btn gq-captura" data-gq="captura" data-id="${escape(c.id)}" aria-label="Abrir captura de ${escape(c.nombre)}" title="${propio?'Abrir captura':'Abre su centro para operarlo'}" ${propio?'':'disabled'}><span class="gq-captura-icono" aria-hidden="true">✎</span><span class="gq-captura-texto">Abrir captura</span></button><button type="button" class="btn gq-mas" data-gq="fila-menu" data-id="${escape(c.id)}" aria-label="Acciones de ${escape(c.nombre)}" aria-haspopup="menu" aria-controls="gq-menu" aria-expanded="false">⋯</button>`:'<span aria-label="Sólo consulta">—</span>'}</div></td></tr>`;
  }
  const focus=n=>n?.focus({preventScroll:true});
  function actualizarControles(){
-  const puede=permiso();
+  if(!root)return;const puede=permiso();
   for(const b of root.querySelectorAll('[data-gq="verificar"],[data-gq="fuentes-lista"]'))b.setAttribute('aria-disabled',String(ocupado||!puede));
-  for(const b of root.querySelectorAll('[data-gq="nuevo"],[data-gq="verificar"]'))b.hidden=!puede;
-  root.querySelector('[data-gq="fuentes-lista"]').hidden=!puede||!window.PLATINUM_ARCHIVO_RECIBOS;
+  for(const b of root.querySelectorAll('[data-gq="nuevo"],[data-gq="verificar"],[data-gq="pendientes"]'))b.hidden=!puede;
+  const fuentes=root.querySelector('[data-gq="fuentes-lista"]');if(fuentes)fuentes.hidden=!puede||!window.PLATINUM_ARCHIVO_RECIBOS;
   const stop=root.querySelector('[data-gq="detener"]');
   if(stop){if(!ocupado&&document.activeElement===stop&&puede)focus(root.querySelector('[data-gq="verificar"]'));stop.hidden=!ocupado||!puede;}
+ }
+ function conteo(k){const c=datos?.conteos||{},s=c.por_estatus||c.estatus||c,v=s[k];if(v==null)return {n:0,importe:null};return typeof v==='number'?{n:v,importe:null}:{n:Number(v.n??v.total??v.cantidad)||0,importe:v.importe??null};}
+ function pintarConteos(){
+  const e=$('gq-stats');if(!e)return;if(!datos){e.innerHTML='';return;}
+  const t=(cls,k,l)=>{const x=conteo(k);return `<div class="stat ${cls}" data-conteo="${k}"><div class="n">${x.n}</div><div class="l">${l}${x.importe!=null?' · $'+money(x.importe):''}</div></div>`;};
+  e.innerHTML=t('a','PENDIENTE','Pendientes')+t('g','EXPEDIDO','Expedidos')+t('b','ENTREGADO','Entregados')+t('r','CANCELADO','Cancelados')+`<div class="stat" data-conteo="TOTAL"><div class="n">${datos.total}</div><div class="l">Total con filtros</div></div>`;
  }
  function pintar(){
   const body=$('gq-tbody'),sc=$('gq-lista'),p=$('gq-pagina');
@@ -74,14 +150,17 @@
   const indice=activo&&p.contains(activo)?Array.from(p.querySelectorAll('button')).indexOf(activo):-1;
   const top=sc.scrollTop,left=sc.scrollLeft;
   if(menu&&origen!==root.querySelector('[data-gq="herramientas"]'))cerrarMenu(false);
-  const all=filas(true),rs=window.PLATINUM_DATOS?.pagina('cheques',all,p,JSON.stringify(filtros),()=>{pintar();sc.scrollTop=0;},70)??all;
-  body.innerHTML=rs.length?rs.map(fila).join(''):`<tr class="gq-vacio"><td colspan="${cabeceras.length}">No hay cheques con estos filtros.</td></tr>`;
-  $('gq-resultados').textContent=`${all.length} resultado${all.length===1?'':'s'}`;
+  const rs=fuente(),vacio=texto=>`<tr class="gq-vacio"><td colspan="${cabeceras.length}">${texto}</td></tr>`;
+  body.innerHTML=fallo&&!datos?vacio(`${escape(fallo)} <button type="button" class="btn" data-gq="actualizar-lista">Reintentar</button>`):!datos?vacio('Consultando cheques…'):rs.length?rs.map(fila).join(''):vacio('No hay cheques con estos filtros.');
+  const total=datos?.total||0,por=datos?.por_pagina||POR_PAGINA,paginas=Math.max(1,Math.ceil(total/por));
+  $('gq-resultados').textContent=datos?`${total} resultado${total===1?'':'s'}${paginas>1?` · página ${pag+1} de ${paginas}`:''}${fallo?' · no se pudo actualizar: '+fallo:''}`:'';
+  p.hidden=paginas<=1;p.innerHTML=paginas>1?`<button type="button" class="btn" data-gq="pagina" data-paso="-1" ${pag===0?'disabled':''}>Anterior</button><span aria-live="polite">${pag*por+1}–${Math.min(total,(pag+1)*por)} de ${total}</span><button type="button" class="btn" data-gq="pagina" data-paso="1" ${pag+1>=paginas?'disabled':''}>Siguiente</button>`:'';
   actualizarControles();
   if(boton){const restaurar=[...body.querySelectorAll('[data-gq]')].find(b=>b.dataset.id===boton.dataset.id&&b.dataset.gq===boton.dataset.gq);focus(restaurar||sc);}
   else if(indice>=0){const botones=[...p.querySelectorAll('button')];focus(botones[indice]?.disabled?botones.find(b=>!b.disabled):botones[indice]||sc);}
   sc.scrollTop=top;sc.scrollLeft=left;
  }
+ function motivoOperar(q){return q.obra_id!==OBRA?.id?'Abre el centro '+(q.obra||'del cheque')+' para operarlo.':q.eliminado?'El cheque está en la papelera.':!permiso()?'Tu cuenta es de consulta.':'';}
  function opcionesMenu(b){
   if(b.dataset.gq==='herramientas'){
    const semana=accesos.semanaFlujo?' · S'+Number(accesos.semanaFlujo):'';
@@ -90,12 +169,11 @@
     ...(accesos.preparacion?[['Volver a preparación','preparacion']]:[]),
     ['Leer PDF archivados','tradicional',!permiso()],['Control de folios','folios',!permiso()],['Reuniones de entrega','reuniones',!permiso()]];
   }
-  const q=buscar(b.dataset.id);
-  const filaVisible=window.PLATINUM_DATOS?.vista('cheques',[q])?.[0]||q;
-  return [['Corregir folios','editar',!permiso()||filaVisible._pendiente_visual],
-   ...(['EXPEDIDO','ENTREGADO'].includes(q.estatus)?[['Cancelar cheque','cancelar-reponer',!permiso()||filaVisible._pendiente_visual]]:[]),
-   ...(window.PLATINUM_ARCHIVO_RECIBOS?[['Revisar fuentes','fuentes',!permiso()||ocupado]]:[]),
-   ['Verificar neto','uno',!permiso()||ocupado]];
+  const q=buscar(b.dataset.id),bloqueo=motivoOperar(q),otro=q.obra_id!==OBRA?.id;
+  const accionDe=(flag,a)=>{const motivo=bloqueo||(q.puede?.[flag]?'':q.motivo?.[flag]||'No permitido por el servidor.');return [ACCIONES[flag],a,!!motivo,motivo];};
+  return [['Ver detalle','detalle'],accionDe('capturar','editar'),accionDe('expedir','expedir'),accionDe('cancelar','cancelar'),accionDe('reponer','cancelar-reponer'),accionDe('eliminar','eliminar'),
+   ...(window.PLATINUM_ARCHIVO_RECIBOS?[['Revisar fuentes','fuentes',!permiso()||ocupado||otro]]:[]),
+   ['Verificar neto','uno',!permiso()||ocupado||otro]];
  }
  function colocarMenu(){
   if(!menu)return;
@@ -137,7 +215,7 @@
   const panel=document.createElement('div');
   panel.id='gq-menu';panel.className='gq-menu';panel.setAttribute('role','menu');
   panel.setAttribute('aria-label',origen.getAttribute('aria-label')||'Herramientas de cheques');
-  panel.innerHTML=opcionesMenu(origen).map(([texto,accion,disabled])=>`<button type="button" role="menuitem" tabindex="-1" data-gq="${accion}" ${origen.dataset.id?`data-id="${escape(origen.dataset.id)}"`:''} ${disabled?'disabled':''}>${texto}</button>`).join('');
+  panel.innerHTML=opcionesMenu(origen).map(([texto,accion,disabled,motivo])=>`<button type="button" role="menuitem" tabindex="-1" data-gq="${accion}" ${origen.dataset.id?`data-id="${escape(origen.dataset.id)}"`:''} ${disabled?'disabled':''} ${motivo?`title="${escape(motivo)}"`:''}>${texto}${motivo?`<small class="gq-motivo" style="display:block;font-weight:400">${escape(motivo)}</small>`:''}</button>`).join('');
   const opciones=[...panel.querySelectorAll('button:not(:disabled)')];
   if(!opciones.length)return;
   menu={origen,panel};origen.setAttribute('aria-expanded','true');document.body.appendChild(panel);
@@ -163,68 +241,81 @@
   if(b.disabled||b.getAttribute('aria-disabled')==='true')return;
   Promise.resolve(accion(b)).catch(e=>toast(e.message,'err'));
  }
- function detalle(titulo,pares){
+ function detalle(titulo,pares,extra=''){
   return modal(`<div class="m-head"><h2>${escape(titulo)}</h2><button type="button" class="x" onclick="closeModal()" aria-label="Cerrar detalle">×</button></div>
-   <div class="m-body"><dl>${pares.map(([k,v])=>`<div class="kv"><dt>${escape(k)}</dt><dd>${escape(v===''?'—':v??'—')}</dd></div>`).join('')}</dl></div>`,'md');
+   <div class="m-body"><dl>${pares.map(([k,v])=>`<div class="kv"><dt>${escape(k)}</dt><dd>${escape(v===''?'—':v??'—')}</dd></div>`).join('')}</dl>${extra}</div>`,'md');
  }
  function detalleCheque(q){
-  const r=evidencia(q);
-  return detalle(q.nombre,[['Número de trabajador',q.no_trab],['Contratista',q.contratista],['Semana',q.semana],['Periodo',q.periodo],['Importe','$'+money(q.importe)],
-   ['Tipo de pago',q.tipo_pago],['Número de cheque',q.num_cheque],['Consecutivo',q.consecutivo],['Estatus del cheque',q.estatus],['Recibo',etiquetasFiscal[r.estado]],
-   ['Resultado de verificación',r.texto],['Fuente',r.origen]]);
+  const r=evidencia(q),local=CHEQUES.find(x=>x.id===q.id)||{},h={...local,...q},o=q.obligacion||{},repo=q.reposicion||{},rs=q.respaldo||{};
+  const otro=id=>{const x=fuente().find(c=>c.id===id)||CHEQUES.find(c=>c.id===id);return x?`${x.num_cheque||'sin número'} · consecutivo ${x.consecutivo||'—'} · ${x.estatus}`:String(id).slice(0,8);};
+  const motivos=Object.entries(ACCIONES).filter(([k])=>q.puede&&!q.puede[k]&&q.motivo?.[k]).map(([k,n])=>`<li><b>${escape(n)}:</b> ${escape(q.motivo[k])}</li>`).join('');
+  const historial=Array.isArray(q.historial)&&q.historial.length?q.historial.map(e=>`<li>${escape([fechaCorta(e.fecha||e.en),e.accion||e.evento,e.motivo,e.por||e.usuario].filter(Boolean).join(' · '))}</li>`).join(''):
+   [h.created_at?`<li>Creado ${escape(fechaCorta(h.created_at))}${h.creado_por?' por '+escape(h.creado_por):''}</li>`:'',h.updated_at?`<li>Última actualización ${escape(fechaCorta(h.updated_at))}${h.actualizado_por?' por '+escape(h.actualizado_por):''}</li>`:'',
+    h.observaciones?`<li>Observaciones: ${escape(h.observaciones)}</li>`:'',h.eliminado?`<li>Retirado ${escape(fechaCorta(h.eliminado_en))}${h.eliminado_por?' por '+escape(h.eliminado_por):''}: ${escape(h.motivo_eliminado||'sin motivo')}</li>`:''].join('');
+  return detalle(q.nombre,[['Número de trabajador',q.no_trab],['Contratista',q.contratista],['Centro',q.obra],['Semana','S'+normSem(q.semana)],['Ejercicio',q.ejercicio],['Periodo',periodoTexto(q.periodo)],['Concepto',conceptoTexto(q.concepto)],['Importe','$'+money(q.importe)],
+   ['Estatus del cheque',q.estatus+(q.eliminado?' · en papelera':'')],['Número de cheque',q.num_cheque],['Consecutivo',q.consecutivo],['Origen',ORIGENES[q.origen]||q.origen],
+   ['Obligación',o.id?`${conceptoTexto(o.tipo)} · ${o.estado||'sin estado'} · importe $${money(o.importe)} · saldo $${money(o.saldo)}`:'Sin obligación vinculada'],
+   ['Respaldo bancario',(Number(rs.pagos_exitosos)||0)+' pago(s) exitoso(s)'+(rs.aplicado?' · aplicado':'')],
+   ...(repo.original_id?[['Reposición del cheque',otro(repo.original_id)]]:[]),...(repo.reemplazo_id?[['Repuesto por',otro(repo.reemplazo_id)]]:[]),
+   ['Recibo',etiquetasFiscal[r.estado]],['Resultado de verificación',r.texto],['Fuente',r.origen]],
+   `${motivos?`<h3>Acciones no disponibles</h3><ul>${motivos}</ul>`:''}<h3>Historial</h3><ul>${historial||'<li>Sin movimientos registrados.</li>'}</ul>`);
  }
  function detener(){
   token++;ocupado=false;
   if($('gq-progreso'))$('gq-progreso').textContent='Verificación detenida.';
   actualizarControles();
  }
- async function verificar(qs,progreso){if(ocupado)return;if(!permiso())throw Error('Tu cuenta es de consulta');if(!qs.length)throw Error('No hay cheques en la selección');const c=ctx,t=++token;ocupado=true;actualizarControles();let n=0;try{for(const q of qs){if(!vigente(c)||t!==token||!permiso())return;const textoProgreso=`Verificando ${++n} de ${qs.length}…`,node=$('gq-progreso');if(node){node.textContent=textoProgreso;node.title=q.nombre;}progreso?.(textoProgreso);
+ async function verificar(qs,progreso){if(ocupado)return;if(!permiso())throw Error('Tu cuenta es de consulta');qs=qs.filter(q=>q.obra_id===OBRA?.id&&!q.eliminado);if(!qs.length)throw Error('No hay cheques de este centro en la selección');const c=ctx,t=++token;ocupado=true;actualizarControles();let n=0;try{for(const q of qs){if(!vigente(c)||t!==token||!permiso())return;const textoProgreso=`Verificando ${++n} de ${qs.length}…`,node=$('gq-progreso');if(node){node.textContent=textoProgreso;node.title=q.nombre;}progreso?.(textoProgreso);
    const origenFila={importe:cents(q.importe),version:q.updated_at,fuente:huellaFiscal(q)};
-   const r=await chqResolverNeto(q,{diagnostico:false});if(!vigente(c)||t!==token)return;
+   const r=await chqResolverNeto({...(CHEQUES.find(x=>x.id===q.id)||{}),...q},{diagnostico:false});if(!vigente(c)||t!==token)return;
    const tieneFiscal=!!r.cfdi_prioritario||/PDF.*TIMBRADO|XML|CFDI/i.test(r.origen||'');let estado='REVISAR',texto=r.error||'Sin recibo fiscal verificable';
    if(!r.error&&tieneFiscal){estado=origenFila.importe===cents(r.neto)?'COINCIDE':'DIFERENCIA';texto=estado==='COINCIDE'?'✓ Cuadra al centavo':'Diferencia: recibo $'+money(r.neto);}
    else if(!r.error)texto='Sólo NOI disponible: falta CFDI verificable';
    revision.set(q.id,{estado,texto,origen:r.origen,...origenFila});
    const fila=[...$('gq-tbody').querySelectorAll('[data-cheque]')].find(x=>x.dataset.cheque===q.id);
-   const actual=fila&&CHEQUES.find(x=>x.id===q.id&&x.obra_id===c.obra&&!x.eliminado);
+   const actual=fila&&fuente().find(x=>x.id===q.id&&!x.eliminado);
    if(fila&&actual){fila.querySelector('[data-recibo]').innerHTML=fiscal(actual);fila.querySelector('[data-recibo-movil]').innerHTML=fiscal(actual,true);}
   }}finally{if(t===token)ocupado=false;if(t===token&&vigente(c)&&$('gq-progreso')){const p=$('gq-progreso');p.textContent=`Verificados: ${n}`;p.title='Los importes y folios se conservan.';actualizarControles();}}
  }
- function buscar(id){const q=fuente().find(x=>x.id===id);if(!q)throw Error('El cheque ya no está disponible en este centro');return q;}
+ function buscar(id){const q=fuente().find(x=>x.id===id);if(!q)throw Error('El cheque ya no está disponible en esta lista');return q;}
+ function operable(id){const q=buscar(id),m=motivoOperar(q);if(m)throw Error(m);return q;}
+ // Todas las páginas con los filtros vigentes (exportación y revisión global); el servidor limita cada página a 200.
+ async function todas(){const c=ctx,out=[];for(let p=0;p<500;p++){const d=await servicio().listar(parametros(p,200));if(!vigente(c))throw Error('Cambió el centro durante la consulta.');out.push(...d.filas);if(out.length>=d.total||!d.filas.length)break;}return out;}
+ async function exportar(){
+  const rs=await todas();
+  exportCheques(rs.map(q=>{const l=CHEQUES.find(x=>x.id===q.id)||{};return {...q,puesto:l.puesto??q.puesto??'',curp:l.curp??q.curp??'',periodo:periodoTexto(q.periodo)};}));
+ }
  async function revisarFuentes(id,visible=()=>true,volver=null){
   if(ocupado||!permiso())return;
-  const c=ctx,q=buscar(id),lector=window.PLATINUM_ARCHIVO_RECIBOS;
-  const datos=await lector.cotejar(q);
-  if(vigente(c)&&permiso()&&visible())return lector.abrirCheque(q,datos,async()=>{
+  const c=ctx,q=operable(id),lector=window.PLATINUM_ARCHIVO_RECIBOS;
+  const datosFuente=await lector.cotejar({...(CHEQUES.find(x=>x.id===q.id)||{}),...q});
+  if(vigente(c)&&permiso()&&visible())return lector.abrirCheque(q,datosFuente,async()=>{
    if(!vigente(c)||!visible()||!permiso())return;
    await verificar([buscar(id)]);
    volver?.();
   },!!volver);
  }
- function revisarLista(){
-  const c=ctx,ids=new Set(filas().map(q=>q.id));
-  if(!ids.size)throw Error('No hay cheques en la selección');
+ async function revisarLista(){
+  const c=ctx,lista=(await todas()).filter(q=>q.obra_id===OBRA?.id&&!q.eliminado);
+  if(!vigente(c))return;if(!lista.length)throw Error('No hay cheques de este centro en la selección');
   modal(`<div class="m-head"><h2>Revisar fuentes de cheques</h2><button type="button" class="x" onclick="closeModal()" aria-label="Cerrar revisión">×</button></div>
-   <div class="m-body" id="gq-fuentes-lista"><p class="fhint">${ids.size} cheque(s) según los filtros al abrir. Consulta el cotejo PDF, XML y NOI de cada cheque.</p>
+   <div class="m-body" id="gq-fuentes-lista"><p class="fhint">${lista.length} cheque(s) según los filtros al abrir. Consulta el cotejo PDF, XML y NOI de cada cheque.</p>
    <div class="gq-revision-acciones"><button type="button" class="btn" data-revision="verificar">Verificar selección</button><button type="button" class="btn" data-revision="detener" hidden>Detener</button>
    <span data-revision-progreso role="status" aria-live="polite"></span></div>
    <p data-revision-totales></p><div class="gq-revision-tabla"><table aria-label="Fuentes de los cheques seleccionados"><thead><tr><th>Trabajador</th><th>Semana</th><th>Recibo</th><th>Fuente y resultado</th><th>Detalle</th></tr></thead><tbody></tbody></table></div>
    <div class="lista-pagina" data-revision-paginas aria-label="Páginas de la revisión" hidden></div></div>`,'xl');
   const panel=$('gq-fuentes-lista'),visible=()=>vigente(c)&&$('gq-fuentes-lista')===panel;
-  const seleccion=()=>fuente().filter(q=>ids.has(q.id));
   const avance=panel.querySelector('[data-revision-progreso]'),ver=panel.querySelector('[data-revision="verificar"]'),stop=panel.querySelector('[data-revision="detener"]');
   const orden=['DIFERENCIA','REVISAR','SIN_VERIFICAR','COINCIDE'];
   let abriendo=false;
   function pintarRevision(){
    if(!visible())return;
    const grupos=Object.fromEntries(orden.map(estado=>[estado,[]]));
-   for(const q of seleccion()){const r=evidencia(q);grupos[r.estado].push({q,r});}
+   for(const q of lista){const r=evidencia(q);grupos[r.estado].push({q,r});}
    panel.querySelector('[data-revision-totales]').textContent=orden.map(estado=>etiquetasFiscal[estado]+' '+grupos[estado].length).join(' · ');
-   const filas=orden.flatMap(estado=>grupos[estado]),paginas=panel.querySelector('[data-revision-paginas]');
-   const vista=window.PLATINUM_DATOS?.pagina('cheques-fuentes',filas,paginas,JSON.stringify([...ids]),pintarRevision,70)??filas;
-   panel.querySelector('tbody').innerHTML=vista.map(({q,r})=>{
-    return `<tr><td>#${escape(q.no_trab)} ${escape(q.nombre)}</td><td>${escape(q.semana)}</td><td>${fiscal(q)}</td><td>${escape([r.origen,r.texto].filter(Boolean).join(' · '))}</td><td><button type="button" class="btn" data-revision-id="${escape(q.id)}">Abrir fuentes</button></td></tr>`;
-   }).join('');
+   const filasRev=orden.flatMap(estado=>grupos[estado]),paginas=panel.querySelector('[data-revision-paginas]');
+   const vista=window.PLATINUM_DATOS?.pagina('cheques-fuentes',filasRev,paginas,JSON.stringify(lista.map(q=>q.id)),pintarRevision,70)??filasRev;
+   panel.querySelector('tbody').innerHTML=vista.map(({q,r})=>`<tr><td>#${escape(q.no_trab)} ${escape(q.nombre)}</td><td>S${escape(normSem(q.semana))}</td><td>${fiscal(q)}</td><td>${escape([r.origen,r.texto].filter(Boolean).join(' · '))}</td><td><button type="button" class="btn" data-revision-id="${escape(q.id)}">Abrir fuentes</button></td></tr>`).join('');
   }
   panel.onclick=async e=>{
    const b=e.target.closest('button');
@@ -238,30 +329,43 @@
     }
     if(b===ver){
      ver.disabled=true;stop.hidden=false;
-     try{await verificar(seleccion(),texto=>{if(visible())avance.textContent=texto;});}
-     finally{ver.disabled=false;stop.hidden=true;if(visible())avance.textContent=$('gq-progreso').textContent;pintarRevision();}
+     try{await verificar(lista,texto=>{if(visible())avance.textContent=texto;});}
+     finally{ver.disabled=false;stop.hidden=true;if(visible())avance.textContent=$('gq-progreso')?.textContent||'';pintarRevision();}
     }
    }catch(error){if(visible())avance.textContent=error.message;}
   };
   pintarRevision();
  }
+ // Folios físicos: CAPTURAR_FOLIOS con versión; nunca cambia el estatus ni expide.
  async function guardarFolios(id,numero,consecutivo){
-  if(!permiso())throw Error('Tu cuenta es de consulta');const c={obra:OBRA?.id,user:USER?.id},q=CHEQUES.find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado);if(!q)throw Error('Actualiza el cheque antes de corregir folios');
-  markWrite();const r=await sb.rpc('control_corregir_folios_cheque',{p_cheque:q.id,p_numero:numero,p_consecutivo:consecutivo,p_version:q.updated_at});if(r.error)throw Error(r.error.message);const out=r.data;
-  if(out?.id!==q.id||out.obra_id!==q.obra_id||cents(out.importe)!==cents(q.importe)||out.estatus!==q.estatus||out.trabajador_id!==q.trabajador_id||out.semana!==q.semana)throw Error('Respuesta incompleta al corregir folios; actualiza la lista');
-  if(OBRA?.id===c.obra&&USER?.id===c.user){const idx=CHEQUES.findIndex(x=>x.id===q.id);if(idx>=0)CHEQUES[idx]=out;revision.delete(q.id);}return out;
+  if(!permiso())throw Error('Tu cuenta es de consulta');const c={obra:OBRA?.id,user:USER?.id};
+  const q=fuente().find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado)||CHEQUES.find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado);if(!q)throw Error('Actualiza el cheque antes de capturar folios');
+  markWrite();const out=await servicio().capturarFolios({id:q.id,version:q.version??q.updated_at,estatus:q.estatus},numero,consecutivo);
+  if(out.obra_id!==q.obra_id||cents(out.importe)!==cents(q.importe)||out.trabajador_id!==q.trabajador_id)throw Error('Respuesta incompleta al capturar folios; actualiza la lista');
+  if(OBRA?.id===c.obra&&USER?.id===c.user){
+   if(CHEQUES.some(x=>x.id===q.id)){window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:out});const i=CHEQUES.findIndex(x=>x.id===q.id);if(i>=0)CHEQUES[i]=out;}
+   const f=datos?.filas.find(x=>x.id===q.id);if(f)Object.assign(f,{num_cheque:out.num_cheque,consecutivo:out.consecutivo,updated_at:out.updated_at,version:out.updated_at});
+   revision.delete(q.id);
+  }
+  return out;
  }
- function editar(id){if(!permiso())throw Error('Tu cuenta es de consulta');if(ctx?.obra!==OBRA?.id||ctx?.user!==USER?.id){salir();ctx={obra:OBRA?.id,user:USER?.id};}const q=buscar(id);const c=ctx;
-  modal(`<div class="m-head"><h2>Corregir folios · ${escape(q.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><p>${escape(q.semana)} · $${money(q.importe)} · ${escape(q.estatus)}. Sólo se actualizarán los identificadores físicos.</p><label>Número de cheque<input id="gf-numero" value="${escape(q.num_cheque)}" maxlength="80"></label><label>Consecutivo<input id="gf-consecutivo" value="${escape(q.consecutivo)}" maxlength="80"></label><p id="gf-error" role="alert"></p></div><div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="gf-guardar">Guardar folios</button></div>`,'md');
-  const form=$('gf-guardar');form.onclick=async()=>{if(!vigente(c)||!permiso())return;const numero=$('gf-numero').value.trim(),consecutivo=$('gf-consecutivo').value.trim();form.disabled=true;try{
+ function editar(id){if(!permiso())throw Error('Tu cuenta es de consulta');if(ctx?.obra!==OBRA?.id||ctx?.user!==USER?.id){salir();ctx={obra:OBRA?.id,user:USER?.id};}
+  const q=fuente().find(x=>x.id===id)||CHEQUES.find(x=>x.id===id&&x.obra_id===OBRA?.id&&!x.eliminado);if(!q)throw Error('El cheque ya no está disponible en esta lista');
+  if(q.puede&&!q.puede.capturar)throw Error(q.motivo?.capturar||'El servidor no permite capturar folios en este cheque.');const c=ctx;
+  modal(`<div class="m-head"><h2>Capturar folios · ${escape(q.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><p>S${escape(normSem(q.semana))} · $${money(q.importe)} · ${escape(q.estatus)}. Sólo se registran los identificadores físicos: el cheque sigue ${escape(q.estatus)}. Para expedirlo usa «Expedir»; la entrega se confirma en la reunión.</p><label>Número de cheque<input id="gf-numero" value="${escape(q.num_cheque)}" maxlength="80"></label><label>Consecutivo<input id="gf-consecutivo" value="${escape(q.consecutivo)}" maxlength="80"></label><p id="gf-error" role="alert"></p></div><div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="gf-guardar">Guardar folios</button></div>`,'md');
+  const form=$('gf-guardar');form.onclick=async()=>{if(OBRA?.id!==q.obra_id||!permiso()||form.disabled)return;const numero=$('gf-numero').value.trim(),consecutivo=$('gf-consecutivo').value.trim();
+   if(!numero!==!consecutivo){$('gf-error').textContent='Captura número y consecutivo juntos.';return;}
+   form.disabled=true;try{
    await guardarFolios(q.id,numero,consecutivo);
-   if(!vigente(c))return;if($('gf-guardar')===form)closeModal();pintar();renderChqStats();toast('Folios corregidos. Importe y nómina intactos.','ok');
-  }catch(e){if(vigente(c)&&$('gf-guardar')===form)$('gf-error').textContent=e.message;}finally{if($('gf-guardar')===form)form.disabled=false;}};
+   if($('gf-guardar')===form)closeModal();toast('Folios guardados; el estatus no cambió.','ok');if(vigente(c)){pintar();cargar();}
+  }catch(e){if($('gf-guardar')===form)$('gf-error').textContent=e.message;}finally{if($('gf-guardar')===form)form.disabled=false;}};
  }
+ function limpiar(){filtros=base();pag=0;if(root)montar(root.id,accesos);}
+ function irPagina(paso){const por=datos?.por_pagina||POR_PAGINA,max=Math.max(0,Math.ceil((datos?.total||0)/por)-1),n=Math.min(max,Math.max(0,pag+paso));if(n===pag)return;pag=n;const sc=$('gq-lista');if(sc)sc.scrollTop=0;return cargar();}
  async function accion(b,preparada=false){if(!vigente(ctx))return;const a=b.dataset.gq;
-  // Consulta y folios físicos usan sus servicios dirigidos; los lectores y
+  // Consulta, folios, ciclo de vida y alta usan RPC dirigidas; los lectores y
   // generaciones que dependen del expediente esperan la carga verificada.
-  const directas=['herramientas','fila-menu','detalle','centro','actualizar','exportar','detener','editar','cancelar-reponer','captura'];
+  const directas=['herramientas','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina'];
   if(!preparada&&!directas.includes(a)&&typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
    const c=ctx;return conCentroCompleto(()=>vigente(c)?accion(b,true):undefined);
   }
@@ -270,17 +374,16 @@
   if(a==='centro')return detalle(OBRA.nombre,[['Empresa',typeof razonSocialEmpresa==='function'?razonSocialEmpresa():null],['Centro',OBRA.nombre],['Tipo',OBRA.tipo],['Registro patronal',OBRA.registro_patronal],['SIROC',OBRA.tipo==='OFICINA'?'No aplica':OBRA.registro_siroc],['Ubicación',OBRA.ubicacion]]);
   if(a==='asistente')return typeof sbGo==='function'?sbGo(iaAbrir):iaAbrir();
   if(a==='importar'||a==='actualizar'||a==='preparacion')return accesos[a]?.();
-  if(a==='exportar')return exportCheques(filas());if(a==='chequeras')return openChequerasFisicas();if(!permiso())throw Error('Tu cuenta es de consulta');if(a==='detener')return detener();
-  if(a==='cancelar-reponer')return window.PLATINUM_CHEQUES_REPOSICION.cancelar(b.dataset.id);if(a==='editar')return editar(b.dataset.id);if(a==='uno')return verificar([buscar(b.dataset.id)]);if(a==='verificar')return verificar(filas());if(a==='captura')return openChequeForm(buscar(b.dataset.id).id);if(a==='nuevo')return openChequeForm(null);if(a==='folios')return openControlFolios();if(a==='reuniones')return openReunionesEntrega();if(a==='tradicional')return PLATINUM_RECIBOS_VERIFICACION.abrir(Number(filtros.semana)||0);if(a==='fuentes')return revisarFuentes(b.dataset.id);if(a==='fuentes-lista')return revisarLista();
+  if(a==='actualizar-lista')return cargar();if(a==='limpiar')return limpiar();if(a==='pagina')return irPagina(Number(b.dataset.paso)||0);
+  if(a==='exportar')return exportar();if(a==='chequeras')return openChequerasFisicas();if(!permiso())throw Error('Tu cuenta es de consulta');if(a==='detener')return detener();
+  if(a==='cancelar'||a==='cancelar-reponer')return window.PLATINUM_CHEQUES_REPOSICION.cancelar(operable(b.dataset.id).id,{modo:a==='cancelar'?'SIN_REPOSICION':'REPOSICION'});
+  if(a==='editar')return editar(operable(b.dataset.id).id);if(a==='expedir')return chqExpedir(operable(b.dataset.id).id);if(a==='eliminar')return eliminarChequeErroneo(operable(b.dataset.id).id);
+  if(a==='uno')return verificar([buscar(b.dataset.id)]);if(a==='verificar')return verificar(await todas());if(a==='captura')return openChequeForm(buscar(b.dataset.id).id);
+  if(a==='nuevo')return window.PLATINUM_CHEQUES_PRERREGISTRO.crear({obra_id:OBRA.id,semana:Number(filtros.semana)||undefined});
+  if(a==='pendientes')return window.PLATINUM_CHEQUES_PRERREGISTRO.pendientes({semana:Number(filtros.semana)||undefined});
+  if(a==='folios')return openControlFolios();if(a==='reuniones')return openReunionesEntrega();if(a==='tradicional')return PLATINUM_RECIBOS_VERIFICACION.abrir(Number(filtros.semana)||0);if(a==='fuentes')return revisarFuentes(b.dataset.id);if(a==='fuentes-lista')return revisarLista();
  }
- function refrescar(){if(!root||!vigente(ctx))return;if(!$('gq-tbody'))return montar(root.id);
-  const qs=fuente();
-  for(const [k,values] of [['contratista',qs.map(c=>c.contratista)],['semana',qs.map(c=>normSem(c.semana))]]){
-   const sel=$('gq-'+k);if(!sel)continue;const prev=new Set([...sel.querySelectorAll('option')].map(x=>x.value));
-   for(const v of [...new Set(values.filter(Boolean).map(String))].sort())if(!prev.has(v)){const o=document.createElement('option');o.value=v;o.textContent=k==='semana'?'S'+v:v;sel.appendChild(o);}
-  }
-  renderChqStats();pintar();
- }
- function salir(){cerrarMenu(false);token++;ctx=null;root=null;ocupado=false;revision.clear();accesos={};}
- window.PLATINUM_GESTION_CHEQUES=Object.freeze({montar,refrescar,salir,ocultar:()=>cerrarMenu(false),filas,editar,verificar,guardarFolios});
+ function refrescar(){if(!root||!vigente(ctx))return;if(!$('gq-tbody'))return montar(root.id,accesos);return cargar();}
+ function salir(){cerrarMenu(false);clearTimeout(espera);token++;consulta++;ctx=null;root=null;ocupado=false;datos=null;fallo=null;enVuelo=null;repetir=false;revision.clear();accesos={};}
+ window.PLATINUM_GESTION_CHEQUES=Object.freeze({montar,refrescar,salir,ocultar:()=>cerrarMenu(false),filas,editar,verificar,guardarFolios,parametros:()=>parametros(pag)});
 })();

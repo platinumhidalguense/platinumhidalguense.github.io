@@ -1,8 +1,8 @@
 {
   "version": "2026-12-05.1",
-  "entry": "assets/platinum-app.e2178b37ba61fa42.js",
-  "sha256": "e2178b37ba61fa426ea3d830fe78206411313a353fc1936e934db50e7535e2af",
-  "integrity": "sha384-fO7qXZSvgfHNPEnmuebmlFzEWrLnJ44fd1FtbPhNrJ7Am1qJSaY6MXGDgDLiv5qC",
+  "entry": "assets/platinum-app.61d52656ef6ccd70.js",
+  "sha256": "61d52656ef6ccd709e66b2527941935b76c376db5261fd8f9d91824f740231ad",
+  "integrity": "sha384-rHRiwTCTYNa/YlxbFCFonBSFsSxDvR31iwT3Ww+YoTexHcvUJbCuuFg4iCILhJgS",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -54,7 +54,7 @@
     },
     {
       "path": "frontend/modulos/12-bloques-entregas.js",
-      "sha256": "b852b2baf4efcbbbac11cf43089e100ae46c5a83c715198e672aca36bb6fceec"
+      "sha256": "cca7f7487f14d217f394541f751b6c37535cc9123dd356eb94f4fb11c86dddaa"
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": "frontend/modulos/19-cheques.js",
-      "sha256": "b89d6f25fdf1c85610bb6ddac6035cad99ce4f1de22ca9d5515e173fc6db635b"
+      "sha256": "ddd0df1090c80c89e570f11df3f70c1d6d053cc1d7fb910815599b8e0bed7f34"
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
@@ -202,7 +202,7 @@
     },
     {
       "path": "frontend/modulos/49-chequeras-fisicas.js",
-      "sha256": "e9076c8a5b17ed7053576ef643d581b63526f65689f1c964ccb18e650dabb44d"
+      "sha256": "e4df83c1b375cc2a4da48e50c28680040f395069e44de919fdf5fbd43cbf4604"
     },
     {
       "path": "frontend/modulos/50-cheques-importes.js",
@@ -258,7 +258,7 @@
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
-      "sha256": "9ff57b775568c425af59d64f56e0b8c7ed5af12ef84ea9452c3f1d133924bb6c"
+      "sha256": "541d594aa1b9181a72b2452dfe4414fc6a5da47bbc84f47f1c53c56014a75068"
     },
     {
       "path": "frontend/modulos/64-datos-centro-en-vivo.js",
@@ -358,7 +358,7 @@
     },
     {
       "path": "frontend/modulos/86-cancelacion-reposicion-cheques.js",
-      "sha256": "64c6b6ed0e8bf53dde2d7997f5c3f3592adbdc8b523f2203fbc3fea8c06992fe"
+      "sha256": "d4e0b6cb5f5355fd33fc75a4cafd8ff1c2c2114b9d21d77bfbcd097ca5ba69d5"
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",
