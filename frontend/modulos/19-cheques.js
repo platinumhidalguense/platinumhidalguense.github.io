@@ -434,3 +434,15 @@ function exportCheques(filas=null){
   toast(`Excel de cheques generado: ${rows_.length} registros.`,'ok');
 }
 
+/* 07/12/2026 (cheques): funciones originales conservadas por compatibilidad. La ficha es de sólo lectura y el trabajador
+   se elige por trabajador_id en el asistente controlado (89); la unicidad la garantiza el servidor (≤1 cheque activo por
+   obligación y por centro+trabajador+semana+concepto). Ya no autocompletan por nombre ni deciden duplicados por nombre. */
+function chqAutofill(){}
+function chequeDuplicado(rec,idActual){
+  const sem=normSem(rec&&rec.semana);
+  if(!sem||!rec.trabajador_id)return null;
+  if(String(rec.estatus||'').toUpperCase()==='CANCELADO')return null;
+  return (CHEQUES||[]).find(c=>c.id!==idActual&&!c.eliminado&&String(c.estatus||'').toUpperCase()!=='CANCELADO'
+    &&c.trabajador_id===rec.trabajador_id&&(!rec.obra_id||c.obra_id===rec.obra_id)
+    &&String(c.tipo_pago||'')===String(rec.tipo_pago||'')&&normSem(c.semana)===sem)||null;
+}

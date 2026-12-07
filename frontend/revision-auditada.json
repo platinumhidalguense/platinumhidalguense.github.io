@@ -295,5 +295,7 @@
   "concBuild": "07/12/2026 (cheques): DOBLE PAGO por concepto; un cheque de finiquito y una transferencia de nómina no se marcan como doble.",
   "openTransferencia": "07/12/2026 (cheques): sin opción de cheque en la transferencia entre centros; el finiquito se paga por su ruta controlada (baja/finiquito).",
   "trModoUI": "07/12/2026 (cheques): sin opción de cheque en la transferencia entre centros; el finiquito se paga por su ruta controlada.",
-  "execTransferencia": "07/12/2026 (cheques): ya no inserta cheques con el monto tecleado; la baja y el reingreso no cambian."
+  "execTransferencia": "07/12/2026 (cheques): ya no inserta cheques con el monto tecleado; la baja y el reingreso no cambian.",
+  "chqAutofill": "07/12/2026 (cheques): conservada sin efecto; la ficha es de sólo lectura y el trabajador se elige por trabajador_id en el asistente controlado (sin autocompletar por nombre).",
+  "chequeDuplicado": "07/12/2026 (cheques): consulta de sólo lectura por trabajador_id, centro, semana y concepto (sin respaldo por nombre); la unicidad la garantiza el servidor."
 }
