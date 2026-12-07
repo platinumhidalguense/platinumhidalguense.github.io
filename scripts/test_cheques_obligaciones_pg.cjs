@@ -8,7 +8,8 @@ S.requerir('cheques obligaciones');
 let n=0;const ok=(v,m)=>{assert(v,m);n++;},eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};
 const falla=async(p,re,m)=>{try{await p;}catch(e){if(!re.test(e.message))throw Error(m+' → error distinto: '+e.message);n++;return;}throw Error(m+' → no falló');};
 // Identificadores sintéticos adicionales (centro B y personas ficticias nuevas).
-const T={B2:'7a000000-0000-4000-8000-0000000000b2',B3:'7a000000-0000-4000-8000-0000000000b3',B4:'7a000000-0000-4000-8000-0000000000b4',
+const BAJA='platinum_internal.baja_finiquito_base(text,jsonb)',BAJA_MD5='08629a9c55d0f956d46c5d5a984c4e0b';
+const T={A12:'7a000000-0000-4000-8000-000000000a12',A13:'7a000000-0000-4000-8000-000000000a13',A14:'7a000000-0000-4000-8000-000000000a14',B2:'7a000000-0000-4000-8000-0000000000b2',B3:'7a000000-0000-4000-8000-0000000000b3',B4:'7a000000-0000-4000-8000-0000000000b4',
  A5:'7a000000-0000-4000-8000-0000000000a5',A6:'7a000000-0000-4000-8000-0000000000a6',A7:'7a000000-0000-4000-8000-0000000000a7',A8:'7a000000-0000-4000-8000-0000000000a8',
  A9:'7a000000-0000-4000-8000-0000000000a9',A10:'7a000000-0000-4000-8000-000000000a10',A11:'7a000000-0000-4000-8000-000000000a11'};
 const cierreB='c1000000-0000-4000-8000-00000000000b',versionB='e1000000-0000-4000-8000-00000000000b';
@@ -33,8 +34,20 @@ const K=i=>`0f000000-0000-4000-8000-${String(i).padStart(12,'0')}`;
  try{
  // 0. Migración: parches aplicados sobre copias exactas de producción y verificación de privilegios.
  const parches=await q('select firma from platinum_internal.migracion_respaldo_funciones where migracion=$1 and md5_nuevo is not null order by 1',['20261207110000_cheques_obligaciones_prerregistro']);
- eq(parches.map(r=>r.firma),['platinum_internal.pagos_confirmar(text,jsonb)','platinum_internal.pagos_nomina_guardar()','platinum_internal.pagos_revision(uuid,integer)',
-  'platinum_internal.pagos_rpc(text,jsonb)','platinum_internal.transferir_finiquito(jsonb)','public.control_preparar_medio_pago()'],'seis funciones parchadas sobre su md5 de producción');
+ eq(parches.map(r=>r.firma),[BAJA,'platinum_internal.pagos_confirmar(text,jsonb)','platinum_internal.pagos_nomina_guardar()','platinum_internal.pagos_revision(uuid,integer)',
+  'platinum_internal.pagos_rpc(text,jsonb)','platinum_internal.transferir_finiquito(jsonb)','public.control_preparar_medio_pago()'],'siete funciones parchadas sobre su md5 de producción (incluida la baja)');
+ // Baja y finiquito: la copia viva compila con el parche y cambia sólo lo de sus anclas.
+ {const orig=(await q('select definicion,md5 from platinum_internal.migracion_respaldo_funciones where firma=$1',[BAJA]))[0];
+  const act=(await q("select replace(pg_get_functiondef($1::regprocedure),chr(13),'') d",[BAJA]))[0].d;
+  eq(orig.md5,BAJA_MD5,'la baja parchada partió de la definición viva de producción');
+  const bloque=fs.readFileSync(S.M1,'utf8').split("'"+BAJA+"'")[1].split(']]);')[0]+']';
+  const anclas=[...bloque.matchAll(/\[\$a\$([\s\S]*?)\$a\$,\s*\$a\$([\s\S]*?)\$a\$\]/g)].map(m=>[m[1],m[2]]);
+  eq(anclas.length,4,'cuatro anclas en la baja');
+  ok(anclas.every(([,nuevo])=>act.split(nuevo).length===2),'cada cambio aparece una vez en la definición resultante');
+  let vuelta=act;for(const [viejo,nuevo] of anclas)vuelta=vuelta.replace(nuevo,viejo);
+  eq(vuelta,orig.definicion,'deshacer las anclas devuelve exactamente la definición viva: no hay otros cambios');
+  const lineas=t=>t.split('\n'),quitadas=lineas(orig.definicion).filter(l=>!lineas(act).includes(l)),agregadas=lineas(act).filter(l=>!lineas(orig.definicion).includes(l));
+  ok(quitadas.length===3&&agregadas.length===4&&agregadas.every(l=>/transferencias_finiquito|baja_cheque_validar|origen_generacion,obligacion_id|BAJA_FINIQUITO/.test(l)),'diff de líneas: 3 cambiadas y 1 nueva, todas de las anclas');}
  ok(!(await q("select has_table_privilege('authenticated','public.control_prerregistros_cheque','INSERT') i"))[0].i,'el prerregistro no se escribe directo');
  ok(!(await q("select has_function_privilege('authenticated','platinum_internal.cheque_crear_resumen(uuid,integer,uuid,text)','EXECUTE') e"))[0].e,'resumen interno sin EXECUTE para clientes');
  const perm=await pagos('PERMISOS',{obra_id:IDS.obraA});eq([perm.prerregistrar,perm.crear_manual],[true,true],'contadora puede prerregistrar y crear');
@@ -247,13 +260,59 @@ const K=i=>`0f000000-0000-4000-8000-${String(i).padStart(12,'0')}`;
   await falla(q('select platinum_internal.baja_cheque_validar($1,$2,10,2500)',[IDS.obraA,T.A11]),/transferencia de finiquito importada/,'la baja no crea cheque duplicado');
  });
 
+ // Baja y finiquito ejecutando la copia viva parchada (stubs de igual firma sólo para calendario y prestaciones).
+ {const f=(await q('select ($1::date+65)::text f',[base]))[0].f,iniLarga=(await q('select ($1::date-60)::text i',[base]))[0].i,iniCorta=(await q('select ($1::date+63)::text i',[base]))[0].i;
+  const anio=Number((await q("select extract(year from $1::date+63)::int a",[base]))[0].a);
+  const alta=(id,no,ini)=>sql(`insert into public.trabajadores(id,obra_id,no_trab,nombres,primer_apellido,contratista,estatus,fecha_alta,periodo_pago,sd) values($1,$2,$3::int,'PERSONA FICTICIA '||$3::text,'PRUEBA','CONTRATISTA FICTICIO','ACTIVO',$4::date,'SEMANAL',300)`,[id,IDS.obraA,no,ini]);
+  const paso=async(t,ini,neto,destino,op,{manual=null,dias=10}={})=>{const ctx=await rpc('prueba_baja_finiquito',{p_accion:'CONTEXTO',p:{obra_id:IDS.obraA,trabajador_id:t,fecha:f,operacion_id:op}},'contadora');
+   const datos={obra_id:IDS.obraA,trabajador_id:t,fecha:f,operacion_id:op,motivo:'RENUNCIA VOLUNTARIA',detalle:'',referencia:manual!=null?'REF-FICTICIA':'',destino,firma:ctx.firma,
+    confirmar_neto:manual!=null,calculo:{monto_aplicado:neto,monto_modelo:neto,trabajador_id:t,obra_id:IDS.obraA,periodo:f,
+     entradas:{fecha_calculo:f,fecha_antiguedad:ini,sd:300,faltas_aguinaldo:0,dias_aguinaldo:dias,dias_anio:4,dias_salario_pendiente:3,fuente_prestaciones:{firma:'pf-sintetica'},...(manual!=null?{noi_manual:manual}:{})},
+     resultado:{isr:0,aguinaldo:0,vacaciones:0,prima_vacacional:0,salarios_pendientes:0,infonavit:0,fonacot:0}},
+    entradas_papel:{fecha_baja:f,fecha_alta:ini,sd:300,credito:0,dias_aguinaldo:dias,dias_vacaciones:4,dias_pendientes:3,fuente_prestaciones:{firma:'pf-sintetica'},aguinaldo_acreditado:0,exento_ag_usado:0,
+     prueba_esperado:{d001:0,neto_con_credito:neto,aguinaldo:0,vacaciones:0,prima:0,salarios:0}}};
+   return {ctx,datos,confirmar:()=>rpc('prueba_baja_finiquito',{p_accion:'CONFIRMAR',p:datos},'contadora')};};
+  // Destino CHEQUE: un solo cheque FINIQUITO, ligado a su obligación y con origen BAJA_FINIQUITO; el reintento lo recupera.
+  await sonda(async()=>{
+   await alta(T.A12,12,iniLarga);await obligacion(K(110),IDS.cierreA,IDS.versionA,IDS.obraA,T.A12,10,'FINIQUITO',2000);
+   const b=await paso(T.A12,iniLarga,2000,'CHEQUE',K(111));
+   eq(b.ctx.transferencias_finiquito.length,0,'contexto de la baja sin transferencias importadas');
+   const r=await b.confirmar();ok(r.estado==='REGISTRADA'&&r.cheque_id,'baja registrada con cheque pendiente');
+   const ch=await q("select tipo_pago,origen_generacion,obligacion_id,estatus,importe::numeric i,semana from public.cheques where trabajador_id=$1 and not eliminado and estatus<>'CANCELADO'",[T.A12]);
+   eq(ch.map(c=>[c.tipo_pago,c.origen_generacion,c.obligacion_id,c.estatus,Number(c.i),c.semana]),[['FINIQUITO','BAJA_FINIQUITO',K(110),'PENDIENTE',2000,'S10']],'un solo cheque FINIQUITO, ligado y con origen BAJA_FINIQUITO');
+   eq((await b.confirmar()).recuperada,true,'el reintento de la misma operación no crea otro cheque');
+   eq(await cuenta(T.A12),1,'sigue un solo cheque');
+  });
+  // Transferencia de finiquito ya importada: no se crea cheque; gestión posterior sí registra la baja.
+  await sonda(async()=>{
+   await alta(T.A13,13,iniLarga);await pago(IDS.obraA,T.A13,10,2000,'FOLIO-FIN-A13','FINIQUITO');
+   const b=await paso(T.A13,iniLarga,2000,'CHEQUE',K(112));
+   eq(b.ctx.transferencias_finiquito.map(x=>[Number(x.importe),x.concepto]),[[2000,'FINIQUITO']],'el contexto de la baja muestra la transferencia importada');
+   await falla(b.confirmar(),/transferencia de finiquito importada/,'con transferencia importada la baja no crea cheque');
+   const g=await paso(T.A13,iniLarga,2000,'GESTION_POSTERIOR',K(113));const r=await g.confirmar();
+   ok(r.estado==='REGISTRADA'&&!r.cheque_id,'gestión posterior registra la baja sin cheque');eq(await cuenta(T.A13),0,'ningún cheque');
+  });
+  // Baja sin servicio con cálculo cero: sin cheque ni obligación de pago.
+  await sonda(async()=>{
+   await alta(T.A14,14,iniCorta);
+   await sql(`insert into public.control_altas_bajas_cortas(obra_id,trabajador_id,anio,semana,estado_servicio,fecha_alta_base,fecha_baja_base,fuente) values($1,$2,$3,10,'SIN_SERVICIO_CONFIRMADO',$4::date,$5::date,'PRUEBA')`,[IDS.obraA,T.A14,anio,iniCorta,f]);
+   const dias=2;
+   await falla((await paso(T.A14,iniCorta,900,'CHEQUE',K(114),{manual:900,dias})).confirmar(),/neto cero|sin servicio/i,'sin servicio con importe positivo se rechaza');
+   const r=await (await paso(T.A14,iniCorta,0,'SIN_PAGO',K(115),{manual:0,dias})).confirmar();
+   eq([r.estado,r.destino,r.cheque_id??null,r.servicio],['REGISTRADA','SIN_PAGO',null,'SIN_SERVICIO_CONFIRMADO'],'baja sin servicio en cero registrada sin pago');
+   eq([await cuenta(T.A14),Number((await q('select count(*) n from public.control_obligaciones_pago where trabajador_id=$1 and importe>0',[T.A14]))[0].n)],[0,0],'sin cheque ni obligación de pago');
+   eq(Number((await q("select monto_finiquito from public.trabajadores where id=$1",[T.A14]))[0].monto_finiquito),0,'finiquito en cero en la ficha');
+  });
+ }
  // Migración idempotente y reversión exacta.
  const antes=await env.md5('platinum_internal.pagos_rpc(text,jsonb)');
  await env.db.exec(fs.readFileSync(S.M1,'utf8'));
  eq(await env.md5('platinum_internal.pagos_rpc(text,jsonb)'),antes,'reaplicar la migración no cambia nada');
+ eq(await env.md5(BAJA),(await q('select md5_nuevo from platinum_internal.migracion_respaldo_funciones where firma=$1',[BAJA]))[0].md5_nuevo,'segunda aplicación: la baja queda igual (YA_APLICADA)');
  await env.db.exec(fs.readFileSync(require('node:path').join(require('./soporte_cheques_pg.cjs').PAQUETE,'reversiones/20261207110000_cheques_obligaciones_prerregistro_reversion.sql'),'utf8'));
  eq([await env.md5('platinum_internal.pagos_rpc(text,jsonb)'),await env.md5('platinum_internal.pagos_revision(uuid,integer)'),await env.md5('public.control_preparar_medio_pago()')],
   ['240d455125bfbf91fc4dca8f02e2dd84','a98f24da298113f6292a2722c6afe993','2b93f47261987fb6d3ffd2fde109a038'],'la reversión restaura el md5 de producción');
+ eq(await env.md5(BAJA),BAJA_MD5,'la reversión devuelve el md5 vivo de la baja');
  eq((await q("select count(*)::int n from pg_trigger where tgname in('zz_prerregistro_cubrir','a0_sin_servicio_banco')"))[0].n,0,'triggers retirados');
  await env.db.exec(fs.readFileSync(S.M1,'utf8'));
  eq(await env.md5('platinum_internal.pagos_rpc(text,jsonb)'),antes,'se puede volver a aplicar tras revertir');

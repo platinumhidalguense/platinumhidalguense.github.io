@@ -451,10 +451,20 @@ function migracionesPorOmision(){const m=(process.env.CHEQUES_E2E_MIGRACIONES||'
 //  - pagos_ahora() es SECURITY INVOKER y lee platinum_internal.prueba_reloj: el usuario necesita SELECT (producción: now()).
 //  - el stub del despachador (NETO_CHEQUE) convierte la semana con ::integer y lee 'tipo'; la interfaz envía semana 'S10' y
 //    tipo_pago (se normaliza con norm_semana y FINIQUITO desde tipo_pago).
+// Base: con 'todas' y el soporte del agente 1 disponible (110000 sobre copias de producción y sus stubs) se usa
+// scripts/soporte_cheques_obligaciones_pg.cjs; si no, el cargador común con la lista pedida.
+function soporteObligaciones(){try{const O=require('./soporte_cheques_obligaciones_pg.cjs');return O.disponible()?O:null;}catch{return null;}}
+async function crearBase(migraciones=migracionesPorOmision()){
+ const O=migraciones==='todas'?soporteObligaciones():null;
+ const env=O?await O.crear():await PG.crear({migraciones});
+ env.origenE2E=O?'agente1+110000':'comun:'+(Array.isArray(migraciones)?migraciones.join(','):migraciones);
+ return env;
+}
 async function ajustarStubs(env){
  const hechos=[];
  await env.db.exec('reset role');
- await env.db.exec('grant select on platinum_internal.prueba_reloj to authenticated');hechos.push('SELECT prueba_reloj');
+ const reloj=(await env.db.query("select has_table_privilege('authenticated','platinum_internal.prueba_reloj','SELECT') p")).rows[0]?.p;
+ if(!reloj){await env.db.exec('grant select on platinum_internal.prueba_reloj to authenticated');hechos.push('SELECT prueba_reloj');}
  const def=(await env.db.query("select pg_get_functiondef('platinum_internal.rpc(text,jsonb)'::regprocedure) d")).rows[0]?.d||'';
  if(def.includes('no incluida en el entorno de cheques')&&def.includes("(p_datos->>'semana')::integer")){
   await env.db.exec(def.split("(p_datos->>'semana')::integer").join("public.norm_semana(p_datos->>'semana')")
@@ -471,7 +481,7 @@ async function iniciar(pw,{headless=true}={}){
  const abiertas=new Set();
  async function sesion({perfil='operadorA',env=null,migraciones=migracionesPorOmision(),estrictas,viewport={width:1366,height:900}}={}){
   const propia=!env;
-  if(!env){env=await PG.crear({migraciones});await env.sql("set timezone='UTC'");env.ajustesE2E=await ajustarStubs(env);}
+  if(!env){env=await crearBase(migraciones);await env.sql("set timezone='UTC'");env.ajustesE2E=await ajustarStubs(env);}
   // Cola única por base: env.sql cambia de rol en la única conexión; dos solicitudes no pueden intercalarse.
   if(!env.__enCola){let cola=Promise.resolve();env.__enCola=fn=>{const p=cola.then(fn,fn);cola=p.catch(()=>{});return p;};}
   const enCola=env.__enCola;
@@ -555,7 +565,10 @@ async function iniciar(pw,{headless=true}={}){
    async abrirGestionCheques(){
     await page.evaluate(()=>navGestionCheques());
     await page.waitForFunction(()=>chequesCentroVerificados()&&!!document.getElementById('gq-tbody')&&!document.getElementById('cs-gestion')?.hidden,null,{timeout:30000});
+    await h.esperarLista();
    },
+   // La lista nueva se consulta en el servidor (control_cheques_listar): espera a que no diga «Consultando…».
+   esperarLista:(ms=20000)=>page.waitForFunction(()=>{const b=document.getElementById('gq-tbody');return !!b&&!/Consultando cheques/.test(b.textContent)&&!/Consultando/.test(document.getElementById('gq-progreso')?.textContent||'');},null,{timeout:ms}),
    // Filas visibles de la tabla de gestión: id, nombre, semana, importe, estatus, folios.
    filasGestion:()=>page.$$eval('#gq-tbody tr[data-cheque]',trs=>trs.map(tr=>{const td=tr.querySelectorAll('td');return {id:tr.dataset.cheque,texto:tr.innerText.replace(/\s+/g,' ').trim(),estatus:tr.querySelector('.gq-estatus .badge')?.textContent.trim()};})),
    async cerrar(){abiertas.delete(h);try{await ctx.close();}catch{}if(propia)try{await enCola(()=>env.cerrar());}catch{}}
@@ -567,4 +580,4 @@ async function iniciar(pw,{headless=true}={}){
   async cerrar(){for(const h of [...abiertas])await h.cerrar();try{await navegador.close();}catch{}await servidor.cerrar();}};
 }
 
-module.exports={migracionesPorOmision,ajustarStubs,leer,estado,requerir,vigilante,iniciar,paginaFuentes,servidorEstatico,crearTraductor,ADAPTADORES,DOBLE_CLIENTE,IDS:PG.IDS,USUARIOS:PG.USUARIOS,REPO};
+module.exports={crearBase,migracionesPorOmision,ajustarStubs,leer,estado,requerir,vigilante,iniciar,paginaFuentes,servidorEstatico,crearTraductor,ADAPTADORES,DOBLE_CLIENTE,IDS:PG.IDS,USUARIOS:PG.USUARIOS,REPO};
