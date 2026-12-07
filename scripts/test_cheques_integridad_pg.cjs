@@ -15,12 +15,20 @@ const REEMPLAZADAS=['platinum_internal.reposicion_cancelar_guard()','control_pro
  const md5=async f=>(await q("select md5(replace(pg_get_functiondef(to_regprocedure($1)),chr(13),'')) h",[f.includes('.')?f:'public.'+f]))[0].h;
  // --- Antes / migración / idempotencia
  for(const f of REEMPLAZADAS)eq(await md5(f),MANIFIESTO[f],'definición previa = producción: '+f);
- const h0=(await env.huella()).hash;
+ const h0=(await env.huella()).hash,h0s=(await env.huella({sinObligacion:true})).hash;
+ const foto=async()=>(await q("select count(*)::int a,(select count(*)::int from public.historial) h,(select count(*)::int from public.control_eventos_integracion) e,(select count(*)::int from public.control_pago_aplicaciones) ap,string_agg(id::text||updated_at::text,',' order by id) u from public.cheques"))[0];
+ const f0=await foto();
  await env.migrar('agente3');
- eq((await env.huella()).hash,h0,'la migración no cambia datos');
+ eq((await env.huella({sinObligacion:true})).hash,h0s,'la migración sólo rellena obligacion_id');
+ const rell=async()=>(await q("select count(*)::int n,count(*) filter(where activo)::int act,count(*) filter(where revertido_en is null)::int vig from platinum_internal.cheques_relleno_obligacion"))[0];
+ eq(await rell(),{n:4,act:4,vig:4},'relleno 1:1: los 4 cheques sintéticos enlazables');
+ eq((await q("select id,obligacion_id from public.cheques where obligacion_id is not null order by id")).map(r=>[r.id,r.obligacion_id]),
+  [[IDS.Q1,IDS.obligA1],[IDS.Q2,IDS.obligA2],[IDS.Q3,IDS.obligA4],[IDS.Q4,IDS.obligC1]],'relleno determinista');
+ eq(await foto(),f0,'el relleno no dispara triggers (sin updated_at, historial, eventos ni aplicaciones nuevas)');
+ const h1=(await env.huella()).hash;ok(h1!==h0,'huella con obligacion_id cambia sólo por el relleno');
  for(const f of REEMPLAZADAS)ok(await md5(f)!==MANIFIESTO[f],'reemplazada: '+f);
  eq((await q('select count(*)::int n from platinum_internal.cheques_respaldo_definiciones'))[0].n,8,'respaldo de 8 definiciones');
- await env.migrar('agente3');eq((await env.huella()).hash,h0,'re-aplicar es idempotente');
+ await env.migrar('agente3');eq((await env.huella()).hash,h1,'re-aplicar es idempotente');eq(await rell(),{n:4,act:4,vig:4},'relleno idempotente');eq(await foto(),f0,'re-aplicar sin efectos');
  const op=()=>crypto.randomUUID();
  const v=async id=>(await q('select to_jsonb(updated_at) v from public.cheques where id=$1',[id]))[0].v;
  const operar=(a,d,u)=>rpc('control_cheque_operar',{p_accion:a,p_datos:d},u);
@@ -138,7 +146,19 @@ const REEMPLAZADAS=['platinum_internal.reposicion_cancelar_guard()','control_pro
  // --- I5: reposición y cancelación sin reposición
  await sonda(async()=>{const d={cheque_id:IDS.Q2,operacion_id:op(),version:await v(IDS.Q2),confirmacion:'CANCELAR Y CREAR REPOSICION',motivo:'PRUEBA FICTICIA'};
   eq((await cancelar('CONFIRMAR',d,'contadora')).estado,'COMPLETO','reposición');ok(['COMPLETO','EXISTENTE'].includes((await cancelar('CONFIRMAR',d,'contadora')).estado),'reposición idempotente');
-  const nuevo=(await q("select obligacion_id from public.cheques where reemplaza_cheque_id=$1",[IDS.Q2]))[0];eq(nuevo.obligacion_id,null,'el reemplazo conserva obligacion_id del original');});
+  const nuevo=(await q("select obligacion_id from public.cheques where reemplaza_cheque_id=$1",[IDS.Q2]))[0];eq(nuevo.obligacion_id,IDS.obligA2,'el reemplazo conserva obligacion_id del original');});
+ // P09: original histórico con obligacion_id nulo — enlazable 1:1 y ambiguo.
+ const sinObligacion=async id=>{await env.db.exec('alter table public.cheques disable trigger user');await sql('update public.cheques set obligacion_id=null where id=$1',[id]);await env.db.exec('alter table public.cheques enable trigger user');};
+ await sonda(async()=>{await sinObligacion(IDS.Q2);
+  const r=await cancelar('CONFIRMAR',{cheque_id:IDS.Q2,operacion_id:op(),version:await v(IDS.Q2),confirmacion:'CANCELAR Y CREAR REPOSICION',motivo:'PRUEBA FICTICIA'},'contadora');
+  eq([r.estado,r.obligacion_id,r.reemplazo.obligacion_id],['COMPLETO',IDS.obligA2,IDS.obligA2],'P09 reposición de original sin obligación: se resuelve 1:1');
+  ok((await q("select count(*)::int n from public.control_bitacora where accion='ENLAZAR_REPOSICION_OBLIGACION'"))[0].n===1,'enlace registrado');});
+ await sonda(async()=>{await sinObligacion(IDS.Q2);
+  await q('alter table public.control_obligaciones_pago drop constraint control_obligaciones_pago_obra_id_semana_trabajador_id_tipo_key');
+  await q("insert into public.control_obligaciones_pago(cierre_origen,cierre_id,version_id,obra_id,trabajador_id,semana,tipo,nombre,importe,metodo) values(gen_random_uuid(),$1,$2,$3,$4,10,'NOMINA','DUPLICADA FICTICIA',1800,'CHEQUE')",[IDS.cierreA,IDS.versionA,IDS.obraA,IDS.trabA2]);
+  const r=await cancelar('CONFIRMAR',{cheque_id:IDS.Q2,operacion_id:op(),version:await v(IDS.Q2),confirmacion:'CANCELAR Y CREAR REPOSICION',motivo:'PRUEBA FICTICIA'},'contadora');
+  eq([r.estado,r.obligacion_id,r.reemplazo.obligacion_id,r.candidatos],['COMPLETO',null,null,2],'P09 ambiguo: no adivina');
+  ok((await q("select count(*)::int n from public.control_bitacora where accion='REPOSICION_SIN_OBLIGACION'"))[0].n===1,'ambigüedad registrada en bitácora');});
  await sonda(async()=>{const p=await pago(IDS.obraA,IDS.trabA2,1800,{importado:true});
   const ev=(await q("insert into public.control_evidencias_pago(obra_id,trabajador_id,semana,clave,importe,pago_id) values($1,$2,10,'BANCO:prueba',1800,$3) returning id",[IDS.obraA,IDS.trabA2,p]))[0].id;
   await q("insert into public.control_pago_aplicaciones(obra_id,obligacion_id,evidencia_id,version_id,importe,actor_id,clave_idempotencia,motivo) values($1,$2,$3,$4,1800,$5,gen_random_uuid(),'APLICACION HISTORICA FICTICIA')",[IDS.obraA,IDS.obligA2,ev,IDS.versionA,E.USUARIOS.admin.id]);
@@ -186,13 +206,15 @@ const REEMPLAZADAS=['platinum_internal.reposicion_cancelar_guard()','control_pro
  ok((await L({},'contadora')).conteos.PENDIENTE===3,'conteos');
  await falla(operar('PERMISOS',{cheque_id:IDS.Q1},'operadorC'),/Sin permiso/,'PERMISOS fuera de alcance');
  const pm=await operar('PERMISOS',{cheque_id:IDS.Q1},'contadora');eq([pm.puede.eliminar,pm.puede.expedir,pm.puede.cancelar],[true,false,false],'PERMISOS');
- eq((await env.huella()).hash,h0,'huella intacta tras todas las sondas');
+ eq((await env.huella()).hash,h1,'huella intacta tras todas las sondas');
 
  // --- Reversión y re-aplicación
  await env.revertir('agente3');
  for(const f of REEMPLAZADAS)eq(await md5(f),MANIFIESTO[f],'revertida: '+f);
- eq((await env.huella()).hash,h0,'reversión sin cambios de datos');
+ eq((await env.huella()).hash,h0,'reversión: obligacion_id rellenado vuelve a nulo y nada más cambia');
+ eq(await rell(),{n:4,act:4,vig:0},'reversión marca el relleno como revertido');eq(await foto(),f0,'reversión sin disparar triggers');
  ok((await q("select count(*)::int n from pg_indexes where indexname='ux_cheque_sueldo_finiquito_semana'"))[0].n===1,'índice previo restaurado');
  await env.migrar('agente3');ok(await md5('control_eliminar_cheque(uuid,text)')!==MANIFIESTO['control_eliminar_cheque(uuid,text)'],'se puede volver a aplicar');
+ eq([(await env.huella()).hash,await rell()],[h1,{n:4,act:4,vig:4}],'re-aplicar tras revertir vuelve a rellenar igual');
  console.log(`PASS integridad de cheques: ${n} comprobaciones (I1–I8, D1–D7, idempotencia, huella y reversión).`);
 }finally{await env.cerrar();}})().catch(e=>{console.error(e.stack||e.message);process.exitCode=1;});

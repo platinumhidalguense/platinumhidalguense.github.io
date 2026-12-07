@@ -146,6 +146,10 @@ suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_so
 suites.push('test_rendimiento_pagos_aviso_pg','test_rendimiento_rls_lectura_pg','test_rendimiento_actividad_pg','test_rendimiento_documentos_pg','test_rendimiento_aguinaldo_contexto_pg','test_rendimiento_cierres_resumen_pg');
 // Conciliador y generadores: mismo resultado visible/financiero y archivo idéntico contra la versión previa; PostgreSQL con huella canónica.
 suites.push('test_rendimiento_conciliador_cache','test_rendimiento_conciliador_semanal_ui','test_rendimiento_generadores','test_rendimiento_conciliador_banco_pg','test_rendimiento_conciliador_noi_pg','test_rendimiento_conciliador_lectura_pg');
+// Flujo de cheques (07/12/2026): interfaz y obligaciones siempre; PostgreSQL y extremo a extremo con el paquete privado
+// (sin él imprimen «ALCANCE PÚBLICO» y salen con 0).
+suites.push('test_cheques_interfaz_ui','test_cheques_obligaciones_ui');
+suites.push('test_cheques_entorno_pg','test_cheques_integridad_pg','test_cheques_obligaciones_pg','test_cheques_e2e');
 for(const file of suites){
  const r=spawnSync(process.execPath,['scripts/'+file+'.cjs'],{encoding:'utf8',maxBuffer:4e6});
  process.stdout.write(r.stdout||'');process.stderr.write(r.stderr||'');if(r.status!==0)process.exit(r.status||1);

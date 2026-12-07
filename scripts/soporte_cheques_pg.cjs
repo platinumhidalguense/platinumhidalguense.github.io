@@ -107,10 +107,11 @@ async function crear({semilla=true,migraciones=fs.existsSync(rutaMigracion('agen
   const r=await sql(`select public.${nombre}(${lista.join(',')}) as r`,vals,u);return r.rows[0].r;
  }
  // Huella canónica del estado (cheques, obligaciones, aplicaciones, evidencias, operaciones de reposición, retiros).
- async function huella(){
+ // sinObligacion: excluye cheques.obligacion_id (para comparar antes/después del relleno de la migración de integridad).
+ async function huella({sinObligacion=false}={}){
   const q=async t=>(await sql(t)).rows;
   const estado={
-   cheques:await q(`select id,obra_id,trabajador_id,semana,tipo_pago,importe::text,estatus,num_cheque,consecutivo,eliminado,reemplaza_cheque_id,lote_nomina_id,cierre_id,to_jsonb(c)->>'obligacion_id' obligacion_id from public.cheques c order by id`),
+   cheques:await q(`select id,obra_id,trabajador_id,semana,tipo_pago,importe::text,estatus,num_cheque,consecutivo,eliminado,reemplaza_cheque_id,lote_nomina_id,cierre_id,${sinObligacion?'null':"to_jsonb(c)->>'obligacion_id'"} obligacion_id from public.cheques c order by id`),
    obligaciones:await q(`select id,obra_id,trabajador_id,semana,tipo,importe::text,metodo,vigente from public.control_obligaciones_pago order by id`),
    aplicaciones:await q(`select id,obligacion_id,evidencia_id,importe::text,retirado_en is not null retirada from public.control_pago_aplicaciones order by id`),
    evidencias:await q(`select id,clave,importe::text,pago_id,cheque_id from public.control_evidencias_pago order by id`),
