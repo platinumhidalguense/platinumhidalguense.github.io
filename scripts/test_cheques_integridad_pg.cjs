@@ -91,6 +91,11 @@ const REEMPLAZADAS=['platinum_internal.reposicion_cancelar_guard()','control_pro
   await falla(aplicar(IDS.obligA1,p,1500,'contadora'),/saldo|aplicado/,'I2 no se aplica la transferencia sobre cheque aplicado');});
  await sonda(async()=>{await pago(IDS.obraA,IDS.trabA1,1500);await capturar(IDS.Q1,'0001001','101');
   await falla(expedir(IDS.Q1),/transferencia/,'I2 no expide con transferencia exitosa');});
+ await sonda(async()=>{await sql('update public.control_obligaciones_pago set importe=1500.37 where id=$1',[IDS.obligA1]);await capturar(IDS.Q1,'0001001','101');
+  const r=await expedir(IDS.Q1);eq([r.estado,r.cheque.obligacion_id,r.aplicacion_id],['EXPEDIDO',IDS.obligA1,null],'histórico con neto NOI ≠ obligación: se expide como hoy (sin aplicación automática)');
+  eq((await operar('PERMISOS',{cheque_id:IDS.Q7},'operadorA')).motivo_bloqueo.expedir,'Captura número y consecutivo antes de expedir','permiso de expedir no compara contra la obligación');});
+ await sonda(async()=>{await sql("update platinum_internal.prueba_respaldo set neto=1499 where trabajador_id=$1 and semana=10",[IDS.trabA1]);await capturar(IDS.Q1,'0001001','101');
+  await falla(expedir(IDS.Q1),/coincidir/,'el importe se valida contra el respaldo NOI/recibo');});
  await sonda(async()=>{await pago(IDS.obraA,IDS.trabA4,4000,{contexto:{concepto:'FINIQUITO'}});await capturar(IDS.Q3,'0001004','104');
   await falla(expedir(IDS.Q3),/transferencia/,'B4 finiquito con transferencia del concepto aunque el importe difiera');});
  await sonda(async()=>{await pago(IDS.obraA,IDS.trabA4,4000);await capturar(IDS.Q3,'0001004','104');
