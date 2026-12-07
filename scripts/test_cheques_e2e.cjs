@@ -418,6 +418,24 @@ const PRUEBAS=[
   v.ok(q1.estatus==='CANCELADO'&&q1.num_cheque==='0001003'&&ob1.vigente&&ob1.apl===0,{paso:'Cancelar sin reponer Q1 (pendiente con folios)',esperado:'CANCELADO con folios; obligación A1 vigente y pendiente',obtenido:JSON.stringify({estatus:q1.estatus,num:q1.num_cheque,ob1,pc}).slice(0,220),tipo:'servidor'});
   await invariantes(h,v);
  }},
+ {id:'P09B',nombre:'Histórico sin obligación ligado 1:1 por el relleno: expedir y reponer conservando la obligación',async correr(s,v){
+  const h=await s.sesion({perfil:'contadora'});
+  // Q1, Q2 y Q3 existían antes de la migración sin obligacion_id; Q7 (S9) no tiene obligación vigente.
+  const ligas=Object.fromEntries((await h.sql(`select id::text,obligacion_id::text from public.cheques where id = any($1::uuid[])`,[[IDS.Q1,IDS.Q2,IDS.Q3,IDS.Q7]])).rows.map(r=>[r.id,r.obligacion_id]));
+  const reg=(await h.sql(`select cheque_id::text,obligacion_id::text from platinum_internal.cheques_relleno_obligacion where revertido_en is null`).catch(()=>({rows:[]}))).rows;
+  v.ok(ligas[IDS.Q1]===IDS.obligA1&&ligas[IDS.Q2]===IDS.obligA2&&ligas[IDS.Q3]===IDS.obligA4&&ligas[IDS.Q7]===null,{paso:'relleno de la migración sobre cheques previos',esperado:'Q1→A1, Q2→A2, Q3→A4 (1:1); Q7 sin obligación queda nulo',obtenido:JSON.stringify(Object.fromEntries(Object.entries(ligas).map(([k,x])=>[k.slice(-2),x&&x.slice(-2)]))),tipo:'servidor'});
+  v.ok(reg.some(r=>r.cheque_id===IDS.Q1&&r.obligacion_id===IDS.obligA1),{paso:'registro del relleno (respaldo para revertir)',esperado:'Q1→A1 registrado',obtenido:JSON.stringify(reg.map(r=>[r.cheque_id.slice(-2),r.obligacion_id.slice(-2)])),tipo:'servidor'});
+  await h.entrar();await h.abrirGestionCheques();
+  const f=await capturarFolios(h,IDS.Q1,'0001003','103');
+  const ex=await expedir(h,IDS.Q1);
+  const q1=await cheque(h,IDS.Q1),apl=(await h.sql(`select count(*)::int n from public.control_pago_aplicaciones where obligacion_id=$1 and retirado_en is null`,[IDS.obligA1])).rows[0].n;
+  v.ok(q1.estatus==='EXPEDIDO'&&q1.obligacion_id===IDS.obligA1&&apl===1,{paso:'capturar folios y Expedir Q1',esperado:'EXPEDIDO, sigue ligado a A1 y 1 aplicación',obtenido:JSON.stringify({folios:f.error||'ok',ex,estatus:q1.estatus,ob:q1.obligacion_id&&q1.obligacion_id.slice(-2),apl}).slice(0,240),tipo:'servidor'});
+  const r=await cancelarCheque(h,IDS.Q1,'REPOSICION',{reclic:true});
+  const q1b=await cheque(h,IDS.Q1),rep=(await h.sql('select * from public.cheques where reemplaza_cheque_id=$1',[IDS.Q1])).rows;
+  v.ok(q1b.estatus==='CANCELADO'&&q1b.obligacion_id===IDS.obligA1&&rep.length===1&&rep[0].estatus==='PENDIENTE'&&Number(rep[0].importe)===1500&&rep[0].semana==='S10'&&rep[0].obligacion_id===IDS.obligA1,{paso:'Cancelar y reponer Q1',esperado:'Q1 CANCELADO y 1 reposición PENDIENTE $1,500 S10 con la obligación A1',obtenido:JSON.stringify({q1:[q1b.estatus,q1b.obligacion_id&&q1b.obligacion_id.slice(-2)],rep:rep.map(x=>[x.estatus,x.importe,x.semana,x.obligacion_id&&x.obligacion_id.slice(-2)])}),evidencia:JSON.stringify(r).slice(0,200),tipo:'servidor'});
+  v.ok(!(r.boton?.visible&&r.boton?.habilitado),{paso:'estado final del modal de reposición',esperado:'sólo «Cerrar»',obtenido:JSON.stringify(r.boton),tipo:'interfaz'});
+  await invariantes(h,v);
+ }},
  {id:'P10',nombre:'Reposición con obligación ya pagada: bloqueo y mensaje claro',async correr(s,v){
   const h=await s.sesion({perfil:'contadora'});await h.sembrar(SEMILLA_EXPEDIDO_PAGADO);
   await h.entrar();await h.abrirGestionCheques();
@@ -490,8 +508,7 @@ const PRUEBAS=[
   v.ok(rep===1&&(await cheque(a,IDS.Q2)).estatus==='CANCELADO',{paso:'interfaz: dos sesiones cancelan y reponen Q2 a la vez',esperado:'1 sola reposición',obtenido:`${rep} reposiciones`,tipo:'servidor'});
   for(const h of [a,b])await cerrarModales(h);
   await invariantes(a,v);
-  if(process.env.CHEQUES_E2E_PG16==='0')v.falla('PostgreSQL 16','casos concurrentes K1–K7','omitidos por CHEQUES_E2E_PG16=0',null,'arnés');
-  else await concurrenciaPg16(v);
+  // La parte PostgreSQL 16 corre después, con el navegador ya cerrado (no se cargan ambos a la vez).
  }}
 ];
 
@@ -507,6 +524,7 @@ function psqlAsync(bd,sql){return new Promise(res=>{const p=spawn('psql',[conexi
 const PERFIL_SQL=p=>`set role authenticated;select set_config('request.jwt.claims','${JSON.stringify({sub:E.USUARIOS[p].id,email:E.USUARIOS[p].email,role:'authenticated'})}',false) \\g /dev/null\n`;
 async function plantillaPg16(){
  if(!fs.existsSync(PG16.bin+'/initdb'))return 'sin binarios de PostgreSQL 16';
+ try{execFileSync('psql',['--version'],{stdio:'ignore'});execFileSync('id',['postgres'],{stdio:'ignore'});}catch{return 'sin psql o sin usuario postgres';}
  const su=c=>execFileSync('su',['postgres','-s','/bin/sh','-c',c],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
  su(`mkdir -p ${PG16.dir} && { test -d ${PG16.dir}/data || ${PG16.bin}/initdb -D ${PG16.dir}/data -A trust -U postgres >/dev/null; } && { ${PG16.bin}/pg_ctl -D ${PG16.dir}/data status >/dev/null || ${PG16.bin}/pg_ctl -D ${PG16.dir}/data -l ${PG16.dir}/log -o "-k ${PG16.dir} -p ${PG16.puerto} -c listen_addresses='' -c shared_buffers=32MB -c max_connections=20" -w start >/dev/null; }`);
  const plantilla='e2e_base_'+Date.now().toString(36);
@@ -523,7 +541,7 @@ async function plantillaPg16(){
 }
 async function concurrenciaPg16(v){
  let base;try{base=await plantillaPg16();}catch(e){v.falla('PostgreSQL 16','plantilla con paquete + 100000 + copias del agente 1 + 110000',String(e.stderr||e.message).split('\n').filter(Boolean).slice(-2).join(' ').slice(0,240),null,'arnés');return;}
- if(typeof base==='string'){v.falla('PostgreSQL 16','clúster disponible',base,null,'arnés');return;}
+ if(typeof base==='string'){v.omitidas=['PostgreSQL 16: '+base];return;}
  psql(base.plantilla,SEMILLA_PERSONAS.replace(/^/,'set session_replication_role=replica;')+';set session_replication_role=origin;');
  const bdDe=k=>{const n=base.plantilla+'_'+k;psql('postgres',`create database ${n} template ${base.plantilla}`);return n;};
  const ver=(bd,id)=>psql(bd,PERFIL_SQL('admin')+`select (public.control_cheque_operar('PERMISOS',jsonb_build_object('cheque_id','${id}'))->>'version');`).trim().split('\n').pop();
@@ -622,9 +640,13 @@ async function suitesExistentes(v){
     catch(e){const h=sub.sesiones[0];v.falla('ejecución','la prueba termina sin excepción',e.message.split('\n')[0].slice(0,300),h?await evidencia(h).catch(()=>''):'','arnés');}
     finally{for(const h of sub.sesiones)await h.cerrar().catch(()=>{});}
     const r={id:p.id,nombre:p.nombre,ok:!v.checks.some(c=>!c.ok),checks:v.checks,ms:Date.now()-tp,base:sub.sesiones[0]?.env?.origenE2E,ajustes:sub.sesiones[0]?.env?.ajustesE2E,avisos:[...new Set(sub.sesiones.flatMap(h=>[...h.avisos.keys()]))]};
-    resultados.push(r);imprimir(r);
+    resultados.push(r);if(p.id==='P13')r.v=v;else imprimir(r,v.omitidas?.length?'; omitido: '+v.omitidas.join(', '):'');
    }
    await s.cerrar();s=null;
+   const r13=resultados.find(r=>r.id==='P13');
+   if(r13){const v=r13.v,tp=Date.now();delete r13.v;
+    if(process.env.CHEQUES_E2E_PG16==='0')v.omitidas=['PostgreSQL 16 (CHEQUES_E2E_PG16=0)'];else await concurrenciaPg16(v);
+    r13.ok=!v.checks.some(c=>!c.ok);r13.ms+=Date.now()-tp;imprimir(r13,v.omitidas?.length?'; omitido: '+v.omitidas.join(', '):'');}
    const aj=[...new Set(resultados.flatMap(r=>r.ajustes||[]))];if(aj.length)console.log('   ajustes de stubs aplicados por el arnés: '+aj.join('; '));
   }
   if(EXISTENTES&&(!SOLO.length||SOLO.includes('P14'))){
