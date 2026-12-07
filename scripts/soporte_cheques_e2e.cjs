@@ -515,7 +515,8 @@ async function iniciar(pw,{headless=true}={}){
    entrada.ms=Date.now()-t0;entrada.error=res.error;entrada.filas=Array.isArray(res.data)?res.data.length:res.data==null?0:1;
    return JSON.stringify(res);
   });
-  const errores=[],consola=[],bloqueadas=[],dialogos=[];let responder=d=>d.accept();
+  // Diálogos: se aceptan; si un prompt pide escribir una frase de confirmación, se escribe (como lo haría la persona).
+  const errores=[],consola=[],bloqueadas=[],dialogos=[];let responder=d=>{const m=d.type()==='prompt'&&d.message().match(/Escribe\s+([A-ZÁÉÍÓÚÑ0-9 ]+?)\s+para confirmar/);return m?d.accept(m[1]):d.accept();};
   const LIB=librerias();
   await ctx.route('**/*',async route=>{
    const u=route.request().url();
