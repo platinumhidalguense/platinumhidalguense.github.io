@@ -94,7 +94,7 @@
   "ctrlEsperadosPagoSemana": "Prioriza NOI conciliado y fotografía guardada sin previsión separada. Sin cierre consulta sueldo registrado y retenciones de la semana elegida, sin recalcular impuestos ni alterar el motor.",
   "conciliarSemana": "Incluye diferencias reales de importe en las acciones y detiene la revisión ante fuentes inválidas, limpiando la exportación anterior. No crea cheques ni modifica pagos al abrir.",
   "concFila": "Etiqueta el neto registrado esperado y conserva el acceso a medios de pago para diferencias de importe, sin ofrecer otro cheque por un pago parcial.",
-  "auHacerCheque": "Nómina ordinaria usa revisión confirmada de sábado; conserva finiquitos.",
+  "auHacerCheque": "07/12/2026 (cheques): abre el asistente controlado del módulo 89 con centro, semana, concepto y trabajador_id persistente; sin búsqueda por nombre ni importes de la ficha. Nómina ordinaria usa revisión confirmada de sábado; conserva finiquitos.",
   "auRender": "Muestra transferencias reconocidas, cheques y fuentes por revisar aun antes del corte del sábado. Una lista sin candidatos no se presenta como certificación de que todos estén pagados.",
   "concNuevoCheque": "Desvía el acceso heredado de cheque de nómina al lote confirmado; no escribe comprobantes.",
   "loadObraData": "05/12: cierres por control_cierres_resumen (sin fotografía; desglose por semana bajo demanda), páginas de 1000, acuses sólo de otros centros en paralelo; mismas fuentes y garantías de lectura completa. 03/12: lectura atómica de las mismas 17 fuentes con máximo cuatro simultáneas, páginas de 250 y una fotografía por petición; preserva resultados y validaciones. Pruebas de errores de fuente y concurrencia.",
@@ -289,5 +289,11 @@
   "openExpedirChequeReunion": "07/12/2026 (cheques): la reunión consulta PERMISOS del servidor, captura folios y expide por RPC (control_cheque_operar) con versión; sin update directo ni validación de unicidad en el cliente.",
   "expedirChequeReunion": "07/12/2026 (cheques): EXPEDIR por control_cheque_operar con versión y operación estable; la unicidad de folios la garantiza el servidor (índice por centro); sin update directo.",
   "cqPeriodo": "07/12/2026 (cheques): el ejercicio sale sólo de fuentes autoritativas; no lee una columna inexistente ni lo infiere de la fecha de captura.",
-  "cqEjercicio": "07/12/2026 (cheques): el ejercicio sale sólo de fuentes autoritativas; no lee una columna inexistente ni lo infiere de la fecha de captura."
+  "cqEjercicio": "07/12/2026 (cheques): el ejercicio sale sólo de fuentes autoritativas; no lee una columna inexistente ni lo infiere de la fecha de captura.",
+  "cpBuild": "07/12/2026 (cheques): identidad por trabajador_id, semana y concepto; sin llaves por nombre; doble sólo con cheque EXPEDIDO/ENTREGADO y transferencia EXITOSA del mismo concepto; pendiente con transferencia se sustituye al conciliar.",
+  "cpRender": "07/12/2026 (cheques): muestra concepto, dobles y pendientes por sustituir; «Revisar» abre la conciliación bancaria (cpRevisarCheque), no la eliminación.",
+  "concBuild": "07/12/2026 (cheques): DOBLE PAGO por concepto; un cheque de finiquito y una transferencia de nómina no se marcan como doble.",
+  "openTransferencia": "07/12/2026 (cheques): sin opción de cheque en la transferencia entre centros; el finiquito se paga por su ruta controlada (baja/finiquito).",
+  "trModoUI": "07/12/2026 (cheques): sin opción de cheque en la transferencia entre centros; el finiquito se paga por su ruta controlada.",
+  "execTransferencia": "07/12/2026 (cheques): ya no inserta cheques con el monto tecleado; la baja y el reingreso no cambian."
 }

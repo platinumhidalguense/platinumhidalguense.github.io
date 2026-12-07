@@ -70,7 +70,7 @@ const K=i=>`0f000000-0000-4000-8000-${String(i).padStart(12,'0')}`;
   eq(Number((await q('select count(*) n from public.cheques'))[0].n),chq0,'el prerregistro nunca inserta cheques');
   const r1b=await pagos('PRERREGISTRAR',{obra_id:IDS.obraB,semana:11,ids:[T.B4,T.B3],motivo:'PERSONAS SIN CUENTA BANCARIA',clave_idempotencia:K(1)});
   eq([r1b.repetida,r1b.creados.length],[true,2],'reintento con la misma clave devuelve la misma operación');
-  const r2=await pagos('PRERREGISTRAR',{obra_id:IDS.obraB,semana:11,ids:[T.B3],motivo:'SEGUNDO INTENTO DEL MISMO DIA',clave_idempotencia:K(2)});
+  const r2=await pagos('PRERREGISTRAR',{obra_id:IDS.obraB,semana:11,trabajador_id:T.B3,motivo:'SEGUNDO INTENTO DEL MISMO DIA',operacion_id:K(2)});
   eq([r2.creados.length,r2.existentes.length],[0,1],'otra clave para la misma persona no duplica');
   await falla(pagos('PRERREGISTRAR',{obra_id:IDS.obraA,semana:10,ids:[T.B3],motivo:'CLAVE REUTILIZADA EN OTRO CENTRO',clave_idempotencia:K(2)}),/otra operación/,'clave reutilizada con otros datos');
   eq(Number((await q("select count(*) n from public.control_prerregistros_cheque where trabajador_id=$1 and estado in('PENDIENTE','CHEQUE_CREADO')",[T.B3]))[0].n),1,'un solo prerregistro activo');

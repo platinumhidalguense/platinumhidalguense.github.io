@@ -1,8 +1,8 @@
 {
   "version": "2026-12-05.1",
-  "entry": "assets/platinum-app.8b66fc4f7481d6e5.js",
-  "sha256": "8b66fc4f7481d6e5878460f98e9de9697a08e63828a907c8556371e5142bd165",
-  "integrity": "sha384-CHHVk3bZZJ5yxRW0t730xOq80gV8Atf5gL6m0xHrDiwKqwD7arz43FWIGykNLJtF",
+  "entry": "assets/platinum-app.78c563ce02e71938.js",
+  "sha256": "78c563ce02e71938b357c8bea5f242d2b18adb5c1828d033b5bc61b43bfea0df",
+  "integrity": "sha384-zN3VJtKCadNjDCSQbheLlefWhEUjqn9bPhWjO3War/XOy9djb4Y0noMD7K9B2aRX",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -66,7 +66,7 @@
     },
     {
       "path": "frontend/modulos/15-banca-conciliacion.js",
-      "sha256": "5fc2386963b38d95cfdbd62c461b47668288ad5c5cd1ba8bf6195bffd8f2f8aa"
+      "sha256": "1522a56b2bde8536eb7d59455f8b4b20f8094db6836310c31c22a9d26e49f214"
     },
     {
       "path": "frontend/modulos/16-control-pagos-folios.js",
