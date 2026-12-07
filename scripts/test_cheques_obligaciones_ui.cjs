@@ -121,5 +121,18 @@ const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
   ok(!escrituras.some(([t])=>t==='cheques'),'ya no inserta un cheque con el monto tecleado');
   ok(fuente('frontend/modulos/29-bajas-creditos-motor.js').includes('El cheque de finiquito no se genera aquí')&&!fuente('frontend/modulos/29-bajas-creditos-motor.js').includes('id="tr-cheque"'),'la interfaz explica la ruta controlada');
  }
+ // ---------- 15: faltantes de la auditoría abren el asistente controlado con trabajador_id ----------
+ {const t=funciones('frontend/modulos/15-banca-conciliacion.js',['auHacerCheque']);const abiertos=[],notas=[];let cambios=[];
+  const caja={window:{PLATINUM_CHEQUES_PRERREGISTRO:{crear:o=>abiertos.push(o)}},OBRA:{id:'o1'},normSem:x=>String(x).replace(/\D/g,''),toast:(...a)=>notas.push(a),
+   selectObra:async id=>{cambios.push(id);caja.OBRA={id};},WORKERS:[{id:'w1',nombre:'OTRA PERSONA CON EL MISMO NOMBRE'}]};
+  vm.createContext(caja);vm.runInContext(t,caja);
+  await vm.runInContext("auHacerCheque('w7','S12','FINIQUITO','o2')",caja);
+  eq(JSON.parse(JSON.stringify(abiertos.at(-1))),{obra_id:'o2',semana:12,trabajador_id:'w7',concepto:'FINIQUITO'},'finiquito: asistente prellenado con centro, semana y trabajador_id');
+  eq(cambios,['o2'],'cambia al centro del faltante antes de abrir');
+  await vm.runInContext("auHacerCheque('w7','S12','CHEQUE','')",caja);
+  eq(abiertos.at(-1).concepto,'NOMINA','nómina: mismo asistente con concepto nómina (sus reglas del sábado las valida el servidor)');
+  ok(!t.includes('fullName')&&!t.includes('c-nombre')&&!t.includes('monto_finiquito'),'no busca por nombre ni propone importes de la ficha');
+  delete caja.window.PLATINUM_CHEQUES_PRERREGISTRO;await vm.runInContext("auHacerCheque('w7','S12','FINIQUITO','')",caja);ok(notas.at(-1)[0].includes('Actualiza la plataforma'),'sin asistente avisa');
+ }
  console.log(`PASS obligaciones y prerregistro (interfaz): ${n} contratos sin navegador.`);
 })().catch(e=>{console.error(e.stack||e.message);process.exitCode=1;});

@@ -935,30 +935,16 @@ function auRender(){
       <td style="text-align:center">${x.trabajador_id?`<button class="btn" style="padding:4px 10px" onclick="auHacerCheque('${x.trabajador_id}','${esc(x.semana)}','${esc(x.tipo_pago||'CHEQUE')}','${esc(x.obra_id||'')}')">🧾 Revisar pago</button>`:'—'}</td>
     </tr>`;}).join('');
 }
-/* Abre el alta de cheque ya con el trabajador, la semana y el tipo puestos.
-   No guarda nada solo: el importe y el folio los captura una persona. */
+/* Revisión de un faltante (07/12/2026): el cheque se crea sólo con el asistente controlado (módulo 89), prellenado con
+   centro, semana, concepto y el trabajador_id persistente (nunca por nombre). El importe sale de la obligación autorizada
+   y de NOI o recibo individual; ni la ficha ni el sueldo semanal lo proponen. No guarda nada sin confirmación. */
 async function auHacerCheque(tid,sem,tipo,obraId){
   if(obraId&&OBRA?.id!==obraId){await selectObra(obraId);if(OBRA?.id!==obraId)return;}
-  if(tipo!=='FINIQUITO')return window.PLATINUM_PAGOS_SABADO.abrir(Number(normSem(sem)));
-  const w=(WORKERS||[]).find(x=>x.id===tid);
-  if(!w){toast('Ese trabajador no está en la obra abierta.','err');return;}
-  openChequeForm(null);
-  /* Se llenan los campos del alta y se dispara chqAutofill(), que es quien trae
-     puesto, CURP, contratista y el sueldo semanal. El FOLIO siempre lo captura
-     una persona: esto ahorra tecleo, no inventa el cheque. */
-  setTimeout(()=>{
-    const nom=$('c-nombre');
-    if(nom){nom.value=fullName(w); if(typeof chqAutofill==='function')chqAutofill();}
-    const es=$('f-c-semana'), ep=$('f-c-periodo');
-    if(es){es.value=sem; const n=parseInt(String(sem).replace(/\D/g,'')); if(ep&&n>0)ep.value=periodoCorto(n);}
-    const et=$('c-tipo'); if(et)et.value=tipo;
-    /* Un FINIQUITO no vale el sueldo de la semana: chqAutofill acaba de poner
-       sal_semanal y aquí eso sería un error caro. Se pone el finiquito capturado
-       en su ficha y, si no lo hay, se deja VACÍO para que se calcule (🧮 Prestaciones). */
-    const ei=$('f-c-importe');
-    if(ei&&tipo==='FINIQUITO')ei.value=(Number(w.monto_finiquito)>0)?w.monto_finiquito:'';
-    if(ei)ei.focus();
-  },140);
+  const semana=Number(normSem(sem));
+  if(!tid||!semana){toast('Falta el trabajador o la semana del faltante.','err');return;}
+  const asistente=window.PLATINUM_CHEQUES_PRERREGISTRO;
+  if(!asistente?.crear){toast('Actualiza la plataforma para crear cheques con su obligación.','err');return;}
+  return asistente.crear({obra_id:OBRA.id,semana,trabajador_id:tid,concepto:String(tipo||'').toUpperCase()==='FINIQUITO'?'FINIQUITO':'NOMINA'});
 }
 function auExport(){
   const f=auFiltradas();
