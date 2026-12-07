@@ -91,6 +91,7 @@
     "frontend/modulos/84-recibos-contexto-interfaz.js",
     "frontend/modulos/85-lectura-asistida.js",
     "frontend/modulos/86-cancelacion-reposicion-cheques.js",
+    "frontend/modulos/89-cheques-preregistro.js",
     "frontend/modulos/90-tablero-modelo.js",
     "frontend/modulos/91-tablero-vista.js",
     "frontend/modulos/92-tablero-ejecutivo.js",

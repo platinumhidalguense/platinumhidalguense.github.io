@@ -4,7 +4,7 @@
  'use strict';
  const POR_PAGINA=100,ESTATUS=['PENDIENTE','EXPEDIDO','ENTREGADO','CANCELADO'];
  const ORIGENES={MANUAL:'Captura manual',OBLIGACION:'Obligación de pago',CREAR_MANUAL:'Alta controlada',LOTE_SABADO:'Lote del sábado',BAJA_FINIQUITO:'Baja con finiquito',NOI_FINIQUITO:'Finiquito NOI',CIERRE_NOI:'Cierre NOI',SIN_CUENTA:'Sin cuenta bancaria',FINIQUITO:'Finiquito'};
- const ACCIONES={capturar:'Capturar folios',expedir:'Expedir',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
+ const ACCIONES={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
  const base=()=>({q:'',ejercicio:'',semana:'',centro:'',contratista:'',trabajador:'',estatus:'',concepto:'',origen:'',respaldo:'',sin_folio:false,papelera:false});
  let ctx=null,root=null,filtros=base(),pag=0,datos=null,fallo=null,revision=new Map(),token=0,ocupado=false,consulta=0,enVuelo=null,repetir=false,espera=null;
  let menu=null, accesos={};
@@ -111,8 +111,9 @@
   return `${escape(ORIGENES[c.origen]||c.origen||'Sin origen')}${o?.id?`<small style="display:block">Obligación ${escape(o.estado||'')} · saldo $${money(o.saldo)}</small>`:'<small style="display:block">Sin obligación vinculada</small>'}`;
  }
  function respaldo(c){
-  const r=c.respaldo||{},n=Number(r.pagos_exitosos)||0;
-  return n?`${n} pago${n===1?'':'s'} bancario${n===1?'':'s'} exitoso${n===1?'':'s'}${r.aplicado?'<small style="display:block">Aplicado a la obligación</small>':''}`:`Sin pago bancario${r.aplicado?'<small style="display:block">Pago aplicado (cheque)</small>':''}`;
+  const r=c.respaldo||{},n=Number(r.pagos_exitosos)||0,aplicado=typeof r.aplicado==='number'||/^\d/.test(String(r.aplicado??''))?Number(r.aplicado):r.aplicado?null:0;
+  const nota=aplicado===0?'':`<small style="display:block">Aplicado a la obligación${aplicado?' $'+money(aplicado):''}</small>`;
+  return (n?`${n} pago${n===1?'':'s'} bancario${n===1?'':'s'} exitoso${n===1?'':'s'}`:'Sin pago bancario')+nota;
  }
  function fila(c){
   const repo=c.reposicion||{},otro=id=>fuente().find(q=>q.id===id)||CHEQUES.find(q=>q.id===id);
@@ -141,7 +142,7 @@
  function pintarConteos(){
   const e=$('gq-stats');if(!e)return;if(!datos){e.innerHTML='';return;}
   const t=(cls,k,l)=>{const x=conteo(k);return `<div class="stat ${cls}" data-conteo="${k}"><div class="n">${x.n}</div><div class="l">${l}${x.importe!=null?' · $'+money(x.importe):''}</div></div>`;};
-  e.innerHTML=t('a','PENDIENTE','Pendientes')+t('g','EXPEDIDO','Expedidos')+t('b','ENTREGADO','Entregados')+t('r','CANCELADO','Cancelados')+`<div class="stat" data-conteo="TOTAL"><div class="n">${datos.total}</div><div class="l">Total con filtros</div></div>`;
+  e.innerHTML=t('a','PENDIENTE','Pendientes')+t('g','EXPEDIDO','Expedidos')+t('b','ENTREGADO','Entregados')+t('r','CANCELADO','Cancelados')+(conteo('PAPELERA').n?t('','PAPELERA','En papelera'):'')+`<div class="stat" data-conteo="TOTAL"><div class="n">${datos.total}</div><div class="l">Total con filtros</div></div>`;
  }
  function pintar(){
   const body=$('gq-tbody'),sc=$('gq-lista'),p=$('gq-pagina');
@@ -171,7 +172,7 @@
   }
   const q=buscar(b.dataset.id),bloqueo=motivoOperar(q),otro=q.obra_id!==OBRA?.id;
   const accionDe=(flag,a)=>{const motivo=bloqueo||(q.puede?.[flag]?'':q.motivo?.[flag]||'No permitido por el servidor.');return [ACCIONES[flag],a,!!motivo,motivo];};
-  return [['Ver detalle','detalle'],accionDe('capturar','editar'),accionDe('expedir','expedir'),accionDe('cancelar','cancelar'),accionDe('reponer','cancelar-reponer'),accionDe('eliminar','eliminar'),
+  return [['Ver detalle','detalle'],accionDe('capturar','editar'),accionDe('expedir','expedir'),accionDe('entregar','entregar'),accionDe('cancelar','cancelar'),accionDe('reponer','cancelar-reponer'),accionDe('eliminar','eliminar'),
    ...(window.PLATINUM_ARCHIVO_RECIBOS?[['Revisar fuentes','fuentes',!permiso()||ocupado||otro]]:[]),
    ['Verificar neto','uno',!permiso()||ocupado||otro]];
  }
@@ -255,7 +256,7 @@
   return detalle(q.nombre,[['Número de trabajador',q.no_trab],['Contratista',q.contratista],['Centro',q.obra],['Semana','S'+normSem(q.semana)],['Ejercicio',q.ejercicio],['Periodo',periodoTexto(q.periodo)],['Concepto',conceptoTexto(q.concepto)],['Importe','$'+money(q.importe)],
    ['Estatus del cheque',q.estatus+(q.eliminado?' · en papelera':'')],['Número de cheque',q.num_cheque],['Consecutivo',q.consecutivo],['Origen',ORIGENES[q.origen]||q.origen],
    ['Obligación',o.id?`${conceptoTexto(o.tipo)} · ${o.estado||'sin estado'} · importe $${money(o.importe)} · saldo $${money(o.saldo)}`:'Sin obligación vinculada'],
-   ['Respaldo bancario',(Number(rs.pagos_exitosos)||0)+' pago(s) exitoso(s)'+(rs.aplicado?' · aplicado':'')],
+   ['Respaldo bancario',(Number(rs.pagos_exitosos)||0)+' pago(s) exitoso(s)'+(Number(rs.aplicado)>0?' · aplicado $'+money(rs.aplicado):rs.aplicado===true?' · aplicado':'')],
    ...(repo.original_id?[['Reposición del cheque',otro(repo.original_id)]]:[]),...(repo.reemplazo_id?[['Repuesto por',otro(repo.reemplazo_id)]]:[]),
    ['Recibo',etiquetasFiscal[r.estado]],['Resultado de verificación',r.texto],['Fuente',r.origen]],
    `${motivos?`<h3>Acciones no disponibles</h3><ul>${motivos}</ul>`:''}<h3>Historial</h3><ul>${historial||'<li>Sin movimientos registrados.</li>'}</ul>`);
@@ -336,15 +337,17 @@
   };
   pintarRevision();
  }
- // Folios físicos: CAPTURAR_FOLIOS con versión; nunca cambia el estatus ni expide.
- async function guardarFolios(id,numero,consecutivo){
+ // Folios físicos: CAPTURAR_FOLIOS con versión del servidor; nunca cambia el estatus ni expide.
+ async function guardarFolios(id,numero,consecutivo,version=null){
   if(!permiso())throw Error('Tu cuenta es de consulta');const c={obra:OBRA?.id,user:USER?.id};
   const q=fuente().find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado)||CHEQUES.find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado);if(!q)throw Error('Actualiza el cheque antes de capturar folios');
-  markWrite();const out=await servicio().capturarFolios({id:q.id,version:q.version??q.updated_at,estatus:q.estatus},numero,consecutivo);
+  markWrite();const out=await servicio().capturarFolios({id:q.id,version:version??q.version??q.updated_at,estatus:q.estatus},numero,consecutivo);
   if(out.obra_id!==q.obra_id||cents(out.importe)!==cents(q.importe)||out.trabajador_id!==q.trabajador_id)throw Error('Respuesta incompleta al capturar folios; actualiza la lista');
   if(OBRA?.id===c.obra&&USER?.id===c.user){
-   if(CHEQUES.some(x=>x.id===q.id)){window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:out});const i=CHEQUES.findIndex(x=>x.id===q.id);if(i>=0)CHEQUES[i]=out;}
-   const f=datos?.filas.find(x=>x.id===q.id);if(f)Object.assign(f,{num_cheque:out.num_cheque,consecutivo:out.consecutivo,updated_at:out.updated_at,version:out.updated_at});
+   // La respuesta es un resumen: se combina con la fila local completa.
+   const i=CHEQUES.findIndex(x=>x.id===q.id);
+   if(i>=0){const fila={...CHEQUES[i],num_cheque:out.num_cheque,consecutivo:out.consecutivo,estatus:out.estatus,updated_at:out.version??out.updated_at};window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:fila});const j=CHEQUES.findIndex(x=>x.id===q.id);if(j>=0)CHEQUES[j]=fila;}
+   const f=datos?.filas.find(x=>x.id===q.id);if(f)Object.assign(f,{num_cheque:out.num_cheque,consecutivo:out.consecutivo,updated_at:out.version??out.updated_at,version:out.version??out.updated_at});
    revision.delete(q.id);
   }
   return out;
@@ -365,7 +368,7 @@
  async function accion(b,preparada=false){if(!vigente(ctx))return;const a=b.dataset.gq;
   // Consulta, folios, ciclo de vida y alta usan RPC dirigidas; los lectores y
   // generaciones que dependen del expediente esperan la carga verificada.
-  const directas=['herramientas','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina'];
+  const directas=['herramientas','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','entregar','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina'];
   if(!preparada&&!directas.includes(a)&&typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
    const c=ctx;return conCentroCompleto(()=>vigente(c)?accion(b,true):undefined);
   }
@@ -376,8 +379,8 @@
   if(a==='importar'||a==='actualizar'||a==='preparacion')return accesos[a]?.();
   if(a==='actualizar-lista')return cargar();if(a==='limpiar')return limpiar();if(a==='pagina')return irPagina(Number(b.dataset.paso)||0);
   if(a==='exportar')return exportar();if(a==='chequeras')return openChequerasFisicas();if(!permiso())throw Error('Tu cuenta es de consulta');if(a==='detener')return detener();
-  if(a==='cancelar'||a==='cancelar-reponer')return window.PLATINUM_CHEQUES_REPOSICION.cancelar(operable(b.dataset.id).id,{modo:a==='cancelar'?'SIN_REPOSICION':'REPOSICION'});
-  if(a==='editar')return editar(operable(b.dataset.id).id);if(a==='expedir')return chqExpedir(operable(b.dataset.id).id);if(a==='eliminar')return eliminarChequeErroneo(operable(b.dataset.id).id);
+  if(a==='cancelar'||a==='cancelar-reponer'){const q=operable(b.dataset.id);return window.PLATINUM_CHEQUES_REPOSICION.cancelar(q.id,{modo:a==='cancelar'?'SIN_REPOSICION':'REPOSICION',ejercicio:q.ejercicio});}
+  if(a==='editar')return editar(operable(b.dataset.id).id);if(a==='expedir')return chqExpedir(operable(b.dataset.id).id);if(a==='entregar')return chqEntregar(operable(b.dataset.id).id);if(a==='eliminar')return eliminarChequeErroneo(operable(b.dataset.id).id);
   if(a==='uno')return verificar([buscar(b.dataset.id)]);if(a==='verificar')return verificar(await todas());if(a==='captura')return openChequeForm(buscar(b.dataset.id).id);
   if(a==='nuevo')return window.PLATINUM_CHEQUES_PRERREGISTRO.crear({obra_id:OBRA.id,semana:Number(filtros.semana)||undefined});
   if(a==='pendientes')return window.PLATINUM_CHEQUES_PRERREGISTRO.pendientes({semana:Number(filtros.semana)||undefined});

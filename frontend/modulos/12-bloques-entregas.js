@@ -220,15 +220,20 @@ async function expedirChequeReunion(id,cid){
   const servicio=window.PLATINUM_CHEQUES_PRERREGISTRO?.servicio?.();if(!servicio){toast('El módulo de cheques no terminó de cargar. Recarga la página.','err');return;}
   const listo=()=>window._REUNION_ENTREGA===st&&$('re-exp-btn')===btn,restaurar=()=>{if(listo()){btn.disabled=false;btn.textContent='Guardar folios y expedir';}};
   btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';markWrite();
-  let actual={...q,version:q.updated_at},folios=false;
+  let actual,folios=false;
   try{
-    if(String(q.num_cheque||'').trim()!==num||String(q.consecutivo||'').trim()!==con){
-      actual=await servicio.capturarFolios({id:q.id,version:q.updated_at,estatus:q.estatus},num,con);folios=true;
+    // Versión y permisos del servidor (PERMISOS); la fila de la reunión puede estar desactualizada.
+    const p=await servicio.permisos(q.id);actual={...q,version:p.version||q.updated_at};
+    const cambia=String(q.num_cheque||'').trim()!==num||String(q.consecutivo||'').trim()!==con;
+    if(cambia&&!p.puede.capturar)throw Error(p.motivo.capturar);
+    if(!cambia&&!p.puede.expedir)throw Error(p.motivo.expedir);
+    if(cambia){
+      actual=await servicio.capturarFolios({id:q.id,version:actual.version,estatus:q.estatus},num,con);folios=true;
       Object.assign(q,actual);if(typeof chqIncorporar==='function')chqIncorporar(actual);
     }
-  }catch(error){restaurar();toast('No se guardaron los folios: '+error.message,'err');return;}
+  }catch(error){restaurar();toast('No se guardaron folios ni se expidió: '+error.message,'err');return;}
   try{
-    const out=await servicio.expedir({id:q.id,version:actual.updated_at??actual.version});
+    const out=await servicio.expedir({id:q.id,version:actual.version??actual.updated_at});
     Object.assign(q,out);if(typeof chqIncorporar==='function')chqIncorporar(out);
   }catch(error){restaurar();toast((folios?'Folios guardados, pero ':'')+'la expedición no se completó: '+error.message,'err');if(folios&&listo()){closeModal2();await openReunionEntrega(id);}return;}
   if(listo())closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);toast('Cheque expedido; el pago quedó registrado. Confirma la entrega en la reunión.','ok');await openReunionEntrega(id);

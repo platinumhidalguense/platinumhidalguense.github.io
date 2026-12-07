@@ -206,15 +206,19 @@ function renderCheques(){if(!$('chq-tbody'))return $('gq-tbody')?window.PLATINUM
       <td><span class="badge ${c.estatus}">${c.estatus}</span></td>
     </tr>`).join('');
 }
-/* Operaciones del cheque: sólo RPC del servidor (control_cheque_operar y cancelación), con versión y operacion_id estable.
-   Transiciones: PENDIENTE → capturar folios (sigue PENDIENTE) → «Expedir» (registra el pago como hasta ahora) →
-   ENTREGADO sólo en la reunión de entrega. El alta va por el asistente controlado (89). */
+/* Operaciones del cheque: sólo RPC del servidor (control_cheque_operar y cancelación), con la versión que entrega
+   el servidor (PERMISOS/listar) y operacion_id estable. Transiciones: PENDIENTE → capturar folios (sigue PENDIENTE) →
+   «Expedir» (registra el pago como hasta ahora) → «Marcar entregado» (acción explícita) o reunión de entrega.
+   No hay selector de estatus. El alta va por el asistente controlado (89). */
 function chqServicio(){const s=window.PLATINUM_CHEQUES_PRERREGISTRO?.servicio?.();if(!s)throw Error('El módulo de cheques no terminó de cargar. Recarga la página.');return s;}
 function chqCurpMascara(c){const s=String(c||'').trim().toUpperCase();return s.length>=6?s.slice(0,4)+'••••••'+s.slice(-2):s?'••••':'';}
+/* Las RPC devuelven un resumen (id, version, estatus, folios, importe…): se combina con la fila local completa. */
 function chqIncorporar(q){
-  if(!q?.id||q.obra_id!==OBRA?.id)return;
-  const i=CHEQUES.findIndex(c=>c.id===q.id);window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:i>=0?'UPDATE':'INSERT',new:q});
-  const j=CHEQUES.findIndex(c=>c.id===q.id);if(j>=0)CHEQUES[j]=q;else CHEQUES.push(q);
+  const i=q?.id?CHEQUES.findIndex(c=>c.id===q.id):-1;
+  if(i>=0&&CHEQUES[i].obra_id===OBRA?.id){
+    const {version,...resto}=q,fila={...CHEQUES[i],...resto,updated_at:version??q.updated_at??CHEQUES[i].updated_at};
+    window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:fila});const j=CHEQUES.findIndex(c=>c.id===q.id);if(j>=0)CHEQUES[j]=fila;
+  }
   window.PLATINUM_GESTION_CHEQUES?.refrescar();
 }
 function openChequeForm(id){
@@ -254,6 +258,7 @@ function openChequeForm(id){
       <button class="btn danger" id="c-reponer" hidden disabled onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'REPOSICION'})">Cancelar y reponer</button>
       <button class="btn" onclick="closeModal()">Volver</button>
       <button class="btn" id="c-expedir" hidden disabled onclick="chqExpedir('${cid}')">Expedir</button>
+      <button class="btn" id="c-entregar" hidden disabled onclick="chqEntregar('${cid}')">Marcar entregado</button>
       <button class="btn dark" id="c-save" data-cheque-id="${cid}" disabled onclick="saveCheque('${cid}')">💾 Guardar folios</button>
     </div>`,'md');
   for(const k of ['c-nombre','f-c-no_trab','f-c-curp','f-c-contratista','f-c-puesto','f-c-semana','f-c-periodo','f-c-importe'])if($(k))$(k).readOnly=true;
@@ -266,12 +271,12 @@ async function chqCargarPermisos(estado){
   if(window._CHQ_FORM!==estado||$('c-save')!==form||OBRA?.id!==estado.obra)return;
   const box=$('c-permisos'),c=CHEQUES.find(x=>x.id===estado.id);
   if(error||!c){if(box)box.textContent='No se pudieron comprobar las acciones permitidas'+(error?': '+error.message:'')+'. Cierra y vuelve a abrir el cheque.';return;}
-  estado.permisos=p;
+  estado.permisos=p;if(p.version)estado.version=p.version;
   const escribe=puedeEditarTrabajador(),folios=!!(String(c.num_cheque||'').trim()||String(c.consecutivo||'').trim());
   const mostrar=(id,flag,extra=true)=>{const b=$(id);if(!b)return;const ok=escribe&&extra&&p.puede[flag];b.hidden=!ok;b.disabled=!ok;};
-  mostrar('c-expedir','expedir');mostrar('c-cancelar','cancelar');mostrar('c-reponer','reponer');mostrar('c-eliminar','eliminar',puedeEliminarCheque());
+  mostrar('c-expedir','expedir');mostrar('c-entregar','entregar');mostrar('c-cancelar','cancelar');mostrar('c-reponer','reponer');mostrar('c-eliminar','eliminar',puedeEliminarCheque());
   const capturar=escribe&&p.puede.capturar;for(const k of ['f-c-num','f-c-consec','c-save'])if($(k))$(k).disabled=!capturar;
-  const nombres={capturar:'Capturar folios',expedir:'Expedir',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
+  const nombres={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
   const bloqueos=Object.entries(nombres).filter(([k])=>!p.puede[k]).map(([k,n])=>`<li><b>${esc(n)}:</b> ${esc(p.motivo[k])}</li>`).join('');
   if(box)box.innerHTML=(bloqueos?`<b>Acciones no disponibles</b><ul>${bloqueos}</ul>`:'Todas las acciones del cheque están disponibles.')+
     (!p.puede.eliminar&&folios&&(p.puede.cancelar||p.puede.reponer)?'<p>Tiene número o consecutivo: no se elimina. Usa <b>Cancelar sin reponer</b> o <b>Cancelar y reponer</b>.</p>':'')+(!escribe?'<p>Tu cuenta es de consulta.</p>':'');
@@ -289,7 +294,7 @@ async function saveCheque(id){
   if(!numero!==!consecutivo){toast('Captura el número de cheque y su consecutivo juntos.','err');return;}
   e.ocupado=true;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';markWrite();
   try{
-    const out=await window.PLATINUM_GESTION_CHEQUES.guardarFolios(id,numero,consecutivo);
+    const out=await window.PLATINUM_GESTION_CHEQUES.guardarFolios(id,numero,consecutivo,e.version);
     if(window._CHQ_FORM===e&&$('c-save')===btn&&OBRA?.id===e.obra){closeModal();toast('Folios guardados. El cheque sigue '+out.estatus+': expídelo por separado.','ok');window.PLATINUM_GESTION_CHEQUES.refrescar();}
   }catch(err){if(window._CHQ_FORM===e)toast('No se guardaron los folios: '+err.message,'err');}
   finally{e.ocupado=false;if($('c-save')===btn){btn.disabled=!e.permisos?.puede?.capturar;btn.textContent='💾 Guardar folios';}}
@@ -303,11 +308,11 @@ async function chqExpedir(id){
   let p;try{p=await chqServicio().permisos(id);}catch(err){toast('No se pudo comprobar la expedición: '+err.message,'err');return;}
   if(OBRA?.id!==c.obra_id)return;
   if(!p.puede.expedir){toast(p.motivo.expedir||'El servidor no permite expedir este cheque.','err');return;}
-  const estado={id,obra:c.obra_id,version:c.updated_at,ocupado:false};window._CHQ_EXPEDIR=estado;
+  const estado={id,obra:c.obra_id,version:p.version||c.updated_at,ocupado:false};window._CHQ_EXPEDIR=estado;
   modal(`<div class="m-head"><h2>Expedir cheque</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><div class="kv"><b>Trabajador</b><span>#${esc(c.no_trab??'—')} ${esc(c.nombre)}</span></div><div class="kv"><b>Semana y concepto</b><span>${esc(c.semana)} · ${c.tipo_pago==='FINIQUITO'?'Finiquito':'Nómina'}</span></div>
     <div class="kv"><b>Número de cheque</b><span>${esc(c.num_cheque)}</span></div><div class="kv"><b>Consecutivo</b><span>${esc(c.consecutivo)}</span></div><div class="kv"><b>Importe</b><span>$${money(c.importe)}</span></div>
-    <p class="fhint">Al expedir, el sistema registra la aplicación del pago a la obligación, como hasta ahora. La entrega física se confirma después, sólo en la reunión de entrega.</p><p id="chx-error" role="alert"></p></div>
+    <p class="fhint">Al expedir, el sistema registra la aplicación del pago a la obligación, como hasta ahora. La entrega física es una acción aparte: «Marcar entregado» o la reunión de entrega.</p><p id="chx-error" role="alert"></p></div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Volver</button><button class="btn dark" id="chx-confirmar">Expedir cheque</button></div>`,'sm');
   const btn=$('chx-confirmar');
   btn.onclick=async()=>{
@@ -316,9 +321,38 @@ async function chqExpedir(id){
     try{
       const out=await chqServicio().expedir({id,version:estado.version});
       if(window._CHQ_EXPEDIR!==estado||OBRA?.id!==estado.obra)return;
-      delete window._CHQ_EXPEDIR;chqIncorporar(out);closeModal();toast('Cheque expedido; el pago quedó registrado. La entrega se confirma en la reunión.','ok');
+      delete window._CHQ_EXPEDIR;chqIncorporar(out);closeModal();toast('Cheque expedido; el pago quedó registrado. Marca la entrega por separado cuando ocurra.','ok');
     }catch(err){if($('chx-confirmar')===btn)$('chx-error').textContent=err.message;}
     finally{estado.ocupado=false;if($('chx-confirmar')===btn){btn.disabled=false;btn.textContent='Expedir cheque';}}
+  };
+}
+/* «Marcar entregado» es explícito y separado de expedir: sólo desde EXPEDIDO, con fecha (no futura) y nota opcional.
+   La reunión de entrega conserva su propio registro. */
+async function chqEntregar(id){
+  if(!puedeEditarTrabajador()){toast('Tu cuenta es de consulta.','err');return;}
+  if(window._CHQ_ENTREGA?.ocupado){toast('La entrega está en curso.','err');return;}
+  const c=CHEQUES.find(x=>x.id===id&&!x.eliminado);
+  if(!c||c.obra_id!==OBRA?.id){toast('Actualiza el listado: el cheque no está disponible en este centro.','err');return;}
+  let p;try{p=await chqServicio().permisos(id);}catch(err){toast('No se pudo comprobar la entrega: '+err.message,'err');return;}
+  if(OBRA?.id!==c.obra_id)return;
+  if(!p.puede.entregar){toast(p.motivo.entregar||'El servidor no permite marcar este cheque como entregado.','err');return;}
+  const hoy=new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}),estado={id,obra:c.obra_id,version:p.version||c.updated_at,ocupado:false};window._CHQ_ENTREGA=estado;
+  modal(`<div class="m-head"><h2>Marcar cheque entregado</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-body"><div class="kv"><b>Trabajador</b><span>#${esc(c.no_trab??'—')} ${esc(c.nombre)}</span></div><div class="kv"><b>Cheque</b><span>Núm. ${esc(c.num_cheque)} · consecutivo ${esc(c.consecutivo)} · $${money(c.importe)}</span></div>
+    <label>Fecha de entrega<input type="date" id="che-fecha" value="${hoy}" max="${hoy}"></label><label>Nota (opcional)<input id="che-nota" maxlength="1000" placeholder="Ejemplo: entregado en obra a la persona"></label>
+    <p class="fhint">Sólo registra la entrega física de un cheque ya expedido; no cambia el pago ni los folios.</p><p id="che-error" role="alert"></p></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Volver</button><button class="btn dark" id="che-confirmar">Marcar entregado</button></div>`,'sm');
+  const btn=$('che-confirmar');
+  btn.onclick=async()=>{
+    if(estado.ocupado||window._CHQ_ENTREGA!==estado||OBRA?.id!==estado.obra)return;
+    const fecha=String($('che-fecha')?.value||'').trim();if(fecha&&fecha>hoy){$('che-error').textContent='La fecha de entrega no puede ser futura.';return;}
+    estado.ocupado=true;btn.disabled=true;btn.textContent='Guardando...';markWrite();
+    try{
+      const out=await chqServicio().entregar({id,version:estado.version},{fecha_entrega:fecha||null,nota:$('che-nota')?.value||''});
+      if(window._CHQ_ENTREGA!==estado||OBRA?.id!==estado.obra)return;
+      window._CHQ_ENTREGA=null;chqIncorporar(out);closeModal();toast('Entrega registrada.','ok');
+    }catch(err){if($('che-confirmar')===btn)$('che-error').textContent=err.message;}
+    finally{estado.ocupado=false;if($('che-confirmar')===btn){btn.disabled=false;btn.textContent='Marcar entregado';}}
   };
 }
 /* Eliminar = retiro lógico (papelera) de una captura PENDIENTE sin número, consecutivo, aplicación, entrega ni pago.
@@ -338,7 +372,7 @@ async function eliminarChequeErroneo(id){
       <div class="m-foot"><button class="btn" onclick="closeModal()">Volver</button>${puedeEditarTrabajador()&&p.puede.cancelar?`<button class="btn danger" id="del-cancelar" onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'SIN_REPOSICION'})">Cancelar sin reponer</button>`:''}${puedeEditarTrabajador()&&p.puede.reponer?`<button class="btn danger" id="del-reponer" onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'REPOSICION'})">Cancelar y reponer</button>`:''}</div>`,'md');
     return;
   }
-  window._CHQ_ELIMINACION={id,obra:c.obra_id,version:c.updated_at};
+  window._CHQ_ELIMINACION={id,obra:c.obra_id,version:p.version||c.updated_at};
   modal(`
     <div class="m-head"><h2>🗑 Eliminar captura de cheque</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">

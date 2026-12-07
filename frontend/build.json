@@ -1,8 +1,8 @@
 {
   "version": "2026-12-05.1",
-  "entry": "assets/platinum-app.61d52656ef6ccd70.js",
-  "sha256": "61d52656ef6ccd709e66b2527941935b76c376db5261fd8f9d91824f740231ad",
-  "integrity": "sha384-rHRiwTCTYNa/YlxbFCFonBSFsSxDvR31iwT3Ww+YoTexHcvUJbCuuFg4iCILhJgS",
+  "entry": "assets/platinum-app.8b66fc4f7481d6e5.js",
+  "sha256": "8b66fc4f7481d6e5878460f98e9de9697a08e63828a907c8556371e5142bd165",
+  "integrity": "sha384-CHHVk3bZZJ5yxRW0t730xOq80gV8Atf5gL6m0xHrDiwKqwD7arz43FWIGykNLJtF",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -30,7 +30,7 @@
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
-      "sha256": "70cc80284b214e4a6efeb15c200c676ee31aa797a9de324c356b079c5071b92e"
+      "sha256": "bbb6ed7f75abfc1bbd0ddba6a727c2d61a9efeca6f9acdda7afb4d6dc6cd9990"
     },
     {
       "path": "frontend/modulos/07-exportacion-corporativa.js",
@@ -54,7 +54,7 @@
     },
     {
       "path": "frontend/modulos/12-bloques-entregas.js",
-      "sha256": "cca7f7487f14d217f394541f751b6c37535cc9123dd356eb94f4fb11c86dddaa"
+      "sha256": "ca0234f306d38a82e2570be84b88959fe9d898bd510b5a09cccbeaa1b8946f9b"
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
@@ -70,7 +70,7 @@
     },
     {
       "path": "frontend/modulos/16-control-pagos-folios.js",
-      "sha256": "f4e83892177dd5c1e794845ae1e8d265e73742e18d55054730aac7b13b0cfa8e"
+      "sha256": "97709fcf0c7a34b5edabb5cc55b947a2b5a9bf7f70b721875f80dc140c1118ba"
     },
     {
       "path": "frontend/modulos/17-recepcion-papeles.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": "frontend/modulos/19-cheques.js",
-      "sha256": "ddd0df1090c80c89e570f11df3f70c1d6d053cc1d7fb910815599b8e0bed7f34"
+      "sha256": "9f124288c19070145554efe3804bbaa5e9689791ff93c14b4dddc17f69d45f36"
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
@@ -122,7 +122,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "e89e52f68a077a11cd113e92198fb9b9f61217d0ca780bb2af5b11f7def77f63"
+      "sha256": "201caa62100980834998eb43da08e699a8725369497ad3b495af82f3fb4be706"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
@@ -166,11 +166,11 @@
     },
     {
       "path": "frontend/modulos/40-pagos-sabado-adaptadores.js",
-      "sha256": "7ab68a2de2050c35ef791fd556c31a3890f1b5cecc25c51c2a50aa4d3b0a6534"
+      "sha256": "fd9436340afb7170ae0f6efb037daf4e2df08ecb0cb4ebe627208bfaf0531209"
     },
     {
       "path": "frontend/modulos/41-visor-semanal-pagos.js",
-      "sha256": "9dba80e8e6d1b231993df12040dcc2a6d584a1249b8401be247562ccf8cdabd7"
+      "sha256": "b411539c4caee374c69c057a97ead0497ead5f0598fbb9c41a30f1eb01d8ffed"
     },
     {
       "path": "frontend/modulos/42-recibos-lectura-ia.js",
@@ -258,7 +258,7 @@
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
-      "sha256": "541d594aa1b9181a72b2452dfe4414fc6a5da47bbc84f47f1c53c56014a75068"
+      "sha256": "e9177ca878463b4996817810b23e7a64767a987269a7ff74caa2551f6e559eb1"
     },
     {
       "path": "frontend/modulos/64-datos-centro-en-vivo.js",
@@ -310,7 +310,7 @@
     },
     {
       "path": "frontend/modulos/76-baja-finiquito.js",
-      "sha256": "38c27312108bf81ae6c9310ce61ce3a34c5eb03c46870f0dcfcfd8529d0f7b11"
+      "sha256": "8bafab45cb204505f7725f74a2aa884e1e8a4ceb1d352ce8c953d4b06f15f56f"
     },
     {
       "path": "frontend/modulos/77-aguinaldo-evidencias.js",
@@ -358,7 +358,11 @@
     },
     {
       "path": "frontend/modulos/86-cancelacion-reposicion-cheques.js",
-      "sha256": "d4e0b6cb5f5355fd33fc75a4cafd8ff1c2c2114b9d21d77bfbcd097ca5ba69d5"
+      "sha256": "352029bbd0b961c152ab86092508bafc017cdec7a3f57c6151604d2338cf3513"
+    },
+    {
+      "path": "frontend/modulos/89-cheques-preregistro.js",
+      "sha256": "5cc56e9372370547e590592eadfc37e21df496d6c88e25afb1487639434f9e72"
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",

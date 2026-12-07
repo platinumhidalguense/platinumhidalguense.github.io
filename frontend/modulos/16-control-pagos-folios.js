@@ -1,45 +1,75 @@
-/* ---------- Control de pagos: cheque + transferencia unificados ---------- */
+/* ---------- Control de pagos: cheque + transferencia unificados ----------
+   2026-12-07: identidad sólo por trabajador_id (nunca por nombre visible), por semana y concepto (nómina o finiquito).
+   «Posible doble» sólo con cheque EXPEDIDO o ENTREGADO y transferencia EXITOSA del mismo concepto; un cheque PENDIENTE
+   con transferencia se sustituye al conciliar el comprobante. Revisar abre la ruta financiera (importación bancaria). */
+function cpConceptoPago(p){const c=String(p?.banco_contexto?.concepto||'').toUpperCase();return c==='FINIQUITO'?'FINIQUITO':['NOMINA','PREVISION_SOCIAL','AGUINALDO'].includes(c)?'NOMINA':'';}
 function cpBuild(){
-  const map=new Map();
-  const key=(tid,nom,ns)=>(tid||('N:'+_pgNorm(nom)))+'|'+ns;
-  (CHEQUES||[]).filter(c=>!c.eliminado).forEach(c=>{const ns=normSem(c.semana);const k=key(c.trabajador_id,c.nombre,ns);const o=map.get(k)||{tid:c.trabajador_id,nombre:c.nombre,sem:ns,chq:[],pag:[]};o.chq.push(c);if(!o.nombre)o.nombre=c.nombre;map.set(k,o);});
-  (PAGOS||[]).forEach(p=>{const ns=normSem(p.semana);const w=WORKERS.find(x=>x.id===p.trabajador_id);const k=key(p.trabajador_id,w?fullName(w):p.titular,ns);const o=map.get(k)||{tid:p.trabajador_id,nombre:(w?fullName(w):p.titular),sem:ns,chq:[],pag:[]};o.pag.push(p);map.set(k,o);});
-  (FINTRANS||[]).forEach(f=>{const w=WORKERS.find(x=>x.id===f.trabajador_id);const ns=String(f.semana),k=key(f.trabajador_id,w?fullName(w):'',ns);const o=map.get(k)||{tid:f.trabajador_id,nombre:w?fullName(w):'',sem:ns,chq:[],pag:[]};o.finTrans=f;map.set(k,o);});
-  const rows=[...map.values()];
+  const map=new Map(),sinVinculo=[];
+  const fila=(tid,ns,concepto)=>{const k=tid+'|'+ns+'|'+concepto;let o=map.get(k);if(!o){o={tid,nombre:'',sem:ns,concepto,chq:[],pag:[],pagDudoso:[]};map.set(k,o);}return o;};
+  const conceptoCheque=c=>c.tipo_pago==='FINIQUITO'?'FINIQUITO':'NOMINA';
+  (CHEQUES||[]).filter(c=>!c.eliminado).forEach(c=>{const ns=normSem(c.semana);
+    if(!c.trabajador_id){sinVinculo.push({tid:null,nombre:c.nombre,sem:ns,concepto:conceptoCheque(c),chq:[c],pag:[],pagDudoso:[],sinVinculo:true});return;}
+    fila(c.trabajador_id,ns,conceptoCheque(c)).chq.push(c);});
+  (FINTRANS||[]).forEach(f=>{if(f.trabajador_id)fila(f.trabajador_id,String(f.semana),'FINIQUITO').finTrans=f;});
+  (PAGOS||[]).forEach(p=>{const ns=normSem(p.semana);
+    if(!p.trabajador_id){sinVinculo.push({tid:null,nombre:p.titular,sem:ns,concepto:cpConceptoPago(p)||'NOMINA',chq:[],pag:[p],pagDudoso:[],sinVinculo:true});return;}
+    const c=cpConceptoPago(p);fila(p.trabajador_id,ns,c||'NOMINA').pag.push(p);
+    // Concepto desconocido: se muestra con la nómina y se coteja con un finiquito de la misma semana sólo por importe exacto.
+    if(!c){const f=map.get(p.trabajador_id+'|'+ns+'|FINIQUITO');if(f)f.pagDudoso.push(p);}});
+  const rows=[...map.values(),...sinVinculo];
+  const est=x=>String(x.estatus||x.estado||'').toUpperCase();
   rows.forEach(o=>{
-    const w=o.tid?WORKERS.find(x=>x.id===o.tid):null; if(w)o.nombre=fullName(w); o.no=w?w.no_trab:null;
-    const chqAct=o.chq.filter(c=>String(c.estatus||'').toUpperCase()!=='CANCELADO'&&c.importe!=null&&c.importe!=='');
-    const pagOk=window.PLATINUM_FLOWS.pagosUnicos(o.pag.filter(p=>String(p.estado||'').toUpperCase()==='EXITOSO'));
-    o.dup=chqAct.length>0&&pagOk.length>0;
-    o.rech=o.pag.some(p=>String(p.estado||'').toUpperCase()==='RECHAZADO')&&!pagOk.length;
-    o.chqAct=chqAct; o.pagOk=pagOk;
+    const w=o.tid?WORKERS.find(x=>x.id===o.tid):null;o.nombre=w?fullName(w):(o.chq[0]?.nombre||o.pag[0]?.titular||o.nombre||'');o.no=w?w.no_trab:(o.chq[0]?.no_trab??null);
+    const chqAct=o.chq.filter(c=>est(c)!=='CANCELADO'&&c.importe!=null&&c.importe!=='');
+    const chqPagado=chqAct.filter(c=>['EXPEDIDO','ENTREGADO'].includes(est(c)));
+    const pagOk=window.PLATINUM_FLOWS.pagosUnicos(o.pag.filter(p=>est(p)==='EXITOSO'));
+    const dudosos=o.pagDudoso.filter(p=>est(p)==='EXITOSO'&&chqPagado.some(c=>Number(c.importe)===Number(p.importe)));
+    o.dup=!!o.tid&&chqPagado.length>0&&(pagOk.length>0||dudosos.length>0);
+    o.pendienteConTransf=!o.dup&&!!o.tid&&pagOk.length>0&&chqAct.some(c=>est(c)==='PENDIENTE');
+    o.rech=o.pag.some(p=>est(p)==='RECHAZADO')&&!pagOk.length;
+    o.chqAct=chqAct;o.chqPagado=chqPagado;o.pagOk=pagOk;
   });
-  rows.sort((a,b)=>(b.dup-a.dup)||((parseInt(b.sem)||0)-(parseInt(a.sem)||0))||((a.no||9e9)-(b.no||9e9)));
+  rows.sort((a,b)=>(b.dup-a.dup)||(b.pendienteConTransf-a.pendienteConTransf)||((parseInt(b.sem)||0)-(parseInt(a.sem)||0))||((a.no||9e9)-(b.no||9e9)));
   window._CP=rows;
   cpRender();
+}
+// Revisión de un cheque frente a una transferencia: siempre por la conciliación bancaria (aplicación, resolución y
+// sustitución auditada), nunca por eliminación directa.
+function cpRevisarCheque(id){
+  const c=(CHEQUES||[]).find(x=>x.id===id);if(!c){toast('Cheque no encontrado.','err');return;}
+  if(!window.PLATINUM_IMPORTACION_BANCARIA){toast('Recarga la plataforma para conciliar la transferencia.','err');return;}
+  const n=Number(normSem(c.semana))||0,inicio=n&&typeof semRange==='function'?semRange(n)?.[0]:null;
+  return window.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:c.obra_id,semana:n,anio:Number(String(inicio||c.created_at||today()).slice(0,4)),
+    concepto:c.tipo_pago==='FINIQUITO'?'FINIQUITO':'NOMINA',trabajador_id:c.trabajador_id});
 }
 function cpRender(){
   const rows=window._CP||[];
   const fs=normSem($('cp-sem')?$('cp-sem').value:'');
   const soloDup=$('cp-dup')&&$('cp-dup').checked;
-  const filt=rows.filter(o=>(!fs||o.sem===fs)&&(!soloDup||o.dup));
-  const nDup=rows.filter(o=>o.dup).length, nRech=rows.filter(o=>o.rech).length;
+  const filt=rows.filter(o=>(!fs||o.sem===fs)&&(!soloDup||o.dup||o.pendienteConTransf));
+  const nDup=rows.filter(o=>o.dup).length,nPend=rows.filter(o=>o.pendienteConTransf).length,nRech=rows.filter(o=>o.rech).length;
   const money2=v=>v==null||v===''?'—':'$'+money(v);
-  const body=filt.map(o=>`<div class="imp-row" style="grid-template-columns:1.6fr .5fr 1.3fr 1.3fr 1fr${o.dup?';background:var(--amber-bg)':''}">
-    <span><b>${esc(o.nombre||'—')}</b>${o.no!=null?`<br><span style="color:var(--mut);font-size:11px">#${o.no}</span>`:''}</span>
-    <span style="font-size:12px">S${esc(o.sem)}</span>
+  const estado=o=>o.dup?`<b style="color:var(--red)">⚠ POSIBLE DOBLE</b> <button class="btn danger" style="padding:1px 7px;font-size:10px" onclick="cpRevisarCheque('${esc(o.chqPagado[0].id)}')">Revisar en conciliación bancaria</button>`
+    :o.pendienteConTransf?`<b style="color:var(--amber)">Transferencia registrada · cheque pendiente</b><br><span style="font-size:10px">Se sustituye al conciliar el comprobante.</span> <button class="btn" style="padding:1px 7px;font-size:10px" onclick="cpRevisarCheque('${esc(o.chqAct.find(c=>String(c.estatus||'').toUpperCase()==='PENDIENTE').id)}')">Conciliar</button>`
+    :o.sinVinculo?'<b style="color:var(--amber)">Falta vincular trabajador</b>'
+    :o.finTrans?(o.finTrans.estado==='CONCILIADO_BANCO'?'<b style="color:var(--green)">Finiquito conciliado</b>':`<b style="color:var(--amber)">Finiquito reportado · falta BBVA</b>${esAdmin()?` <button class="btn" style="padding:1px 7px;font-size:10px" onclick="openFiniquitoTransferenciaAdmin('${esc(o.tid)}')">Vincular pago</button>`:''}`)
+    :(o.rech?'<b style="color:var(--red)">✗ rechazado</b>':'<span style="color:var(--green)">✔</span>');
+  const body=filt.map(o=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr 1.3fr 1.3fr 1.2fr${o.dup?';background:var(--amber-bg)':''}">
+    <span><b>${esc(o.nombre||'—')}</b>${o.no!=null?`<br><span style="color:var(--mut);font-size:11px">#${esc(o.no)}</span>`:''}</span>
+    <span style="font-size:12px">S${esc(o.sem)}<br><span style="color:var(--mut);font-size:10.5px">${o.concepto==='FINIQUITO'?'Finiquito':'Nómina'}</span></span>
     <span style="font-size:11.5px">${o.chq.length?o.chq.map(c=>`${c.tipo_pago==='FINIQUITO'?'🏁':'🧾'} ${money2(c.importe)} <span style="color:var(--mut)">${esc(c.estatus||'')}</span>`).join('<br>'):'<span style="color:var(--mut)">—</span>'}</span>
     <span style="font-size:11.5px">${o.pag.length?o.pag.map(p=>`💸 ${money2(p.importe)} <span style="color:${String(p.estado).toUpperCase()==='RECHAZADO'?'var(--red)':'var(--mut)'}">${esc(p.estado||'')}</span>`).join('<br>'):'<span style="color:var(--mut)">—</span>'}</span>
-    <span style="font-size:11px">${o.dup?`<b style="color:var(--red)">⚠ POSIBLE DOBLE</b>${o.chqAct[0]?` <button class="btn danger" style="padding:1px 7px;font-size:10px" onclick="pagoCancelarCheque('${o.chqAct[0].id}')">Revisar cheque</button>`:''}`:o.finTrans?(o.finTrans.estado==='CONCILIADO_BANCO'?'<b style="color:var(--green)">Finiquito conciliado</b>':`<b style="color:var(--amber)">Finiquito reportado · falta BBVA</b>${esAdmin()?` <button class="btn" style="padding:1px 7px;font-size:10px" onclick="openFiniquitoTransferenciaAdmin('${o.tid}')">Vincular pago</button>`:''}`):(o.rech?'<b style="color:var(--red)">✗ rechazado</b>':'<span style="color:var(--green)">✔</span>')}</span>
+    <span style="font-size:11px">${estado(o)}</span>
   </div>`).join('');
   $('cp-out').innerHTML=`
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
       ${nDup?`<span class="imp-tag imp-CONFLICTO" style="background:var(--red);color:#fff">⚠ ${nDup} posible(s) pago(s) doble(s)</span>`:'<span class="imp-tag imp-COINCIDE">Sin pagos dobles</span>'}
+      ${nPend?`<span class="imp-tag imp-CONFLICTO">${nPend} cheque(s) pendiente(s) con transferencia</span>`:''}
       ${nRech?`<span class="imp-tag imp-CONFLICTO">${nRech} rechazado(s)</span>`:''}
       ${puedeEditarTrabajador()?'<button class="btn dark" onclick="openFiniquitoTransferenciaAdmin()">🏁 Finiquito por transferencia autorizada</button>':''}
-      <span style="margin-left:auto;font-size:12px">Semana <input id="cp-sem" style="width:70px;padding:4px 6px" placeholder="todas" value="${$('cp-sem')?esc($('cp-sem').value):''}" oninput="cpRender()"> · <label style="font-size:12px"><input type="checkbox" id="cp-dup" style="width:auto" ${soloDup?'checked':''} onchange="cpRender()"> solo dobles</label></span>
+      <span style="margin-left:auto;font-size:12px">Semana <input id="cp-sem" style="width:70px;padding:4px 6px" placeholder="todas" value="${$('cp-sem')?esc($('cp-sem').value):''}" oninput="cpRender()"> · <label style="font-size:12px"><input type="checkbox" id="cp-dup" style="width:auto" ${soloDup?'checked':''} onchange="cpRender()"> solo dobles o por sustituir</label></span>
     </div>
-    <div class="imp-row head" style="grid-template-columns:1.6fr .5fr 1.3fr 1.3fr 1fr"><span>Trabajador</span><span>Sem</span><span>Cheque</span><span>Transferencia</span><span>Estado</span></div>
+    <div class="imp-row head" style="grid-template-columns:1.6fr .7fr 1.3fr 1.3fr 1.2fr"><span>Trabajador</span><span>Sem / concepto</span><span>Cheque</span><span>Transferencia</span><span>Estado</span></div>
     ${body||'<div class="empty">Sin registros para ese filtro.</div>'}`;
 }
 function openControlPagos(){return window.PLATINUM_CONCILIADOR_SEMANAL?.abrir();}
@@ -269,7 +299,11 @@ async function concBuild(){
       o.pagTransf=transfOk.reduce((s,p)=>s+(Number(p.importe)||0),0);o.pagado=o.pagCheque+o.pagTransf;
       o.pdfN=Number(d.recibos_pdf)||0;o.xmlN=Number(d.cfdi_xml)||0;o.cfdiAmt=Number(d.cfdi_total)||0;
       o.info=[];o.flags=[];
-      if(chqPag.length&&transfOk.length)o.flags.push('DOBLE PAGO');
+      // Doble pago sólo del mismo concepto (nómina o finiquito); una transferencia sin concepto cuenta para la nómina y,
+      // para un finiquito, sólo si coincide su importe.
+      const dobleConcepto=k=>{const ch=chqPag.filter(c=>(c.tipo_pago==='FINIQUITO'?'FINIQUITO':'NOMINA')===k);
+        return ch.length>0&&transfOk.some(p=>{const c=cpConceptoPago(p);return c===k||(!c&&(k==='NOMINA'||ch.some(x=>Number(x.importe)===Number(p.importe))));});};
+      if(dobleConcepto('NOMINA')||dobleConcepto('FINIQUITO'))o.flags.push('DOBLE PAGO');
       if(o.esp>0.005&&o.pagado<0.005)o.flags.push(chqPend.length?'CHEQUE SIN EXPEDIR':'SIN PAGO');
       if(o.pagado>0.005&&!o.pdfN&&!o.xmlN)o.flags.push('SIN COMPROBANTE');
       if((o.pdfN||o.xmlN)&&o.pagado<0.005&&!chqPend.length)o.flags.push('COMPROBANTE SIN PAGO');

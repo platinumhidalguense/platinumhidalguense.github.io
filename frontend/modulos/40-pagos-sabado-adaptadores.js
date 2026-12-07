@@ -5,5 +5,8 @@ if(window.PLATINUM_PAGOS_SABADO)window.PLATINUM_PAGOS_SABADO.configure({
  reload:async id=>{if(OBRA?.id===id)await loadObraData(id);},
  openCierre:id=>window.PLATINUM_FLOWS?.abrirCierre(id),
  onChange:()=>{if($('pg-out')&&PAGOIMP)pgRender();},
- banner:d=>{const e=$('pago-sabado-aviso');if(!e)return;e.hidden=!d||!d.habilitado;if(!e.hidden)e.innerHTML=`<span>💳 S${Number(d.semana)} · revisión de pagos disponible. Un pendiente no crea cheque sin confirmar.</span> <button class="btn" onclick="PLATINUM_CONCILIADOR_SEMANAL.abrir(null,${Number(d.semana)})">Revisar pagos</button>`;}
+ // Sábado 12:00: revisión del lote. Desde el jueves 00:00 (servidor, CDMX): prerregistro de quien cobrará por cheque.
+ banner:d=>{const e=$('pago-sabado-aviso');if(!e)return;const sem=Number(d?.semana);e.hidden=!d||d.error||!(d.habilitado||d.prerregistro_abierto);if(e.hidden)return;
+  e.innerHTML=d.habilitado?`<span>💳 S${sem} · revisión de pagos disponible. Un pendiente no crea cheque sin confirmar.</span> <button class="btn" onclick="PLATINUM_CONCILIADOR_SEMANAL.abrir(null,${sem})">Revisar pagos</button>`
+   :`<span>🧾 S${sem} · prerregistro disponible: marca a quien cobrará por cheque. No crea cheques; el lote se confirma el sábado 12:00.</span> <button class="btn" onclick="PLATINUM_PAGOS_SABADO.prerregistro(${sem})">Prerregistrar</button>`;}
 });

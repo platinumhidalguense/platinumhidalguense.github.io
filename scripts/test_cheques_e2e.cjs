@@ -40,7 +40,12 @@ insert into public.cheques(id,obra_id,trabajador_id,no_trab,contratista,nombre,s
  select ('cf000000-0000-4000-8000-'||lpad(to_hex(i*100+s),12,'0'))::uuid,'${IDS.obraA}',('7b000000-0000-4000-8000-'||lpad(to_hex(i),12,'0'))::uuid,100+i,
   case when i%2=0 then 'CONTRATISTA UNO' else 'CONTRATISTA UNO B' end,'FICTICIA PERSONA H'||i,'S'||s,'S'||s,1000+i,'CHEQUE',lpad((20000+i*100+s)::text,7,'0'),(20000+i*100+s)::text,
   case when s<8 then 'ENTREGADO' else 'EXPEDIDO' end,'HISTORICO FICTICIO','semilla@ficticio.test','MANUAL'
- from generate_series(1,20) i,generate_series(1,8) s;`;
+ from generate_series(1,20) i,generate_series(1,8) s;
+insert into public.trabajadores(id,obra_id,no_trab,nombres,primer_apellido,contratista,estatus,fecha_alta,periodo_pago,forma_pago)
+ select ('7c000000-0000-4000-8000-00000000000'||i)::uuid,'${IDS.obraA}',200+i,'PERSONA GEMELA','FICTICIA','CONTRATISTA FICTICIO','ACTIVO',${BASE}-90,'SEMANAL','CHEQUE' from generate_series(1,2) i;
+insert into public.cheques(id,obra_id,trabajador_id,no_trab,contratista,nombre,semana,periodo,importe,tipo_pago,num_cheque,consecutivo,estatus,observaciones,creado_por,origen_generacion)
+ select ('cd000000-0000-4000-8000-00000000000'||i)::uuid,'${IDS.obraA}',('7c000000-0000-4000-8000-00000000000'||i)::uuid,200+i,'CONTRATISTA FICTICIO','FICTICIA PERSONA GEMELA','S8','S8',1200,'CHEQUE',
+  '00300'||i,'300'||i,'EXPEDIDO','GEMELOS FICTICIOS','semilla@ficticio.test','MANUAL' from generate_series(1,2) i;`;
 const SEMILLA_EXPEDIDO_PAGADO=`
 insert into public.cheques(id,obra_id,trabajador_id,no_trab,contratista,nombre,semana,periodo,importe,tipo_pago,num_cheque,consecutivo,estatus,observaciones,creado_por,cierre_id,origen_generacion)
  values('${X.Q9}','${IDS.obraA}','${IDS.trabA3}',3,'CONTRATISTA FICTICIO','PERSONA A3 FICTICIA','S10','S10',2000,'CHEQUE','0001009','109','EXPEDIDO','EXPEDIDO ANTES DE IMPORTAR BANCO','semilla@ficticio.test','${IDS.cierreA}','CIERRE_NOI');`;
@@ -50,12 +55,16 @@ insert into public.cheques(id,obra_id,trabajador_id,no_trab,contratista,nombre,s
 
 // ---------------------------------------------------------------- utilidades de verificación e interfaz
 const esperar=ms=>new Promise(r=>setTimeout(r,ms));
+// Texto de un elemento sin esperar a que exista ('' si no está).
+const txt=async(h,sel)=>{const e=await h.page.$(sel);return e?((await e.textContent())||'').trim():'';};
 async function hasta(fn,ms=15000,cada=100){const lim=Date.now()+ms;let ult;while(Date.now()<lim){try{ult=await fn();if(ult)return ult;}catch(e){ult=null;}await esperar(cada);}return ult;}
+const TRAZA=!!process.env.CHEQUES_E2E_TRAZA;
 function verificador(id){
- const checks=[];
+ const checks=[],t0=Date.now();
+ const reg=c=>{c.ms=Date.now()-t0;checks.push(c);if(TRAZA)console.log(`   · ${id} +${c.ms} ms ${c.ok?'ok':'✗'} ${c.paso}`);};
  return {checks,
-  ok(cond,{paso,esperado,obtenido,evidencia}){checks.push({ok:!!cond,paso,esperado,obtenido:cond?undefined:obtenido,evidencia:cond?undefined:evidencia});return !!cond;},
-  falla(paso,esperado,obtenido,evidencia){checks.push({ok:false,paso,esperado,obtenido,evidencia});}};
+  ok(cond,{paso,esperado,obtenido,evidencia}){reg({ok:!!cond,paso,esperado,obtenido:cond?undefined:obtenido,evidencia:cond?undefined:evidencia});return !!cond;},
+  falla(paso,esperado,obtenido,evidencia){reg({ok:false,paso,esperado,obtenido,evidencia});}};
 }
 const activos=(h,where,params=[])=>h.sql(`select id,estatus,importe::text,num_cheque,consecutivo,eliminado,tipo_pago,semana,reemplaza_cheque_id from public.cheques where not eliminado and estatus<>'CANCELADO' and ${where} order by id`,params).then(r=>r.rows);
 const cheque=(h,id)=>h.sql('select * from public.cheques where id=$1',[id]).then(r=>r.rows[0]);
@@ -79,9 +88,9 @@ async function corregirFolios(h,id,numero,consecutivo,{doble=false}={}){
  await h.page.fill('#gf-consecutivo',consecutivo);
  const n0=await nToasts(h);
  if(doble)await h.page.dblclick('#gf-guardar');else await h.page.click('#gf-guardar');
- await hasta(async()=>!(await h.page.$('#gf-guardar'))||(await h.page.textContent('#gf-error').catch(()=>''))||(await nToasts(h))>n0,10000);
+ await hasta(async()=>!(await h.page.$('#gf-guardar'))||(await txt(h,'#gf-error'))||(await nToasts(h))>n0,10000);
  await esperar(300);
- const error=await h.page.$('#gf-error')?(await h.page.textContent('#gf-error')).trim():'';
+ const error=await txt(h,'#gf-error');
  return {abierto:true,cerrado:!(await h.page.$('#gf-guardar')),error,toasts:await toastsDesde(h,n0)};
 }
 async function cerrarModales(h){await h.page.evaluate(()=>{try{closeModal(true);}catch(e){}});}
@@ -236,7 +245,7 @@ const PRUEBAS=[
   const h=await s.sesion({perfil:'operadorA'});await h.sembrar(SEMILLA_PERSONAS+SEMILLA_HISTORICO);
   await h.entrar();await h.abrirGestionCheques();
   const total=(await h.sql(`select count(*)::int n from public.cheques where obra_id=$1 and not eliminado`,[IDS.obraA])).rows[0].n;
-  const resultados=async()=>Number(((await h.page.textContent('#gq-resultados'))||'').replace(/\D/g,''));
+  const resultados=async()=>Number(((await txt(h,'#gq-resultados'))||'').replace(/\D/g,''));
   v.ok(await resultados()===total,{paso:'conteo sin filtros',esperado:String(total),obtenido:String(await resultados())});
   // Paginación: recorrer todas las páginas sin repetir ni perder filas.
   const vistos=new Set();let paginas=0;
@@ -252,8 +261,11 @@ const PRUEBAS=[
   v.ok(await resultados()===uno,{paso:'filtro contratista "CONTRATISTA UNO" (existe "CONTRATISTA UNO B")',esperado:String(uno),obtenido:String(await resultados())});
   await h.page.selectOption('#gq-contratista','');
   await h.page.fill('#gq-q','PERSONA H1');await esperar(250);
-  const txt=(await h.filasGestion()).map(f=>f.texto);
-  v.ok(txt.length===8&&txt.every(t=>/PERSONA H1 /.test(t+' ')),{paso:'buscar "PERSONA H1" (existen H10..H19)',esperado:'sólo los 8 cheques de H1',obtenido:txt.length+' filas'});
+  const h1=(await h.sql(`select count(*)::int n from public.cheques where obra_id=$1 and not eliminado and nombre ilike '%PERSONA H1%'`,[IDS.obraA])).rows[0].n;
+  v.ok(await resultados()===h1,{paso:'buscar "PERSONA H1" (existen H10..H19)',esperado:`${h1} resultados (mismo conteo que la base)`,obtenido:String(await resultados())});
+  await h.page.fill('#gq-q','GEMELA');await esperar(250);
+  const gem=await h.filasGestion();
+  v.ok(gem.length===2&&new Set(gem.map(f=>f.id)).size===2,{paso:'dos personas distintas con el mismo nombre',esperado:'2 cheques distintos (identidad por trabajador)',obtenido:gem.length+' filas'});
   await h.page.fill('#gq-q','');
   v.ok(!!(await h.page.$('#gq-ejercicio, #gq-anio, select[aria-label*="Año" i], label:has-text("Año") select')),{paso:'filtro por año/ejercicio',esperado:'control de año en la gestión',obtenido:'no existe'});
   await exigeFuncion(h,v,'control_cheques_listar','listado paginado en servidor con conteos');
@@ -277,10 +289,10 @@ const PRUEBAS=[
   const quitar=h.alInvocar(e=>['control_corregir_folios_cheque','control_cheque_operar'].includes(e.nombre),{errorDespues:{message:'Failed to fetch (falla inyectada después de confirmar)'},unaVez:true});
   await menuFila(h,IDS.Q7,'Corregir folios');await h.page.waitForSelector('#gf-numero');
   await h.page.fill('#gf-numero','0001007');await h.page.fill('#gf-consecutivo','107');
-  await h.page.click('#gf-guardar');await hasta(async()=>(await h.page.textContent('#gf-error'))?.trim(),8000);
-  const err1=(await h.page.textContent('#gf-error')).trim();
+  await h.page.click('#gf-guardar');await hasta(async()=>(await txt(h,'#gf-error')),8000);
+  const err1=(await txt(h,'#gf-error'));
   await h.page.click('#gf-guardar');await esperar(800);
-  const err2=await h.page.$('#gf-error')?(await h.page.textContent('#gf-error')).trim():'';
+  const err2=await txt(h,'#gf-error');
   const q7=await cheque(h,IDS.Q7);quitar();
   v.ok(q7.num_cheque==='0001007'&&!err2,{paso:'error a mitad y reintento (Q7)',esperado:'reintento idempotente: folios guardados y sin error final',obtenido:`primer error='${err1}' · reintento='${err2}' · num='${q7.num_cheque}'`});
   await cerrarModales(h);
@@ -299,11 +311,11 @@ const PRUEBAS=[
   const cancelarReponer=async id=>{
    const m=await menuFila(h,id,'Cancelar');if(!m.ok)return {abierto:false,opciones:m.opciones};
    await hasta(async()=>!(await h.page.isDisabled('#cr-confirmar').catch(()=>true))||(await h.page.isHidden('#cr-confirmar').catch(()=>false)),10000);
-   if(!await h.page.$('#cr-motivo'))return {abierto:true,texto:(await h.page.textContent('#cr-detalle')).trim()};
+   if(!await h.page.$('#cr-motivo'))return {abierto:true,texto:(await txt(h,'#cr-detalle'))};
    await h.page.fill('#cr-motivo','CHEQUE DEVUELTO SIN COBRO (PRUEBA)');
    await h.page.dblclick('#cr-confirmar');
-   await hasta(async()=>/creada|reposición activa|sustituido/i.test(await h.page.textContent('#cr-detalle'))||(await h.page.textContent('#cr-error').catch(()=>'')).length>0&&!/Cancelando/.test(await h.page.textContent('#cr-error')),10000);
-   return {abierto:true,texto:(await h.page.textContent('#cr-detalle')).trim(),error:(await h.page.textContent('#cr-error').catch(()=>'')).trim()};
+   await hasta(async()=>/creada|reposición activa|sustituido/i.test(await txt(h,'#cr-detalle'))||(await txt(h,'#cr-error')).length>0&&!/Cancelando/.test(await txt(h,'#cr-error')),10000);
+   return {abierto:true,texto:(await txt(h,'#cr-detalle')),error:(await txt(h,'#cr-error'))};
   };
   const r=await cancelarReponer(IDS.Q2);await cerrarModales(h);
   const q2=await cheque(h,IDS.Q2),rep=(await h.sql('select * from public.cheques where reemplaza_cheque_id=$1',[IDS.Q2])).rows;
@@ -334,7 +346,7 @@ const PRUEBAS=[
   const h=await s.sesion({perfil:'operadorA'});await h.sembrar(SEMILLA_EXPEDIDO_PAGADO);
   await h.entrar();await h.abrirGestionCheques();
   const m=await menuFila(h,X.Q9,'Cancelar');
-  let texto='';if(m.ok){await hasta(async()=>!/Comprobando/.test(await h.page.textContent('#cr-detalle')),10000);texto=(await h.page.textContent('#cr-detalle')).trim();}
+  let texto='';if(m.ok){await hasta(async()=>!/Comprobando/.test(await txt(h,'#cr-detalle')),10000);texto=(await txt(h,'#cr-detalle'));}
   const confirmable=m.ok&&await h.page.$('#cr-confirmar')&&await h.page.isVisible('#cr-confirmar')&&!(await h.page.isDisabled('#cr-confirmar'));
   await cerrarModales(h);
   const rep=(await h.sql('select count(*)::int n from public.cheques where reemplaza_cheque_id=$1',[X.Q9])).rows[0].n;
@@ -403,7 +415,7 @@ const PRUEBAS=[
   // Ambas abren Corregir folios de Q1 y guardan a la vez folios distintos.
   for(const [h,n] of [[a,'0001031'],[b,'0001032']]){await menuFila(h,IDS.Q1,'Corregir folios');await h.page.waitForSelector('#gf-numero');await h.page.fill('#gf-numero',n);await h.page.fill('#gf-consecutivo',n.slice(-3));}
   await Promise.all([a.page.click('#gf-guardar'),b.page.click('#gf-guardar')]);await esperar(1500);
-  const errores=[];for(const h of [a,b])errores.push(await h.page.$('#gf-error')?(await h.page.textContent('#gf-error')).trim():'');
+  const errores=[];for(const h of [a,b])errores.push(await txt(h,'#gf-error'));
   const q1=await cheque(a,IDS.Q1);
   v.ok(['0001031','0001032'].includes(q1.num_cheque)&&errores.filter(Boolean).length===1,{paso:'dos sesiones guardan folios de Q1 a la vez',esperado:'una gana, la otra recibe rechazo por versión',obtenido:JSON.stringify({num:q1.num_cheque,errores})});
   for(const h of [a,b])await cerrarModales(h);

@@ -2,6 +2,19 @@
 const BAJA_PAPELES_CAMPOS=['fecha_alta','fecha_baja','fecha_pago','sd','dias_aguinaldo','dias_vacaciones','tabla_vacaciones',
   'aguinaldo_acreditado','dias_pendientes','credito','dias_infonavit','numero_credito','exento_ag_usado','exento_pv_usado','isr_precision','d001'];
 let BAJA_FLUJO=null;
+// Destinos de pago de la baja. Transferencias exitosas ya importadas en su semana (CONTEXTO.transferencias_finiquito):
+// si una paga este finiquito (concepto finiquito o mismo importe) no se ofrece cheque; el servidor también lo rechaza.
+function bajaTransferenciasFiniquito(c,n){
+  const importadas=Array.isArray(c?.transferencias_finiquito)?c.transferencias_finiquito:[];
+  const cubre=importadas.filter(t=>t.concepto==='FINIQUITO'||Number(t.importe)===Number(n));
+  const metodos=n===0?['SIN_PAGO']:c.transferencia?['TRANSFERENCIA']:
+    c.corta&&c.servicio!=='CON_SERVICIO'||cubre.length?['GESTION_POSTERIOR']:['CHEQUE','GESTION_POSTERIOR'];
+  const aviso=n>0&&!c.transferencia&&importadas.length?`<div role="alert" class="bf-aviso-transferencia" style="background:var(--amber-bg);padding:8px;border-radius:8px;margin:8px 0">
+      <b>Hay ${importadas.length} transferencia(s) importada(s) en esta semana${cubre.length?' que pueden pagar este finiquito':''}.</b>
+      <ul>${importadas.map(t=>`<li>$${money(t.importe)} · ${esc(t.fecha||'sin fecha')} · ${esc(t.folio||'sin folio')} · ${t.concepto==='FINIQUITO'?'finiquito':t.concepto?esc(t.concepto):'sin concepto'}</li>`).join('')}</ul>
+      ${cubre.length?'No se creará cheque: registra la baja con gestión de pago posterior y concilia la transferencia en Importar pagos bancarios.':'Revisa que no correspondan a este finiquito antes de elegir cheque.'}</div>`:'';
+  return {importadas,cubre,metodos,aviso};
+}
 
 function bajaCamposPrestaciones(){
   const raiz=$('pr-out')?.closest('.m-body');
@@ -293,9 +306,7 @@ function bajaDocumento(motivo,escenario){
   }finally{if(boton.isConnected)boton.disabled=false;}
  }
  function dibujarRevision(s){
-  const q=s.propuesta,c=s.c,n=q.a.monto_aplicado;
-  const metodos=n===0?['SIN_PAGO']:c.transferencia?['TRANSFERENCIA']:
-    c.corta&&c.servicio!=='CON_SERVICIO'?['GESTION_POSTERIOR']:['CHEQUE','GESTION_POSTERIOR'];
+  const q=s.propuesta,c=s.c,n=q.a.monto_aplicado,{metodos,aviso}=bajaTransferenciasFiniquito(c,n);
   if(c.transferencia&&Number(c.transferencia.importe)!==n)throw Error('El destino por transferencia tiene otro importe. Concilia antes de confirmar.');
   etapa(s,3);
   el(s,'bf-panel').innerHTML=`<h3>Revisar y confirmar</h3><dl class="bf-resumen">
@@ -304,7 +315,7 @@ function bajaDocumento(motivo,escenario){
     <dt>Papel</dt><dd>${q.legal?'Respaldo jurídico revisado':q.reutiliza?'Revisión '+esc(c.papel.revision)+' · '+esc(c.papel.huella):'Se guardará revisión '+((c.papel?.revision||0)+1)}</dd>
     <dt>Neto del cálculo</dt><dd>$${money(q.a.monto_modelo)}</dd><dt>Importe que se aplicará</dt><dd><strong>$${money(n)}</strong>
       ${q.a.entradas.noi_manual!=null?' · conciliado con NOI':''}</dd><dt>Documento</dt><dd>${esc(bajaDocumento(s.motivo,q.a.entradas.escenario_separacion))}</dd>
-    </dl><label for="bf-destino">Destino de pago</label><select id="bf-destino">${metodos.map(m=>`<option value="${m}">${destinos[m]}</option>`).join('')}</select>
+    </dl>${aviso}<label for="bf-destino">Destino de pago</label><select id="bf-destino">${metodos.map(m=>`<option value="${m}">${destinos[m]}</option>`).join('')}</select>
     ${q.a.entradas.noi_manual!=null?`<p>Referencia: ${esc(s.referencia)}</p><label class="bf-check"><input type="checkbox" id="bf-neto-confirmado"> Confirmo el neto conciliado de $ ${money(n)}</label>`:''}
     <p class="fhint">${c.corta&&c.servicio!=='CON_SERVICIO'?'Se registrará o conservará el seguimiento de servicio efectivo. ':''}
       El movimiento IMSS y la entrega o dispersión se gestionan en sus controles correspondientes.</p>`;

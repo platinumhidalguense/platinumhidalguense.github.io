@@ -8,16 +8,18 @@
   const claves=new Map(),enCurso=new Map();
   async function llamar(a,p){const r=await dep.rpc('control_cancelar_reponer_cheque',{p_accion:a,p_datos:p});if(r.error)throw Error(r.error.message);if(!r.data?.estado)throw Error('La operación no devolvió confirmación. Reintenta el mismo cheque.');return r.data;}
   const ruta=(modo,paso)=>modo==='SIN_REPOSICION'?['CANCELAR_SIN_REPOSICION',{paso}]:[paso,{}];
-  function preparar(q,modo='REPOSICION'){const [a,extra]=ruta(modo,'PREPARAR');return llamar(a,{...extra,cheque_id:q.id,version:q.updated_at});}
+  // La versión es la del servidor: el resumen trae `version`; la fila completa, updated_at.
+  const version=q=>q.version??q.updated_at;
+  function preparar(q,modo='REPOSICION'){const [a,extra]=ruta(modo,'PREPARAR');return llamar(a,{...extra,cheque_id:q.id,version:version(q)});}
   function confirmar(preparado,motivo,modo='REPOSICION'){
    const q=preparado.original,k=modo+'|'+q.id;if(enCurso.has(k))return enCurso.get(k);
    if(!claves.has(k))claves.set(k,dep.uuid());
    const [a,extra]=ruta(modo,'CONFIRMAR');
-   const promesa=llamar(a,{...extra,cheque_id:q.id,version:q.updated_at,operacion_id:claves.get(k),motivo,confirmacion:FRASE[modo]}).then(r=>{
+   const promesa=llamar(a,{...extra,cheque_id:q.id,version:version(q),operacion_id:claves.get(k),motivo,confirmacion:FRASE[modo]}).then(r=>{
     if(modo==='REPOSICION'&&['COMPLETO','EXISTENTE'].includes(r.estado)){
      const s=r.reemplazo;if(r.original?.id!==q.id||r.original.estatus!=='CANCELADO'||!s?.id||s.reemplaza_cheque_id!==q.id||['obra_id','trabajador_id','nombre','no_trab','puesto','contratista','curp','semana','periodo','tipo_pago','cierre_id','lote_nomina_id'].some(k=>(s[k]??null)!==(q[k]??null))||Number(s.importe)!==Number(q.importe))throw Error('Respuesta de reposición inconsistente. Actualiza sin repetir otra captura.');
     }
-    if(modo==='SIN_REPOSICION'&&r.estado==='COMPLETO'&&(r.original?.id!==q.id||r.original.estatus!=='CANCELADO'||r.reemplazo))throw Error('Respuesta de cancelación inconsistente. Actualiza antes de reintentar.');
+    if(modo==='SIN_REPOSICION'&&['CANCELADO','YA_CANCELADO','COMPLETO'].includes(r.estado)&&(r.original?.id!==q.id||r.original.estatus!=='CANCELADO'||r.reemplazo))throw Error('Respuesta de cancelación inconsistente. Actualiza antes de reintentar.');
     return r;
    }).finally(()=>enCurso.delete(k));enCurso.set(k,promesa);return promesa;
   }
@@ -26,29 +28,31 @@
  let servicio=null,vista=null;
  const puede=()=>typeof puedeEditarTrabajador==='function'&&puedeEditarTrabajador();
  const obtener=()=>servicio||(servicio=crear({rpc:(...a)=>sb.rpc(...a),uuid:()=>crypto.randomUUID()}));
+ // La cancelación sin reposición devuelve un resumen del original: se combina con la fila local completa.
  function incorporar(r){
   for(const [tabla,x]of [['UPDATE',r.original],['INSERT',r.reemplazo]])if(x){
-   root.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:tabla,new:x});
-   const i=CHEQUES.findIndex(c=>c.id===x.id);if(i>=0)CHEQUES[i]=x;else CHEQUES.push(x);
+   const i=CHEQUES.findIndex(c=>c.id===x.id),{version,...resto}=x,fila=i>=0?{...CHEQUES[i],...resto,updated_at:version??x.updated_at??CHEQUES[i].updated_at}:x;
+   root.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:i>=0?'UPDATE':tabla,new:fila});
+   const j=CHEQUES.findIndex(c=>c.id===x.id);if(j>=0)CHEQUES[j]=fila;else CHEQUES.push(fila);
   }
   if(typeof renderChqStats==='function')renderChqStats();root.PLATINUM_GESTION_CHEQUES?.refrescar();
  }
  const obligacionTexto=(o,verbo='queda')=>o?.id||o?.estado?`La obligación ${verbo} ${esc(o.estado||'pendiente')}${o.saldo!=null?' con saldo $'+money(o.saldo):''}.`:'';
  // Sin modo, primero se elige entre las dos acciones; cada una tiene su propia confirmación concreta.
- function elegir(id){
+ function elegir(id,opciones={}){
   modal(`<section id="cr-elegir"><div class="m-head"><h2>Cancelar cheque</h2><button class="x" type="button" id="cr-elegir-cerrar" aria-label="Cerrar">×</button></div><div class="m-body">
    <p>Elige la acción. En ambos casos el cheque original conserva sus folios e historial y queda CANCELADO.</p>
    <div style="display:grid;gap:10px"><button type="button" class="btn" id="cr-sin-reponer"><b>Cancelar sin reponer</b><small style="display:block">No se crea otro cheque. La obligación vuelve a quedar pendiente para pagarse por otro medio.</small></button>
    <button type="button" class="btn" id="cr-reponer"><b>Cancelar y reponer</b><small style="display:block">Se crea una reposición PENDIENTE de la misma obligación, persona, centro, semana, concepto e importe.</small></button></div></div>
    <div class="m-foot"><button class="btn" type="button" id="cr-elegir-volver">Volver</button></div></section>`,'md');
   $('cr-elegir-cerrar').onclick=$('cr-elegir-volver').onclick=()=>closeModal();
-  $('cr-sin-reponer').onclick=()=>cancelar(id,{modo:'SIN_REPOSICION'});$('cr-reponer').onclick=()=>cancelar(id,{modo:'REPOSICION'});
+  $('cr-sin-reponer').onclick=()=>cancelar(id,{...opciones,modo:'SIN_REPOSICION'});$('cr-reponer').onclick=()=>cancelar(id,{...opciones,modo:'REPOSICION'});
  }
  async function cancelar(id,opciones={}){
   if(!puede()){toast('No tienes permiso para operar cheques.','err');return;}
   if(vista?.ocupado){toast('La cancelación está en curso.','err');return;}
   const q=CHEQUES.find(c=>c.id===id&&c.obra_id===OBRA?.id&&!c.eliminado);if(!q){toast('Actualiza el listado del centro.','err');return;}
-  const modo=opciones.modo;if(!['REPOSICION','SIN_REPOSICION'].includes(modo))return elegir(id);
+  const modo=opciones.modo;if(!['REPOSICION','SIN_REPOSICION'].includes(modo))return elegir(id,opciones);
   const reponer=modo==='REPOSICION',v={obra:OBRA.id,usuario:USER.id,ocupado:false,modo};vista=v;
   modal(`<section id="cr-cheque" data-modo="${modo}" style="display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden"><div class="m-head"><h2>${TITULO[modo]}</h2></div><div class="m-body" style="overflow:auto"><div id="cr-detalle" role="status" aria-live="polite">Comprobando el instrumento y sus pagos…</div></div><div class="m-foot"><button class="btn" id="cr-volver">Volver</button><button class="btn danger" id="cr-confirmar" disabled>${reponer?'Cancelar y crear reposición':'Cancelar sin reponer'}</button></div></section>`,'md');
   const host=$('cr-cheque'),valido=()=>vista===v&&host.isConnected&&OBRA?.id===v.obra&&USER?.id===v.usuario;
@@ -61,7 +65,7 @@
     texto.innerHTML=`<p><b>${r.estado==='BLOQUEADO_PAGO'?'Existe una operación de pago que debe resolverse antes de crear otro cheque.':'La obligación ya está pagada o el cheque ya fue liquidado.'}</b></p><p>${esc(r.motivo||'Una obligación pagada por banco o con un cheque liquidado no admite otro instrumento: concilia o revisa el pago existente.')}</p>`+ops.map(p=>`<p>Operación ${esc(p.pago_id||p.evidencia_id||'')} · folio ${esc(p.folio||'sin folio')} · ${esc(p.fecha||'sin fecha')} · $${money(p.importe)} · ${esc(p.estado||'aplicada')}<br>${esc(p.resolucion)}</p>`).join('');confirmar.hidden=true;return;
    }
    if(r.estado==='SUSTITUIDO_TRANSFERENCIA'){texto.textContent=r.motivo;confirmar.hidden=true;return;}
-   if(!reponer&&r.estado==='COMPLETO'){incorporar({original:r.original});texto.innerHTML=`<p><b>${r.ya_aplicado?'Este cheque ya estaba cancelado.':'Cheque cancelado sin reposición.'}</b></p><p>Se conservaron sus folios e historial. ${obligacionTexto(r.obligacion)}</p>`;confirmar.hidden=true;return;}
+   if(!reponer&&['CANCELADO','YA_CANCELADO','COMPLETO'].includes(r.estado)){incorporar({original:r.original});texto.innerHTML=`<p><b>${r.estado==='YA_CANCELADO'||r.ya_aplicado||r.repetida?'Este cheque ya estaba cancelado.':'Cheque cancelado sin reposición.'}</b></p><p>Se conservaron sus folios e historial. ${obligacionTexto(r.obligacion)}</p>`;confirmar.hidden=true;return;}
    if(['COMPLETO','EXISTENTE'].includes(r.estado)){
     incorporar(r);texto.innerHTML=`<p><b>${r.estado==='EXISTENTE'?'Este cheque ya tiene reposición activa.':r.ya_aplicado?'Este cheque ya fue sustituido. Consulta su reposición.':'Cheque cancelado. Reposición pendiente creada.'}</b></p><p>Se conservó el original y su historial. Reposición: ${esc(r.reemplazo.nombre)} · ${esc(r.reemplazo.semana)} · $${money(r.reemplazo.importe)} · ${esc(r.reemplazo.estatus)}.</p>`;
     confirmar.hidden=true;if(r.reemplazo.eliminado){texto.appendChild(document.createTextNode('La captura sucesora está retirada. Revisa su historial; este reintento conserva la operación original.'));return;}
@@ -74,8 +78,8 @@
    const preparado=await obtener().preparar(q,modo);if(!valido())return;
    if(preparado.estado==='EXISTENTE'&&reponer){incorporar(preparado);vista=null;openChequeForm(preparado.reemplazo.id);return;}
    if(preparado.estado!=='LISTO'){resultado(preparado);return;}
-   const c=preparado.original,x=preparado.contexto||{};
-   texto.innerHTML=`<p>Se cancelará el cheque <b>${esc(c.num_cheque)}</b>, consecutivo <b>${esc(c.consecutivo)}</b>, de <b>${esc(c.nombre)}</b>, correspondiente a <b>${esc(x.centro)}, ${esc(x.anio)}, ${esc(c.semana)} y ${esc(c.tipo_pago)}</b>, por <b>$${money(c.importe)}</b>. ${reponer?'Se creará su reposición en estado <b>PENDIENTE</b> para capturar un nuevo número y consecutivo.':'<b>No se creará otro cheque</b>: la obligación vuelve a quedar pendiente para pagarse por otro medio.'}</p>${preparado.obligacion?`<p>${obligacionTexto(preparado.obligacion,'está')}</p>`:''}<p>El original conservará sus folios e historial, incluida su entrega. Esta confirmación corresponde a un instrumento devuelto, rechazado o anulado, sin cobro efectivo.</p><label>Motivo (${MOTIVO_MINIMO} caracteres o más)<input id="cr-motivo" maxlength="600" placeholder="Ej. devolución por error físico"></label><p id="cr-error" role="alert"></p>`;
+   const c={...q,...preparado.original},x=preparado.contexto||{},lugar=[x.centro||OBRA?.nombre,x.anio||opciones.ejercicio,c.semana,c.tipo_pago].filter(Boolean);
+   texto.innerHTML=`<p>Se cancelará el cheque <b>${esc(c.num_cheque)}</b>, consecutivo <b>${esc(c.consecutivo)}</b>, de <b>${esc(c.nombre)}</b>, correspondiente a <b>${esc(lugar.slice(0,-1).join(', '))} y ${esc(lugar.at(-1))}</b>, por <b>$${money(c.importe)}</b>. ${reponer?'Se creará su reposición en estado <b>PENDIENTE</b> para capturar un nuevo número y consecutivo.':'<b>No se creará otro cheque</b>: la obligación vuelve a quedar pendiente para pagarse por otro medio.'}</p>${preparado.obligacion?`<p>${obligacionTexto(preparado.obligacion,'está')}</p>`:''}${Number(preparado.aplicaciones_a_retirar)>0?`<p>Se retirará${preparado.aplicaciones_a_retirar>1?'n':''} ${esc(preparado.aplicaciones_a_retirar)} aplicación(es) de pago de este cheque; la obligación vuelve a tener saldo.</p>`:''}<p>El original conservará sus folios e historial, incluida su entrega. Esta confirmación corresponde a un instrumento devuelto, rechazado o anulado, sin cobro efectivo.</p><label>Motivo (${MOTIVO_MINIMO} caracteres o más)<input id="cr-motivo" maxlength="600" placeholder="Ej. devolución por error físico"></label><p id="cr-error" role="alert"></p>`;
    confirmar.disabled=false;confirmar.onclick=async()=>{
     if(v.ocupado||!valido()||!puede())return;const motivo=$('cr-motivo').value.trim();if(motivo.length<MOTIVO_MINIMO){$('cr-error').textContent=`Describe el motivo de la cancelación (${MOTIVO_MINIMO} caracteres o más).`;return;}
     v.ocupado=true;confirmar.disabled=true;volver.disabled=true;$('cr-error').textContent=reponer?'Cancelando el instrumento y preparando su reposición…':'Cancelando el instrumento…';

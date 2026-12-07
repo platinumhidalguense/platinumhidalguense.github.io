@@ -136,21 +136,23 @@ function renderHist(){
         <span class="badge acc-${h.accion}">${revertida?'BAJA REVERTIDA':h.accion}</span>
         <span class="who">${esc(h.trabajador_nombre)}</span>
         <span class="when">${new Date(h.fecha).toLocaleString('es-MX')} · por ${esc(h.usuario||'sistema')}</span>
-        ${canRestore?`<button class="btn" style="margin-left:auto;padding:4px 10px;font-size:12px" onclick="restoreVersion(${h.id},${esCheque})">${!esCheque&&h.datos_despues?.estatus==='BAJA'&&['ACTIVO','PENDIENTE'].includes(h.datos_antes?.estatus)?'Revertir baja por error':'↩ Restaurar'}</button>`:''}
+        ${canRestore&&esCheque?`<button class="btn" style="margin-left:auto;padding:4px 10px;font-size:12px" disabled title="${esc(CHEQUE_SIN_RESTAURAR)}">↩ Restaurar</button><small style="flex-basis:100%;color:var(--mut)">${esc(CHEQUE_SIN_RESTAURAR)}</small>`:''}
+        ${canRestore&&!esCheque?`<button class="btn" style="margin-left:auto;padding:4px 10px;font-size:12px" onclick="restoreVersion(${h.id},${esCheque})">${!esCheque&&h.datos_despues?.estatus==='BAJA'&&['ACTIVO','PENDIENTE'].includes(h.datos_antes?.estatus)?'Revertir baja por error':'↩ Restaurar'}</button>`:''}
       </div>${diff}</div>`;
   }).join('');
   $('hist-body').innerHTML=items||'<div class="empty">Sin movimientos con ese filtro.</div>';
 }
+/* Un cheque no se restaura por actualización directa (el servidor lo rechaza): se corrige con sus operaciones. */
+const CHEQUE_SIN_RESTAURAR='Los cheques se corrigen con sus operaciones: folios, importe, cancelar o reponer.';
 async function restoreVersion(histId,esCheque){
   const h=window._HIST.find(x=>x.id===histId); if(!h||!h.datos_antes)return;
+  if(esCheque||String(h.accion||'').startsWith('CHEQUE')){toast(CHEQUE_SIN_RESTAURAR,'err');return;}
   if(!esCheque&&h.datos_despues?.estatus==='BAJA'&&['ACTIVO','PENDIENTE'].includes(h.datos_antes.estatus))return abrirReversionBaja(h.trabajador_id,h.id);
   if(!confirm(`¿Restaurar "${h.trabajador_nombre}" a como estaba antes de este cambio (${new Date(h.fecha).toLocaleString('es-MX')})?`))return;
   const prev={...h.datos_antes};
   IGNORE_H.forEach(k=>delete prev[k]);
   markWrite();
-  const tabla=esCheque?'cheques':'trabajadores';
-  const targetId=esCheque?h.datos_antes.id:h.trabajador_id;
-  const {error}=await sb.from(tabla).update(prev).eq('id',targetId);
+  const {error}=await sb.from('trabajadores').update(prev).eq('id',h.trabajador_id);
   if(error){toast('Error al restaurar: '+error.message,'err');return;}
   closeModal();toast('Información restaurada. La restauración también quedó en el historial.','ok');
   await loadObraData(OBRA.id);refreshCounts();

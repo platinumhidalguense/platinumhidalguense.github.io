@@ -640,7 +640,7 @@ function openTransferencia(preId){
       </div>
       <div id="tr-hint" class="fhint" style="margin-top:8px"></div>
       <div style="margin:10px 0 6px;font-size:12px;color:var(--mut)">
-        <label id="tr-chq-wrap" class="hide"><input type="checkbox" id="tr-cheque" checked> Generar cheque de finiquito PENDIENTE por cada monto capturado</label>
+        <p id="tr-chq-wrap" class="hide fhint">El cheque de finiquito no se genera aquí: nace de su baja registrada y conciliada (Baja y finiquito o Cheques → Crear cheque), con el importe respaldado por NOI o recibo individual.</p>
         · <a href="#" onclick="window._TR.forEach((w,i)=>$('tr-'+i).checked=true);return false">marcar todos</a>
         · <a href="#" onclick="window._TR.forEach((w,i)=>$('tr-'+i).checked=false);return false">ninguno</a>
         · <input id="tr-q" placeholder="buscar..." style="width:150px;padding:3px 8px" oninput="trFiltra()">
@@ -670,7 +670,7 @@ function trModoUI(){
   $('tr-hint').innerHTML=(cambiaEmpresa?'<div style="color:var(--amber);margin-bottom:5px"><b>Cambio de razón social:</b> requiere baja y reingreso; el traslado directo quedó bloqueado para proteger la separación laboral y documental.</div>':'')+(m==='A'
     ?'<b>Cambio de obra:</b> conserva su expediente, historial, antigüedad y descuentos; recibe número nuevo consecutivo en la obra destino. Si la obra destino tiene otro registro patronal, se marca 🆕 para que las contadoras presenten el alta IMSS.'
     :(m==='B'
-      ?'<b>Baja + reingreso (antigüedad desde cero):</b> se da de BAJA en esta obra (motivo TÉRMINO DE CONTRATO U OBRA, con el finiquito que captures y su cheque) y se crea de nuevo en la obra destino con fecha de alta = fecha efectiva. Vuelve a generarse su documentación (renuncia/finiquito desde su ficha de baja). Los descuentos fijos activos (INFONAVIT/FONACOT) se copian al nuevo registro.'
+      ?'<b>Baja + reingreso (antigüedad desde cero):</b> se da de BAJA en esta obra (motivo TÉRMINO DE CONTRATO U OBRA, con el finiquito que captures; su cheque se crea después por la ruta controlada) y se crea de nuevo en la obra destino con fecha de alta = fecha efectiva. Vuelve a generarse su documentación (renuncia/finiquito desde su ficha de baja). Los descuentos fijos activos (INFONAVIT/FONACOT) se copian al nuevo registro.'
       :'<b>Baja + reingreso (conserva antigüedad):</b> igual que el anterior, pero el nuevo registro conserva la fecha de alta ORIGINAL — vacaciones, aguinaldo y prima siguen contando desde su ingreso real. Los descuentos fijos activos se copian al nuevo registro.'));
 }
 function trFiltra(){
@@ -707,10 +707,8 @@ async function execTransferencia(){
       const obsB=(w.observaciones?w.observaciones+' | ':'')+`BAJA POR TRANSFERENCIA A ${dest.nombre} EL ${f}`;
       const {error:e1}=await sb.from('trabajadores').update({estatus:'BAJA',fecha_baja:f,motivo_baja:'TERMINO DE CONTRATO U OBRA',monto_finiquito:x.fin||null,observaciones:obsB}).eq('id',w.id);
       if(e1){err++;continue;}
-      if(x.fin>0&&$('tr-cheque').checked){
-        const sB=isoWeek(new Date(f+'T12:00'));
-        await sb.from('cheques').insert({obra_id:w.obra_id,trabajador_id:w.id,no_trab:w.no_trab,contratista:w.contratista,nombre:fullName(w),puesto:w.puesto,curp:w.curp,semana:'S'+sB,periodo:periodoCorto(sB),importe:x.fin,tipo_pago:'FINIQUITO',estatus:'PENDIENTE',observaciones:'TRANSFERENCIA A '+dest.nombre,creado_por:USER.email});
-      }
+      // 2026-12-07: ya no se inserta un cheque con el monto tecleado. La obligación de finiquito se paga por su ruta
+      // controlada (cheque ligado a la obligación o transferencia conciliada).
       const nuevo={obra_id:destId,no_trab:next++,estatus:'ACTIVO',
         primer_apellido:w.primer_apellido,segundo_apellido:w.segundo_apellido,nombres:w.nombres,
         puesto:w.puesto,contratista:w.contratista,sd:w.sd,sdi:w.sdi,sal_semanal:w.sal_semanal,
