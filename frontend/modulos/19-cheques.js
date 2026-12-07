@@ -273,7 +273,8 @@ async function chqCargarPermisos(estado){
   if(error||!c){if(box)box.textContent='No se pudieron comprobar las acciones permitidas'+(error?': '+error.message:'')+'. Cierra y vuelve a abrir el cheque.';return;}
   estado.permisos=p;if(p.version)estado.version=p.version;
   const escribe=puedeEditarTrabajador(),folios=!!(String(c.num_cheque||'').trim()||String(c.consecutivo||'').trim());
-  const mostrar=(id,flag,extra=true)=>{const b=$(id);if(!b)return;const ok=escribe&&extra&&p.puede[flag];b.hidden=!ok;b.disabled=!ok;};
+  // Una acción no autorizada se retira del pie (no basta `hidden`); su motivo queda en la lista de abajo.
+  const mostrar=(id,flag,extra=true)=>{const b=$(id);if(!b)return;const ok=escribe&&extra&&p.puede[flag];if(!ok){b.disabled=true;b.remove();return;}b.hidden=false;b.disabled=false;};
   mostrar('c-expedir','expedir');mostrar('c-entregar','entregar');mostrar('c-cancelar','cancelar');mostrar('c-reponer','reponer');mostrar('c-eliminar','eliminar',puedeEliminarCheque());
   const capturar=escribe&&p.puede.capturar;for(const k of ['f-c-num','f-c-consec','c-save'])if($(k))$(k).disabled=!capturar;
   const nombres={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};

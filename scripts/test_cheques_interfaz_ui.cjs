@@ -196,7 +196,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  // 7. Ficha del cheque (19): sin selector de estatus, trabajador de sólo lectura, permisos, guardar folios y expedir aparte.
  b.CHEQUES=local();await b.openChequeForm('q2');await settle();
  ok(!$('c-estatus'),'Sin selector de estatus');ok($('c-nombre').readOnly&&$('f-c-curp').readOnly&&$('c-tipo').disabled,'Trabajador y concepto de sólo lectura');ok($('f-c-curp').value==='XEXX••••••02','CURP enmascarada');
- ok(!$('c-expedir').hidden&&!$('c-expedir').disabled&&$('c-eliminar').hidden,'Expedir disponible; eliminar oculto con folios');ok($('c-permisos').textContent.includes('Eliminar captura')&&$('c-permisos').textContent.includes('cancélalo'),'Motivo del bloqueo visible');
+ ok(!$('c-expedir').hidden&&!$('c-expedir').disabled&&!$('c-eliminar'),'Expedir disponible; eliminar retirado con folios');ok($('c-permisos').textContent.includes('Eliminar captura')&&$('c-permisos').textContent.includes('cancélalo'),'Motivo del bloqueo visible');
  $('f-c-num').value='101';$('f-c-consec').value='0110';await b.saveCheque('q2');ok(mensajes.at(-1).m.includes('Folio ocupado'),'Unicidad del servidor');
  $('f-c-num').value='110';S.retener=new Promise(r=>gate=r);const s1=b.saveCheque('q2'),s2=b.saveCheque('q2');ok($('c-save').disabled,'Guardar deshabilitado durante la operación');gate();S.retener=null;await s1;await s2;await settle();
  ok(S.cheques.get('q2').num_cheque==='110'&&S.cheques.get('q2').estatus==='PENDIENTE','Folios guardados, sigue PENDIENTE');ok(llamadas('control_cheque_operar','CAPTURAR_FOLIOS').filter(c=>c.args.p_datos.num_cheque==='110').length===1,'Una sola captura');
@@ -204,7 +204,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  const e1=$('chx-confirmar').onclick(),e2=$('chx-confirmar').onclick();await e1;await e2;await settle();eq(llamadas('control_cheque_operar','EXPEDIR').length,1,'Expedir una sola vez');
  eq(S.cheques.get('q2').estatus,'EXPEDIDO');ok(b.CHEQUES.find(x=>x.id==='q2').estatus==='EXPEDIDO','Cheque expedido incorporado');
  // 7b. «Marcar entregado» explícito y separado: fecha no futura, nota y doble clic seguro.
- b.CHEQUES=local();await b.openChequeForm('q2');await settle();ok(!$('c-entregar').hidden&&$('c-expedir').hidden,'Expedido: marcar entregado disponible, expedir no');b.closeModal();
+ b.CHEQUES=local();await b.openChequeForm('q2');await settle();ok(!$('c-entregar').hidden&&!$('c-entregar').disabled&&!$('c-expedir'),'Expedido: marcar entregado disponible, expedir retirado');b.closeModal();
  await b.chqEntregar('q2');await settle();ok($('modals').textContent.includes('Marcar cheque entregado')&&$('che-fecha').getAttribute('max')&&!$('c-estatus'),'Entrega explícita sin selector de estatus');
  $('che-fecha').value='2999-01-01';await $('che-confirmar').onclick();ok($('che-error').textContent.includes('futura'),'Fecha futura rechazada');
  $('che-fecha').value='2026-12-01';$('che-nota').value='Entregado en obra (ficticio)';const n1=$('che-confirmar').onclick(),n2=$('che-confirmar').onclick();await n1;await n2;await settle();
@@ -227,7 +227,13 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  $('cr-motivo').value='Cheque rechazado por el banco (ficticio)';const k1=$('cr-confirmar').onclick(),k2=$('cr-confirmar').onclick();await k1;await k2;await settle();
  const conf=llamadas('control_cancelar_reponer_cheque','CANCELAR_SIN_REPOSICION').filter(c=>c.args.p_datos.paso==='CONFIRMAR');eq(conf.length,1,'Doble clic seguro');eq(conf[0].args.p_datos.confirmacion,'CANCELAR SIN REPOSICION');
  ok($('cr-detalle').textContent.includes('Cheque cancelado sin reposición')&&$('cr-detalle').textContent.includes('PENDIENTE'),'Resultado y obligación');ok(b.CHEQUES.find(x=>x.id==='q3').estatus==='CANCELADO'&&!b.CHEQUES.some(x=>x.reemplaza_cheque_id==='q3'),'Sin reposición');
- await window.PLATINUM_CHEQUES_REPOSICION.cancelar('q4',{modo:'REPOSICION'});ok($('cr-detalle').textContent.includes('pago-ficticio')&&$('cr-detalle').textContent.includes('no corresponde reposición')&&$('cr-confirmar').hidden,'Obligación pagada: bloqueo explicado');
+ ok(!$('cr-confirmar')&&$('cr-volver').textContent==='Cerrar'&&!$('cr-volver').disabled,'Sin reponer: el pie final sólo ofrece Cerrar');
+ // P09: al completar «Cancelar y crear reposición» no queda confirmación; un clic extra no falla ni reenvía.
+ b.CHEQUES=local();await window.PLATINUM_CHEQUES_REPOSICION.cancelar('m007',{modo:'REPOSICION',ejercicio:2026});const boton=$('cr-confirmar');$('cr-motivo').value='Cheque devuelto por error físico (ficticio)';await boton.onclick();await settle();
+ const envios=llamadas('control_cancelar_reponer_cheque','CONFIRMAR').length;
+ ok(envios===1&&$('cr-detalle').textContent.includes('Reposición pendiente creada')&&!$('cr-confirmar')&&![...document.querySelectorAll('#cr-cheque .m-foot button')].some(x=>x!==$('cr-volver')&&!x.disabled)&&$('cr-volver').textContent==='Cerrar','P09: ningún botón de confirmar visible o habilitado');
+ let fallo=null;try{boton.click();await boton.onclick?.();await settle();}catch(e){fallo=e;}ok(!fallo&&llamadas('control_cancelar_reponer_cheque','CONFIRMAR').length===envios,'P09: clic extra sin error ni nuevo envío');
+ await window.PLATINUM_CHEQUES_REPOSICION.cancelar('q4',{modo:'REPOSICION'});ok($('cr-detalle').textContent.includes('pago-ficticio')&&$('cr-detalle').textContent.includes('no corresponde reposición')&&!$('cr-confirmar')&&$('cr-volver').textContent==='Cerrar','Obligación pagada: bloqueo explicado, sin confirmar');
  // 10. Asistente de creación controlada: resumen, confirmación, doble clic, reintento y existente.
  b.openChequeForm(null);ok($('cpr-crear'),'Nuevo cheque abre el asistente');const opciones=[...$('cpr-trabajador').querySelectorAll('option')].map(o=>o.textContent);
  ok(opciones.some(t=>t.includes('#1')&&t.includes('XEXX••••••01'))&&opciones.some(t=>t.includes('#2')&&t.includes('XEXX••••••02'))&&!opciones.some(t=>t.includes('XEXX010101')),'Homónimos distinguibles por número y CURP enmascarada');
@@ -239,8 +245,8 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  const a1=$('cpr-confirmar').onclick(),a2=$('cpr-confirmar').onclick();await a1;await a2;await settle();
  const confs=llamadas('control_cheque_crear','CONFIRMAR');eq(confs.length,2,'Doble clic no duplica');eq(confs[0].args.p_datos.operacion_id,confs[1].args.p_datos.operacion_id,'Reintento idempotente');
  eq(Object.keys(confs[1].args.p_datos).sort(),['concepto','huella','motivo','obra_id','operacion_id','semana','trabajador_id'],'Forma CONFIRMAR');ok(b.CHEQUES.some(x=>x.id==='nuevo-w2'&&x.estatus==='PENDIENTE')&&!$('cpr-crear'),'Cheque PENDIENTE incorporado');
- S.crearBloqueo='Ya existe transferencia exitosa aplicada';b.openChequeForm(null);$('cpr-trabajador').value='w3';await $('cpr-preparar').onclick();ok($('cpr-resumen').textContent.includes('No se puede crear')&&$('cpr-confirmar').hidden,'Bloqueos impiden confirmar');S.crearBloqueo=null;
- S.crearExistente='q7';await $('cpr-preparar').onclick();ok($('cpr-abrir')&&$('cpr-confirmar').hidden&&$('cpr-resumen').textContent.includes('Ya existe un cheque activo'),'Existente: abrir, no duplicar');await $('cpr-abrir').onclick();ok($('c-save')&&$('c-save').dataset.chequeId==='q7','Abre la ficha del cheque existente');S.crearExistente=null;b.closeModal();
+ S.crearBloqueo='Ya existe transferencia exitosa aplicada';b.openChequeForm(null);$('cpr-trabajador').value='w3';await $('cpr-preparar').onclick();ok($('cpr-resumen').textContent.includes('No se puede crear')&&$('cpr-confirmar').hidden&&$('cpr-confirmar').disabled,'Bloqueos impiden confirmar');S.crearBloqueo=null;
+ S.crearExistente='q7';await $('cpr-preparar').onclick();ok($('cpr-abrir')&&$('cpr-confirmar').hidden&&$('cpr-confirmar').disabled&&$('cpr-resumen').textContent.includes('Ya existe un cheque activo'),'Existente: abrir, no duplicar');await $('cpr-abrir').onclick();ok($('c-save')&&$('c-save').dataset.chequeId==='q7','Abre la ficha del cheque existente');S.crearExistente=null;b.closeModal();
  // 11. Finiquitos faltantes desde recibos: cola en el asistente, sin inserts.
  b.window._CR={ns:'12',sem:'S12',rows:[{estado:'FALTA',tp:'FINIQUITO',w:b.WORKERS[0],info:{neto:10}},{estado:'FALTA',tp:'FINIQUITO',w:b.WORKERS[2],info:{neto:20}},{estado:'OK',tp:'FINIQUITO',w:b.WORKERS[1],info:{neto:30}}]};b.finTransDe=()=>false;
  await b.crCrearFaltantes();ok($('cpr-cola').textContent.includes('Candidato 1 de 2')&&$('cpr-trabajador').value==='w1'&&$('cpr-concepto').value==='FINIQUITO'&&$('cpr-semana').value==='12','Cola de candidatos');

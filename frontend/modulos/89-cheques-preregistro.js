@@ -140,14 +140,14 @@
    $('cpr-concepto').value=conceptoDe(x)==='FINIQUITO'&&(x.concepto||x.tipo_pago)?'FINIQUITO':'NOMINA';
    $('cpr-trabajador').value=x.trabajador_id||'';
    $('cpr-cola').textContent=estado.cola.length?`Candidato ${estado.indice+1} de ${estado.cola.length}${x.nota?' · '+x.nota:''}. Cada creación se revisa y confirma por separado.`:'';
-   $('cpr-omitir').hidden=!estado.cola.length;limpiarResumen();
+   $('cpr-omitir').hidden=!estado.cola.length;$('cpr-omitir').disabled=!estado.cola.length;limpiarResumen();
   }
   $('cpr-buscar').oninput=()=>{const q=sinAcentos($('cpr-buscar').value.trim()).toUpperCase(),sel=$('cpr-trabajador'),actual=sel.value;
    sel.innerHTML='<option value="">Elige al trabajador</option>'+trabajadoresOpciones(actual);
    if(q)for(const o of [...sel.querySelectorAll('option[value]')])if(o.value&&!sinAcentos(o.textContent).toUpperCase().includes(q)&&!sinAcentos((WORKERS.find(w=>w.id===o.value)?.curp)||'').toUpperCase().includes(q))o.remove();};
   for(const id of ['cpr-semana','cpr-concepto','cpr-trabajador'])$(id).onchange=limpiarResumen;
   $('cpr-cerrar').onclick=$('cpr-volver').onclick=()=>{if(estado.ocupado)return;vista=null;closeModal();};
-  $('cpr-omitir').onclick=()=>{if(estado.ocupado)return;siguiente();};
+  $('cpr-omitir').onclick=()=>{if(estado.ocupado||!estado.cola.length)return;siguiente();};
   function siguiente(){if(estado.indice+1<estado.cola.length){estado.indice++;cargarCandidato();}else{vista=null;closeModal();toast('Revisión de candidatos terminada.','ok');}}
   $('cpr-preparar').onclick=async()=>{
    if(estado.ocupado||!valido())return;limpiarResumen();

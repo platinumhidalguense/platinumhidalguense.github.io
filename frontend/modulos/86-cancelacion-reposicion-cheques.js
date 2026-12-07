@@ -58,21 +58,23 @@
   const host=$('cr-cheque'),valido=()=>vista===v&&host.isConnected&&OBRA?.id===v.obra&&USER?.id===v.usuario;
   const texto=$('cr-detalle'),confirmar=$('cr-confirmar'),volver=$('cr-volver');
   volver.onclick=()=>{if(!v.ocupado){vista=null;closeModal();}};
+  // Estado final: se retira el botón de confirmar del DOM (no basta `hidden`, que el CSS de .btn puede anular) y el pie queda en «Cerrar».
+  function finalizar(){v.terminado=true;confirmar.onclick=null;confirmar.disabled=true;confirmar.remove();volver.disabled=false;volver.textContent='Cerrar';}
   function resultado(r){
    if(!valido())return;
    if(r.estado==='BLOQUEADO_PAGO'||/^BLOQUEADO|PAGAD/.test(r.estado||'')){
     const ops=Array.isArray(r.operaciones)?r.operaciones:[];
-    texto.innerHTML=`<p><b>${r.estado==='BLOQUEADO_PAGO'?'Existe una operación de pago que debe resolverse antes de crear otro cheque.':'La obligación ya está pagada o el cheque ya fue liquidado.'}</b></p><p>${esc(r.motivo||'Una obligación pagada por banco o con un cheque liquidado no admite otro instrumento: concilia o revisa el pago existente.')}</p>`+ops.map(p=>`<p>Operación ${esc(p.pago_id||p.evidencia_id||'')} · folio ${esc(p.folio||'sin folio')} · ${esc(p.fecha||'sin fecha')} · $${money(p.importe)} · ${esc(p.estado||'aplicada')}<br>${esc(p.resolucion)}</p>`).join('');confirmar.hidden=true;return;
+    texto.innerHTML=`<p><b>${r.estado==='BLOQUEADO_PAGO'?'Existe una operación de pago que debe resolverse antes de crear otro cheque.':'La obligación ya está pagada o el cheque ya fue liquidado.'}</b></p><p>${esc(r.motivo||'Una obligación pagada por banco o con un cheque liquidado no admite otro instrumento: concilia o revisa el pago existente.')}</p>`+ops.map(p=>`<p>Operación ${esc(p.pago_id||p.evidencia_id||'')} · folio ${esc(p.folio||'sin folio')} · ${esc(p.fecha||'sin fecha')} · $${money(p.importe)} · ${esc(p.estado||'aplicada')}<br>${esc(p.resolucion)}</p>`).join('');finalizar();return;
    }
-   if(r.estado==='SUSTITUIDO_TRANSFERENCIA'){texto.textContent=r.motivo;confirmar.hidden=true;return;}
-   if(!reponer&&['CANCELADO','YA_CANCELADO','COMPLETO'].includes(r.estado)){incorporar({original:r.original});texto.innerHTML=`<p><b>${r.estado==='YA_CANCELADO'||r.ya_aplicado||r.repetida?'Este cheque ya estaba cancelado.':'Cheque cancelado sin reposición.'}</b></p><p>Se conservaron sus folios e historial. ${obligacionTexto(r.obligacion)}</p>`;confirmar.hidden=true;return;}
+   if(r.estado==='SUSTITUIDO_TRANSFERENCIA'){texto.textContent=r.motivo;finalizar();return;}
+   if(!reponer&&['CANCELADO','YA_CANCELADO','COMPLETO'].includes(r.estado)){incorporar({original:r.original});texto.innerHTML=`<p><b>${r.estado==='YA_CANCELADO'||r.ya_aplicado||r.repetida?'Este cheque ya estaba cancelado.':'Cheque cancelado sin reposición.'}</b></p><p>Se conservaron sus folios e historial. ${obligacionTexto(r.obligacion)}</p>`;finalizar();return;}
    if(['COMPLETO','EXISTENTE'].includes(r.estado)){
     incorporar(r);texto.innerHTML=`<p><b>${r.estado==='EXISTENTE'?'Este cheque ya tiene reposición activa.':r.ya_aplicado?'Este cheque ya fue sustituido. Consulta su reposición.':'Cheque cancelado. Reposición pendiente creada.'}</b></p><p>Se conservó el original y su historial. Reposición: ${esc(r.reemplazo.nombre)} · ${esc(r.reemplazo.semana)} · $${money(r.reemplazo.importe)} · ${esc(r.reemplazo.estatus)}.</p>`;
-    confirmar.hidden=true;if(r.reemplazo.eliminado){texto.appendChild(document.createTextNode('La captura sucesora está retirada. Revisa su historial; este reintento conserva la operación original.'));return;}
+    finalizar();if(r.reemplazo.eliminado){texto.appendChild(document.createTextNode('La captura sucesora está retirada. Revisa su historial; este reintento conserva la operación original.'));return;}
     const abrir=document.createElement('button');abrir.className='btn dark';abrir.textContent=r.reemplazo.estatus==='PENDIENTE'?'Capturar nuevo cheque':'Abrir cheque de reposición';
     abrir.onclick=()=>{if(!valido())return;vista=null;openChequeForm(r.reemplazo.id);};texto.appendChild(abrir);return;
    }
-   texto.textContent='El servidor respondió '+(r.estado||'sin estado')+'. Actualiza el listado antes de reintentar.';confirmar.hidden=true;
+   texto.textContent='El servidor respondió '+(r.estado||'sin estado')+'. Actualiza el listado antes de reintentar.';finalizar();
   }
   try{
    const preparado=await obtener().preparar(q,modo);if(!valido())return;
@@ -81,13 +83,13 @@
    const c={...q,...preparado.original},x=preparado.contexto||{},lugar=[x.centro||OBRA?.nombre,x.anio||opciones.ejercicio,c.semana,c.tipo_pago].filter(Boolean);
    texto.innerHTML=`<p>Se cancelará el cheque <b>${esc(c.num_cheque)}</b>, consecutivo <b>${esc(c.consecutivo)}</b>, de <b>${esc(c.nombre)}</b>, correspondiente a <b>${esc(lugar.slice(0,-1).join(', '))} y ${esc(lugar.at(-1))}</b>, por <b>$${money(c.importe)}</b>. ${reponer?'Se creará su reposición en estado <b>PENDIENTE</b> para capturar un nuevo número y consecutivo.':'<b>No se creará otro cheque</b>: la obligación vuelve a quedar pendiente para pagarse por otro medio.'}</p>${preparado.obligacion?`<p>${obligacionTexto(preparado.obligacion,'está')}</p>`:''}${Number(preparado.aplicaciones_a_retirar)>0?`<p>Se retirará${preparado.aplicaciones_a_retirar>1?'n':''} ${esc(preparado.aplicaciones_a_retirar)} aplicación(es) de pago de este cheque; la obligación vuelve a tener saldo.</p>`:''}<p>El original conservará sus folios e historial, incluida su entrega. Esta confirmación corresponde a un instrumento devuelto, rechazado o anulado, sin cobro efectivo.</p><label>Motivo (${MOTIVO_MINIMO} caracteres o más)<input id="cr-motivo" maxlength="600" placeholder="Ej. devolución por error físico"></label><p id="cr-error" role="alert"></p>`;
    confirmar.disabled=false;confirmar.onclick=async()=>{
-    if(v.ocupado||!valido()||!puede())return;const motivo=$('cr-motivo').value.trim();if(motivo.length<MOTIVO_MINIMO){$('cr-error').textContent=`Describe el motivo de la cancelación (${MOTIVO_MINIMO} caracteres o más).`;return;}
+    const campo=$('cr-motivo');if(v.ocupado||v.terminado||!campo||!confirmar.isConnected||!valido()||!puede())return;const motivo=campo.value.trim();if(motivo.length<MOTIVO_MINIMO){$('cr-error').textContent=`Describe el motivo de la cancelación (${MOTIVO_MINIMO} caracteres o más).`;return;}
     v.ocupado=true;confirmar.disabled=true;volver.disabled=true;$('cr-error').textContent=reponer?'Cancelando el instrumento y preparando su reposición…':'Cancelando el instrumento…';
     try{markWrite();const r=await obtener().confirmar(preparado,motivo,modo);if(valido())resultado(r);}
     catch(e){if(valido())$('cr-error').textContent=e.message;}
-    finally{v.ocupado=false;if(valido()){confirmar.disabled=false;volver.disabled=false;}}
+    finally{v.ocupado=false;if(valido()){volver.disabled=false;if(!v.terminado)confirmar.disabled=false;}}
    };
-  }catch(e){if(valido()){texto.textContent=e.message;confirmar.hidden=true;}}
+  }catch(e){if(valido()){texto.textContent=e.message;finalizar();}}
  }
  root.PLATINUM_CHEQUES_REPOSICION=Object.freeze({crear,cancelar});
 })(window);

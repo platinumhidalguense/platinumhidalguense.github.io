@@ -20,7 +20,7 @@ vm.createContext(b);vm.runInContext(fs.readFileSync('frontend/modulos/86-cancela
  await api.cancelar('q');assert($('cr-sin-reponer')&&$('cr-reponer'),'Dos acciones separadas');await api.cancelar('q',{modo:'REPOSICION'});assert($('cr-detalle').textContent.includes('123456'));assert($('cr-detalle').textContent.includes('00451'));assert($('cr-detalle').textContent.includes('CENTRO ORIGINAL, 2026, S3 y FINIQUITO'));assert($('cr-detalle').textContent.includes('$100.01'));
  $('cr-motivo').value='Error';await $('cr-confirmar').onclick();assert($('cr-error').textContent.includes('10 caracteres'),'Motivo de 10 caracteres');assert(!requests.some(r=>r.a==='CONFIRMAR'));
  $('cr-motivo').value='Error físico del instrumento';lost=true;await $('cr-confirmar').onclick();assert($('cr-error').textContent.includes('Se perdió'));assert.equal(b.CHEQUES.length,1,'No simula éxito al perder respuesta');assert.equal($('cr-confirmar').disabled,false);
- await $('cr-confirmar').onclick();assert($('cr-detalle').textContent.includes('reposición activa'));assert.equal(b.CHEQUES.length,2);assert.equal(b.CHEQUES[0].estatus,'CANCELADO');assert.equal(b.CHEQUES[1].num_cheque,'');
+ const boton=$('cr-confirmar');await boton.onclick();assert($('cr-detalle').textContent.includes('reposición activa'));assert.ok(!$('cr-confirmar')&&$('cr-volver').textContent==='Cerrar','Estado final sin confirmación');const envios=requests.length;boton.click();await boton.onclick?.();assert.equal(requests.length,envios,'Clic extra sin envío');assert.equal(b.CHEQUES.length,2);assert.equal(b.CHEQUES[0].estatus,'CANCELADO');assert.equal(b.CHEQUES[1].num_cheque,'');
  const confirms=requests.filter(r=>r.a==='CONFIRMAR');assert.equal(confirms[0].p.operacion_id,confirms[1].p.operacion_id,'Reintento conserva identidad de operación');
  [...$('cr-detalle').querySelectorAll('button')].find(x=>x.textContent==='Capturar nuevo cheque').onclick();assert.deepEqual(opened,['nuevo']);
  // Captura existente con trabajador ausente del padrón actual: ficha de sólo lectura y sólo cambian los folios (sin expedir).
@@ -32,12 +32,12 @@ vm.createContext(b);vm.runInContext(fs.readFileSync('frontend/modulos/86-cancela
  b.sb={rpc,from:()=>{throw Error('Sin escrituras directas');}};
  vm.runInContext(fs.readFileSync('frontend/modulos/19-cheques.js','utf8'),b);await b.openChequeForm('nuevo');
  assert.equal($('c-nombre').readOnly,true);assert.equal($('f-c-periodo').readOnly,true);assert.equal($('c-tipo').disabled,true);assert.equal($('c-estatus'),null,'Sin selector de estatus');
- assert.equal($('c-expedir').hidden,true,'Expedir sólo con permiso del servidor');assert($('c-permisos').textContent.includes('Faltan folios'));
+ assert.ok(!$('c-expedir'),'Expedir sólo con permiso del servidor');assert($('c-permisos').textContent.includes('Faltan folios'));
  await b.chqTraerRecibo();assert.equal(read[0].trabajador_id,'w-historico');assert.equal(read[0].semana,'S3');
  $('f-c-num').value='NUEVO-100';$('f-c-consec').value='900';await b.saveCheque('nuevo');
  assert.deepEqual(saved,{id:'nuevo',num:'NUEVO-100',con:'900'});const nuevo=b.CHEQUES.find(x=>x.id==='nuevo');assert.equal(nuevo.estatus,'PENDIENTE','Capturar folios no expide');assert.equal(nuevo.trabajador_id,original.trabajador_id);assert.equal(nuevo.importe,100.01);
  // Un banco exitoso se muestra como operación concreta y no permite confirmar otra reposición.
- server=structuredClone(original);replacement=null;paid=true;b.CHEQUES=[structuredClone(original)];await api.cancelar('q',{modo:'REPOSICION'});assert($('cr-detalle').textContent.includes('pago-exacto'));assert($('cr-detalle').textContent.includes('BBVA123'));assert.equal($('cr-confirmar').hidden,true);
+ server=structuredClone(original);replacement=null;paid=true;b.CHEQUES=[structuredClone(original)];await api.cancelar('q',{modo:'REPOSICION'});assert($('cr-detalle').textContent.includes('pago-exacto'));assert($('cr-detalle').textContent.includes('BBVA123'));assert.ok(!$('cr-confirmar')&&$('cr-volver').textContent==='Cerrar','Bloqueo sin botón de confirmar');
  const ctx=api.crear({rpc:async()=>({data:{estado:'LISTO'}}),uuid:()=> 'id'});let release,calls=0;
  const dual=api.crear({uuid:()=> 'op',rpc:async()=>{calls++;return await new Promise(r=>release=r);}}),pre={original};const p1=dual.confirmar(pre,'Motivo válido'),p2=dual.confirmar(pre,'Motivo válido');assert.equal(p1,p2);assert.equal(calls,1);release({data:{estado:'BLOQUEADO_PAGO'}});await p1;
  console.log('PASS cancelación/reposición UI: dos acciones, motivo ≥ 10, confirmación concreta, reintento, doble clic, pendiente, captura histórica sin padrón y bloqueo bancario. DOM sintético, sin navegador.');
