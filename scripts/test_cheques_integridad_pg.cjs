@@ -113,6 +113,28 @@ const REEMPLAZADAS=['platinum_internal.reposicion_cancelar_guard()','control_pro
   await falla(aplicar(IDS.obligA1,p,1500,'operadorA'),/sin archivo bancario/,'D5 operador no aplica pago manual');
   const pi=await pago(IDS.obraA,IDS.trabA1,1500,{importado:true});await aplicar(IDS.obligA1,pi,1500,'operadorA');ok(true,'pago importado sí');});
 
+ // --- ENTREGAR (decisión del coordinador): sólo EXPEDIDO, versión, alcance, idempotente, sin doble pago
+ const entregar=async(id,u='operadorA',o=op(),extra={})=>operar('ENTREGAR',{cheque_id:id,version:await v(id),operacion_id:o,...extra},u);
+ await sonda(async()=>{
+  await falla(entregar(IDS.Q1),/EXPEDIDOS/,'ENTREGAR desde PENDIENTE rechazado');
+  await falla(operar('ENTREGAR',{cheque_id:IDS.Q2,version:'2000-01-01T00:00:00+00:00',operacion_id:op()},'operadorA'),/cambió/,'ENTREGAR con versión vieja');
+  await falla(entregar(IDS.Q2,'operadorC'),/Sin permiso/,'ENTREGAR de otro centro');
+  await falla(entregar(IDS.Q2,'consultaA'),/Sin permiso/,'ENTREGAR sin escritura');
+  const o1=op(),r=await entregar(IDS.Q2,'operadorA',o1,{nota:'ENTREGA FICTICIA',fecha_entrega:new Date().toISOString().slice(0,10)});
+  eq([r.estado,r.cheque.estatus],['ENTREGADO','ENTREGADO'],'ENTREGAR desde EXPEDIDO');
+  ok((await entregar(IDS.Q2,'operadorA',o1)).repetida,'ENTREGAR doble con la misma operación es idempotente');
+  await falla(entregar(IDS.Q2,'operadorA'),/EXPEDIDOS/,'ENTREGAR de nuevo con otra operación no repite efectos');
+  ok((await q("select count(*)::int n from public.control_bitacora where accion='ENTREGAR_CHEQUE' and entidad_id=$1",[IDS.Q2]))[0].n===1,'ENTREGAR auditado');
+  eq((await q('select count(*)::int n from public.control_pago_aplicaciones where obligacion_id=$1 and retirado_en is null',[IDS.obligA2]))[0].n,1,'ENTREGAR no duplica la aplicación');});
+ await sonda(async()=>{const p=await pago(IDS.obraC,IDS.trabC1,1700);await aplicar(IDS.obligC1,p,1700,'admin');
+  await falla(entregar(IDS.Q4,'operadorC'),/transferencia u otro pago/,'ENTREGAR con transferencia aplicada rechazado');});
+ await sonda(async()=>{await pago(IDS.obraC,IDS.trabC1,1700);
+  await falla(entregar(IDS.Q4,'operadorC'),/transferencia u otro pago/,'ENTREGAR con transferencia exitosa registrada rechazado');});
+ await sonda(async()=>{await falla(entregar(IDS.Q4,'operadorC',op(),{fecha_entrega:'2999-01-01'}),/futura/,'fecha de entrega futura');});
+ { const pa=await operar('PERMISOS',{cheque_id:IDS.Q2},'operadorA'),pp=await operar('PERMISOS',{cheque_id:IDS.Q1},'operadorA');
+  eq([pa.puede.entregar,pp.puede.entregar,pp.motivo_bloqueo.entregar],[true,false,'Sólo se entregan cheques EXPEDIDOS'],'PERMISOS.entregar');
+  const fl=(await rpc('control_cheques_listar',{p_datos:{}},'operadorA')).filas.find(f=>f.id===IDS.Q2);eq(fl.puede.entregar,true,'listar incluye puede.entregar'); }
+
  // --- I5: reposición y cancelación sin reposición
  await sonda(async()=>{const d={cheque_id:IDS.Q2,operacion_id:op(),version:await v(IDS.Q2),confirmacion:'CANCELAR Y CREAR REPOSICION',motivo:'PRUEBA FICTICIA'};
   eq((await cancelar('CONFIRMAR',d,'contadora')).estado,'COMPLETO','reposición');ok(['COMPLETO','EXISTENTE'].includes((await cancelar('CONFIRMAR',d,'contadora')).estado),'reposición idempotente');

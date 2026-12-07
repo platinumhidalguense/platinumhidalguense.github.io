@@ -23,7 +23,9 @@ const rpc=async(name,p)=>{calls.push({name,p:JSON.parse(JSON.stringify(p))});
 const box={window,document,$,setTimeout,clearTimeout,OBRA:{id:'o'},USER:{id:'u'},VIEW:'conciliador',CHEQUES:structuredClone(rows),WORKERS:[],esc:x=>String(x??'').replaceAll('"','&quot;'),money:n=>Number(n).toFixed(2),normSem:v=>String(v||'').replace(/\D/g,''),fullName:w=>w.nombre,puedeEditarTrabajador:()=>allowed,esAdmin:()=>false,obrasEmpresa:()=>[{id:'o',nombre:'CENTRO FICTICIO'}],markWrite:()=>{},renderChqStats:()=>{},modal:h=>$('modal').innerHTML=h,closeModal:()=>$('modal').innerHTML='',toast:(s,t)=>messages.push({s,t}),openChequeForm:()=>{},openControlFolios:()=>{},openReunionesEntrega:()=>{},openChequerasFisicas:()=>{},exportCheques:r=>calls.push({export:r.map(x=>x.id)}),PLATINUM_RECIBOS_VERIFICACION:{abrir:s=>calls.push({regex:s})},chqResolverNeto:async q=>{if(hold)return await hold;return q.id==='a'?{neto:100,cfdi_prioritario:true,origen:'PDF TIMBRADO'}:q.id==='b'?{neto:20,origen:'NOI'}:{neto:30,cfdi_prioritario:true,origen:'XML'};},sb:{rpc}};
 vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/89-cheques-preregistro.js','utf8'),box);box.crypto={randomUUID:()=> 'op-unica'};vm.runInContext(fs.readFileSync('frontend/modulos/63-gestion-cheques.js','utf8'),box);const api=window.PLATINUM_GESTION_CHEQUES;
 const settle=async()=>{for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));},click=async s=>{assert(document.querySelector(s),s);document.querySelector(s).click();await settle();},filter=async(k,v)=>{const e=$('gq-'+k);e.value=v;(k==='q'?e.onchange:e.onchange)();await settle();};
-const gq=(a,id)=>document.querySelector(`[data-gq="${a}"]${id?`[data-id="${id}"]`:''}`);
+const gq=(a,id)=>document.querySelector(`[data-gq="${a}"]${id?`[data-id="${id}"]`:''}`),gm=(a,id)=>$('gq-menu')?.querySelector(`[data-gq="${a}"][data-id="${id}"]`);
+// Comparar nodos sin que assert los serialice (los nodos de linkedom son circulares y enormes).
+const mismo=(a,b,m='Mismo nodo')=>assert.ok(a===b,m);
 const tecla=(host,target,key)=>host.onkeydown({target,key,preventDefault(){},stopPropagation(){}});
 const listados=()=>calls.filter(c=>c.name==='control_cheques_listar').map(c=>c.p.p_datos);
 box.iaDisponible=()=>true;box.iaAbrir=()=>calls.push('asistente');box.openChequeForm=id=>calls.push({captura:id});box.openControlFolios=()=>calls.push('folios');box.openReunionesEntrega=()=>calls.push('reuniones');box.openChequerasFisicas=()=>calls.push('chequeras');
@@ -47,7 +49,7 @@ window.PLATINUM_CHEQUES_PRERREGISTRO=Object.freeze({...window.PLATINUM_CHEQUES_P
  await click('[data-gq="nuevo"]');assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),{nuevo:{obra_id:'o',semana:30}},'Nuevo cheque abre el asistente controlado');
  await click('[data-gq="pendientes"]');assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),{pendientes:{semana:30}},'Acceso a pendientes y prerregistro');
  await click('[data-cheque="b"] [data-gq="captura"]');assert.deepEqual(calls.at(-1),{captura:'b'});
- assert.equal(gq('uno','b'),null,'El acceso principal abre captura');
+ assert.ok(!gq('uno','b'),'El acceso principal abre captura');
  await click('[data-gq="fuentes-lista"]');await settle();
  const panel=$('gq-fuentes-lista');assert(panel);
  assert.deepEqual([...panel.querySelectorAll('[data-revision-id]')].map(b=>b.dataset.revisionId),['b'],'La revisión global toma los filtros de la lista');
@@ -61,15 +63,15 @@ window.PLATINUM_CHEQUES_PRERREGISTRO=Object.freeze({...window.PLATINUM_CHEQUES_P
  // Menú de fila: portal, teclado y motivos; sólo acciones habilitadas reciben foco.
  for([ancho,alto] of [[1320,625],[1366,768],[1056,500],[390,844]]){
   const b=gq('fila-menu','b');b.focus();tecla($('gestion'),b,'ArrowDown');
-  const p=$('gq-menu');assert.equal(p.parentNode,document.body,'Fuera del contenedor con scroll');
+  const p=$('gq-menu');mismo(p.parentNode,document.body,'Fuera del contenedor con scroll');
   const x=parseInt(p.style.left,10),y=parseInt(p.style.top,10);
   assert(x>=8&&x+236<=ancho-8&&y>=8&&y+105<alto-52,'El menú de la última fila cabe y abre hacia arriba');
-  assert.equal(document.activeElement,gq('detalle','b'));
-  tecla(p,document.activeElement,'ArrowDown');assert.equal(document.activeElement,gq('editar','b'));
-  tecla(p,document.activeElement,'End');assert.equal(document.activeElement,gq('uno','b'));
-  tecla(p,document.activeElement,'Home');assert.equal(document.activeElement,gq('detalle','b'));
-  assert.equal(gq('eliminar','b').disabled,true);assert.match(gq('eliminar','b').textContent,/cancélalo/);assert.equal(gq('expedir','b').disabled,false);
-  tecla(p,document.activeElement,'Escape');assert.equal(document.activeElement,b);assert.equal(b.getAttribute('aria-expanded'),'false');
+  mismo(document.activeElement,gm('detalle','b'),'Foco en la primera acción');
+  tecla(p,document.activeElement,'ArrowDown');mismo(document.activeElement,gm('editar','b'),'Flecha abajo');
+  tecla(p,document.activeElement,'End');mismo(document.activeElement,gm('uno','b'),'Fin');
+  tecla(p,document.activeElement,'Home');mismo(document.activeElement,gm('detalle','b'),'Foco en la primera acción');
+  assert.equal(gm('eliminar','b').disabled,true);assert.match(gm('eliminar','b').textContent,/cancélalo/);assert.equal(gm('expedir','b').disabled,false);
+  tecla(p,document.activeElement,'Escape');mismo(document.activeElement,b,'Escape devuelve el foco');assert.equal(b.getAttribute('aria-expanded'),'false');
  }
  let resultado;
  hold=new Promise(r=>resultado=r);
@@ -79,15 +81,15 @@ window.PLATINUM_CHEQUES_PRERREGISTRO=Object.freeze({...window.PLATINUM_CHEQUES_P
  lista.scrollTop=173;lista.scrollLeft=48;await click('[data-gq="fila-menu"][data-id="b"]');
  const abierto=$('gq-menu'),seleccion=document.activeElement;
  resultado({neto:20,cfdi_prioritario:true,origen:'XML'});await verificacion;hold=null;
- assert.equal($('gq-menu'),abierto);assert.equal(document.activeElement,seleccion);assert.equal(seleccion.dataset.id,'b');
- assert.equal(document.querySelector('[data-cheque="b"]'),filaB);assert.equal(filaB.querySelector('[data-recibo]').textContent,'Cuadra');
+ mismo($('gq-menu'),abierto,'Menú abierto conservado');mismo(document.activeElement,seleccion,'Foco conservado');assert.equal(seleccion.dataset.id,'b');
+ mismo(document.querySelector('[data-cheque="b"]'),filaB,'Fila conservada');assert.equal(filaB.querySelector('[data-recibo]').textContent,'Cuadra');
  assert.equal(lista.scrollTop,173);assert.equal(lista.scrollLeft,48);
- await api.refrescar();await settle();assert.equal($('gq-menu'),null);assert.equal(document.activeElement,gq('fila-menu','b'));assert.equal(lista.scrollTop,173);
+ await api.refrescar();await settle();assert.ok(!$('gq-menu'),'Menú cerrado al repintar');mismo(document.activeElement,gq('fila-menu','b'),'Foco restaurado al botón de la fila');assert.equal(lista.scrollTop,173);
  // Respuestas tardías de una consulta anterior no pisan la vigente.
  let soltar;listHold=new Promise(r=>soltar=r);const p1=filter('q','PERSONA 0');const e=$('gq-q');e.value='PERSONA 1';e.onchange();listHold=null;soltar();await p1;await settle();
  assert.deepEqual([...$('gq-tbody').querySelectorAll('[data-cheque]')].map(x=>x.dataset.cheque),['b'],'Sólo pinta la consulta vigente');await filter('q','');
  // Consulta sin permisos.
- allowed=false;await api.montar('gestion');await settle();assert.equal(document.querySelector('[data-gq="fila-menu"]'),null);assert.equal(gq('captura','b'),null);assert(gq('verificar').hidden);assert(gq('fuentes-lista').hidden);assert(gq('nuevo').hidden);await assert.rejects(api.guardarFolios('a','12','12'),/consulta/);allowed=true;
+ allowed=false;await api.montar('gestion');await settle();assert.ok(!document.querySelector('[data-gq="fila-menu"]'));assert.ok(!gq('captura','b'));assert(gq('verificar').hidden);assert(gq('fuentes-lista').hidden);assert(gq('nuevo').hidden);await assert.rejects(api.guardarFolios('a','12','12'),/consulta/);allowed=true;
  box.DOCSX=[{id:'doc',trabajador_id:'w2',semana:'S31',hash:'cambio'}];await api.refrescar();await settle();assert.equal(document.querySelector('[data-cheque="c"] [data-recibo]').textContent,'Sin verificar','Cambiar la fuente fiscal invalida el marcador anterior');
  let release;hold=new Promise(r=>release=r);let late=api.verificar([api.filas()[0]]);await click('[data-gq="detener"]');release({neto:100.01,cfdi_prioritario:true});await late;assert($('gq-progreso').textContent.includes('detenida'));hold=new Promise(r=>release=r);late=api.verificar([api.filas()[0]]);api.salir();box.OBRA={id:'otra'};box.CHEQUES=[];servidor=[];await api.montar('gestion');await settle();release({neto:100.01,cfdi_prioritario:true});await late;assert(!$('gestion').textContent.includes('PERSONA 0'));assert.equal(messages.filter(x=>x.t==='err').length,0);
  // 0, 1, 2 y 145 registros paginados en el servidor (página de 100).
