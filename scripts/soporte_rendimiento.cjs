@@ -13,13 +13,16 @@ const uuid=(p,i)=>{const h=crypto.createHash('md5').update(p+':'+i).digest('hex'
 const iso=d=>d.toISOString().slice(0,10);
 const sumaDias=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return iso(d);};
 const INICIO='2026-03-30';
+// Altas programadas siempre futuras respecto a la fecha de ejecución (07/12/2026: la base fija '2026-12-07' quedó
+// vencida y la apertura del centro activaba programados). No altera la secuencia pseudoaleatoria.
+const BASE_PROGRAMADOS=(()=>{const m=sumaDias(iso(new Date()),1);return m>'2026-12-08'?m:'2026-12-08';})();
 const PUESTOS=['AYUDANTE GENERAL','OFICIAL ALBAÑIL','OFICIAL CARPINTERO','OFICIAL FIERRERO','CABO','ELECTRICISTA','PLOMERO','OPERADOR','VELADOR','AUXILIAR ADMINISTRATIVO'];
 const CONTRATISTAS=['CONTRATISTA A','CONTRATISTA B','CONTRATISTA C','CONTRATISTA D','CONTRATISTA E','CONTRATISTA F'];
 const BANCOS=['BBVA','BANORTE','SANTANDER','BANAMEX','HSBC'];
 
 function trabajador(obra,i,r,semanas){
  const alta=sumaDias(INICIO,Math.floor(r()*semanas*7));
- const est=r();const estatus=est<.62?'ACTIVO':est<.95?'BAJA':'PENDIENTE';const altaPend=estatus==='PENDIENTE'?sumaDias('2026-12-07',Math.floor(r()*14)):null;
+ const est=r();const estatus=est<.62?'ACTIVO':est<.95?'BAJA':'PENDIENTE';const altaPend=estatus==='PENDIENTE'?sumaDias(BASE_PROGRAMADOS,Math.floor(r()*14)):null;
  const baja=estatus==='BAJA'?sumaDias(alta,7+Math.floor(r()*60)):null;
  const reing=r()<.08?sumaDias(alta,30):null;
  const sd=315+Math.round(r()*300);

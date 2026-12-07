@@ -109,3 +109,6 @@ supabase/migrations/*_expediente_documental_ficha*.sql
 supabase/migrations/*_rendimiento_*.sql
 # Migraciones privadas del flujo de cheques (07/12/2026): definiciones de producción y controles financieros.
 supabase/migrations/*_cheques_*.sql
+
+# Copias temporales del verificador (no se publican)
+scripts/_*.cjs
