@@ -376,6 +376,7 @@ const P=S.persona;
    const fin=await srv.sql(`select count(*)::int n,count(distinct p.trabajador_id)::int t,(select count(*)::int from public.control_pago_aplicaciones x join public.control_obligaciones_pago o on o.id=x.obligacion_id where o.semana=35 and o.obra_id=$1 and x.retirado_en is null) ap
     from public.pagos p join public.trabajadores w on w.id=p.trabajador_id where w.obra_id=$1 and w.no_trab between 101 and 160`,[S.OB]);
    rev('16.9','Tras recargar y repetir: 60 personas con un solo pago (la individual de la persona 160 reutiliza el del global) y 60 aplicaciones (+HUGO)',fin[0].t===60&&fin[0].n===60&&fin[0].ap===61,JSON.stringify(fin[0]));
+   nota('16.10b','Detalle del recorrido: '+await page.$eval('#modals [data-bh-pendientes-estado]',e=>e.textContent.replace(/\s+/g,' ')).catch(()=>'(sin estado)'));
    nota('16.10','Mensaje: '+await h.mensaje()+' · estado: '+(await h.texto('[data-bh-pendientes-estado]'))?.slice(0,300));
    const c1=srv.cuenta('control_importacion_bancaria','CONFIRMAR');const hay=await page.locator('#modals [data-bh="pendientes-lote"]').count();
    if(hay){await page.locator('#modals [data-bh="pendientes-lote"]').click();await S.espera(300);await h.inactivo(400000);}
