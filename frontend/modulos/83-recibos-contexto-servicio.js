@@ -23,17 +23,21 @@
   }
   async function lecturaGuardar(f,g){
     if(!valido(g))return;
-    // 08/12/2026: NSS y CURP son identificadores de apoyo. Con el RFC leído, uno ilegible no invalida la lectura: queda como
-    // aviso y el servidor coteja la identidad con la ficha (RFC + lo que sí se leyó).
-    const rfcLeido=/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(f.datos?.rfc||f.lectura?.datos?.rfc||'').toUpperCase());
+    // 08/12/2026: NSS y CURP son identificadores de apoyo. Con el RFC leído del propio original (capa de texto del PDF, XML
+    // o transcripción confirmada por una persona), uno ilegible no invalida la lectura: queda como aviso y el servidor coteja
+    // la identidad con la ficha. Un RFC que sólo propuso la lectura visual u OCR no basta: sin apoyo legible sigue bloqueado.
+    const ld=f.lectura?.datos||{},rfcVisual=(f.lectura?.evidencia_hibrida||[]).filter(e=>e.campo==='rfc').at(-1);
+    const rfcLeido=/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(ld.rfc||'').toUpperCase())&&(!rfcVisual||['XML_RESPALDO','TRANSCRIPCION_CONFIRMADA'].includes(rfcVisual.metodo));
     const secundario=x=>rfcLeido&&['nss','curp'].includes(x.campo),pend=(f.lectura?.pendientes||[]).filter(x=>x.campo!=='cfdi_uuid');
     const errores=[...(f.lectura?.errores||[]),...pend.filter(x=>!secundario(x)).map(x=>x.campo+': '+x.causa)];
-    const avisosLectura=pend.filter(secundario).map(x=>x.campo.toUpperCase()+' ilegible en el original ('+x.causa+'); no bloquea: la identidad se coteja por RFC'+(x.campo==='nss'?' y CURP':'')+'.');
+    const cotejo=['RFC',ld.curp&&!pend.some(x=>x.campo==='curp')?'CURP':null,/^\d{11}$/.test(String(ld.nss||''))&&!pend.some(x=>x.campo==='nss')?'NSS':null].filter(Boolean).join(' y ');
+    const avisosLectura=pend.filter(secundario).map(x=>x.campo.toUpperCase()+' ilegible en el original ('+x.causa+'); no bloquea: la identidad se coteja por '+cotejo+'.');
     if(f.lectura?.datos?.recibos!==1)errores.push('No se identificó un recibo individual');
     const d=f.lectura?.datos;
     if(d?.percepciones!=null&&d?.deducciones!=null&&Math.round((d.percepciones+(d.otros_pagos||0)-d.deducciones)*100)!==Math.round(d.neto*100))errores.push('La suma de conceptos no coincide con el neto');
     const propuesta={...f.datos,transcripciones:f.transcripciones||[],evidencia_hibrida:f.lectura?.evidencia_hibrida||[],avisos_hibridos:f.lectura?.avisos_hibridos||[],...(avisosLectura.length?{avisos_lectura:avisosLectura}:{}),...(errores.length?{neto:null,errores}:{})};
     Object.assign(f,await rpc('LECTURA',{archivo_id:f.id,lectura:propuesta,...(f.contexto?{contexto:f.contexto}:{})}));f.lectura_interrumpida=false;
+    if(avisosLectura.length&&!f.datos?.avisos_lectura)f.datos={...(f.datos||{}),avisos_lectura:avisosLectura};
     if(errores.length)f.motivo=errores.join(' · ');
    emitir();return f;
   }

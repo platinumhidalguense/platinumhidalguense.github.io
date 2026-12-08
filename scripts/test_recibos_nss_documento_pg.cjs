@@ -44,6 +44,13 @@ const H={leg:'798be1d000e003d458a2fa8ba8e02550',jire:'b206b37567b33fab8c094c6dff
   r=await val(f,e,{nss:'123456789',curp:'XAXX800101MHGXXX09'});ok(/contradictorios/.test(r.excepcion||''),etq+': CURP distinta ⇒ contradicción aunque el NSS sea inválido');
   r=await val(f,e,{nss:null});ok(r.estado==='VALIDO'&&!r.aviso_nss,etq+': sin NSS ⇒ VALIDO sin aviso (comportamiento previo)');
   r=await val(f,e,{nss:'123456789',rfc:'XAXX800101AB9'});ok(/No hay trabajador inequívoco/.test(r.excepcion||''),etq+': RFC sin ficha ⇒ no se asigna por NSS ni por nombre');
+  // Revisión independiente (A3): texto exacto del aviso.
+  r=await val(f,e,{nss:'123456789',curp:null});ok(r.estado==='VALIDO'&&/identidad por RFC\)/.test(r.aviso_nss||''),etq+': sin CURP ⇒ el aviso dice «identidad por RFC»');
+  r=await val(f,e,{nss:'1234567891'});ok(r.estado==='VALIDO'&&!r.aviso_nss,etq+': el NSS de la ficha sin el cero inicial es el mismo número ⇒ sin aviso');
+  r=await val(f,e,{nss:'012345678912'});ok(r.estado==='VALIDO'&&/\(12 dígitos\)/.test(r.aviso_nss||''),etq+': 12 dígitos no se recorta para empatar con la ficha ⇒ aviso');
+  await db.query(`update public.trabajadores set nss=null where id=$1`,[W]);
+  r=await val(f,e,{nss:'123456789'});ok(r.estado==='VALIDO'&&/la ficha no tiene NSS/.test(r.aviso_nss||''),etq+': ficha sin NSS ⇒ el aviso lo dice');
+  await db.query(`update public.trabajadores set nss='01234567891' where id=$1`,[W]);
  }
  console.log(`PASS NSS del documento: ${n} comprobaciones (copias de producción, idempotente, PLATINUM y JIRE, contradicción real conservada).`);
 })().catch(e=>{console.error('FAIL NSS del documento:',e.message);process.exit(1);});

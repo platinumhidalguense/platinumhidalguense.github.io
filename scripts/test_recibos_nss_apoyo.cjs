@@ -15,7 +15,7 @@ const filas=nss=>[[760,[[30,'EMPRESA FICTICIA DE PRUEBA']]],[745,[[30,'RFC: FIC2
  [617,[[32,'RFC:'],[119,'PRUP900101AA1'],[369,'Periodo del:'],[446,'30/nov./2026 al 06/dic./2026']]],[576,[[92,'PERCEPCIONES'],[377,'DEDUCCIONES']]],
  [560,[[32,'P001 001 SUELDO'],[265,'2,400.26'],[311,'D001 002 ISR'],[551,'0.00']]],[432,[[32,'Total Percepciones'],[265,'2,400.26'],[311,'Total Deducciones'],[551,'0.00']]],
  [422,[[32,'Neto Pagado'],[265,'2,400.26']]],[354,[[35,'Folio Fiscal:'],[88,uuid]]]];
-const leer=nss=>{const items=filas(nss).flatMap(([y,p])=>p.map(([x,str])=>({str,width:str.length*4.5,transform:[9,0,0,9,x,y]})));
+const leer=(nss,extra=[],sinNss=false)=>{const items=[...filas(nss).filter(([y])=>!(sinNss&&y===607)),...extra].flatMap(([y,p])=>p.map(([x,str])=>({str,width:str.length*4.5,transform:[9,0,0,9,x,y]})));
  return campos.leer([{pagina:1,texto:items.map(x=>x.str).join(' '),lineas:campos.lineas(items,1)}],lector);};
 let d=leer('12345678901');
 ok(d.datos.nss==='12345678901'&&!(d.pendientes||[]).some(p=>p.campo==='nss'),'NSS de 11 dígitos: igual que antes');
@@ -24,11 +24,21 @@ ok(d.datos.nss==='123456789'&&d.datos.nss_formato_invalido===true&&!(d.pendiente
 ok(d.datos.rfc==='PRUP900101AA1'&&d.datos.curp==='PRUP900101HHGXXX01'&&d.datos.neto===2400.26,'RFC, CURP y neto se leen igual');
 d=leer('12-34-56-7890-1');
 ok(d.datos.nss==='12345678901'&&!d.datos.nss_formato_invalido,'NSS con guiones: se normaliza a 11 dígitos');
+// Revisión independiente (A2/N7b): «SEGURIDAD SOCIAL» también rotula la deducción de cuotas IMSS.
+const ded=[[550,[[311,'D002 SEGURIDAD SOCIAL'],[551,'345.67']]]],cuotas=[[540,[[311,'Cuotas de Seguridad Social'],[551,'1,234.56']]]];
+d=leer('12345678901',ded);
+ok(d.datos.nss==='12345678901'&&!d.errores.some(e=>/nss/i.test(e))&&!(d.pendientes||[]).some(p=>p.campo==='nss'),'NSS de 11 dígitos con deducción «SEGURIDAD SOCIAL»: se lee el NSS y la deducción no exige cotejo');
+d=leer('',ded,true);
+ok(d.datos.nss==null&&!d.datos.nss_formato_invalido&&!d.errores.some(e=>/nss/i.test(e)),'Sin NSS impreso: el importe de la deducción «SEGURIDAD SOCIAL 345.67» no se toma como NSS');
+d=leer('',cuotas,true);
+ok(d.datos.nss==null&&!d.datos.nss_formato_invalido,'«Cuotas de Seguridad Social 1,234.56» tampoco se toma como NSS');
+d=leer('123456789',ded);
+ok(d.datos.nss==='123456789'&&d.datos.nss_formato_invalido===true,'NSS de 9 dígitos con deducción «SEGURIDAD SOCIAL»: se conserva el NSS impreso');
 // B) Servicio (83): un NSS/CURP pendiente con RFC leído no bloquea; recuperación de históricos detenidos por NSS.
 const win={},box2=vm.createContext({window:win,Uint8Array,Date,AbortController,setTimeout,clearTimeout});
 for(const m of ['85-lectura-asistida','83-recibos-contexto-servicio'])vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/'+m+'.js','utf8'),box2);
 const ctx={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36,desde:'2026-11-30',hasta:'2026-12-06'};
-function entorno({archivos=[],pendientes=[{campo:'nss',causa:'Valor ilegible o fuera del formato'}],rfc='PRUP900101AA1'}={}){
+function entorno({archivos=[],pendientes=[{campo:'nss',causa:'Valor ilegible o fuera del formato'}],rfc='PRUP900101AA1',curp='PRUP900101HHGXXX01',hibrida}={}){
  const t={lecturas:[],llamadas:[],s:null};
  const dep={vigente:()=>true,cambio:e=>{t.s=e;},hash:async()=>'c'.repeat(64),espera:async()=>{},archivo:(x,name)=>({name,size:3,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer}),
   rpc:async(name,{p_accion:a,p_datos:j})=>{t.llamadas.push(a);
@@ -43,14 +53,25 @@ function entorno({archivos=[],pendientes=[{campo:'nss',causa:'Valor ilegible o f
    return{data:{}};},
   storage:{from:()=>({upload:async()=>({}),download:async()=>({data:new Uint8Array([1,2,3])})})},
   leer:async f=>{f.datos={rfc,curp:'PRUP900101HHGXXX01',neto:'2400.26',desde:'2026-11-30',hasta:'2026-12-06',uuid,concepto:'NOMINA'};
-   f.lectura={datos:{rfc,neto:2400.26,recibos:1,percepciones:2400.26,deducciones:0},errores:[],pendientes:JSON.parse(JSON.stringify(pendientes))};},
+   f.lectura={datos:{rfc,curp,neto:2400.26,recibos:1,percepciones:2400.26,deducciones:0},errores:[],pendientes:JSON.parse(JSON.stringify(pendientes)),...(hibrida?{evidencia_hibrida:hibrida}:{})};},
   verificar:async()=>({}),incorporar:()=>{}};
  t.svc=win.PLATINUM_RECIBOS_CONTEXTO.crear(dep);return t;}
 const pdf={name:'CPH221209K10_NOM_NOMINA7513_876.pdf',size:3,arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};
 (async()=>{
  let t=entorno();await t.svc.abrir('o',ctx);await t.svc.subir([pdf]);let f=t.s.archivos[0];
  ok(f.estado==='VALIDO'&&f.trabajador_id==='w876','NSS ilegible con RFC leído: la lectura no se invalida y queda lista con identidad');
- ok(t.lecturas[0].neto==='2400.26'&&!t.lecturas[0].errores&&/NSS ilegible/.test(t.lecturas[0].avisos_lectura?.[0]||''),'Se envía el neto y un aviso (no un error) del NSS');
+ ok(t.lecturas[0].neto==='2400.26'&&!t.lecturas[0].errores&&/NSS ilegible.*por RFC y CURP\.$/.test(t.lecturas[0].avisos_lectura?.[0]||''),'Se envía el neto y un aviso (no un error) del NSS');
+ ok(/NSS ilegible/.test(f.datos?.avisos_lectura?.[0]||''),'El aviso de lectura se ve en la fila recién leída (sin reabrir el periodo)');
+ // Revisión independiente (A1): un RFC que sólo propuso la lectura visual u OCR no basta para dejar pasar CURP y NSS ilegibles.
+ const ambos=[{campo:'curp',causa:'Valor ilegible o fuera del formato'},{campo:'nss',causa:'Valor ilegible o fuera del formato'}];
+ for(const metodo of ['VISION','OCR_PROPUESTA']){
+  t=entorno({pendientes:ambos,curp:null,hibrida:[{campo:'rfc',metodo,valor_normalizado:'PRUP900101AA1'}]});await t.svc.abrir('o',ctx);await t.svc.subir([pdf]);
+  ok(t.lecturas[0].neto==null&&t.lecturas[0].errores.some(e=>/^curp:/.test(e))&&t.lecturas[0].errores.some(e=>/^nss:/.test(e))&&t.s.archivos[0].estado!=='VALIDO','RFC propuesto por '+metodo+' con CURP y NSS ilegibles: sigue bloqueado, sin identidad');
+ }
+ t=entorno({pendientes:ambos,curp:null,hibrida:[{campo:'rfc',metodo:'TRANSCRIPCION_CONFIRMADA',valor_normalizado:'PRUP900101AA1'}]});await t.svc.abrir('o',ctx);await t.svc.subir([pdf]);
+ ok(t.lecturas[0].neto==='2400.26'&&/por RFC\.$/.test(t.lecturas[0].avisos_lectura?.[0]||''),'RFC transcrito y confirmado por una persona: no bloquea y el aviso dice que se cotejó sólo por RFC');
+ t=entorno({pendientes:ambos,curp:null});await t.svc.abrir('o',ctx);await t.svc.subir([pdf]);
+ ok(t.lecturas[0].avisos_lectura?.length===2&&t.lecturas[0].avisos_lectura.every(x=>/por RFC\.$/.test(x)),'RFC de la capa de texto con CURP y NSS ilegibles: avisos exactos («por RFC», no «y CURP»)');
  t=entorno({rfc:''});await t.svc.abrir('o',ctx);await t.svc.subir([pdf]);
  ok(t.lecturas[0].neto==null&&/nss:/.test(t.lecturas[0].errores?.[0]||''),'Sin RFC leído, el NSS pendiente sigue bloqueando (no se identifica sólo por apoyo)');
  t=entorno({pendientes:[{campo:'neto',causa:'Campo no localizado'}]});await t.svc.abrir('o',ctx);await t.svc.subir([pdf]);

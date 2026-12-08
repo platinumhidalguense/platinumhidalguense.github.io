@@ -25,22 +25,22 @@ function disponible(){return fs.existsSync(MIG)&&fs.existsSync(LIBRE);}
 function cargarPlaywright(){for(const p of [path.join(REPO,'scripts'),'/opt/node-tools/node_modules',process.cwd()]){try{return require(require.resolve('playwright',{paths:[p]}));}catch{}}return null;}
 
 // ------------------------------------------------------------------ CFDI sintéticos
-function xmlNomina({emisor=EMISOR,rfc,curp,desde='2026-11-30',hasta='2026-12-06',pago='2026-12-05',neto='2400.26',ded='0.00',uuid=null,timbre=true,folio='1'}={}){
+function xmlNomina({emisor=EMISOR,rfc,curp,nss='12345678901',desde='2026-11-30',hasta='2026-12-06',pago='2026-12-05',neto='2400.26',ded='0.00',uuid=null,timbre=true,folio='1'}={}){
  const per=(Math.round(Number(neto)*100)+Math.round(Number(ded)*100))/100;
  const ps=Number(neto)===0&&!timbre?'':`<nomina12:Percepciones><nomina12:Percepcion TipoPercepcion="001" Clave="001" Concepto="SUELDO" ImporteGravado="${per.toFixed(2)}" ImporteExento="0"/></nomina12:Percepciones>`;
  return `<?xml version="1.0" encoding="UTF-8"?><cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:nomina12="http://www.sat.gob.mx/nomina12" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Serie="NOM" Folio="${folio}" TipoDeComprobante="N" Total="${neto}">`+
   `<cfdi:Emisor Rfc="${emisor}" Nombre="EMPRESA FICTICIA"/><cfdi:Receptor Rfc="${rfc}" Nombre="PERSONA FICTICIA"/>`+
   `<cfdi:Complemento><nomina12:Nomina Version="1.2" TipoNomina="O" FechaPago="${pago}" FechaInicialPago="${desde}" FechaFinalPago="${hasta}" TotalPercepciones="${per.toFixed(2)}" TotalDeducciones="${ded}">`+
-  `<nomina12:Receptor Curp="${curp}" NumSeguridadSocial="12345678901" NumEmpleado="${folio}" FechaInicioRelLaboral="2025-01-06"/>${ps}</nomina12:Nomina>`+
+  `<nomina12:Receptor Curp="${curp}"${nss==null?'':' NumSeguridadSocial="'+nss+'"'} NumEmpleado="${folio}" FechaInicioRelLaboral="2025-01-06"/>${ps}</nomina12:Nomina>`+
   (timbre?`<tfd:TimbreFiscalDigital Version="1.1" UUID="${uuid}" SelloSAT="${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo'.repeat(3)}"/>`:'')+`</cfdi:Complemento></cfdi:Comprobante>`;
 }
 // PDF sintético estilo NOI (texto plano) generado con pdf-lib, para el caso PDF+XML del mismo UUID.
-async function pdfNomina({emisor=EMISOR,rfc,curp,uuid,desde='30/11/2026',hasta='06/12/2026',neto='2,400.26'}){
+async function pdfNomina({emisor=EMISOR,rfc,curp,uuid,nss='12345678901',desde='30/11/2026',hasta='06/12/2026',neto='2,400.26',extra=[]}){
  const {PDFDocument,StandardFonts}=require(require.resolve('pdf-lib',{paths:[path.join(REPO,'scripts')]}));
  const doc=await PDFDocument.create(),p=doc.addPage([612,792]),f=await doc.embedFont(StandardFonts.Helvetica);let y=760;
  const l=t=>{p.drawText(t,{x:40,y,size:9,font:f});y-=16;};
- l('RECIBO DE NOMINA');l('RFC del emisor: '+emisor);l('RFC del trabajador: '+rfc);l('CURP: '+curp);l('NSS: 12345678901');
- l('Periodo del '+desde+' al '+hasta);l('PERCEPCIONES');l('P001 SUELDO '+neto);l('DEDUCCIONES');
+ l('RECIBO DE NOMINA');l('RFC del emisor: '+emisor);l('RFC del trabajador: '+rfc);l('CURP: '+curp);if(nss!=null)l('NSS: '+nss);
+ l('Periodo del '+desde+' al '+hasta);l('PERCEPCIONES');l('P001 SUELDO '+neto);l('DEDUCCIONES');for(const x of extra)l(x);
  l('Total de percepciones: '+neto);l('Total de deducciones: 0.00');l('Total de otros pagos: 0.00');l('Neto pagado: $'+neto);
  l('Folio fiscal: '+uuid);l('Sello digital del SAT: '+'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo'.repeat(2));l('Este documento es una representacion impresa de un CFDI');
  return Buffer.from(await doc.save());
@@ -93,25 +93,42 @@ begin
  raise exception 'Modo de archivo no simulado por el revisor';
 end$$;`;
 
-async function crearBase({migracion=true}={}){
+const FX_NSS=path.join(REPO,'work/fixtures_privadas/recibos_nss_20261208/02_funciones_produccion.sql'),MIG_NSS=path.join(REPO,'supabase/migrations/20261208120000_recibos_nss_documento_invalido.sql');
+async function crearBase({migracion=true,validadores=false,migracionNss=false}={}){
  const SP=require('./soporte_expediente_pg.cjs');const {db}=await SP.crearBase();
  const md5=async()=>(await db.query("select md5(replace(pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure),chr(13),'')) h")).rows[0].h;
  const md5Inicial=await md5();const avisos=[];
  if(migracion){for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG,'utf8'),{onNotice:x=>avisos.push(x.message)});}
  await db.exec(STUBS);
+ const nss={};
+ if(validadores){
+  // Validadores de producción (copias privadas, md5 verificado) en lugar del doble sintético del revisor.
+  await db.exec(`drop function platinum_internal.recibo_libre_validar(uuid,jsonb,jsonb);
+   alter table public.trabajadores add column if not exists nss text,add column if not exists primer_apellido text,add column if not exists segundo_apellido text;
+   create table if not exists public.config(clave text primary key,valor text);
+   create table if not exists public.historial_laboral_efectivo(trabajador_id uuid,obra_id uuid);
+   create or replace function platinum_internal.recibo_ciclo_documental(t uuid,o uuid,a date,b date,c date) returns jsonb language sql stable as $$select '{"pendiente":false}'::jsonb$$;`);
+  await db.exec(fs.readFileSync(FX_NSS,'utf8'));
+  const h=async f=>(await db.query(`select md5(replace(pg_get_functiondef('${f}'::regprocedure),chr(13),'')) h`)).rows[0].h;
+  nss.leg0=await h('platinum_internal.recibo_libre_validar_legado_20261120(uuid,jsonb,jsonb)');nss.jire0=await h('platinum_internal.recibo_libre_validar(uuid,jsonb,jsonb)');
+  if(migracionNss){for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG_NSS,'utf8'),{onNotice:x=>avisos.push(x.message)});}
+  nss.leg=await h('platinum_internal.recibo_libre_validar_legado_20261120(uuid,jsonb,jsonb)');nss.jire=await h('platinum_internal.recibo_libre_validar(uuid,jsonb,jsonb)');
+  await db.query(`insert into public.config values('empresa_PLATINUM',$1),('empresa_JIRE','{"rfc":"XJI120502AB4"}')`,[JSON.stringify({rfc:EMISOR})]);
+ }
  await db.query(`insert into public.obras values($1,'INFONAVIT (SINTÉTICO)','PLATINUM'),($2,'OTRO CENTRO (SINTÉTICO)','PLATINUM')`,[IDS.O,IDS.O2]);
  await db.query(`insert into public.app_usuarios(user_id,activo,full_access,puede_escribir,empresas_permitidas,obras_permitidas) values($1,true,true,true,'{PLATINUM}','{}')`,[IDS.U]);
  for(let i=1;i<=16;i++){const t=trabajador(i);await db.query('insert into public.trabajadores(id,obra_id,nombres,rfc,curp,no_trab) values($1,$2,$3,$4,$5,$6)',[t.id,IDS.O,t.nombres,t.rfc,t.curp,i]);}
  // Identidad ambigua: dos trabajadores sintéticos con el mismo RFC (91 y 92).
  for(const i of [91,92])await db.query('insert into public.trabajadores(id,obra_id,nombres,rfc,curp,no_trab) values($1,$2,$3,$4,$5,$6)',['30000000-0000-4000-8000-0000000000'+i,IDS.O,'PERSONA AMBIGUA '+i,'PRUA900101Z99','PRUA900101HHGZZZ'+String(i).slice(-2),i]);
- return {db,md5Inicial,md5Final:await md5(),avisos};
+ if(validadores)await db.query(`update public.trabajadores set nss='12345678'||lpad(no_trab::text,3,'0'),primer_apellido='FICTICIO'`);
+ return {db,md5Inicial,md5Final:await md5(),avisos,nss};
 }
 
 // ------------------------------------------------------------------ servidor doble (Node)
 function crearServidor(base){
  const {db}=base;let cola=Promise.resolve();
  const enCola=fn=>{const p=cola.then(fn,fn);cola=p.catch(()=>{});return p;};
- const s={llamadas:[],tablas:[],otras:[],reglas:[],almacen:new Map(),subidas:0,descargas:0,funciones:[],revision:[]};
+ const s={llamadas:[],tablas:[],otras:[],reglas:[],almacen:new Map(),subidas:0,descargas:0,funciones:[],revision:[],gemini:[],geminiResponder:null};
  const sesion=()=>db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:IDS.U,role:'authenticated',email:'revisor@example.test'})]);
  const nombreDe=async j=>{if(j.archivo?.nombre)return j.archivo.nombre;if(!j.archivo_id)return null;
   const r=await db.query('select datos->>$2 n from platinum_internal.archivo_recibo_periodo where id::text=$1',[j.archivo_id,'nombre']);return r.rows[0]?.n||null;};
@@ -160,6 +177,8 @@ function crearServidor(base){
    if(c.op==='download'){s.descargas++;const x=s.almacen.get(c.path);return JSON.stringify(x?{data:{b64:x.b.toString('base64'),tipo:x.tipo},error:null}:{data:null,error:{message:'Object not found'}});}
    return JSON.stringify({data:null,error:{message:'op no simulada'}});
   }
+  if(tipo==='funcion'&&c.nombre==='gemini-extract'){s.funciones.push(c.nombre);s.gemini.push(c.body?.campos||null);
+   return JSON.stringify(s.geminiResponder?s.geminiResponder(c.body||{}):{__http:{status:422,body:{ok:false,error:'Lectura visual no disponible en la prueba'}}});}
   if(tipo==='funcion'){s.funciones.push(c.nombre);return JSON.stringify(c.nombre==='lectura-documental'?{data:{ok:true},error:null}:{data:null,error:{message:'Función no disponible en la prueba del revisor'}});}
   return JSON.stringify({data:null,error:{message:'tipo desconocido'}});
  };
@@ -179,13 +198,15 @@ function crearServidor(base){
 }
 
 // ------------------------------------------------------------------ aplicación servida
+// RV_REF=<ref git>: arma la página con las fuentes de esa referencia (línea base para comparar regresiones).
+function leerFuente(rel){const ref=process.env.RV_REF;return ref?require('node:child_process').execFileSync('git',['show',ref+':'+rel],{cwd:REPO,maxBuffer:256*1024*1024}).toString('utf8'):fs.readFileSync(path.join(REPO,rel),'utf8');}
 function paginaFuentes(){
- const manifest=JSON.parse(fs.readFileSync(path.join(REPO,'frontend/modulos.json'),'utf8'));
- const source=manifest.modules.map(p=>fs.readFileSync(path.join(REPO,p),'utf8')).join('');new vm.Script(source);
+ const manifest=JSON.parse(leerFuente('frontend/modulos.json'));
+ const source=manifest.modules.map(p=>leerFuente(p)).join('');new vm.Script(source);
  const versions=[...source.matchAll(/const APP_VERSION='([^']+)';/g)];
  if(versions.length!==1||versions[0][1]!==manifest.version)throw Error('APP_VERSION debe coincidir con frontend/modulos.json');
  const sha=crypto.createHash('sha256').update(source).digest('hex'),sri=crypto.createHash('sha384').update(source).digest('base64');
- const entry='assets/platinum-app.'+sha.slice(0,16)+'.js',template=fs.readFileSync(path.join(REPO,'frontend/index.template.html'),'utf8');
+ const entry='assets/platinum-app.'+sha.slice(0,16)+'.js',template=leerFuente('frontend/index.template.html');
  return {html:template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`),entry:'/'+entry,source,version:manifest.version};
 }
 const DOBLE=String.raw`(function(){
@@ -202,7 +223,8 @@ const DOBLE=String.raw`(function(){
    upload:async(p,file,o)=>llamar('storage',{op:'upload',bucket,path:p,b64:b64(new Uint8Array(await file.arrayBuffer())),upsert:!!o?.upsert,tipo:o?.contentType||file.type||''}),
    download:async p=>{const r=await llamar('storage',{op:'download',bucket,path:p});return r.error?{data:null,error:r.error}:{data:new Blob([de64(r.data.b64)],{type:r.data.tipo||''}),error:null};},
    createSignedUrl:async()=>({data:{signedUrl:'about:blank'},error:null}),list:async()=>({data:[],error:null}),remove:async()=>({data:[],error:null})})},
-  functions:{invoke:async(n,o)=>llamar('funcion',{nombre:n,body:o&&o.body&&!(o.body instanceof Blob)?o.body:null})},
+  functions:{invoke:async(n,o)=>{const r=await llamar('funcion',{nombre:n,body:o&&o.body&&!(o.body instanceof Blob)?o.body:null});
+   if(r&&r.__http){const b=r.__http.body;return {data:null,error:{name:'FunctionsHttpError',message:'Edge Function returned a non-2xx status code',context:{status:r.__http.status,json:async()=>b,clone(){return this;}}}};}return r;}},
   auth:{getSession:async()=>({data:{session:null},error:null}),getUser:async()=>({data:{user:null},error:null}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
    signOut:async()=>({error:null}),signInWithPassword:async()=>({data:{user:null,session:null},error:{message:'sin sesión en la prueba'}}),refreshSession:async()=>({data:{session:null},error:null})},
   channel:()=>{const c={on:()=>c,subscribe:()=>c,unsubscribe:async()=>'ok',send:async()=>'ok'};return c;},removeChannel:async()=>'ok',removeAllChannels:async()=>[],getChannels:()=>[]};
@@ -262,7 +284,7 @@ async function iniciar({servidor}){
   async subir(archivos){await page.setInputFiles('#modals [data-rl-files]',archivos.map(a=>({name:a.name,mimeType:/\.xml$/i.test(a.name)?'application/xml':/\.pdf$/i.test(a.name)?'application/pdf':'text/plain',buffer:Buffer.from(a.buffer)})));await new Promise(r=>setTimeout(r,150));await h.inactivo(180000);},
   async clic(sel){await page.locator('#modals '+sel).first().click();await new Promise(r=>setTimeout(r,120));await h.inactivo(180000);},
   filas:()=>page.$$eval('#modals [data-rl-lista] tbody tr',trs=>trs.map(tr=>{const td=[...tr.querySelectorAll('td')].map(t=>t.innerText.replace(/\s+/g,' ').trim());
-   return {original:td[0],trabajador:td[1],neto:td[2],resultado:td[3],etiqueta:tr.querySelector('td:nth-child(4) > b')?.textContent.trim()||null,lote:tr.querySelector('[data-rl-resultado]')?.textContent.trim()||null,ubicado:tr.querySelector('[data-rl-ubicado]')?.textContent.trim()||null,
+   return {original:td[0],trabajador:td[1],neto:td[2],resultado:td[3],etiqueta:tr.querySelector('td:nth-child(4) > b')?.textContent.trim()||null,lote:tr.querySelector('[data-rl-resultado]')?.textContent.trim()||null,ubicado:tr.querySelector('[data-rl-ubicado]')?.textContent.trim()||null,avisoNss:tr.querySelector('[data-rl-aviso-nss]')?.textContent.trim()||null,avisosLectura:[...tr.querySelectorAll('[data-rl-aviso-lectura]')].map(x=>x.textContent.trim()),
     mover:!!tr.querySelector('[data-rl="reubicar"]'),confirmar:!!tr.querySelector('[data-rl="confirmar"]'),verificar:!!tr.querySelector('[data-rl="verificar"]'),incluir:!!tr.querySelector('[data-rl-incluir]'),sinTimbre:!!tr.querySelector('[data-rl-sin-timbre]')};})),
   texto:sel=>page.locator('#modals '+sel).first().innerText().catch(()=>null),
   mensaje:()=>page.locator('#modals [data-rl-mensaje]').innerText().catch(()=>null),
@@ -270,4 +292,4 @@ async function iniciar({servidor}){
  };
  return h;
 }
-module.exports={STUBS,MIG,IDS,EMISOR,OTRO_EMISOR,trabajador,uuidDe,xmlNomina,pdfNomina,disponible,cargarPlaywright,crearBase,crearServidor,iniciar,REPO};
+module.exports={FX_NSS,MIG_NSS,STUBS,MIG,IDS,EMISOR,OTRO_EMISOR,trabajador,uuidDe,xmlNomina,pdfNomina,disponible,cargarPlaywright,crearBase,crearServidor,iniciar,REPO};
