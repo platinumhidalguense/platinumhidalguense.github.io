@@ -26,10 +26,16 @@
     // 08/12/2026: NSS y CURP son identificadores de apoyo. Con el RFC leído del propio original (capa de texto del PDF, XML
     // o transcripción confirmada por una persona), uno ilegible no invalida la lectura: queda como aviso y el servidor coteja
     // la identidad con la ficha. Un RFC que sólo propuso la lectura visual u OCR no basta: sin apoyo legible sigue bloqueado.
-    const ld=f.lectura?.datos||{},rfcVisual=(f.lectura?.evidencia_hibrida||[]).filter(e=>e.campo==='rfc').at(-1);
-    const rfcLeido=/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(ld.rfc||'').toUpperCase())&&(!rfcVisual||['XML_RESPALDO','TRANSCRIPCION_CONFIRMADA'].includes(rfcVisual.metodo));
+    const ld=f.lectura?.datos||{};
+    const confiable=campo=>{const e=(f.lectura?.evidencia_hibrida||[]).filter(x=>x.campo===campo).at(-1);
+     return !e||['XML_RESPALDO','TRANSCRIPCION_CONFIRMADA'].includes(e.metodo)||e.confirmado===true||e.resultado==='CONFIRMADO_POR_USUARIO';};
+    const rfcValido=/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(ld.rfc||'').toUpperCase()),rfcLeido=rfcValido&&confiable('rfc');
     const secundario=x=>rfcLeido&&['nss','curp'].includes(x.campo),pend=(f.lectura?.pendientes||[]).filter(x=>x.campo!=='cfdi_uuid');
     const errores=[...(f.lectura?.errores||[]),...pend.filter(x=>!secundario(x)).map(x=>x.campo+': '+x.causa)];
+    // Un RFC sin confirmar de la lectura visual/OCR sólo identifica si lo respalda una CURP o un NSS de 11 dígitos que el
+    // servidor coteja contra la misma ficha; solo, podría asignar el recibo a otra persona.
+    if(rfcValido&&!rfcLeido&&!/^[A-ZÑ]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/.test(String(ld.curp||''))&&!/^\d{11}$/.test(String(ld.nss||'')))
+     errores.push('rfc: propuesto sólo por la lectura visual, sin CURP ni NSS que lo respalden; confírmalo con el original');
     const cotejo=['RFC',ld.curp&&!pend.some(x=>x.campo==='curp')?'CURP':null,/^\d{11}$/.test(String(ld.nss||''))&&!pend.some(x=>x.campo==='nss')?'NSS':null].filter(Boolean).join(' y ');
     const avisosLectura=pend.filter(secundario).map(x=>x.campo.toUpperCase()+' ilegible en el original ('+x.causa+'); no bloquea: la identidad se coteja por '+cotejo+'.');
     if(f.lectura?.datos?.recibos!==1)errores.push('No se identificó un recibo individual');

@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.2",
-  "entry": "assets/platinum-app.54cdfd258231e410.js",
-  "sha256": "54cdfd258231e4103b96e47dac9137942aef86a1bd6606e926475338a7418e89",
-  "integrity": "sha384-ukmG2sr2NXQcQTCX+ghaKbxvIZZcR4VGFkWcDClwN2JMYgd1cD5yOzl+/ECiClT8",
+  "entry": "assets/platinum-app.9d647a940eb7d81e.js",
+  "sha256": "9d647a940eb7d81e4f0f795c1aeb1f6e9e7c492971d27e88a3e3ffc8d783d23d",
+  "integrity": "sha384-PfVccdCg6Floko6UvIQ0G+x/UodvPNAuyPqTggJOb5/ZFMAw3o2rHnlhVV3pfTLH",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -278,7 +278,7 @@
     },
     {
       "path": "frontend/modulos/68-lectura-contextual-recibos.js",
-      "sha256": "91120d123eb43c1e48a60ddf555303410e1074548290199bb167745fad69a4d4"
+      "sha256": "f758c5158ce93e1491b792a1ba83093d2f95028178ee6131628aa2bb207a78d1"
     },
     {
       "path": "frontend/modulos/69-personal-lecturas.js",
@@ -346,7 +346,7 @@
     },
     {
       "path": "frontend/modulos/83-recibos-contexto-servicio.js",
-      "sha256": "bb8bd400e5a0cdc46cf039ca12b88b2eaa8dce6e9bb2a22824e21374ca6724da"
+      "sha256": "15adde7d44423ea257acea4a09aec9688c08522c13730cc5267e6dafe9ae753d"
     },
     {
       "path": "frontend/modulos/84-recibos-contexto-interfaz.js",

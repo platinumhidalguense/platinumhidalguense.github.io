@@ -7,7 +7,7 @@
   rfc_emisor:{etiqueta:/\bRFC\s+(?:DEL\s+)?EMISOR\b/i,valor:new RegExp('^'+rfc+'$','i')},
   rfc:{etiqueta:/\bRFC\s+(?:DEL\s+)?(?:RECEPTOR|TRABAJADOR|EMPLEADO)\b/i,valor:/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/i},
   curp:{etiqueta:/\bCURP\b/i,valor:new RegExp('^'+curp+'$','i')},
-  nss:{etiqueta:/\b(?:NSS|REGISTRO\s+IM\s*SS|R\s*\.?\s*IM\s*SS|N[ÚU]MERO\s+DE\s+SEGURIDAD\s+SOCIAL|SEGURIDAD\s+SOCIAL)\b/i,valor:/^\d{11}$/},
+  nss:{etiqueta:/\b(?:NSS|REGISTRO\s+IM\s*SS|R\s*\.?\s*IM\s*SS|N[ÚU]MERO\s+DE\s+SEGURIDAD\s+SOCIAL|N(?:O|[ÚU]M)\.?\s*(?:DE\s+)?SEGURIDAD\s+SOCIAL|SEGURIDAD\s+SOCIAL)\b/i,valor:/^\d{11}$/},
   cfdi_uuid:{etiqueta:/\b(?:FOLIO\s+FISCAL|UUID)\b/i,valor:new RegExp('^'+folio+'$','i')},
   neto:{etiqueta:/\bNETO\s+PAGADO\b/i,valor:/^\d+(?:,\d{3})*\.\d{2}$/},
   periodo:{etiqueta:/\b(?:PER[IÍ]ODO|DEL)\s+(?=\d)/i,valor:/^.{1,85}$/}
@@ -133,11 +133,14 @@
    if(rolFila&&generica&&!etiquetas.some(([k])=>k==='rfc'||k==='rfc_emisor'))etiquetas.push([rolFila,generica]);
    for(const [campo,m] of etiquetas)(candidatos[campo]??=[]).push(fragmento(f,m,campo));
   }
-  // 08/12/2026: «SEGURIDAD SOCIAL» también rotula la deducción de cuotas IMSS («D002 SEGURIDAD SOCIAL 345.67»). Una región
-  // de NSS cuyo valor empieza con un importe es esa deducción: no es NSS ni otra lectura que obligue a cotejar.
-  const importe=r=>/^\$?\s*-?\d[\d,]*\.\d{2}(?:\s|$)/.test(String(r.valor||'').trim());
+  // 08/12/2026: «SEGURIDAD SOCIAL» sin «No./Número» también rotula la deducción de cuotas IMSS («D002 SEGURIDAD SOCIAL
+  // 345.67», «Cuotas seguridad social (IMSS) 345.67»). Con esa etiqueta genérica, una región que trae un importe es la
+  // deducción: no es NSS ni otra lectura que obligue a cotejar. Las etiquetas explícitas (NSS, R. IMSS, No. de Seguridad
+  // Social) nunca se descartan: un valor extraño ahí sigue pendiente de cotejo.
+  const generica=r=>/^SEGURIDAD\s+SOCIAL$/i.test(String(r.etiqueta||'').trim());
+  const importe=r=>/(?:^|[\s$(])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d.])/.test(String(r.valor||''));
   for(const campo of ['rfc_emisor','rfc','curp','nss','cfdi_uuid','neto','periodo']){
-   const regiones=(candidatos[campo]||[]).filter(r=>campo!=='nss'||!importe(r)),coincidencias=[];
+   const regiones=(candidatos[campo]||[]).filter(r=>campo!=='nss'||!(generica(r)&&importe(r))),coincidencias=[];
    for(const r of regiones){
     try{
      // Reunir separadores observados no sustituye letras ni inventa caracteres.
@@ -156,7 +159,7 @@
     // 08/12/2026: NSS impreso con separadores o con otra longitud (p. ej. CFDI timbrado con 9 dígitos): se conserva lo leído
     // como evidencia; el servidor lo coteja y, si no tiene 11 dígitos, no lo usa para identificar y lo informa.
     // Sólo con etiqueta explícita de NSS (no la deducción «Seguridad social») y sin otra región que lo contradiga.
-    if(campo==='nss'){const explicita=r=>!/^SEGURIDAD\s+SOCIAL$/i.test(String(r.etiqueta||'').trim()),dig=r=>String(r.valor||'').replace(/[\s.\-\/]/g,'');
+    if(campo==='nss'){const explicita=r=>!generica(r),dig=r=>String(r.valor||'').replace(/[\s.\-\/]/g,'');
      const leidas=regiones.filter(r=>r.valor&&!/^(?:—|-|N\/A|NO APLICA)$/i.test(r.valor)),nss=[...new Set(leidas.map(dig))];
      if(nss.length===1&&/^\d{6,12}$/.test(nss[0])&&leidas.every(explicita)){datos.nss=nss[0];if(nss[0].length!==11)datos.nss_formato_invalido=true;pruebas.nss=leidas;continue;}}}
    if((campo==='periodo'&&datos.periodo_inicio&&datos.periodo_fin)||(campo==='neto'&&datos.neto!=null)||(campo==='cfdi_uuid'&&datos.cfdi_uuid))continue;
