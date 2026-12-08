@@ -272,7 +272,13 @@
    if(otras.length)return{categoria:'PERIODO',motivo:'Hay una obligación de esta persona en otro periodo ('+lista(otras)+'): resuélvela en «Resolver operación».'};
    if(propias.length)return{categoria:'REVISION',motivo:'Su obligación de '+lista(propias)+' no se vinculó sola (importe, concepto o cuenta): elígela en «Resolver operación».'};
    return null;}
+  const centavos=x=>Math.round(Number(x)*100);
   function bloqueoVinculo(p){const r=estado?.archivo?.propuesta?.records?.[p.fila-1]||{};
+   // N2: un parcial/excedente cuyo importe coincide al centavo con OTRA obligación cercana de la misma persona es, casi
+   // seguro, el pago de esa otra semana (p. ej. pago atrasado): no se aplica como parcial sin decisión individual.
+   if(['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)&&p.trabajador_id&&Number.isFinite(Number(r.importe))){
+    const otra=obligacionesCercanas(p,r).find(o=>o.clave!==p.fuente?.clave&&o.importe!=null&&centavos(o.importe)===centavos(r.importe));
+    return otra?{categoria:'PERIODO',motivo:'El importe coincide exacto con su obligación de S'+otra.semana+(p.fuente?.semana?' (la vista previa la aplicaría a S'+p.fuente.semana+' como '+(p.estado==='EXCEDENTE'?'excedente':'pago parcial')+')':'')+': resuélvela en «Resolver operación».'}:null;}
    if(p.estado!=='VINCULACION_PENDIENTE'||!p.trabajador_id||vinculoRegistrable(p,r))return null;
    return motivoVinculo(p,r)||{categoria:'REVISION',motivo:'Vinculación pendiente: revísala en «Resolver operación».'};}
   function resumenListas(){
@@ -283,7 +289,7 @@
     // Persona identificada y transferencia exitosa sin obligación aprobada: se registra el pago con vinculación pendiente.
     const vinculo=vinculoRegistrable(p,r);
     if(!vinculo&&(!LISTAS.has(p.estado)||p.accion_cheque==='CONFIRMAR_CANCELACION')){
-     const b=p.estado==='VINCULACION_PENDIENTE'&&p.trabajador_id?bloqueoVinculo(p):null;
+     const b=p.trabajador_id?bloqueoVinculo(p):null;
      excluidas[b?b.categoria:categoria(p)].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:b?b.motivo:p.explicacion||p.motivo||p.estado});continue;}
     if(!r.seleccionado){desmarcadas++;continue;}
     listas.push({vinculo_pendiente:vinculo,fila:p.fila,huella:p.huella,titular:r.titular||'',importe:r.importe});

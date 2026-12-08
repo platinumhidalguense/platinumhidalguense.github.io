@@ -162,7 +162,7 @@
   function pintarPendientes(s){const box=q('[data-bh-pendientes]');if(!box)return;
    const pend=v.servicio.pendientes?.()||[],ops=pend.reduce((t,a)=>t+(a.exitosas_sin_registrar!=null?a.exitosas_sin_registrar:a.operaciones!=null?Math.max(0,a.operaciones-(a.registradas||0)):0),0),sinLeer=pend.filter(a=>a.sin_lectura).length,l=s.lotePendientes,bloqueo=v.ocupado||!s.puede_importar||!!v.contextoSucio;
    // Mientras se recarga el contexto del mismo centro se conserva la lista (inhabilitada) para no cerrar lo abierto (H12).
-   if(!pend.length&&!l){if(box.innerHTML&&box.dataset.obra===String(s.obra_id||'')&&['contexto','archivos','resumen'].some(k=>s.secciones?.[k]?.estado==='CARGANDO')){for(const b of box.querySelectorAll('button'))b.disabled=true;return;}box.innerHTML='';return;}
+   if(!pend.length&&!l){if(box.innerHTML&&box.dataset.obra===String(s.obra_id||'')&&['contexto','archivos','resumen'].some(k=>['CARGANDO','PENDIENTE'].includes(s.secciones?.[k]?.estado))){for(const b of box.querySelectorAll('button'))b.disabled=true;return;}box.innerHTML='';return;}
    box.dataset.obra=String(s.obra_id||'');
    box.innerHTML=`<div class="card" data-bh-pendientes-panel style="margin:8px 0;padding:8px"><b>Originales con transferencias exitosas sin registrar: ${pend.length}${ops?' · '+ops+' operación(es)':''}${sinLeer?' · '+sinLeer+' sin lectura':''}</b>
     <p class="fhint">Leído no es pagado: el pago aparece en la ficha cuando su operación se registra. «Registrar lo listo» abre cada original, lo relee si cambió el lector, actualiza su vista previa y registra sólo las operaciones exitosas con trabajador, obligación e importe compatibles. Las que requieren decisión (cheque, pago parcial, identidad, periodo o duplicado) quedan sin cambios con su causa. No envía dinero al banco.</p>
@@ -264,8 +264,11 @@
      }cs.push(c);
     }
     const aviso=retenidas.length?'\n\nQuedan sin registrar hasta resolverlas una por una:\n'+retenidas.slice(0,8).join('\n')+(retenidas.length>8?'\ny '+(retenidas.length-8)+' más':''):'';
+    // N2: los parciales y excedentes se nombran antes de confirmar (el lote los excluye; aquí es decisión explícita).
+    const parciales=cs.map(c=>s.previa.filas.find(p=>p.fila===c.fila)).filter(p=>p&&['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)).map(p=>'Fila '+p.fila+' · '+(s.archivo.propuesta.records[p.fila-1].titular||'Titular pendiente')+' · '+etiqueta(p.estado)+' · transferencia '+monto(s.archivo.propuesta.records[p.fila-1].importe)+(p.saldo_antes!=null?' · saldo de la obligación '+monto(p.saldo_antes):'')+(p.fuente?.semana?' (S'+p.fuente.semana+')':''));
+    const avisoParcial=parciales.length?'\n\nSe aplicarán con importe distinto al de su obligación ('+parciales.length+'):\n'+parciales.slice(0,8).join('\n')+(parciales.length>8?'\ny '+(parciales.length-8)+' más':'')+'\nSi alguna corresponde a otra semana, cancela y resuélvela en «Resolver operación».':'';
     if(!cs.length)throw Error(retenidas.length?'Ninguna operación marcada puede registrarse así. '+retenidas.join(' · '):'Selecciona las operaciones a importar');
-    if(!confirm(`¿Confirmas incorporar ${cs.length} operación(es) con las acciones mostradas? Las no conciliables conservarán su vínculo pendiente.${aviso}`))return;
+    if(!confirm(`¿Confirmas incorporar ${cs.length} operación(es) con las acciones mostradas? Las no conciliables conservarán su vínculo pendiente.${avisoParcial}${aviso}`))return;
     await v.servicio.confirmar(cs);mensaje('Resultado guardado. Los conflictos y parciales quedan visibles para retomarlos.'+(retenidas.length?' '+retenidas.length+' operación(es) quedaron por resolver en «Resolver operación».':''));
    }
   }catch(err){mensaje(err.message);toast(err.message,'err');}});

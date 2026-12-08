@@ -17,7 +17,7 @@ const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),
 const REPO=path.resolve(__dirname,'..');
 const FIX=path.join(REPO,'work/fixtures_privadas/rendimiento_conciliador');
 const ARCH=['01_esquema.sql','02_funciones_prod.sql','03_funciones_semanal_prod.sql','04_datos.sql','05_banco_prod.sql','06_banco_prod_b.sql'];
-const MIG=path.join(REPO,'supabase/migrations/20261208150000_banco_pendientes_y_estado.sql'),MIG2=path.join(REPO,'supabase/migrations/20261208160000_banco_pendientes_exitosas.sql'),MIG3=path.join(REPO,'supabase/migrations/20261208170000_banco_previo_calendario.sql');
+const MIG=path.join(REPO,'supabase/migrations/20261208150000_banco_pendientes_y_estado.sql'),MIG2=path.join(REPO,'supabase/migrations/20261208160000_banco_pendientes_exitosas.sql'),MIG3=path.join(REPO,'supabase/migrations/20261208170000_banco_previo_calendario.sql'),MIG4=path.join(REPO,'supabase/migrations/20261208180000_banco_previo_calendario_unico.sql');
 const PDFJS=process.env.RV_PDFJS_DIR||'/tmp/claude-0/-home-user-platinumhidalguense-github-io/a7700ab5-01a2-5fb0-83e4-caeccb2e6306/scratchpad/pdfjs/node_modules/pdfjs-dist';
 const U='00000000-0000-0000-0000-0000000000aa',U_LECTURA='00000000-0000-0000-0000-0000000000bb';
 const OB='0b000000-0000-4000-8000-000000000001',OC='0c000000-0000-4000-8000-000000000001',OJ='0d000000-0000-4000-8000-000000000001';
@@ -46,7 +46,15 @@ const PERSONAS=[
  [17,'PAULA','IBARRA','CANO','5200000000001717',{36:1250}],
  // Nómina semanal real: obligación en cada semana (S34, S35 y S36) de la misma persona.
  [18,'RAUL','PRIETO','SOSA','5200000000001818',{34:1800,35:1800,36:1800}],
- [19,'SARA','QUIROZ','TAPIA','5200000000001919',{34:1900,35:1900,36:1900}]];
+ [19,'SARA','QUIROZ','TAPIA','5200000000001919',{34:1900,35:1900,36:1900}],
+ // Exploratoria (3.ª vuelta): nómina semanal con importes distintos, pago tardío, lunes siguiente y obligación única en otra semana.
+ [20,'TOMAS','URIBE','VALDEZ','5200000000002020',{34:1700,35:1750,36:1800}],
+ [21,'ULISES','VEGA','WONG','5200000000002121',{34:1600,35:1600,36:1600}],
+ [22,'VERONICA','ZAMORA','ARIAS','5200000000002323',{34:2000,35:2000,36:2000}],
+ [23,'WALTER','BRAVO','CORTES','5200000000002424',{35:1500,36:1700}],
+ [24,'XIMENA','DURAN','ESPINO','5200000000002525',{34:1400,35:1400,36:1400}],
+ [25,'YOLANDA','FARIAS','GIL','5200000000002626',{34:1300,35:1300}],
+ [26,'ZOE','GARZA','HUERTA','5200000000002727',{35:1450}]];
 // 60 personas para el global largo S35 (paginación, tramos y registro en lote).
 for(let i=1;i<=60;i++)PERSONAS.push([100+i,'PERSONA LOTE '+['UNO','DOS','TRES','CUATRO','CINCO','SEIS'][i%6],'APELLIDO'+String.fromCharCode(65+(i%26))+String.fromCharCode(65+((i*7)%26)),'SEGUNDO'+i,'52000000000'+String(10000+i),{35:1000+i}]);
 const persona=k=>{const p=PERSONAS.find(x=>x[0]===k);return {k,id:wid(k),nombres:p[1],ap1:p[2],ap2:p[3],nombre:[p[1],p[2],p[3]].join(' '),cuenta:p[4],obligaciones:p[5]};};
@@ -186,7 +194,7 @@ async function crearBase({migracion=true}={}){
  await db.exec("alter function public.app_puede_escribir() set search_path=public,auth");
  await db.exec(datosSinteticos());
  const avisos=[];
- if(migracion){await db.exec("set platinum.migracion_local='si'");for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG,'utf8'),{onNotice:x=>avisos.push(x.message)});if(fs.existsSync(MIG2)&&process.env.RV_MIG2!=='0')for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG2,'utf8'));if(fs.existsSync(MIG3)&&process.env.RV_MIG3!=='0')for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG3,'utf8'),{onNotice:x=>avisos.push(x.message)});}
+ if(migracion){await db.exec("set platinum.migracion_local='si'");for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG,'utf8'),{onNotice:x=>avisos.push(x.message)});if(fs.existsSync(MIG2)&&process.env.RV_MIG2!=='0')for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG2,'utf8'));if(fs.existsSync(MIG3)&&process.env.RV_MIG3!=='0')for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG3,'utf8'),{onNotice:x=>avisos.push(x.message)});if(fs.existsSync(MIG3)&&fs.existsSync(MIG4)&&process.env.RV_MIG3!=='0'&&process.env.RV_MIG4!=='0')for(let i=0;i<2;i++)await db.exec(fs.readFileSync(MIG4,'utf8'),{onNotice:x=>avisos.push(x.message)});}
  return {db,avisos,migracion};
 }
 

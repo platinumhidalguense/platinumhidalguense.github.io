@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.3",
-  "entry": "assets/platinum-app.96c7ee5eb98a8682.js",
-  "sha256": "96c7ee5eb98a868292c7095022f0e7d20fe4679a5feaae3ad349d17faed5f33a",
-  "integrity": "sha384-Z8ybRLxy9lHmMpJo8uK0exT1qZjlvfdGEZvLPvXdHIkZxFKLuCRUABj7GVAoNKah",
+  "entry": "assets/platinum-app.fe5445d06cda47d6.js",
+  "sha256": "fe5445d06cda47d66aece31e142a15cb241bcc97bcacb547e940c1efe4f6ba9b",
+  "integrity": "sha384-7F0w5ZEFjJNalKAwrJi4YTNUKlG5RtT3e8zME+JW82GaVWIj1NGGzq1MGtCdCkwV",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -326,11 +326,11 @@
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",
-      "sha256": "1ace1c6b869b4f0746376e41150d6417e6d71b7d2206d3408509cc17eabb1f3e"
+      "sha256": "67536af665ccd73600b09acfb4515f13adb94ab70b79ae453112c3f72406a774"
     },
     {
       "path": "frontend/modulos/79-importacion-bancaria-interfaz.js",
-      "sha256": "452384de60361731d90efe4cce09509c35a03a778bb0256f05d6d4f62c50bf49"
+      "sha256": "724e7e65752a81f396b0d6b865d4634189426d1cee6f6858d63912322caa5b2c"
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",

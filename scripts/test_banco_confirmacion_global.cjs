@@ -10,7 +10,7 @@ function servidor(total,estados={}){
  const s={estados,version:{},fallos:{},perdida:null,sinPermiso:false,llamadas:[],cheques:{},
   archivo:{id:'F',obra_id:'O',nombre:'LOTE.pdf',contexto:{empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:30},revision:5,estado:'LEIDO',resoluciones:[],
    propuesta:{paginas:[{numero:1,records:[]}],records:Array.from({length:total},(_,i)=>({titular:'PERSONA '+(i+1),cuenta:'1234567890',importe:100+i,folio:'REF'+i,fecha:'2026-07-20',estado:'EXITOSO',pagina:1,seleccionado:false,asociacion:{metodo:'NOMBRE_Y_CUENTA',estado:'ASOCIADO'}}))}}};
- const prev=f=>{const e=s.estados[f]||'LISTO';return{fila:f,estado:e,trabajador_id:e==='VINCULACION_PENDIENTE'?'W'+f:null,opciones:(s.opciones||{})[f]||[],huella:'H'+f+'.'+(s.version[f]||0),accion_cheque:e==='CONFIRMACION_PENDIENTE'?'CONFIRMAR_CANCELACION':'NINGUNA',cheques:[],pagos_similares:[],explicacion:e==='LISTO'?null:'Motivo '+e};};
+ const prev=f=>{const e=s.estados[f]||'LISTO';return{fila:f,estado:e,trabajador_id:(s.trab||{})[f]||(e==='VINCULACION_PENDIENTE'?'W'+f:null),fuente:(s.fuente||{})[f]||null,opciones:(s.opciones||{})[f]||[],huella:'H'+f+'.'+(s.version[f]||0),accion_cheque:e==='CONFIRMACION_PENDIENTE'?'CONFIRMAR_CANCELACION':'NINGUNA',cheques:[],pagos_similares:[],explicacion:e==='LISTO'?null:'Motivo '+e};};
  const res=f=>s.archivo.resoluciones.find(r=>r.fila===f);
  s.rpc=async(fn,{p_accion:a,p_datos:d})=>{
   if(fn==='control_importacion_contexto')return{error:{code:'PGRST202',message:'Could not find the function'}};
@@ -117,6 +117,13 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  const s13=servidor(2),t13=await abrir(s13);await t13.svc.marcarTodas(true);await t13.svc.editar(1,{seleccionado:false});await t13.svc.revisar();
  const n13=s13.llamadas.length;await t13.svc.editar(1,{seleccionado:true});const L13=s13.llamadas.slice(n13).map(x=>x.a);
  eq(L13,['PROPUESTA','PREVISUALIZAR'],'marcar de nuevo: guarda y recalcula esa fila (huella con la casilla)');ok(t13.svc.resumenListas()?.listas.length===2,'la vista previa sigue vigente con ambas listas');
+ // 9g. (N2) Parcial cuyo importe coincide al centavo con OTRA obligación cercana de la persona: retenido (periodo);
+ //     parcial sin esa coincidencia sigue en «Importe». Misma regla en el lote y en el pie.
+ const s14=servidor(2,{1:'PAGO_PARCIAL',2:'PAGO_PARCIAL'});s14.trab={1:'W1',2:'W2'};s14.fuente={1:{clave:'OB36-1',semana:36},2:{clave:'OB36-2',semana:36}};
+ s14.opciones={1:[{clave:'OB35-1',trabajador_id:'W1',semana:35,importe:100,hasta:'2026-07-19'},{clave:'OB36-1',trabajador_id:'W1',semana:36,importe:170,hasta:'2026-07-26'}],2:[{clave:'OB35-2',trabajador_id:'W2',semana:35,importe:99.5,hasta:'2026-07-19'}]};
+ const t14=await abrir(s14);await t14.svc.marcarTodas(true);await t14.svc.revisar();const r14=t14.svc.resumenListas(),b14=t14.svc.estado().previa.filas.map(p=>t14.svc.bloqueoVinculo(p));
+ eq([(r14.excluidas.PERIODO||[]).map(x=>x.fila),(r14.excluidas.IMPORTE||[]).map(x=>x.fila),b14.map(b=>b?.categoria||null)],[[1],[2],['PERIODO',null]],'parcial con importe exacto de otra semana → retenido; sin coincidencia → importe');
+ ok(/coincide exacto con su obligación de S35/.test(b14[0].motivo)&&/S36 como pago parcial/.test(b14[0].motivo),'motivo explica la semana probable y la que aplicaría la vista previa');
  // 10. Interfaz: casilla marcar/desmarcar todas, conteo, resumen único, progreso y reintento.
  const {window,document}=parseHTML('<html><body><div id="modals"></div><div id="modal2"></div></body></html>');
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this._valor??this.querySelector('option[selected]')?.getAttribute('value')??this.querySelector('option')?.getAttribute('value')??'';},set(v){this._valor=String(v);}});

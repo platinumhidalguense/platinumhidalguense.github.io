@@ -121,3 +121,4 @@ supabase/migrations/*_recibos_nss_documento_invalido.sql
 supabase/migrations/*_banco_pendientes_y_estado.sql
 supabase/migrations/*_banco_pendientes_exitosas.sql
 supabase/migrations/*_banco_previo_calendario.sql
+supabase/migrations/*_banco_previo_calendario_unico.sql
