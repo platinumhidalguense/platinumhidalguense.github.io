@@ -134,7 +134,8 @@ const ESC={
  N13:['N13 RFC sólo visual bloqueado; la persona confirma la imagen',{migracionNss:true},async({s,h})=>{
   for(const [modo,i] of [['confirmar',15],['transcribir',16]]){
    s.geminiResponder=b=>({data:{ok:true,id:'rg-'+i,propuesta:{datos:{rfc:T(i).rfc},evidencia:[{campo:'rfc',literal:T(i).rfc,valor_normalizado:T(i).rfc,evidencia:'RFC: '+T(i).rfc}]}}});
-   s.regionResponder=(acc,j)=>({data:{id:'rg-'+i,metodo:acc==='TRANSCRIBIR'?'TRANSCRIPCION_CONFIRMADA':'VISION',datos:acc==='TRANSCRIBIR'?j.datos:{rfc:T(i).rfc},imagen_sha:'e'.repeat(64),pagina:1,region:{x:0,y:0,ancho:10,alto:10}},error:null});
+   // Forma de producción (control_region_recibo devuelve la fila: datos = {datos:{…},metodo,version}).
+   s.regionResponder=(acc,j)=>({data:{id:'rg-'+i,metodo:acc==='TRANSCRIBIR'?'TRANSCRIPCION_CONFIRMADA':'VISION',datos:acc==='TRANSCRIBIR'?{datos:j.datos,metodo:'TRANSCRIPCION_CONFIRMADA',version:'HIBRIDO_1'}:{datos:{rfc:T(i).rfc},evidencia:[]},imagen_sha:'e'.repeat(64),pagina:1,region:{x:0,y:0,ancho:10,alto:10}},error:null});
    if(i===15)await h.abrir(S36ctx);
    await h.subir([await pdf(i,{rfc:'PRUA9001O1A'+i,curp:null,nss:null})]);
    const tr=()=>h.page.locator('#modals [data-rl-lista] tbody tr').filter({hasText:'_8'+i+'.pdf'});
