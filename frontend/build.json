@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-08.2",
-  "entry": "assets/platinum-app.35ad84c6093d28da.js",
-  "sha256": "35ad84c6093d28da303e6d0c156c2472714d7bb15c889566278a8038b97634fe",
-  "integrity": "sha384-8CdK03qj6dSC5uxIk54ErGFuKseJO6NQ14bHfJ32SnKeHyM2b897dj5hfiBqRa50",
+  "version": "2026-12-08.3",
+  "entry": "assets/platinum-app.1d6b7ddadc5dc161.js",
+  "sha256": "1d6b7ddadc5dc1619bed25691453890210f3b326a5fce532f2bb2ad08068a316",
+  "integrity": "sha384-yNV5eXDRG1yyc0R/Xe8KPcYhalgt+MWObMfmkhuyhdumtXgV6mnriiGdpXpSqtpL",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "d9eb0c2308f3b0cdae708e6bf79f972958dcd5aa186975abc760f968c73a5d27"
+      "sha256": "7ad72d2fbb2be8fec7e8d6910a2fa2111db241afaffb5fac19c33b980a4d5e90"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -326,11 +326,11 @@
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",
-      "sha256": "c9644570cfe66f850ade5173ffd96d4b1d3e3a09af281206ea137d4381ad7b84"
+      "sha256": "fa0ea43eee6053e7a97a1610ece24b68486b09eb0af04e004262a06e171cdb2b"
     },
     {
       "path": "frontend/modulos/79-importacion-bancaria-interfaz.js",
-      "sha256": "6cf22e417764962352e441df4424f201fcbb6960e6318e2148bc8c5e13d95785"
+      "sha256": "6b2f07d81485c7314cad09b045421976f5b60f2ab5ee07bc4bf7a19b3d6e5d73"
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",

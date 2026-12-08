@@ -18,8 +18,8 @@
   return salida;
  }
  function crear(cfg){
-  let estado=null,secuencia=0,ocupado=false,cacheBytes=new Map();
-  const avisar=()=>cfg.onChange?.(estado,ocupado),scope=()=>cfg.context();
+  let estado=null,secuencia=0,ocupado=false,enLote=false,cacheBytes=new Map();
+  const avisar=()=>cfg.onChange?.(estado,ocupado||enLote),scope=()=>cfg.context();
   const vigente=t=>estado&&t===secuencia&&scope().usuario_id===estado.usuario_id&&scope().obra_id===estado.obra_id&&scope().firma===estado.firma;
   function exigir(t){if(!vigente(t))throw Error('Cambió el centro o la sesión. Vuelve a abrir el archivo en su contexto.');}
   async function rpc(accion,j,t=secuencia){exigir(t);const r=await cfg.rpc('control_importacion_bancaria',{p_accion:accion,p_datos:j});exigir(t);if(r.error){const e=Error(r.error.message||'No se confirmó la operación bancaria');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta bancaria incompleta');return r.data;}
@@ -39,7 +39,15 @@
   async archivos(t,mas){const r=await rpcCtx('ARCHIVOS',{...(mas?estado.archivosSiguiente:{}),limite:50},t);const ids=new Set(estado.archivos.map(a=>a.id));for(const a of r.filas)if(!ids.has(a.id))estado.archivos.push(a);
    estado.archivosSiguiente=r.siguiente||null;marcar('archivos',{total:estado.archivos.length,mas:!!r.siguiente},t);},
   async anteriores(t,mas){const r=await rpcCtx('ANTERIORES',{...(mas?estado.anterioresSiguiente:{}),limite:50},t);const ids=new Set(estado.anteriores.map(a=>a.id));for(const a of r.filas)if(!ids.has(a.id))estado.anteriores.push(a);
-   estado.anterioresSiguiente=r.siguiente||null;marcar('anteriores',{total:estado.anteriores.length,mas:!!r.siguiente},t);}
+   estado.anterioresSiguiente=r.siguiente||null;marcar('anteriores',{total:estado.anteriores.length,mas:!!r.siguiente},t);},
+  // 08/12/2026: avance real por original (leídas, con trabajador, registradas, con obligación, aplicadas). «Leído» no es
+  // «registrado»: sin esta sección, un original con 0 de 341 operaciones registradas se veía igual que uno terminado.
+  async resumen(t){exigir(t);const c=estado.contexto;
+   const r=await cfg.rpc('control_importacion_pendientes',{p_datos:{obra_id:estado.obra_id,anio:c.anio,periodicidad:c.periodicidad,limite:300}});exigir(t);
+   if(r.error){if(faltaRpc(r.error)){estado.resumen={disponible:false,filas:[],totales:null};marcar('resumen',{total:null,aviso:'Servidor sin resumen de avance; se muestra el estado del archivo.'},t);return;}
+    const e=Error(r.error.message||'No se consultó el avance de los originales');e.code=r.error.code;throw e;}
+   estado.resumen={disponible:true,filas:r.data?.filas||[],totales:r.data?.totales||null};
+   marcar('resumen',{total:estado.resumen.totales?.pendientes??null},t);}
  };
  function cargarSeccion(sec,t,mas){const p=seccion(sec,t,()=>cargadores[sec](t,mas));if(estado)estado.cargas[sec]=p;return p;}
  function iso(d){return d.toISOString().slice(0,10);}
@@ -56,8 +64,8 @@
   estado.cacheFuentes.set(llave,p);const ok=await p;if(!ok&&estado)estado.cacheFuentes.delete(llave);return ok;}
  async function prepararAsociacion(records,t){if(estado.modo==='LEGADO')return;await estado.cargas.personas;exigir(t);await asegurarFuentes(records,t);exigir(t);}
  async function abrir(contexto){const c=scope(),t=++secuencia;
-  estado={...c,contexto:copia(contexto),archivos:[],archivo:null,previa:null,resultados:[],personas:[],fuentes:[],anteriores:[],archivosSiguiente:null,anterioresSiguiente:null,
-   secciones:{contexto:{estado:'CARGANDO'},archivos:{estado:'PENDIENTE'},personas:{estado:'PENDIENTE'},anteriores:{estado:'PENDIENTE'},fuentes:{estado:'PENDIENTE'}},cacheFuentes:new Map(),cargas:{},modo:'SECCIONES'};
+  estado={...c,contexto:copia(contexto),archivos:[],archivo:null,previa:null,resultados:[],personas:[],fuentes:[],anteriores:[],archivosSiguiente:null,anterioresSiguiente:null,resumen:null,subidos:null,lotePendientes:null,
+   secciones:{contexto:{estado:'CARGANDO'},archivos:{estado:'PENDIENTE'},personas:{estado:'PENDIENTE'},anteriores:{estado:'PENDIENTE'},fuentes:{estado:'PENDIENTE'},resumen:{estado:'PENDIENTE'}},cacheFuentes:new Map(),cargas:{},modo:'SECCIONES'};
   cacheBytes.clear();avisar();let d;
   try{d=await rpcCtx('CONTEXTO',{},t);}
   catch(e){if(!faltaRpc(e)){if(vigente(t))marcar('contexto',{estado:'ERROR',error:e.message},t);throw e;}
@@ -66,10 +74,10 @@
    for(const k of ['archivos','personas','anteriores','fuentes'])estado.secciones[k]={estado:'LISTO',total:(d[k]||[]).length};estado.secciones.contexto={estado:'LISTO'};avisar();return estado;}
   Object.assign(estado,{empresa_codigo:d.empresa_codigo,puede_importar:d.puede_importar,puede_conciliar:d.puede_conciliar,totales:d.totales||{},fecha_inicio:d.fecha_inicio});
   estado.secciones.contexto={estado:'LISTO'};avisar();
-  cargarSeccion('personas',t);cargarSeccion('archivos',t);if(d.puede_importar)cargarSeccion('anteriores',t);asegurarFuentes([],t);
+  cargarSeccion('personas',t);cargarSeccion('archivos',t);cargarSeccion('resumen',t);if(d.puede_importar)cargarSeccion('anteriores',t);asegurarFuentes([],t);
   return estado;}
  function reintentar(sec){const t=secuencia;if(!estado)return Promise.resolve(false);if(sec==='fuentes')return asegurarFuentes(estado.archivo?.propuesta?.records||[],t);if(!cargadores[sec])throw Error('Sección desconocida');
-  if(sec!=='personas'){if(sec==='archivos'){estado.archivos=estado.archivos.filter(a=>a.id===estado.archivo?.id);estado.archivosSiguiente=null;}else{estado.anteriores=[];estado.anterioresSiguiente=null;}}return cargarSeccion(sec,t);}
+  if(sec!=='personas'&&sec!=='resumen'){if(sec==='archivos'){estado.archivos=estado.archivos.filter(a=>a.id===estado.archivo?.id);estado.archivosSiguiente=null;}else{estado.anteriores=[];estado.anterioresSiguiente=null;}}return cargarSeccion(sec,t);}
  function mas(sec){if(!estado||!['archivos','anteriores'].includes(sec))return Promise.resolve(false);if(!estado[sec+'Siguiente'])return Promise.resolve(true);return cargarSeccion(sec,secuencia,true);}
  async function seleccionar(id){return tarea(async t=>{estado.archivo=await rpc('ABRIR',{archivo_id:id},t);estado.previa=null;estado.previaError=null;estado.resultados=estado.archivo.resoluciones?.map(r=>r.resultado)||[];avisar();
    const a=estado.archivo;
@@ -85,8 +93,11 @@
   // Vista previa por tramos (servidor con desde/hasta): progreso real por operaciones, un tramo que agota el
   // tiempo se divide y se reintenta; lo ya calculado se conserva. Un servidor anterior responde completo de una vez.
   const TRAMO_PREVIA=60;
+  // El primer tramo es corto: la primera consulta calcula las fuentes de las semanas implicadas, que en frío tarda varios
+  // segundos (lectura de las fotografías de cierre); luego crece hasta 60 por llamada.
+  const TRAMO_INICIAL=15;
   async function previaPorTramos(id,revision,t){
-   const filas=[];let desde=1,total=null,tam=TRAMO_PREVIA;estado.previaProgreso={hechas:0,total:estado.archivo?.propuesta?.records?.length||null};avisar();
+   const filas=[];let desde=1,total=null,tam=TRAMO_INICIAL;estado.previaProgreso={hechas:0,total:estado.archivo?.propuesta?.records?.length||null};avisar();
    try{
     for(;;){
      let r;try{r=await rpc('PREVISUALIZAR',{archivo_id:id,revision,desde,hasta:desde+tam-1},t);}
@@ -113,7 +124,10 @@
   // Etapas comprobadas por operación: Archivado → Leído → Asociado → Registrado → Conciliado.
   function etapa(i){const a=estado?.archivo;if(!a)return null;const r=a.propuesta?.records?.[i];if(!r)return 'ARCHIVADO';
    const res=(a.resoluciones||[]).find(x=>Number(x.fila)===i+1);
-   if(res&&FIN_ETAPA.has(res.estado))return 'CONCILIADO';if(res?.pago_id)return 'REGISTRADO';return r.trabajador_id?'ASOCIADO':'LEIDO';}
+   if(res&&FIN_ETAPA.has(res.estado))return 'CONCILIADO';if(res?.pago_id)return 'REGISTRADO';
+   // Sin beneficiario, importe, fecha o estado legibles no es una lectura completa: no se presenta como «Leído».
+   if(cfg.core.revisarBanco&&!cfg.core.revisarBanco({records:[r]}).ok)return 'INCOMPLETO';
+   return r.trabajador_id?'ASOCIADO':'LEIDO';}
   async function reprocesar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');
    if(registradas(a).length)throw Error('Este original ya tiene operaciones registradas o conciliadas; su lectura se conserva. Corrige la pendiente desde Resolver operación.');
    await leerInterno(a,await bytesOriginal(a,t),t,'REPROCESO_SOLICITADO');await previaAuto(t);return estado.archivo;});}
@@ -173,12 +187,26 @@
    for(const pg of pp.filter(x=>x.pendiente)){exigir(t);await completarInterno(pg.numero,t);}
    return estado.archivo;
   }
-  async function subir(files){return tarea(async t=>{const resultados=[];
+  // Resultado por archivo (08/12/2026): cada original muestra si se archivó, cuántas operaciones se leyeron, cuántas tienen
+  // trabajador, cuántas quedaron listas y el error exacto si falló (antes sólo «Hay archivos pendientes; revisa su detalle»).
+  const detalleArchivo=(a,nombre)=>{const recs=a?.propuesta?.records||[],pv=estado.previa?.archivo_id===a?.id&&!estado.previa?.parcial?estado.previa:null;
+   return{id:a?.id||null,nombre:nombre||a?.nombre,estado:a?.estado||null,tipo:a?.propuesta?.tipo||null,operaciones:recs.length,asociadas:recs.filter(r=>r.trabajador_id).length,
+    incompletas:recs.filter(r=>cfg.core.revisarBanco&&!cfg.core.revisarBanco({records:[r]}).ok).length,paginas_pendientes:(a?.propuesta?.paginas||[]).filter(p=>p.pendiente).length,
+    listas:pv?pv.filas.filter(x=>LISTAS.has(x.estado)||x.estado==='VINCULACION_PENDIENTE'&&x.trabajador_id).length:null,previa_error:estado.archivo?.id===a?.id?estado.previaError||null:null,
+    repetido:!!a?.repetido};};
+  async function subir(files){return tarea(async t=>{const resultados=[];estado.subidos={en_curso:true,total:files.length,filas:resultados};avisar();
+   try{
    for(const file of files){exigir(t);let a;
-    try{if(!/\.pdf$/i.test(file.name)||!(file.size>0&&file.size<=12582912))throw Error('Se admite PDF de hasta 12 MB');const b=await file.arrayBuffer();
-     a=await archivar(b,file.name,estado.contexto,t);estado.archivo=a;estado.previa=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);resultados.push({id:a.id,estado:estado.archivo.estado});
-    }catch(e){if(!vigente(t))throw e;if(a){estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}resultados.push({id:a?.id,error:e.message});}
-   }avisar();return resultados;});}
+    try{if(!/\.pdf$/i.test(file.name))throw Error('Sólo se admiten PDF (el archivo «'+file.name+'» no termina en .pdf)');
+     if(!(file.size>0))throw Error('El archivo está vacío');if(file.size>12582912)throw Error('El PDF pesa '+(file.size/1048576).toFixed(1)+' MB; el máximo es 12 MB');
+     const b=await file.arrayBuffer();
+     a=await archivar(b,file.name,estado.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);
+     resultados.push({...detalleArchivo(estado.archivo,file.name),repetido:yaLeido});
+    }catch(e){if(!vigente(t))throw e;if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
+    avisar();
+   }
+   }finally{if(estado?.subidos)estado.subidos.en_curso=false;}
+   avisar();cargarSeccion('resumen',t);return resultados;});}
   async function completar(pagina){return tarea(t=>completarInterno(pagina,t));}
   async function recuperar(id){return tarea(async t=>{const f=estado.anteriores?.find(x=>x.id===id);if(!f)throw Error('Original anterior no disponible en este contexto');const bytes=await bytesOriginal(f,t);const a=await archivar(bytes,f.nombre,estado.contexto,t);estado.archivo=a;estado.previa=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);await leerInterno(a,bytes,t);await previaAuto(t);return estado.archivo;});}
   async function reanudar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');return leerInterno(a,await bytesOriginal(a,t),t);});}
@@ -193,7 +221,7 @@
     if(!confirmaciones.some(c=>porFila.has(c.fila)))throw error;
     r={archivo_id:a.id,recuperado:true,resultados:confirmaciones.map(c=>porFila.get(c.fila)||{fila:c.fila,estado:'ERROR_RECUPERABLE',explicacion:'No hay confirmación guardada para esta operación. Revisa y reintenta sólo este pendiente.'})};
    }
-   estado.resultados=r.resultados;estado.archivo=await rpc('ABRIR',{archivo_id:a.id},t);estado.previa=null;avisar();await cfg.onConfirmed?.(r,estado);return r;});}
+   estado.resultados=r.resultados;estado.archivo=await rpc('ABRIR',{archivo_id:a.id},t);estado.previa=null;avisar();await cfg.onConfirmed?.(r,estado);cargarSeccion('resumen',t);return r;});}
   // Marcar o desmarcar todas: un solo guardado de la propuesta (las conciliadas conservan su lectura; sólo cambia «seleccionado»).
   async function marcarTodas(valor){return tarea(t=>{const p=copia(estado.archivo.propuesta);if(!p.records?.length)throw Error('No hay operaciones');
    if(p.records.every(r=>!!r.seleccionado===!!valor))return estado.archivo;p.records=p.records.map(r=>({...r,seleccionado:!!valor}));return guardar(p,t);});}
@@ -269,12 +297,51 @@
     }
     if(l.detenido)for(const x of Object.values(l.filas))if(x.estado==='PENDIENTE'&&!x.motivo)x.motivo=l.detenido;
     if(vigente(t)){estado.archivo=await rpc('ABRIR',{archivo_id:id},t);estado.resultados=estado.archivo.resoluciones?.map(r=>r.resultado)||[];estado.previa=null;}
-    if(l.totales.CONFIRMADO+l.totales.YA_EXISTENTE)await cfg.onConfirmed?.({archivo_id:id,lote:true,resultados:estado.resultados},estado);
+    if(l.totales.CONFIRMADO+l.totales.YA_EXISTENTE)await cfg.onConfirmed?.({archivo_id:id,lote:true,resultados:estado.resultados,silencioso:enLote},estado);
+    if(vigente(t)&&!enLote)cargarSeccion('resumen',t);
     return l;
    }finally{l.en_curso=false;l.totales=totalesLote(l);}
   });}
+  // Un solo recorrido para varios originales (08/12/2026): cada original pendiente se abre (relectura si el lector cambió),
+  // se actualiza su vista previa y se confirman sólo sus operaciones listas con la misma acción CONFIRMAR (idempotente en
+  // el servidor). Lo demás queda con su causa. Es también la recuperación de los originales LEÍDOS sin registrar.
+  const pendientes=()=>{const r=estado?.resumen;if(!r?.disponible)return (estado?.archivos||[]).filter(a=>a.estado==='LEIDO').map(a=>({...a,operaciones:null,registradas:null}));
+   return r.filas.filter(a=>a.operaciones>a.registradas&&a.estado!=='ERROR');};
+  async function registrarPendientes(ids,progreso){
+   if(!estado)throw Error('Abre el contexto bancario');if(!estado.puede_importar)throw Error('Tu cuenta no puede importar en este centro');
+   if(ocupado||enLote)throw Error('Espera a que termine la operación actual');
+   const lista=[...new Set(ids||pendientes().map(a=>a.id))];if(!lista.length)throw Error('No hay originales con operaciones sin registrar');
+   const t0=secuencia,nombres=new Map([...(estado.resumen?.filas||[]),...estado.archivos].map(a=>[a.id,a.nombre]));
+   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,DUPLICADO:0},desmarcadas:0};
+   enLote=true;avisar();
+   try{
+    for(const id of lista){
+     if(!vigente(t0)){r.detenido='Cambió el centro, el contexto o la sesión; el recorrido se detuvo sin mezclar resultados.';break;}
+     const f={id,nombre:nombres.get(id)||id,estado:'PROCESANDO',motivo:null,confirmadas:0,ya_existentes:0,fallidas:0,pendientes:0};r.archivos.push(f);avisar();progreso?.(r);
+     try{
+      await seleccionar(id);
+      const res=resumenListas();
+      if(!res){f.estado='SIN_VISTA_PREVIA';f.motivo=estado.previaError||'No se construyó la vista previa; reintenta este original.';}
+      else{
+       for(const k of Object.keys(r.excluidas))r.excluidas[k]+=res.excluidas[k].length;r.desmarcadas+=res.desmarcadas;
+       f.excluidas=Object.fromEntries(Object.entries(res.excluidas).map(([k,v])=>[k,v.length]));
+       if(!res.listas.length){f.estado=res.conciliadas?'SIN_PENDIENTES_LISTAS':'SIN_LISTAS';f.motivo=res.conciliadas?'Lo listo ya estaba registrado; quedan casos por revisar.':'Ninguna operación lista: revisa sus causas en el original.';}
+       else{const l=await confirmarListas();
+        f.confirmadas=l.totales.CONFIRMADO;f.ya_existentes=l.totales.YA_EXISTENTE;f.fallidas=l.totales.FALLIDO;f.pendientes=l.totales.PENDIENTE;
+        for(const k of Object.keys(r.totales))r.totales[k]+=l.totales[k];
+        f.estado=l.detenido?'DETENIDO':l.totales.FALLIDO?'CON_FALLAS':'TERMINADO';f.motivo=l.detenido||null;
+        if(l.detenido&&sinPermiso({message:l.detenido})){r.detenido=l.detenido;}
+       }
+      }
+     }catch(e){f.estado='ERROR';f.motivo=e.message;if(sinPermiso(e)||!vigente(t0)){r.detenido=e.message;}}
+     r.hechos++;avisar();progreso?.(r);if(r.detenido)break;
+    }
+   }finally{enLote=false;r.en_curso=false;if(estado&&vigente(t0)){try{await cargarSeccion('resumen',t0);}catch{}}avisar();}
+   if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales},estado);
+   return r;}
   function cerrar(){secuencia++;estado=null;cacheBytes.clear();avisar();}
-  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,resumenListas,confirmarListas,reintentarFallidas,cerrar,estado:()=>estado,ocupado:()=>ocupado});
+  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,resumenListas,confirmarListas,reintentarFallidas,
+   pendientes,registrarPendientes,cerrar,estado:()=>estado,ocupado:()=>ocupado||enLote});
  }
  return Object.freeze({crear,combinarPagina,llave});
 });

@@ -53,12 +53,13 @@ const pdf=t=>{const b=new TextEncoder().encode('%PDF-'+t).buffer;return{name:t+'
  const espia=setInterval(()=>{const p=s2.estado()?.previaProgreso;if(p)progresos.push(p.hechas);},0);
  await s2.subir([pdf('GLOBAL-130')]);clearInterval(espia);
  const tramos=llamadas.filter(x=>x[0]==='PREVISUALIZAR').map(x=>[x[1],x[2]]);
- eq(tramos,[[1,60],[61,120],[121,180]],'tres tramos de 60 operaciones');
+ // 08/12/2026: el primer tramo es de 15 (la primera consulta calcula en frío las fuentes del periodo) y crece hasta 60.
+ eq(tramos,[[1,15],[16,45],[46,105],[106,165]],'tramos 15 → 30 → 60 operaciones');
  eq(s2.estado().previa.filas.map(x=>x.fila),Array.from({length:130},(_,i)=>i+1),'130 filas en orden, sin huecos ni duplicados');
  // 4) Tiempo agotado: el tramo se divide y lo calculado se conserva; persistente: error visible y lectura intacta.
  llamadas.length=0;falla=1;await s2.revisar();
  const t4=llamadas.filter(x=>x[0]==='PREVISUALIZAR').map(x=>[x[1],x[2]]);
- eq(t4[0],[1,60],'primer intento con 60');eq(t4[1],[1,30],'tras el tiempo agotado, mitad del tramo');
+ eq(t4[0],[1,15],'primer intento con el tramo inicial');eq(t4[1],[1,7],'tras el tiempo agotado, mitad del tramo');
  eq(s2.estado().previa.filas.length,130,'propuesta completa tras dividir');eq(s2.estado().previaError,null,'sin error residual');
  fija=true;await assert.rejects(s2.revisar(),/statement timeout/);n++;fija=false;
  eq(s2.estado().archivo.propuesta.records.length,130,'un tiempo agotado persistente no pierde la lectura');

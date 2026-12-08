@@ -126,7 +126,7 @@ const individual=(benef,cuenta,importe,estado='Operado')=>`Fecha y hora de consu
  const input=q('[data-bh-files]');Object.defineProperty(input,'files',{value:[{name:'PAGO PERSONA TRES.pdf',size:10,arrayBuffer:async()=>new TextEncoder().encode('%PDF-TRES').buffer}]});
  input.dispatchEvent(new window.Event('change',{bubbles:true}));await tick();
  ok(/PERSONA PRUEBA TRES/.test(q('[data-bh-lectura]').textContent)&&/Ordenante: EMPRESA FICTI CIA/.test(q('[data-bh-lectura]').textContent),'fila muestra beneficiario y ordenante por separado');
- ok(q('[data-bh-evidencia]')&&/Estado: Operado/.test(q('[data-bh-evidencia]').textContent),'evidencia del original visible');eq(q('[data-bh-etapa="0"]').textContent,'Leído','homónimos: leída sin asociar');
+ ok(q('[data-bh-evidencia]')&&/Estado: Operado/.test(q('[data-bh-evidencia]').textContent),'evidencia del original visible');eq(q('[data-bh-etapa="0"]').textContent,'Leído · sin trabajador','homónimos: leída sin asociar');
  q('[data-bh="resolver"]').click();await tick();
  const dlg=()=>q('#modal2 .m-body');
  ok(dlg(),'el diálogo abre siempre');
@@ -139,7 +139,7 @@ const individual=(benef,cuenta,importe,estado='Operado')=>`Fecha y hora de consu
  ok(/No se guardó/.test(q('[data-br-mensaje]').textContent)&&!q('[data-br-guardar]').disabled,'fallo al guardar: error en el diálogo y botón disponible');
  q('[data-br-guardar]').click();await tick();eq(q('#modal2').innerHTML,'','guardado: diálogo cerrado');
  ok(srv.archivos.get('A1').propuesta.records[0].trabajador_id==='W3'&&srv.archivos.get('A1').propuesta.records[0].asociacion.metodo==='RESOLVER_OPERACION','corrección persistida en la propuesta');
- eq(q('[data-bh-etapa="0"]').textContent,'Asociado','fila actualizada tras recalcular');
+ eq(q('[data-bh-etapa="0"]').textContent,'Trabajador identificado · sin registrar','fila actualizada tras recalcular');
  // Respuesta de una selección anterior: se descarta sin abrir datos de otro original.
  srv.previaFalla=0;q('[data-bh="resolver"]').click();await tick();ok(dlg()&&dlg().dataset.brEstado==='LISTO','reapertura inmediata con la vista previa vigente');box.closeModal2();
  // ---------- 7. Ficha: fecha real, referencia, concepto, periodo y aplicación ----------
