@@ -47,5 +47,22 @@ const U='10000000-0000-4000-8000-000000000001',O='20000000-0000-4000-8000-000000
  // 4) Sin lectura previa: el error se registra como antes (no hay nada que conservar).
  x=await leer(B,{error:'XML ilegible'});f=await fila(B);
  ok(x.lectura_conservada!==true&&f.datos.error==='XML ilegible','Sin lectura previa el error se registra como antes');
- console.log(`PASS lectura conservada: ${n} comprobaciones (copia de producción 807c9c67…, idempotente, auditoría, ruta normal intacta).`);
+ // 5) Respuesta perdida tras DETECTAR_PERIODO: el original ya está en S36 y la acción llega con el contexto elegido (S37).
+ //    El calendario del centro resuelve S36 para sus fechas ⇒ se continúa en S36 (sin «pertenece a otro contexto»).
+ const S37={...ctx,semana:'37',desde:'2026-12-07',hasta:'2026-12-13'};
+ await db.exec(`create or replace function platinum_internal.recibo_contexto_de_fechas(o uuid,c jsonb,d1 date,d2 date) returns jsonb language sql as $$
+  select case when d1>=date '2026-11-30' and d2<=date '2026-12-06' then '${JSON.stringify(ctx)}'::jsonb end$$`);
+ const C=await ins('x/c.xml',{...lectura,nombre:'c.xml',tamano:'10',resultado:{estado:'VALIDO',trabajador_id:W}},W);
+ const leerEn=async(id,lect,c)=>{await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:U,role:'authenticated',email:'qa@example.test'})]);
+  try{return (await db.query(`select platinum_internal.control_recibo_libre('LECTURA',$1) r`,[{obra_id:O,archivo_id:id,contexto:c,lectura:lect}])).rows[0].r;}catch(e){return{excepcion:e.message};}};
+ x=await leerEn(C,{...lectura},S37);
+ ok(!x.excepcion&&x.contexto?.semana==='36','Con el contexto elegido (S37) continúa en el periodo de sus fechas (S36)');
+ x=await leerEn(C,{error:'canceling statement due to statement timeout'},S37);f=await fila(C);
+ ok(x.lectura_conservada===true&&f.datos.desde==='2026-11-30'&&f.contexto.semana==='36','Error transitorio con contexto anterior: lectura conservada y sigue en S36');
+ // 6) Un contexto que no es el de las fechas del original sigue rechazándose.
+ const D=await ins('x/d.xml',{...lectura,desde:'2026-11-23',hasta:'2026-11-29',nombre:'d.xml',tamano:'10',resultado:{estado:'VALIDO',trabajador_id:W}},W);
+ await db.query(`update platinum_internal.archivo_recibo_periodo set contexto=$2 where id=$1`,[D,{...ctx,semana:'35',desde:'2026-11-23',hasta:'2026-11-29'}]);
+ x=await leerEn(D,{...lectura,desde:'2026-11-23',hasta:'2026-11-29'},S37);
+ ok(/pertenece a otro contexto/.test(x.excepcion||''),'Sin correspondencia por fechas se rechaza «El archivo pertenece a otro contexto»');
+ console.log(`PASS lectura conservada: ${n} comprobaciones (copia de producción 807c9c67…, idempotente, auditoría, ruta normal intacta, continuación en el periodo de sus fechas).`);
 })().catch(e=>{console.error('FAIL lectura conservada:',e.message);process.exit(1);});
