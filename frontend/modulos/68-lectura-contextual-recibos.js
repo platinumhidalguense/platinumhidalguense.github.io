@@ -143,12 +143,17 @@
   const generica=r=>/^SEGURIDAD\s+SOCIAL$/i.test(String(r.etiqueta||'').trim());
   const importe=r=>/(?:^|[\s$(])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d.])/.test(String(r.valor||''));
   for(const campo of ['rfc_emisor','rfc','curp','nss','cfdi_uuid','neto','periodo']){
-   const regiones=(candidatos[campo]||[]).filter(r=>campo!=='nss'||!(generica(r)&&importe(r))),coincidencias=[];
-   // NSS en dos columnas con la etiqueta de la derecha sin «:» («12345678901 Salario base 345.67»): vale la celda contigua.
-   if(campo==='nss')for(const r of regiones){const c=v=>String(v||'').replace(/[\s.\-\/]/g,'');
-    if(/^\d{11}$/.test(c(r.valor)))continue;
-    const inicial=/^(\d[\d\s.\-\/]*\d)\s+[A-ZÁÉÍÓÚÑ]/i.exec(String(r.valor||''))?.[1];
-    if(r.siguiente&&/^\d{6,12}$/.test(c(r.siguiente)))r.valor=r.siguiente;else if(inicial&&/^\d{6,12}$/.test(c(inicial)))r.valor=inicial;}
+   let regiones=candidatos[campo]||[];const coincidencias=[];
+   if(campo==='nss'){
+    // NSS seguido de otro dato en la misma fila («12345678901 7», «12345678901 Salario base 345.67»): vale el bloque de 11
+    // dígitos; si no lo hay, la celda contigua a la etiqueta o el bloque inicial de dígitos (8–11). Se aplica antes del
+    // filtro de importes para no descartar un NSS real que comparte fila con un importe.
+    for(const r of regiones){const c=v=>String(v||'').replace(/[\s.\-\/]/g,''),v=String(r.valor||'');
+     if(/^\d{11}$/.test(c(v)))continue;
+     const once=/(?:^|\s)(\d{11})(?=\s|$)/.exec(v)?.[1],inicial=/^(\d[\d\s.\-\/]*\d)\s+[A-ZÁÉÍÓÚÑ]/i.exec(v)?.[1];
+     if(once)r.valor=once;else if(r.siguiente&&/^\d{8,11}$/.test(c(r.siguiente)))r.valor=r.siguiente;else if(inicial&&/^\d{8,11}$/.test(c(inicial)))r.valor=inicial;}
+    regiones=regiones.filter(r=>!(generica(r)&&importe(r)));
+   }
    for(const r of regiones){
     try{
      // Reunir separadores observados no sustituye letras ni inventa caracteres.
@@ -169,7 +174,7 @@
     // Sólo con etiqueta explícita de NSS (no la deducción «Seguridad social») y sin otra región que lo contradiga.
     if(campo==='nss'){const explicita=r=>!generica(r),dig=r=>String(r.valor||'').replace(/[\s.\-\/]/g,'');
      const leidas=regiones.filter(r=>r.valor&&!/^(?:—|-|N\/A|NO APLICA)$/i.test(r.valor)),nss=[...new Set(leidas.map(dig))];
-     if(nss.length===1&&/^\d{6,12}$/.test(nss[0])&&leidas.every(explicita)){datos.nss=nss[0];if(nss[0].length!==11)datos.nss_formato_invalido=true;pruebas.nss=leidas;continue;}}}
+     if(nss.length===1&&/^\d{8,11}$/.test(nss[0])&&leidas.every(r=>explicita(r)&&!importe(r))){datos.nss=nss[0];if(nss[0].length!==11)datos.nss_formato_invalido=true;pruebas.nss=leidas;continue;}}}
    if((campo==='periodo'&&datos.periodo_inicio&&datos.periodo_fin)||(campo==='neto'&&datos.neto!=null)||(campo==='cfdi_uuid'&&datos.cfdi_uuid))continue;
    if(campo==='rfc'||campo==='rfc_emisor'){
     const anclas=[...(candidatos.rfc||[]),...(candidatos.curp||[]),...(candidatos.nss||[])];

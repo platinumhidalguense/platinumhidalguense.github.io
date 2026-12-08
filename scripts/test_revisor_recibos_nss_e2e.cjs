@@ -117,6 +117,38 @@ const ESC={
   console.log('   fila:',f&&[f.etiqueta,f.trabajador.slice(0,40)].join(' | '),'· servidor',JSON.stringify(srv),'· gemini',JSON.stringify(s.gemini));
   chk('N11',!srv.trabajador_id||srv.trabajador_id===T(13).id,'Un RFC sólo de Gemini, sin CURP ni NSS en el original, no asigna el recibo a otra persona',{srv,fila:f&&f.etiqueta});
  }],
+ N12:['N12 PDF escaneado (sin capa de texto): todo por visión, CURP legible',{migracionNss:true},async({s,h})=>{
+  const i=14,prop=(conCurp)=>({rfc:T(i).rfc,rfc_emisor:R.EMISOR,...(conCurp?{curp:T(i).curp}:{}),cfdi_uuid:R.uuidDe(i),neto:'2400.26',periodo_inicio:'2026-11-30',periodo_fin:'2026-12-06'});
+  for(const [conCurp,etq] of [[true,'con CURP legible'],[false,'sin CURP legible']]){
+   s.geminiResponder=b=>({data:{ok:true,id:'rg-esc',propuesta:{datos:Object.fromEntries(Object.entries(prop(conCurp)).filter(([k])=>b.campos.includes(k))),texto_region:'P001 SUELDO 2,400.26 Total de percepciones 2,400.26 Total de deducciones 0.00 Neto pagado 2,400.26',evidencia:[]}}});
+   if(conCurp)await h.abrir(S36ctx);
+   const archivo=await pdf(i,{sinTexto:true});archivo.name=archivo.name.replace('.pdf',conCurp?'_a.pdf':'_b.pdf');
+   await h.subir([archivo]);
+   const f=(await h.filas()).find(x=>x.original.includes(conCurp?'_a.pdf':'_b.pdf'));
+   const srv=(await s.sql(`select trabajador_id,datos->'resultado'->>'estado' e,datos->'resultado'->>'motivo' m,datos->'errores' er from platinum_internal.archivo_recibo_periodo where datos->>'nombre' like $1`,[conCurp?'%_a.pdf':'%_b.pdf']))[0];
+   console.log(`   escaneado ${etq}: campos pedidos ${JSON.stringify(s.gemini.at(-1))} · fila`,f&&[f.etiqueta,f.trabajador.slice(0,40)].join(' | '),'· servidor',JSON.stringify(srv));
+   if(conCurp)chk('N12',!/propuesto sólo por la lectura visual/.test(JSON.stringify(srv.er||''))&&srv.trabajador_id===T(i).id,'Escaneado con CURP legible (visión): la regla de N11 no lo bloquea y la identidad es la correcta',srv);
+   else chk('N12',/propuesto sólo por la lectura visual/.test(JSON.stringify(srv.er||''))&&!srv.trabajador_id,'Escaneado sin CURP ni NSS legibles: bloqueado por la regla de N11 (RFC sólo visual)',srv);
+  }
+ }],
+ N13:['N13 RFC sólo visual bloqueado; la persona confirma la imagen',{migracionNss:true},async({s,h})=>{
+  for(const [modo,i] of [['confirmar',15],['transcribir',16]]){
+   s.geminiResponder=b=>({data:{ok:true,id:'rg-'+i,propuesta:{datos:{rfc:T(i).rfc},evidencia:[{campo:'rfc',literal:T(i).rfc,valor_normalizado:T(i).rfc,evidencia:'RFC: '+T(i).rfc}]}}});
+   s.regionResponder=(acc,j)=>({data:{id:'rg-'+i,metodo:acc==='TRANSCRIBIR'?'TRANSCRIPCION_CONFIRMADA':'VISION',datos:acc==='TRANSCRIBIR'?j.datos:{rfc:T(i).rfc},imagen_sha:'e'.repeat(64),pagina:1,region:{x:0,y:0,ancho:10,alto:10}},error:null});
+   if(i===15)await h.abrir(S36ctx);
+   await h.subir([await pdf(i,{rfc:'PRUA9001O1A'+i,curp:null,nss:null})]);
+   const tr=()=>h.page.locator('#modals [data-rl-lista] tbody tr').filter({hasText:'_8'+i+'.pdf'});
+   let f=fila(await h.filas(),i);console.log(`   ${modo}: antes`,f&&[f.etiqueta,f.trabajador.slice(0,30),(f.resultado.match(/rfc: propuesto[^.]*/)||[''])[0]].join(' | '));
+   chk('N13',f&&f.etiqueta==='Revisión pendiente','Antes de confirmar: bloqueado (RFC sólo visual, sin CURP ni NSS)',f&&f.etiqueta);
+   await tr().locator('details').first().evaluate(d=>{d.open=true;for(const x of d.querySelectorAll('details'))x.open=true;});
+   if(modo==='confirmar'){const b=tr().locator('[data-rl="confirmar-visual"]');if(!await b.count())throw Error('Sin botón «Confirmar lectura de esta imagen»');await b.click();}
+   else{const inp=tr().locator('[data-rl-visual][data-campo="rfc"]');if(!await inp.count())throw Error('Sin campo de transcripción de rfc');await inp.fill(T(i).rfc);await tr().locator('[data-rl="transcribir-visual"]').click();}
+   await new Promise(r=>setTimeout(r,200));await h.inactivo();
+   f=fila(await h.filas(),i);const srv=(await s.sql(`select trabajador_id,datos->'errores' er from platinum_internal.archivo_recibo_periodo where datos->>'nombre' like $1`,['%_8'+i+'.pdf']))[0];
+   console.log(`   ${modo}: después`,f&&[f.etiqueta,f.trabajador.slice(0,30)].join(' | '),'· servidor',JSON.stringify(srv),'· mensaje',await h.mensaje());
+   chk('N13',srv.trabajador_id===T(i).id&&f&&/listos para confirmar/.test(f.etiqueta),`Tras ${modo==='confirmar'?'«Confirmar lectura de esta imagen»':'transcribir y confirmar el RFC'}, el RFC cuenta como leído y queda listo con la identidad correcta`,{srv,fila:f&&f.etiqueta});
+  }
+ }],
  N8:['N8 históricos guardados con el error del NSS',{migracionNss:true},async({s,h})=>{
   const S36c={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36,desde:'2026-11-30',hasta:'2026-12-06'};
   const errorPdf=(i,errores)=>({rfc:T(i).rfc,curp:T(i).curp,nss:null,neto:null,desde:'2026-11-30',hasta:'2026-12-06',concepto:'NOMINA',emisor:R.EMISOR,errores,resultado:{estado:'REVISAR',motivo:'Neto pendiente de lectura'}});

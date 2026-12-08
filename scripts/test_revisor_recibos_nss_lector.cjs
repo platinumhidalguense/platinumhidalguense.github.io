@@ -5,7 +5,7 @@
 'use strict';
 const vm=require('node:vm'),{execFileSync}=require('node:child_process'),path=require('node:path');
 const REPO=path.resolve(__dirname,'..');
-const refs=process.argv.slice(2).length?process.argv.slice(2):['HEAD','d3fbbc1','d3fbbc1~1'];
+const refs=process.argv.slice(2).length?process.argv.slice(2):['HEAD','4a874bd','d3fbbc1~1'];
 const fuente=(ref,m)=>execFileSync('git',['show',ref+':frontend/modulos/'+m+'.js'],{cwd:REPO}).toString('utf8');
 const uuid='AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE';
 // Diseño de dos columnas (JIRE) de las pruebas existentes; la fila del NSS y las extras son variables.
@@ -36,7 +36,19 @@ const CASOS=[
  ['L17 «No. Seguridad Social:» 9 dígitos',[[32,'No. Seguridad Social:'],[160,'123456789']],[],{nss:'123456789',invalido:true}],
  ['L18 «Número de Seguridad Social:» 9 dígitos',[[32,'Número de Seguridad Social:'],[180,'123456789']],[],{nss:'123456789',invalido:true}],
  ['L19 «Seguridad Social:» 11 dígitos',[[32,'Seguridad Social:'],[160,'12345678901']],[],{nss:'12345678901'}],
- ['L20 dos columnas: R. IMSS: 1,234.56 (importe en la celda del NSS)',nssFila('1,234.56'),[],{nss:null}],
+ ['L20 dos columnas: R. IMSS: 1,234.56 (importe en la celda del NSS) ⇒ pendiente',nssFila('1,234.56'),[],{nss:null,pend:true}],
+ ['L21 NSS vacío y un número en la celda vecina sin etiqueta',[[32,'R. IM SS:'],[446,'1234567']],[],{nss:null,pendOk:true}],
+ ['L22 «Seguridad Social:» 11 | «Salario base» sin dos puntos 345.67',[[32,'Seguridad Social:'],[160,'12345678901'],[369,'Salario base'],[446,'345.67']],[],{nss:'12345678901'}],
+ ['L23 una sola celda «R. IMSS: 12345678901 7 Días trabajados»',[[32,'R. IMSS: 12345678901 7 Días trabajados']],[],{nss:'12345678901'}],
+ ['L24 una sola celda «R. IMSS: 12345678901 Días trabajados 7»',[[32,'R. IMSS: 12345678901 Días trabajados 7']],[],{nss:'12345678901'}],
+ ['L25 11 | CURP en la celda contigua sin etiqueta',[[32,'R. IM SS:'],[119,'12345678901'],[369,'PRUP900101HHGXXX01']],[],{nss:'12345678901'}],
+ ['L26 NSS vacío | CURP en la celda contigua sin etiqueta',[[32,'R. IM SS:'],[369,'PRUP900101HHGXXX01']],[],{nss:null,pendOk:true}],
+ ['L27 NSS vacío | «RFC:» PRUP900101AA1 en la celda contigua',[[32,'R. IM SS:'],[369,'RFC:'],[446,'PRUP900101AA1']],[],{nss:null}],
+ ['L28 dos columnas: 9 dígitos | «Días trabajados» sin dos puntos 7',[[32,'R. IM SS:'],[119,'123456789'],[369,'Días trabajados'],[446,'7']],[],{nss:'123456789',invalido:true}],
+ ['L29 una sola celda «R. IMSS: 1234 5678 901 Días»',[[32,'R. IMSS: 1234 5678 901 Días']],[],{nss:'12345678901'}],
+ ['L30 una sola celda «R. IMSS: 12345678901 7» (días sin texto)',[[32,'R. IMSS: 12345678901 7']],[],{nss:'12345678901',pendOk:true}],
+ ['L31 dos columnas: NSS vacío | «No. Empleado» 43 sin dos puntos',[[32,'R. IM SS:'],[369,'No. Empleado'],[446,'43']],[],{nss:null,pendOk:true}],
+ ['L32 dos columnas: 11 | «Días trabajados» 7 | «Sueldo diario» 345.67 sin dos puntos',[[32,'R. IM SS:'],[119,'12345678901'],[300,'Días trabajados'],[380,'7'],[420,'Sueldo diario'],[500,'345.67']],[],{nss:'12345678901'}],
 ];
 function leerCon(ref){
  const box=vm.createContext({window:{}});for(const m of ['44-respaldo-recibos','68-lectura-contextual-recibos'])vm.runInContext(fuente(ref,m),box);
@@ -48,7 +60,7 @@ const tabla={};
 for(const ref of refs){const leer=leerCon(ref);
  for(const [id,fila,extra,esp] of CASOS){const d=leer(fila,extra);
   const pend=(d.pendientes||[]).filter(p=>p.campo==='nss').map(p=>p.causa).join('|'),err=(d.errores||[]).filter(e=>/nss/i.test(e)).join('|');
-  const ok=(d.datos.nss??null)===esp.nss&&!!d.datos.nss_formato_invalido===!!esp.invalido&&!err&&(esp.nss===null?!pend:true);
+  const ok=(d.datos.nss??null)===esp.nss&&!!d.datos.nss_formato_invalido===!!esp.invalido&&!err&&(esp.nss===null?(esp.pend?!!pend:(esp.pendOk||!pend)):true);
   (tabla[id]??={})[ref]={nss:d.datos.nss??null,inv:!!d.datos.nss_formato_invalido,pend,err,ok,rfc:d.datos.rfc,curp:d.datos.curp,neto:d.datos.neto};}
 }
 let fallos=0;

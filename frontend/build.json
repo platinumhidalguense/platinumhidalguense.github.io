@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.2",
-  "entry": "assets/platinum-app.b4cfe951d8d668b3.js",
-  "sha256": "b4cfe951d8d668b382c443a89712439da1782d91344f3c8a23f5be538aa9bc1b",
-  "integrity": "sha384-+cPGmEZjp7bPdwfFp15iOMvnr6CwwIuX1Ylq3GkXXuICCE69J6a5wsiP8uOfxlWZ",
+  "entry": "assets/platinum-app.35ad84c6093d28da.js",
+  "sha256": "35ad84c6093d28da303e6d0c156c2472714d7bb15c889566278a8038b97634fe",
+  "integrity": "sha384-8CdK03qj6dSC5uxIk54ErGFuKseJO6NQ14bHfJ32SnKeHyM2b897dj5hfiBqRa50",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -278,7 +278,7 @@
     },
     {
       "path": "frontend/modulos/68-lectura-contextual-recibos.js",
-      "sha256": "116a22893ebe1fd0a9dcce9bc889dba5750182164cc2ca50c71946e0ea21cd85"
+      "sha256": "370b0c1f27bc480b300283d5fc40647a344df5e2d0040095ad6858b893c47d4b"
     },
     {
       "path": "frontend/modulos/69-personal-lecturas.js",
@@ -402,7 +402,7 @@
     },
     {
       "path": "frontend/modulos/99-recibos-lectura-hibrida.js",
-      "sha256": "a08f6310d6345d84f4dafcc6be254dba1f97809c6fc4bb8363940051fff074b1"
+      "sha256": "78778078eb5a20335f96a89327937af97bf66d66f899d5db7390daee4609d1a3"
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",

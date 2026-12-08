@@ -50,6 +50,11 @@ const dosCol=(celdas)=>{const items=[...filas('x').filter(([y])=>y!==607),[607,c
 d=dosCol([[32,'R. IM SS:'],[119,'12345678901'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==='12345678901'&&!(d.pendientes||[]).some(p=>p.campo==='nss'),'L15: celda contigua a la etiqueta');
 d=dosCol([[32,'R. IM SS: 12345678901'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==='12345678901','L15: etiqueta y valor en la misma celda, seguidos de otra etiqueta sin «:»');
 d=dosCol([[32,'R. IM SS:'],[119,'ILEGIBLE'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==null&&(d.pendientes||[]).some(p=>p.campo==='nss'),'L15: un valor ilegible sigue pendiente');
+// Ronda 3 (H2, H3).
+d=dosCol([[32,'Seguridad Social:'],[119,'12345678901'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==='12345678901','H2: etiqueta genérica con NSS real e importe en la misma fila: se lee el NSS (no se descarta)');
+d=dosCol([[32,'R. IM SS: 12345678901 7'],[369,'Días trabajados']]);ok(d.datos.nss==='12345678901'&&!d.datos.nss_formato_invalido,'H3: «12345678901 7» toma el bloque de 11 dígitos, no 12 dígitos');
+d=dosCol([[32,'R. IM SS:'],[369,'1234567']]);ok(d.datos.nss==null&&!d.datos.nss_formato_invalido,'H3: un número de 7 dígitos en la celda vecina no se toma como NSS');
+d=leer('1234.56');ok(d.datos.nss==null&&!d.datos.nss_formato_invalido,'Un importe bajo etiqueta explícita no se toma como NSS fuera de formato');
 // B) Servicio (83): un NSS/CURP pendiente con RFC leído no bloquea; recuperación de históricos detenidos por NSS.
 const win={},box2=vm.createContext({window:win,Uint8Array,Date,AbortController,setTimeout,clearTimeout});
 for(const m of ['85-lectura-asistida','83-recibos-contexto-servicio'])vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/'+m+'.js','utf8'),box2);
@@ -118,5 +123,14 @@ const pdf={name:'CPH221209K10_NOM_NOMINA7513_876.pdf',size:3,arrayBuffer:async()
   vision:async body=>{pedidos.push(body.campos.slice());return body.campos.includes('nss')?{error:{context:{status:422}},data:{ok:false,error:'Formato visual inválido en nss'}}:{data:{ok:true,id:'rg',propuesta:{datos:{curp:'PRUP900101HHGXXX01'},evidencia:[{campo:'curp',literal:'PRUP900101HHGXXX01',valor_normalizado:'PRUP900101HHGXXX01',evidencia:'CURP: PRUP900101HHGXXX01'}]}}};}}).catch(()=>{});
  ok(pedidos.length===2&&pedidos[0].join()==='curp,nss'&&pedidos[1].join()==='curp','Gemini: tras rechazar nss por formato se pide de nuevo sólo curp');
  ok((fx.lectura.avisos_hibridos||[]).some(x=>/nss fuera de formato/.test(x)),'Queda el aviso del campo rechazado');
+ // Ronda 3 (H1): confirmar o transcribir el mismo RFC que propuso la visión deja constancia de la confirmación.
+ const lec=()=>({datos:{rfc:'PRUP900101AA1',neto:1,recibos:1},errores:[],pendientes:[],evidencia_hibrida:[{campo:'rfc',metodo:'VISION',resultado:'PENDIENTE_COTEJO',valor_normalizado:'PRUP900101AA1'}]});
+ for(const metodo of ['VISION','TRANSCRIPCION_CONFIRMADA']){
+  const l=lec();const r=H.aplicarVisual(l,{datos:{rfc:'PRUP900101AA1'}},{metodo,confirmado:true,resultado:'CONFIRMADO_POR_USUARIO'},box3.window.PLATINUM_RESPALDO_RECIBO);
+  const e=l.evidencia_hibrida.filter(x=>x.campo==='rfc').at(-1);
+  ok(!r.conflicto&&e.confirmado===true&&e.resultado==='CONFIRMADO_POR_USUARIO'&&e.metodo===metodo&&l.datos.rfc==='PRUP900101AA1','H1: confirmar el mismo RFC ('+metodo+') registra la confirmación');
+ }
+ const l2=lec();H.aplicarVisual(l2,{datos:{rfc:'PRUP900101AA1'}},{metodo:'VISION',resultado:'PENDIENTE_COTEJO'},box3.window.PLATINUM_RESPALDO_RECIBO);
+ ok(l2.evidencia_hibrida.length===1,'Sin confirmación humana, repetir la propuesta visual no agrega evidencia confirmada');
  console.log(`PASS NSS de apoyo (cliente): ${n} comprobaciones (lector 68, servicio 83, recuperación de históricos, Gemini por campo).`);
 })().catch(e=>{console.error('FAIL NSS de apoyo:',e.message);process.exit(1);});

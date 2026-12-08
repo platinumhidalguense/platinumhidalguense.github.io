@@ -29,8 +29,13 @@
    const previo=(lectura.evidencia_hibrida||[]).filter(e=>e.campo===k).at(-1);
    if(previo?.metodo==='OCR_PROPUESTA'||fuente.confirmado){anteriores[k]=lectura.datos[k];lectura.datos[k]=null;}
   }
-  const r=agregar(lectura,datos,{...fuente,metodo:fuente.metodo==='TRANSCRIPCION_CONFIRMADA'?'TRANSCRIPCION_CONFIRMADA':'VISION',valores_anteriores:anteriores});
+  const metodo=fuente.metodo==='TRANSCRIPCION_CONFIRMADA'?'TRANSCRIPCION_CONFIRMADA':'VISION';
+  const r=agregar(lectura,datos,{...fuente,metodo,valores_anteriores:anteriores});
   if(r.conflicto){Object.assign(lectura.datos,anteriores);return r;}
+  // 08/12/2026: una persona que confirma o transcribe el mismo valor ya aplicado deja constancia de esa confirmación
+  // (sin ella, el campo seguiría contando como propuesta visual sin cotejo).
+  if(fuente.confirmado)for(const k of Object.keys(mapa)){const v=normalizar(k,datos[k]);
+   if(v!=null&&!r.aplicados.includes(k)&&String(v)===String(lectura.datos[k])){(lectura.evidencia_hibrida??=[]).push({...fuente,metodo,campo:k,valor_original:lectura.datos[k],valor_normalizado:v,version:VERSION});r.aplicados.push(k);}}
   if(propuesta.texto_region){
    const apoyo=lector.parsear(propuesta.texto_region);
    if(apoyo.datos.recibos>1)return {...r,conflicto:'La imagen puede contener varios recibos'};

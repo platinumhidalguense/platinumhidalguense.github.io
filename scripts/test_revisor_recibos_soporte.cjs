@@ -35,10 +35,11 @@ function xmlNomina({emisor=EMISOR,rfc,curp,nss='12345678901',desde='2026-11-30',
   (timbre?`<tfd:TimbreFiscalDigital Version="1.1" UUID="${uuid}" SelloSAT="${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo'.repeat(3)}"/>`:'')+`</cfdi:Complemento></cfdi:Comprobante>`;
 }
 // PDF sintético estilo NOI (texto plano) generado con pdf-lib, para el caso PDF+XML del mismo UUID.
-async function pdfNomina({emisor=EMISOR,rfc,curp,uuid,nss='12345678901',desde='30/11/2026',hasta='06/12/2026',neto='2,400.26',extra=[]}){
+async function pdfNomina({emisor=EMISOR,rfc,curp,uuid,nss='12345678901',desde='30/11/2026',hasta='06/12/2026',neto='2,400.26',extra=[],sinTexto=false}){
  const {PDFDocument,StandardFonts}=require(require.resolve('pdf-lib',{paths:[path.join(REPO,'scripts')]}));
  const doc=await PDFDocument.create(),p=doc.addPage([612,792]),f=await doc.embedFont(StandardFonts.Helvetica);let y=760;
  const l=t=>{p.drawText(t,{x:40,y,size:9,font:f});y-=16;};
+ if(sinTexto){p.drawRectangle({x:40,y:400,width:300,height:200,borderWidth:2});return Buffer.from(await doc.save());}
  l('RECIBO DE NOMINA');l('RFC del emisor: '+emisor);l('RFC del trabajador: '+rfc);if(curp!=null)l('CURP: '+curp);if(nss!=null)l('NSS: '+nss);
  l('Periodo del '+desde+' al '+hasta);l('PERCEPCIONES');l('P001 SUELDO '+neto);l('DEDUCCIONES');for(const x of extra)l(x);
  l('Total de percepciones: '+neto);l('Total de deducciones: 0.00');l('Total de otros pagos: 0.00');l('Neto pagado: $'+neto);
@@ -128,7 +129,7 @@ async function crearBase({migracion=true,validadores=false,migracionNss=false}={
 function crearServidor(base){
  const {db}=base;let cola=Promise.resolve();
  const enCola=fn=>{const p=cola.then(fn,fn);cola=p.catch(()=>{});return p;};
- const s={llamadas:[],tablas:[],otras:[],reglas:[],almacen:new Map(),subidas:0,descargas:0,funciones:[],revision:[],gemini:[],geminiResponder:null};
+ const s={llamadas:[],tablas:[],otras:[],reglas:[],almacen:new Map(),subidas:0,descargas:0,funciones:[],revision:[],gemini:[],geminiResponder:null,regiones:[],regionResponder:null};
  const sesion=()=>db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:IDS.U,role:'authenticated',email:'revisor@example.test'})]);
  const nombreDe=async j=>{if(j.archivo?.nombre)return j.archivo.nombre;if(!j.archivo_id)return null;
   const r=await db.query('select datos->>$2 n from platinum_internal.archivo_recibo_periodo where id::text=$1',[j.archivo_id,'nombre']);return r.rows[0]?.n||null;};
@@ -167,6 +168,8 @@ function crearServidor(base){
    if(c.nombre==='control_archivo_recibos')return JSON.stringify(await archivo(c.params.p_accion,j));
    if(c.nombre==='control_revision_recibo')return JSON.stringify(await revision(c.params.p_accion,j));
    if(c.nombre==='control_periodos_nomina'&&c.params.p_accion==='LISTAR')return JSON.stringify(periodos(j));
+   if(c.nombre==='control_region_recibo'){s.regiones.push({accion:c.params.p_accion,datos:j.datos||null});
+    return JSON.stringify(s.regionResponder?s.regionResponder(c.params.p_accion,j):{data:null,error:{message:'Región no simulada'}});}
    s.otras.push(c.nombre+'/'+(c.params?.p_accion||''));return JSON.stringify({data:null,error:{code:'PGRST202',message:'RPC no simulada: '+c.nombre}});
   }
   if(tipo==='storage'){
