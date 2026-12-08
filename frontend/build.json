@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.1",
-  "entry": "assets/platinum-app.7e4413e5b67c807d.js",
-  "sha256": "7e4413e5b67c807d257d8c779526178e0d10edf117899be3f37d8b1468b9265e",
-  "integrity": "sha384-gGYXkmqnDc6jDgmjiOyP5JzuWXRLDoCXv0s/E5AqdF9brm6VXsvDWaeXoYsBwvSN",
+  "entry": "assets/platinum-app.2fdcc9611b271f52.js",
+  "sha256": "2fdcc9611b271f52b2277667cb28d29494c3a21c52f2faaac8aceea5a94627d4",
+  "integrity": "sha384-49ekj+mj2pWLbEhBLqzjYaABiO6XjaiQmPIf/diJly1JoktY9a0cMhG/k/Vz2jKY",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -346,11 +346,11 @@
     },
     {
       "path": "frontend/modulos/83-recibos-contexto-servicio.js",
-      "sha256": "ea0b86720e2acc02a82b30afa470d3c7807e8b1ecdaf75b4ba8f6ee37566b5fb"
+      "sha256": "b025318f41c3df37df4fa916e6c3bc35c8360ee4c3bb7972b7eefd6eaa126644"
     },
     {
       "path": "frontend/modulos/84-recibos-contexto-interfaz.js",
-      "sha256": "12f790406ce55448d421a4186cc7f4fd09ca72df356b8a877adad90d756d7148"
+      "sha256": "4fe251bb16536d6650ddedf08085f8c03028ea77b53f9dffdf85befd975de42d"
     },
     {
       "path": "frontend/modulos/85-lectura-asistida.js",

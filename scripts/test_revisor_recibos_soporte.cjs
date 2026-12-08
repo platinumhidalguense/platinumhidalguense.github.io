@@ -49,8 +49,13 @@ async function pdfNomina({emisor=EMISOR,rfc,curp,uuid,desde='30/11/2026',hasta='
 // ------------------------------------------------------------------ base local (PGlite)
 const STUBS=String.raw`
 create or replace function platinum_internal.recibo_contexto(o uuid,c jsonb) returns jsonb language plpgsql stable as $$
-declare s int;d date;
+declare s int;d date;h date;
 begin
+ if c->>'periodicidad'='QUINCENAL' and nullif(c->>'mes','') is not null and nullif(c->>'quincena','') is not null then
+  d:=make_date(coalesce((c->>'anio')::int,2026),(c->>'mes')::int,case when (c->>'quincena')::int=1 then 1 else 16 end);
+  h:=case when (c->>'quincena')::int=1 then d+14 else (date_trunc('month',d)+interval '1 month - 1 day')::date end;
+  return jsonb_build_object('empresa_codigo',coalesce(c->>'empresa_codigo','PLATINUM'),'anio',extract(year from d)::int,'periodicidad','QUINCENAL','mes',extract(month from d)::int,'quincena',(c->>'quincena')::int,'desde',d::text,'hasta',h::text);
+ end if;
  if c is null or c->>'periodicidad' is distinct from 'SEMANAL' or nullif(c->>'semana','') is null then raise exception 'Contexto semanal requerido (doble del revisor)';end if;
  s:=(c->>'semana')::int;d:=date '2026-12-07'+(s-37)*7;
  return jsonb_build_object('empresa_codigo',coalesce(c->>'empresa_codigo','PLATINUM'),'anio',2026,'periodicidad','SEMANAL','semana',s,'desde',d::text,'hasta',(d+6)::text);
@@ -60,7 +65,11 @@ create or replace function platinum_internal.contextos_nomina_equivalentes(a jso
 create or replace function platinum_internal.recibo_contexto_de_fechas(o uuid,c jsonb,d1 date,d2 date) returns jsonb language plpgsql stable as $$
 declare r jsonb;
 begin
- r:=platinum_internal.recibo_contexto(o,jsonb_build_object('empresa_codigo',c->>'empresa_codigo','periodicidad','SEMANAL','semana',37+floor((d1-date '2026-12-07')/7.0)::int));
+ if c->>'periodicidad'='QUINCENAL' then
+  r:=platinum_internal.recibo_contexto(o,jsonb_build_object('empresa_codigo',c->>'empresa_codigo','periodicidad','QUINCENAL','anio',extract(year from d1)::int,'mes',extract(month from d1)::int,'quincena',case when extract(day from d1)<16 then 1 else 2 end));
+ else
+  r:=platinum_internal.recibo_contexto(o,jsonb_build_object('empresa_codigo',c->>'empresa_codigo','periodicidad','SEMANAL','semana',37+floor((d1-date '2026-12-07')/7.0)::int));
+ end if;
  if d1<(r->>'desde')::date or d2>(r->>'hasta')::date then return null;end if;return r;
 end$$;
 create or replace function platinum_internal.recibo_libre_validar(o uuid,c jsonb,d jsonb) returns jsonb language plpgsql stable as $$
@@ -253,7 +262,7 @@ async function iniciar({servidor}){
   async subir(archivos){await page.setInputFiles('#modals [data-rl-files]',archivos.map(a=>({name:a.name,mimeType:/\.xml$/i.test(a.name)?'application/xml':/\.pdf$/i.test(a.name)?'application/pdf':'text/plain',buffer:Buffer.from(a.buffer)})));await new Promise(r=>setTimeout(r,150));await h.inactivo(180000);},
   async clic(sel){await page.locator('#modals '+sel).first().click();await new Promise(r=>setTimeout(r,120));await h.inactivo(180000);},
   filas:()=>page.$$eval('#modals [data-rl-lista] tbody tr',trs=>trs.map(tr=>{const td=[...tr.querySelectorAll('td')].map(t=>t.innerText.replace(/\s+/g,' ').trim());
-   return {original:td[0],trabajador:td[1],neto:td[2],resultado:td[3],etiqueta:tr.querySelector('td:nth-child(4) > b')?.textContent.trim()||null,lote:tr.querySelector('[data-rl-resultado]')?.textContent.trim()||null,
+   return {original:td[0],trabajador:td[1],neto:td[2],resultado:td[3],etiqueta:tr.querySelector('td:nth-child(4) > b')?.textContent.trim()||null,lote:tr.querySelector('[data-rl-resultado]')?.textContent.trim()||null,ubicado:tr.querySelector('[data-rl-ubicado]')?.textContent.trim()||null,
     mover:!!tr.querySelector('[data-rl="reubicar"]'),confirmar:!!tr.querySelector('[data-rl="confirmar"]'),verificar:!!tr.querySelector('[data-rl="verificar"]'),incluir:!!tr.querySelector('[data-rl-incluir]'),sinTimbre:!!tr.querySelector('[data-rl-sin-timbre]')};})),
   texto:sel=>page.locator('#modals '+sel).first().innerText().catch(()=>null),
   mensaje:()=>page.locator('#modals [data-rl-mensaje]').innerText().catch(()=>null),

@@ -211,7 +211,7 @@
      }catch(e){
       if(sinPermiso(e)){Object.assign(fila,{estado:'PENDIENTE',motivo:e.message});detener(e.message);return;}
       // Respuesta perdida: comprueba si el registro sí ocurrió antes de marcar fallo (REGISTRAR es idempotente).
-      let a=null;try{a=await rpc('ABRIR',{archivo_id:id,...(f.contexto?{contexto:f.contexto}:{})});}catch{}
+      let a=null;if(valido(g))try{a=await rpc('ABRIR',{archivo_id:id,...(f.contexto?{contexto:f.contexto}:{})});}catch{}
       if(a?.documento_id){Object.assign(f,{documento_id:a.documento_id,estado:'ARCHIVADO'});Object.assign(fila,{estado:'CONFIRMADO',motivo:'Respuesta recuperada del servidor'});}
       else{Object.assign(fila,{estado:'FALLIDO',motivo:e.message});return;}
      }

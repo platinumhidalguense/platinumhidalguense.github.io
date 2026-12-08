@@ -113,8 +113,10 @@
     const d=f.datos||{},r=d.resultado||f,trab=r.trabajador||(['RECIBIENDO','PENDIENTE'].includes(f.estado)||f.lectura_interrumpida||(f.id&&!d.desde&&!d.resultado)?'Lectura pendiente':'Identidad por revisar');
     const cf=f.contexto?.desde?f.contexto:s.contexto,fechas=/^\d{4}-\d{2}-\d{2}$/.test(d.desde||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.hasta||'');
     // El servidor ubica el original en el periodo de sus fechas: se compara contra el periodo del original, no contra el selector.
-    const fuera=!f.documento_id&&f.id&&fechas&&cf?.desde&&(d.desde<cf.desde||d.hasta>cf.hasta);
-    const ubicado=f.id&&fechas&&!fuera&&cf!==s.contexto&&s.contexto?.desde&&cf.desde!==s.contexto.desde;
+    // Con la lectura pendiente (interrumpida) el servidor aún no conoce las fechas: se relee y él ubica el periodo.
+    const pendiente=f.lectura_interrumpida||['RECIBIENDO','PENDIENTE'].includes(f.estado);
+    const fuera=!pendiente&&!f.documento_id&&f.id&&fechas&&cf?.desde&&(d.desde<cf.desde||d.hasta>cf.hasta);
+    const ubicado=!pendiente&&f.id&&fechas&&!fuera&&cf!==s.contexto&&s.contexto?.desde&&cf.desde!==s.contexto.desde;
     const sug=(f.contexto_sugerido||r.contexto_sugerido);
     return `<tr><td>${esc(d.nombre||f.file?.name||'Original')}<br><button class="btn" data-rl="original" data-id="${esc(f.id||'')}" ${!f.id?'disabled':''}>Ver original</button></td>
      <td>${esc(trab)}<br>${esc(d.desde||'—')} al ${esc(d.hasta||'—')} · ${esc(d.concepto||'concepto pendiente')}</td><td>${d.neto==null?'—':'$'+esc(d.neto)}<br><small>${esc(d.uuid||'')}</small>${d.sin_timbre?'<br><small data-rl-sin-timbre>XML sin timbre · neto 0: constancia de periodo sin pago, sin efecto fiscal</small>':''}</td>

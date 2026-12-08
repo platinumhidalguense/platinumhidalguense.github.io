@@ -35,6 +35,7 @@ const ESCENARIOS={
   chk('R1',esperas===3&&s.llamadas.filter(x=>x.accion==='LECTURA').length===15,'3 reintentos con espera (1 + 2) y 15 LECTURA en total',{esperas,lecturas:s.llamadas.filter(x=>x.accion==='LECTURA').length});
   chk('R1',filas.length===12&&filas.every(f=>!/Identidad por revisar/.test(f.trabajador)),'Ninguna fila dice «Identidad por revisar»',filas.map(f=>f.trabajador));
   chk('R1',filas.every(f=>/listos para confirmar/.test(f.etiqueta)),'Las 12 filas: «Identidad y periodo listos para confirmar»',filas.map(f=>f.etiqueta));
+  chk('F3',filas.every(f=>/Ubicado automáticamente por sus fechas en S36 \(2026-11-30 al 2026-12-06\)/.test(f.ubicado||'')),'F3: cada fila indica «Ubicado automáticamente por sus fechas en S36 (2026-11-30 al 2026-12-06)»',filas.map(f=>f.ubicado));
   chk('R1',filas.every(f=>!f.mover),'Sin botón «Mover al periodo de sus fechas» para originales que el servidor ya ubicó en S36',filas.filter(f=>f.mover).length+' de 12 filas muestran «Mover al periodo de sus fechas» y el aviso «no están en este periodo»; ejemplo: '+filas[0].resultado);
   const ea0=estadoActual(await h.texto('[data-rl-estado-actual]'));
   chk('R2',ea0&&ea0.listos===12&&ea0.registrados===0&&ea0.lectura===0&&ea0.discrepancias===0,'«Estado actual del periodo» antes del lote: 12 listos',await h.texto('[data-rl-estado-actual]'));
@@ -70,6 +71,8 @@ const ESCENARIOS={
   chk('R1',filas.every(f=>/listos para confirmar/.test(f.etiqueta)),'Tras una respuesta perdida (504 / red) el reintento deja el original listo con identidad',filas.map(f=>f.original.split(' ')[0]+' → '+f.etiqueta+' · '+f.resultado.slice(0,160)).join(' | ')+' · LECTURA _04: '+l4.join(' ; '));
   chk('R1',lecturasConError(s).length===0,'Sin LECTURA {error} tras la respuesta perdida',lecturasConError(s).map(x=>x.nombre+': '+x.lectura_error+' → '+(x.error?.message||x.estado)));
   chk('R1',srv.every(f=>f.semana==='36'&&f.resultado==='VALIDO'),'Servidor: los tres en S36 y válidos',srv.map(f=>[f.nombre,f.semana,f.resultado]));
+  await h.clic('[data-rl="lote"]');const docs=await s.documentos();
+  chk('R1',docs.length===3&&docs.every(d=>d.semana==='S36'),'F2: la confirmación global posterior registra los 3 en S36',{docs:docs.map(d=>d.semana),lote:await h.texto('[data-rl-lote-estado]')});
  }],
  // R1 persistente + reapertura del periodo.
  S2:['R1/R2 57014 persistente y reapertura del periodo',async({s,h})=>{
@@ -77,7 +80,7 @@ const ESCENARIOS={
   await h.abrir();await h.subir(lote12());
   let filas=await h.filas();const pend=filas.filter(f=>/_(03|07)\.XML/.test(f.original));
   chk('R1',pend.length===2&&pend.every(f=>f.etiqueta==='Lectura pendiente'&&/Lectura interrumpida por el servidor/.test(f.resultado)),'Falla persistente: las 2 filas quedan «Lectura pendiente» con motivo claro',pend.map(f=>f.etiqueta+' · '+f.resultado));
-  chk('R1',pend.every(f=>!/Identidad por revisar/.test(f.trabajador)),'Las filas con lectura interrumpida no dicen «Identidad por revisar»',pend.map(f=>f.trabajador));
+  chk('F4',pend.every(f=>!/Identidad por revisar/.test(f.trabajador)&&/^Lectura pendiente/.test(f.trabajador)),'F4: las filas con lectura interrumpida dicen «Lectura pendiente» (no «Identidad por revisar»)',pend.map(f=>f.trabajador));
   chk('R1',pend.every(f=>!f.mover),'Sin «Mover al periodo» en las interrumpidas',pend.map(f=>f.mover));
   if(pend[0]?.mover){const i=filas.indexOf(pend[0]);await h.page.locator('#modals [data-rl-lista] tbody tr').nth(i).locator('[data-rl="reubicar"]').click();await new Promise(r=>setTimeout(r,150));await h.inactivo();
    const m=await h.mensaje();chk('R1',!/Primero lee las fechas/i.test(m),'Pulsar «Mover al periodo» en una fila interrumpida no termina en error',m);}
@@ -91,10 +94,12 @@ const ESCENARIOS={
   s.limpiarFallas();const antes=s.llamadas.length;
   await h.clic('[data-rl="contexto"]');
   const nuevas=s.llamadas.slice(antes),lect=nuevas.filter(x=>x.accion==='LECTURA');filas=await h.filas();const srv=await s.filas();
-  chk('R1',lect.length===2&&srv.every(f=>f.semana==='36'&&f.resultado==='VALIDO'),'Al reabrir el periodo, la recuperación automática relee las 2 interrumpidas y quedan en S36 con identidad',
+  chk('F1',lect.length===2&&srv.every(f=>f.semana==='36'&&f.resultado==='VALIDO')&&nuevas.filter(x=>x.accion==='ABRIR').length===2&&!nuevas.some(x=>x.accion==='INICIAR'),'F1: al reabrir el periodo, la recuperación automática relee las 2 interrumpidas (ABRIR + LECTURA, sin INICIAR) y quedan en S36 con identidad',
    {llamadas_tras_reabrir:nuevas.map(x=>x.accion+':'+(x.nombre||'')),filas:filas.map(f=>f.original.split(' ')[0]+' → '+f.etiqueta+' · '+f.trabajador+' · '+f.resultado.slice(0,120)),servidor:srv.filter(f=>f.semana!=='36').map(f=>[f.nombre,f.semana,f.estado,f.resultado,f.motivo,f.acciones])});
   const eaR=await h.texto('[data-rl-estado-actual]');
-  chk('R2',estadoActual(eaR)?.lectura===2,'Tras reabrir con sólo pendientes, «Estado actual del periodo» sigue visible (2 pendientes de lectura)',eaR===null?'no se muestra el panel (sin elegibles ni lote): las 2 filas sin resumen de estado':eaR);
+  const eaRr=estadoActual(eaR),cR=porFilas(filas);
+  chk('R2',eaRr&&eaRr.listos===cR.listos&&eaRr.lectura===cR.lectura&&eaRr.listos+eaRr.lectura+eaRr.discrepancias+eaRr.error===filas.length,'Tras reabrir, «Estado actual del periodo» visible y coherente con las filas',{eaR,cR,filas:filas.map(f=>f.etiqueta+' · '+f.trabajador)});
+  const rec2=await h.texto('[data-rl-recuperacion]');chk('F1',/2 originales releídos/.test(rec2||''),'F1: el panel informa «2 originales releídos»',rec2);
   // Recorrido manual de salida: «Releer original».
   if(filas.length&&lect.length===0){await h.clic('[data-rl="releer"]');const f3=await h.filas();console.log('   (manual) tras «Releer original» en la primera:',f3.map(f=>f.etiqueta).join(' | '));}
  }],
@@ -144,7 +149,7 @@ const ESCENARIOS={
   chk('R4',filas.length===2&&filas.every(f=>/PERSONA FICTICIA/.test(f.trabajador)&&/listos para confirmar/.test(f.etiqueta)),'En pantalla: identidad y «listos para confirmar»',filas.map(f=>f.trabajador+' · '+f.etiqueta));
   chk('R4',/2 originales releídos/.test(rec||''),'El panel informa «2 originales releídos»',rec);
   chk('R4',lecturasConError(s).length===0,'Sin LECTURA {error}',lecturasConError(s).length);
-  chk('R1',filas.every(f=>!f.mover),'Sin «Mover al periodo» tras la relectura automática',filas.map(f=>f.mover));
+  chk('F3',filas.every(f=>!f.mover&&/Ubicado automáticamente por sus fechas en S36/.test(f.ubicado||'')),'F3: sin «Mover» y con «Ubicado automáticamente… S36» tras la relectura automática',filas.map(f=>[f.mover,f.ubicado]));
  }],
  // R5: errores no transitorios no se reintentan; el resto continúa.
  S5:['R5 errores no transitorios',async({s,h})=>{
@@ -164,8 +169,10 @@ const ESCENARIOS={
    chk('R5',fila(n)&&fila(n).etiqueta==='Revisión pendiente'&&rx.test(fila(n).resultado),`${n}: «Revisión pendiente» con su motivo`,fila(n)&&fila(n).etiqueta+' · '+fila(n).resultado);
   chk('R5',/No se completó/.test(fila('nota.txt')?.etiqueta||'')&&/PDF\/XML/.test(fila('nota.txt')?.resultado||''),'nota.txt: «No se completó» con su motivo',fila('nota.txt'));
   const cats=await categorias(h);
-  chk('R5',/Con error: 1/.test(cats.ERROR||'')&&/nota\.txt/.test(cats.ERROR||''),'nota.txt (formato no admitido, sin original archivado) cuenta en «Con error»',cats);
-  chk('R5',!/nota\.txt/.test(cats.LECTURA||''),'nota.txt no aparece como «Pendientes de lectura» (nunca se leerá: no tiene original archivado)',cats.LECTURA);
+  chk('F5',/Con error: 2/.test(cats.ERROR||'')&&/nota\.txt/.test(cats.ERROR||'')&&/NOMINA7158_09\.XML · El servidor no respondió al iniciar .*Vuelve a seleccionar este archivo/.test(cats.ERROR||''),'F5: nota.txt y el XML con INICIAR sin respuesta cuentan en «Con error»; el motivo pide volver a seleccionarlo',cats);
+  chk('F5',!cats.LECTURA,'F5: no quedan en «Pendientes de lectura»',cats.LECTURA);
+  const eaS=estadoActual(cats.estado),cS=porFilas(filas);
+  chk('R2',eaS&&eaS.error===2&&cS.error===2&&eaS.discrepancias===cS.discrepancias&&eaS.listos===cS.listos,'«Estado actual» coincide con las filas (2 con error)',{estado:cats.estado,filas:cS});
   const le=lecturasConError(s).map(x=>x.nombre);
   chk('R5',le.length===1&&le[0]==='ilegible.xml','Sólo el XML ilegible (error real del lector) guarda LECTURA {error}',le);
   await h.clic('[data-rl="lote"]');const lote=await h.texto('[data-rl-lote-estado]');
@@ -178,7 +185,7 @@ const ESCENARIOS={
   let srv=await s.filas(),filas=await h.filas();
   chk('R6',srv.length===1,'Volver a cargar el mismo original (misma huella) no crea otra fila en el servidor',srv.length);
   console.log('   tras re-cargar el mismo original:',JSON.stringify(await categorias(h)));
-  chk('R6',filas.length===1,'En pantalla el mismo original aparece una sola vez',filas.map(f=>f.original.split(' ')[0]+' · '+f.etiqueta+' · '+f.resultado.slice(0,80)));
+  chk('F7',filas.length===1,'F7: en pantalla el mismo original aparece una sola vez',filas.map(f=>f.original.split(' ')[0]+' · '+f.etiqueta+' · '+f.resultado.slice(0,80)));
   const t2=R.trabajador(2),pdf=await R.pdfNomina({rfc:t2.rfc,curp:t2.curp,uuid:R.uuidDe(2)});
   await h.subir([archivoXML(2),{name:R.EMISOR+'_NOM_NOMINA7158_02.pdf',buffer:pdf}]);
   filas=await h.filas();const fpdf=filas.find(f=>/\.pdf/.test(f.original));
@@ -196,6 +203,9 @@ const ESCENARIOS={
   const de2=docs.filter(d=>/_02\./.test(d.nombre_archivo));
   chk('R6',p2?.documento_id&&x2?.documento_id&&de2.length===2&&de2.filter(d=>d.categoria==='CFDI_NOMINA'&&d.cfdi_uuid===R.uuidDe(2)).length===1&&de2.filter(d=>d.categoria==='RECIBO_NOMINA'&&!d.cfdi_uuid).length===1,
    'PDF y XML del mismo UUID: un CFDI_NOMINA (XML) y el PDF en su apartado RECIBO_NOMINA sin UUID (un solo importe fiscal)',de2.map(d=>[d.categoria,d.cfdi_uuid,d.nombre_archivo]));
+  // Re-cargar en S36 el original ya registrado: una sola fila, registrada.
+  const regAntes=porFilas(await h.filas()).registrados;await h.subir([a]);const fr=await h.filas();
+  chk('F7',fr.filter(f=>/NOMINA7158_01/.test(f.original)).length===1&&porFilas(fr).registrados===regAntes,'F7: re-cargar el original ya registrado no agrega fila ni cambia los registrados',fr.map(f=>f.original.split(' ')[0]+' · '+f.etiqueta));
   // El mismo original cargado después en otro periodo (S37) cuando ya vive en S36.
   await h.page.fill('#modals [data-rl-semana]','37');await h.page.dispatchEvent('#modals [data-rl-semana]','change');await h.clic('[data-rl="contexto"]');
   await h.subir([a]);filas=await h.filas();const otra=await s.filas();
@@ -263,12 +273,62 @@ const ESCENARIOS={
   await h.page.locator('#modals [data-rl="lote"]').click();
   await h.page.waitForFunction(()=>window.__rv.esperas.length>=1&&window.__rvSoltar,null,{timeout:20000});
   await new Promise(r=>setTimeout(r,300));
-  const n0=s.llamadas.filter(x=>x.accion==='REGISTRAR').length;
+  const t0=s.llamadas.length;
   await h.page.evaluate(()=>{USER={id:'99999999-0000-4000-8000-000000000999',email:'otra@example.test'};window.__rvPuerta=null;window.__rvSoltar();});
   await new Promise(r=>setTimeout(r,1500));
-  const reg=s.llamadas.filter(x=>x.accion==='REGISTRAR').slice(n0).map(x=>x.nombre.slice(-6));
-  console.log('   REGISTRAR tras cambiar la sesión:',reg);
-  chk('R9',reg.length===0,'Tras cambiar la sesión durante la espera, el lote no envía más REGISTRAR (incluido el reintento)',reg);
+  const tras=s.llamadas.slice(t0).map(x=>x.accion+':'+(x.nombre||'').slice(-7));
+  console.log('   llamadas tras cambiar la sesión:',tras);
+  chk('F8',!tras.some(t=>/^REGISTRAR/.test(t)),'F8: tras cambiar la sesión durante la espera, el lote no reenvía REGISTRAR',tras);
+  chk('F8',tras.length===0,'F8: tras cambiar la sesión no sale ninguna otra llamada (p. ej. ABRIR de comprobación)',tras);
+ }],
+ S9e:['R9/F8 cerrar el modal durante el reintento de la recuperación automática',async({s,h})=>{
+  for(const i of [11,12]){const a=archivoXML(i);await s.sembrarArchivado({nombre:a.name,bytes:a.buffer,datos:{error:'canceling statement due to statement timeout',resultado:{estado:'REVISAR',motivo:'Neto pendiente de lectura'}},contexto:{empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:37,desde:'2026-12-07',hasta:'2026-12-13'}});}
+  s.falla({accion:'ABRIR',nombre:/_11\.XML$/,veces:1});
+  await h.page.evaluate(()=>{window.__rvPuerta=()=>new Promise(r=>{window.__rvSoltar=r;});});
+  await h.page.evaluate(([ids])=>{document.getElementById('scr-login').classList.add('hide');USER={id:ids.U,email:'revisor@example.test'};OBRAS=[{id:ids.O,nombre:'INFONAVIT (SINTÉTICO)',empresa_codigo:'PLATINUM'}];OBRA=OBRAS[0];
+   window.PLATINUM_ESPERA_REINTENTO=i=>{window.__rv.esperas.push(i);return window.__rvPuerta?window.__rvPuerta(i):new Promise(r=>setTimeout(r,40));};
+   window.PLATINUM_ARCHIVO_LIBRE.abrir({anio:2026,semana:37,periodicidad:'SEMANAL'});},[R.IDS]);
+  await h.page.waitForFunction(()=>window.__rv.esperas.length===1&&window.__rvSoltar,null,{timeout:20000});
+  await h.page.mouse.click(5,5);await new Promise(r=>setTimeout(r,200));
+  const t0=s.llamadas.length;await h.page.evaluate(()=>{window.__rvPuerta=null;window.__rvSoltar();});await new Promise(r=>setTimeout(r,1500));
+  const tras=s.llamadas.slice(t0).map(x=>x.accion+':'+(x.nombre||'').slice(-7));
+  chk('F8',tras.length===0,'F8: cerrar el modal durante la espera de la recuperación detiene el reintento y los archivos siguientes',tras);
+ }],
+ S4b:['F1 regresión: originales nunca leídos, fila huérfana y original faltante',async({s,h})=>{
+  const S37c={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:37,desde:'2026-12-07',hasta:'2026-12-13'};
+  const a=archivoXML(13),b=archivoXML(14);
+  await s.sembrarArchivado({nombre:a.name,bytes:a.buffer,datos:{motivo:'Original archivado; lectura pendiente'},contexto:S37c});
+  await s.sembrarArchivado({nombre:b.name,bytes:b.buffer,datos:{motivo:'Original archivado; lectura pendiente'},contexto:S37c});
+  for(const [k,v] of s.almacen)if(k.includes(require('crypto').createHash('sha256').update(b.buffer).digest('hex')))s.almacen.delete(k);
+  await s.sql(`insert into platinum_internal.archivo_recibo_periodo(obra_id,actor_id,ruta,huella,formato,datos,contexto,estado) values($1,$2,'recibos-periodo/libre/x/huerfano.xml',$3,'XML',$4,$5,'RECIBIENDO')`,[R.IDS.O,R.IDS.U,'f'.repeat(64),{nombre:'huerfano.xml',tamano:10,formato:'XML'},S37c]);
+  await h.abrir();
+  const srv=await s.filas(),filas=await h.filas(),rec=await h.texto('[data-rl-recuperacion]');
+  console.log('   filas:',filas.map(f=>f.original.split(' ')[0]+' → '+f.etiqueta+' · '+f.trabajador.slice(0,40)+' · '+f.resultado.slice(0,90)),'\n   recuperación:',rec);
+  chk('F1',srv.find(f=>/_13\.XML$/.test(f.nombre))?.semana==='36'&&srv.find(f=>/_13\.XML$/.test(f.nombre))?.resultado==='VALIDO','F1: el original nunca leído se relee automáticamente y queda en S36',srv.map(f=>[f.nombre,f.semana,f.estado,f.resultado]));
+  chk('F1',/Sin resolver: 1/.test(rec||'')||/1 sin resolver/.test(rec||''),'F1: el original faltante en el almacenamiento queda «sin resolver» con su motivo, sin detener a los demás',rec);
+  const n=s.llamadas.length;await h.clic('[data-rl="contexto"]');const otra=s.llamadas.slice(n).map(x=>x.accion+':'+(x.nombre||'').slice(-7));
+  console.log('   segunda apertura:',otra);
+  chk('F1',!otra.some(x=>/huerfano/.test(x)),'La fila huérfana (RECIBIENDO sin original) no entra a la relectura',otra);
+ }],
+ S5b:['F6 periodo sólo con discrepancias',async({s,h})=>{
+  await h.abrir({anio:2026,semana:36,periodicidad:'SEMANAL'});
+  await h.subir([{name:'ilegible.xml',buffer:Buffer.from('<?xml version="1.0"?><nota/>')},{name:'otro_emisor.xml',buffer:R.xmlNomina({emisor:R.OTRO_EMISOR,rfc:R.trabajador(3).rfc,curp:R.trabajador(3).curp,uuid:R.uuidDe(33),...S36})}]);
+  const cats=await categorias(h);
+  chk('F6',/0 listos · 0 registrados · 0 pendientes de lectura · 2 con discrepancias · 0 con error · 0 duplicados/.test(cats.estado||'')&&/Con discrepancias: 2/.test(cats.DISCREPANCIA||''),'F6: sin elegibles ni lote se muestran «Estado actual del periodo» y las categorías',cats);
+  await h.clic('[data-rl="contexto"]');const c2=await categorias(h);
+  chk('F6',/2 con discrepancias/.test(c2.estado||''),'F6: también al reabrir el periodo',c2.estado);
+ }],
+ S8r:['R8/F2 cliente: error no transitorio sobre una lectura conservada',async({s,h})=>{
+  await h.abrir();await h.subir([archivoXML(1)]);
+  const antes=(await s.filas())[0];
+  await h.page.evaluate(()=>{window.__DP=window.DOMParser;window.DOMParser=class{parseFromString(){throw Error('Lector XML no disponible (simulado)');}};});
+  await h.clic('[data-rl="releer"]');
+  await h.page.evaluate(()=>{window.DOMParser=window.__DP;});
+  const f=(await h.filas())[0],desp=(await s.filas())[0],le=lecturasConError(s);
+  console.log('   fila tras la relectura fallida:',f.etiqueta,'·',f.trabajador.slice(0,40),'·',f.resultado.slice(0,200));
+  chk('R8',le.length===1&&desp.resultado==='VALIDO'&&desp.semana==='36'&&desp.acciones.at(-1)==='LECTURA_FALLIDA'&&desp.trabajador_id===antes.trabajador_id,'Servidor: LECTURA {error} real conserva la lectura y audita LECTURA_FALLIDA',{le:le.map(x=>x.lectura_error),desp});
+  chk('R8',/listos para confirmar/.test(f.etiqueta)&&/PERSONA FICTICIA 01/.test(f.trabajador)&&/se conserva la lectura guardada/.test(f.resultado),'Cliente: aplica lectura_conservada (sigue lista, con identidad) y muestra el aviso',f);
+  chk('F3',!f.mover,'Sin «Mover» tras la relectura fallida',f);
  }],
  S9d:['R9 cerrar el modal durante el reintento de INICIAR',async({s,h})=>{
   s.falla({accion:'INICIAR',nombre:/_01\.XML$/,veces:1});
@@ -279,7 +339,7 @@ const ESCENARIOS={
   await h.page.mouse.click(5,5);await new Promise(r=>setTimeout(r,200));
   const n0=s.llamadas.length;await h.page.evaluate(()=>{window.__rvPuerta=null;window.__rvSoltar();});await new Promise(r=>setTimeout(r,1500));
   const tras=s.llamadas.slice(n0).map(x=>x.accion+':'+(x.nombre||'').slice(-7));const srv=await s.filas();
-  chk('R9',tras.length===0,'Tras cerrar el modal durante la espera, el reintento de INICIAR no se envía',{tras,servidor:srv.map(f=>[f.nombre,f.semana,f.estado])});
+  chk('F8',tras.length===0,'F8: tras cerrar el modal durante la espera, el reintento de INICIAR no se envía',{tras,servidor:srv.map(f=>[f.nombre,f.semana,f.estado])});
  }]
 };
 (async()=>{

@@ -40,9 +40,23 @@ const S36={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36}
   'RFC, fechas, neto, UUID, resultado, identidad, contexto y estado quedan idénticos',{antes:antes.datos,desp:desp.datos});
  const ult=desp.revisiones.at(-1);
  chk(desp.revisiones.length===antes.revisiones.length+1&&ult.accion==='LECTURA_FALLIDA'&&ult.error===ERR&&ult.lectura_conservada===true&&ult.actor===R.IDS.U,'Auditoría: un evento LECTURA_FALLIDA con error, actor y lectura_conservada',ult);
- // A2) Con el contexto anterior (S37) — p. ej. cliente con contexto desactualizado — el servidor rechaza sin tocar nada.
- x=await rpc('LECTURA',{contexto:S37,archivo_id:A.id,lectura:{error:ERR}});
- chk(/otro contexto/.test(x.__error||'')&&JSON.stringify((await fila(A.id)).datos)===JSON.stringify(antes.datos),'LECTURA {error} con contexto anterior: rechazo «pertenece a otro contexto» y lectura intacta',x);
+ // A2) F2 (db09bf7): con el contexto elegido (S37) cuyo calendario resuelve las fechas al periodo del original (S36), continúa en S36.
+ const nRev=(await fila(A.id)).revisiones.length;
+ x=await rpc('LECTURA',{contexto:S37,archivo_id:A.id,lectura:{error:ERR}});let fa=await fila(A.id);
+ chk(!x.__error&&x.lectura_conservada===true&&x.contexto?.semana===36&&JSON.stringify(fa.datos)===JSON.stringify(antes.datos)&&fa.revisiones.length===nRev+1&&fa.revisiones.at(-1).accion==='LECTURA_FALLIDA'&&fa.contexto.semana===36,
+  'F2: LECTURA {error} con el contexto elegido (S37): sin rechazo, lectura intacta, LECTURA_FALLIDA y respuesta con contexto S36',{x,ctx:fa.contexto,ult:fa.revisiones.at(-1)});
+ // A3) Contexto que no es el de las fechas (quincenal: el calendario no resuelve 30/11–06/12 a S36): sigue rechazando.
+ const Q={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'QUINCENAL',mes:12,quincena:1};
+ for(const acc of ['LECTURA','ABRIR','REGISTRAR']){x=await rpc(acc,{contexto:Q,archivo_id:A.id,confirmado:true,lectura:{error:ERR}});
+  chk(/pertenece a otro contexto/.test(x.__error||''),`F2: ${acc} con un contexto que no resuelve las fechas del original (quincenal) sigue rechazando`,x);}
+ chk((await fila(A.id)).revisiones.length===nRev+1&&!(await fila(A.id)).documento_id,'Los rechazos no tocan la fila');
+ // Observación: otro contexto SEMANAL cualquiera (S35, S30) también resuelve las mismas fechas a S36 y se acepta.
+ for(const sem of [35,30]){x=await rpc('ABRIR',{contexto:{...S36,semana:sem},archivo_id:A.id});console.log(`   (observación) ABRIR con S${sem} sobre un original de S36:`,x.__error||('aceptado, contexto S'+x.contexto?.semana));}
+ // A4) REGISTRAR con el contexto elegido: registra en el periodo del original (semana S36).
+ const G=await original(6);await rpc('LECTURA',{contexto:S37,archivo_id:G.id,lectura:lectura(G.t)});
+ x=await rpc('REGISTRAR',{contexto:S37,archivo_id:G.id,confirmado:true});
+ const dg=x.documento_id&&(await db.query('select semana from public.documentos where id=$1',[x.documento_id])).rows[0];
+ chk(x.estado==='ARCHIVADO'&&dg?.semana==='S36','F2: REGISTRAR con el contexto elegido (S37) registra en el periodo del original (S36)',{x,dg});
  // B) Sin lectura previa: el error se registra como antes.
  const B=await original(2);x=await rpc('LECTURA',{contexto:S37,archivo_id:B.id,lectura:{error:'XML ilegible'}});let fb=await fila(B.id);
  chk(x.lectura_conservada!==true&&fb.datos.error==='XML ilegible'&&fb.datos.resultado?.estado==='REVISAR'&&fb.revisiones.at(-1).accion==='LECTURA','Sin lectura previa: guarda el error (comportamiento anterior) y audita LECTURA',{x,datos:fb.datos});
@@ -76,6 +90,17 @@ const S36={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36}
  await r2.db.exec(d.replace("raise exception 'Acción de archivo inválida'","raise exception 'Acción de archivo no válida'"));
  let err=null;try{await r2.db.exec(fs.readFileSync(R.MIG,'utf8'));}catch(e){err=e.message;}
  chk(/cambió desde la revisión/.test(err||''),'Definición viva distinta: la migración aborta con «cambió desde la revisión»',err);
- await r2.db.close();await db.close();
+ await r2.db.close();
+ // H) Ruta de actualización: entorno con la v1 de esta migración ya aplicada (b61f969, sólo la guarda LECTURA_FALLIDA).
+ //    La v1 se reconstruye quitando de la v2 el ancla 2; se valida con el md5 que dejó la v1 (37e88845…, corrida anterior del revisor).
+ const v2=fs.readFileSync(R.MIG,'utf8');
+ const v1=v2.replace(/ ancla2 constant text:=\$a\$[\s\S]*? end if;\$a\$;\n nuevo2 constant text:=\$a\$[\s\S]*? end if;\$a\$;\n/,'').replace(/ if \(length\(d\)-length\(replace\(d,ancla2[^\n]*\n/,'').replace('nuevo:=replace(replace(d,ancla,guarda||ancla),ancla2,nuevo2);','nuevo:=replace(d,ancla,guarda||ancla);');
+ const r3=await R.crearBase({migracion:false});const md5b=async()=>(await r3.db.query("select md5(replace(pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure),chr(13),'')) h")).rows[0].h;
+ await r3.db.exec(v1);const hv1=await md5b();
+ const avU=[];await r3.db.exec(v2,{onNotice:a=>avU.push(a.message)});const hv12=await md5b();
+ const tieneF2=(await r3.db.query("select position('el servidor ya lo ubicó en el periodo de sus fechas' in pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure))>0 p")).rows[0].p;
+ console.log('   v1 reconstruida → md5',hv1,'· v2 encima →',hv12,'·',avU.join(' | '));
+ chk(hv1==='37e88845afce54d769734e5a8cc5d1cd'&&tieneF2,'Actualización desde la v1 ya aplicada: la v2 incorpora el cambio F2 (no se omite con «ya aplicada»)',{md5_v1:hv1,md5_tras_v2:hv12,avisos:avU,f2_presente:tieneF2});
+ await r3.db.close();await db.close();
  const f=res.filter(x=>!x).length;console.log(f?`FAIL revisor recibos pg: ${f} de ${res.length}.`:`PASS revisor recibos pg: ${res.length} comprobaciones.`);process.exitCode=f?1:0;
 })().catch(e=>{console.error('FAIL revisor recibos pg:',e);process.exit(1);});
