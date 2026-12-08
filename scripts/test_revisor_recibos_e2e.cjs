@@ -82,6 +82,7 @@ const ESCENARIOS={
   chk('R1',pend.length===2&&pend.every(f=>f.etiqueta==='Lectura pendiente'&&/Lectura interrumpida por el servidor/.test(f.resultado)),'Falla persistente: las 2 filas quedan «Lectura pendiente» con motivo claro',pend.map(f=>f.etiqueta+' · '+f.resultado));
   chk('F4',pend.every(f=>!/Identidad por revisar/.test(f.trabajador)&&/^Lectura pendiente/.test(f.trabajador)),'F4: las filas con lectura interrumpida dicen «Lectura pendiente» (no «Identidad por revisar»)',pend.map(f=>f.trabajador));
   chk('R1',pend.every(f=>!f.mover),'Sin «Mover al periodo» en las interrumpidas',pend.map(f=>f.mover));
+  chk('F3',pend.every(f=>!f.mover&&!f.ubicado&&!/no están en este periodo/.test(f.resultado)),'F3 residual: las filas interrumpidas no ofrecen «Mover» ni muestran «Ubicado…»/«no están en este periodo»',pend.map(f=>[f.mover,f.ubicado,f.resultado.slice(0,160)]));
   if(pend[0]?.mover){const i=filas.indexOf(pend[0]);await h.page.locator('#modals [data-rl-lista] tbody tr').nth(i).locator('[data-rl="reubicar"]').click();await new Promise(r=>setTimeout(r,150));await h.inactivo();
    const m=await h.mensaje();chk('R1',!/Primero lee las fechas/i.test(m),'Pulsar «Mover al periodo» en una fila interrumpida no termina en error',m);}
   chk('R1',lecturasConError(s).length===0,'Ningún LECTURA {error} con la falla persistente',lecturasConError(s).length);
@@ -99,6 +100,7 @@ const ESCENARIOS={
   const eaR=await h.texto('[data-rl-estado-actual]');
   const eaRr=estadoActual(eaR),cR=porFilas(filas);
   chk('R2',eaRr&&eaRr.listos===cR.listos&&eaRr.lectura===cR.lectura&&eaRr.listos+eaRr.lectura+eaRr.discrepancias+eaRr.error===filas.length,'Tras reabrir, «Estado actual del periodo» visible y coherente con las filas',{eaR,cR,filas:filas.map(f=>f.etiqueta+' · '+f.trabajador)});
+  chk('F3',filas.length===2&&filas.every(f=>!f.mover&&/Ubicado automáticamente por sus fechas en S36/.test(f.ubicado||'')),'F3: tras la recuperación las 2 filas muestran «Ubicado automáticamente… S36» y no «Mover»',filas.map(f=>[f.mover,f.ubicado]));
   const rec2=await h.texto('[data-rl-recuperacion]');chk('F1',/2 originales releídos/.test(rec2||''),'F1: el panel informa «2 originales releídos»',rec2);
   // Recorrido manual de salida: «Releer original».
   if(filas.length&&lect.length===0){await h.clic('[data-rl="releer"]');const f3=await h.filas();console.log('   (manual) tras «Releer original» en la primera:',f3.map(f=>f.etiqueta).join(' | '));}

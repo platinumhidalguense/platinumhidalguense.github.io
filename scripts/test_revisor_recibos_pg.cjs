@@ -91,16 +91,61 @@ const S36={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36}
  let err=null;try{await r2.db.exec(fs.readFileSync(R.MIG,'utf8'));}catch(e){err=e.message;}
  chk(/cambió desde la revisión/.test(err||''),'Definición viva distinta: la migración aborta con «cambió desde la revisión»',err);
  await r2.db.close();
- // H) Ruta de actualización: entorno con la v1 de esta migración ya aplicada (b61f969, sólo la guarda LECTURA_FALLIDA).
- //    La v1 se reconstruye quitando de la v2 el ancla 2; se valida con el md5 que dejó la v1 (37e88845…, corrida anterior del revisor).
+ // H) Rutas de actualización (23270f6): origen limpio 807c9c67… y origen v1 37e88845… deben terminar en c426fa72… e idempotentes.
+ //    v1 literal: el texto de la v1 de b61f969 (guarda LECTURA_FALLIDA sola), reconstruido sin depender de la v2; v1 alterna: la v2
+ //    con el segundo parche desactivado. Ambas se validan con el md5 que dejó la v1 en la primera ronda del revisor (37e88845…).
+ const FIN='c426fa72b0fa0a20c17b359e9684e16c',V1='37e88845afce54d769734e5a8cc5d1cd';
  const v2=fs.readFileSync(R.MIG,'utf8');
- const v1=v2.replace(/ ancla2 constant text:=\$a\$[\s\S]*? end if;\$a\$;\n nuevo2 constant text:=\$a\$[\s\S]*? end if;\$a\$;\n/,'').replace(/ if \(length\(d\)-length\(replace\(d,ancla2[^\n]*\n/,'').replace('nuevo:=replace(replace(d,ancla,guarda||ancla),ancla2,nuevo2);','nuevo:=replace(d,ancla,guarda||ancla);');
- const r3=await R.crearBase({migracion:false});const md5b=async()=>(await r3.db.query("select md5(replace(pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure),chr(13),'')) h")).rows[0].h;
- await r3.db.exec(v1);const hv1=await md5b();
- const avU=[];await r3.db.exec(v2,{onNotice:a=>avU.push(a.message)});const hv12=await md5b();
- const tieneF2=(await r3.db.query("select position('el servidor ya lo ubicó en el periodo de sus fechas' in pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure))>0 p")).rows[0].p;
- console.log('   v1 reconstruida → md5',hv1,'· v2 encima →',hv12,'·',avU.join(' | '));
- chk(hv1==='37e88845afce54d769734e5a8cc5d1cd'&&tieneF2,'Actualización desde la v1 ya aplicada: la v2 incorpora el cambio F2 (no se omite con «ya aplicada»)',{md5_v1:hv1,md5_tras_v2:hv12,avisos:avU,f2_presente:tieneF2});
- await r3.db.close();await db.close();
+ const pre=v2.slice(v2.indexOf('create table if not exists platinum_internal.migracion_respaldo_funciones'),v2.indexOf(' ancla2 constant text:='));
+ const v1literal=pre+`begin
+ d:=replace(pg_get_functiondef(v_firma::regprocedure),chr(13),'');
+ if position('LECTURA_FALLIDA' in d)>0 then raise notice '%: ya aplicada',mig;return;end if;
+ if md5(d)<>'807c9c674f43c756d7f38d0ff520fe11' then raise exception '%: % cambió desde la revisión (md5 %)',mig,v_firma,md5(d);end if;
+ if (length(d)-length(replace(d,ancla,'')))/length(ancla)<>1 then raise exception '%: el ancla no es única',mig;end if;
+ insert into platinum_internal.migracion_respaldo_funciones(migracion,firma,md5,definicion) values(mig,v_firma,md5(d),d) on conflict(migracion,firma) do nothing;
+ nuevo:=replace(d,ancla,guarda||ancla);
+ execute nuevo;
+ update platinum_internal.migracion_respaldo_funciones set md5_nuevo=md5(replace(pg_get_functiondef(v_firma::regprocedure),chr(13),'')) where migracion=mig and firma=v_firma;
+end $m$;`;
+ const marca="if position('ya lo ubicó en el periodo de sus fechas' in d)=0 then";
+ const v1alterna=v2.split(marca).length===2?v2.replace(marca,'if false then'):null;
+ chk(v1alterna,'La v2 contiene una sola vez el interruptor del segundo parche (para la v1 alterna)');
+ const MD5Q="select md5(replace(pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure),chr(13),'')) h";
+ async function ruta(nombre,previa){
+  const b=await R.crearBase({migracion:false}),m=async()=>(await b.db.query(MD5Q)).rows[0].h,av=[];
+  if(previa){await b.db.exec(previa);}const origen=await m();
+  await b.db.exec(v2,{onNotice:a=>av.push(a.message)});const h1=await m();
+  await b.db.exec(v2,{onNotice:a=>av.push(a.message)});const h2=await m();
+  const resp=(await b.db.query("select md5,md5_nuevo from platinum_internal.migracion_respaldo_funciones where migracion='20261208100000_recibos_lectura_conservada'")).rows;
+  const def=(await b.db.query("select pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure) d")).rows[0].d;
+  const parches=[(def.match(/LECTURA_FALLIDA/g)||[]).length,(def.match(/ya lo ubicó en el periodo de sus fechas/g)||[]).length];
+  console.log(`   ${nombre}: origen ${origen} → ${h1} → ${h2} · respaldo ${JSON.stringify(resp)} · parches ${parches} · ${av.filter(a=>/20261208/.test(a)).join(' | ')}`);
+  return {b,origen,h1,h2,resp,parches,av};
+ }
+ const limpia=await ruta('ruta limpia',null);
+ chk(limpia.origen===ORIG&&limpia.h1===FIN&&limpia.h2===FIN&&limpia.av.some(a=>/ya aplicada/.test(a))&&limpia.parches[0]===1&&limpia.parches[1]===1,'Ruta limpia: 807c9c67… → c426fa72…; la segunda aplicación dice «ya aplicada»; cada parche una sola vez',limpia);
+ await limpia.b.db.close();
+ for(const [nombre,previa] of [['v1 literal',v1literal],['v1 alterna',v1alterna]]){
+  const r=await ruta(nombre,previa);
+  chk(r.origen===V1,`${nombre}: reproduce el md5 de la v1 (37e88845…)`,r.origen);
+  chk(r.h1===FIN&&r.h2===FIN&&r.av.some(a=>/ya aplicada/.test(a))&&r.parches[0]===1&&r.parches[1]===1,`${nombre} → v2: termina en c426fa72…, idempotente, sin duplicar la guarda`,r);
+  chk(r.resp.length===1&&r.resp[0].md5===ORIG&&r.resp[0].md5_nuevo===FIN,`${nombre} → v2: el respaldo conserva la definición de producción (807c9c67…) y registra md5_nuevo c426fa72…`,r.resp);
+  // Funcional tras actualizar: F2 activo (continúa en S36 con el contexto elegido) y reversión exacta a producción.
+  const q=async(t,p=[])=>(await r.b.db.query(t,p)).rows;
+  await r.b.db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:R.IDS.U,role:'authenticated',email:'revisor@example.test'})]);
+  const call=async(a,j)=>{try{return (await q('select public.control_archivo_recibos($1,$2) r',[a,{modo_archivo:'INDEPENDIENTE',obra_id:R.IDS.O,...j}]))[0].r;}catch(e){return {__error:e.message};}};
+  const t=R.trabajador(7),xml=Buffer.from(R.xmlNomina({rfc:t.rfc,curp:t.curp,uuid:R.uuidDe(7)})),hu=crypto.createHash('sha256').update(xml).digest('hex');
+  const a=await call('INICIAR',{contexto:S37,archivo:{nombre:'n7.xml',tamano:xml.length,formato:'XML',huella:hu}});
+  await q(`insert into storage.objects values('expedientes',$1,$2)`,[a.ruta,{size:String(xml.length)}]);await call('RECIBIDO',{contexto:S37,archivo_id:a.id});
+  await call('LECTURA',{contexto:S37,archivo_id:a.id,lectura:{...lectura(t),uuid:R.uuidDe(7)}});
+  const x=await call('LECTURA',{contexto:S37,archivo_id:a.id,lectura:{error:ERR}});
+  chk(!x.__error&&x.lectura_conservada===true&&x.contexto?.semana===36,`${nombre} → v2: F2 y la guarda funcionan (LECTURA {error} con S37 continúa en S36 y conserva)`,x);
+  await r.b.db.exec(ch.slice(ini,fin));
+  const rv=(await q("select platinum_internal.migracion_revertir('20261208100000_recibos_lectura_conservada','platinum_internal.control_recibo_libre(text,jsonb)') r"))[0].r;
+  const tras=(await q(MD5Q))[0].h;
+  chk(rv==='REVERTIDA'&&tras===ORIG,`${nombre} → v2: migracion_revertir vuelve a la definición de producción (807c9c67…), no a la v1`,{rv,tras});
+  await r.b.db.close();
+ }
+ await db.close();
  const f=res.filter(x=>!x).length;console.log(f?`FAIL revisor recibos pg: ${f} de ${res.length}.`:`PASS revisor recibos pg: ${res.length} comprobaciones.`);process.exitCode=f?1:0;
 })().catch(e=>{console.error('FAIL revisor recibos pg:',e);process.exit(1);});
