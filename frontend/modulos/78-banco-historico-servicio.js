@@ -220,11 +220,17 @@
   async function completar(pagina){return tarea(async t=>{await completarInterno(pagina,t);await previaAuto(t);return estado.archivo;});}
   async function recuperar(id){return tarea(async t=>{const f=estado.anteriores?.find(x=>x.id===id);if(!f)throw Error('Original anterior no disponible en este contexto');const bytes=await bytesOriginal(f,t);const a=await archivar(bytes,f.nombre,estado.contexto,t);estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);await leerInterno(a,bytes,t);await previaAuto(t);return estado.archivo;});}
   async function reanudar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');await leerInterno(a,await bytesOriginal(a,t),t,a.propuesta?.records?.length?'REINTENTO_SOLICITADO':null);await previaAuto(t);return estado.archivo;});}
-  // Cambiar sólo «seleccionado» no cambia la vista previa del servidor (su huella no depende de la casilla): se conserva
-  // con la nueva revisión para que «Confirmar todas» siga disponible (H8). Cualquier otra corrección exige recalcularla.
+  // Cambiar sólo «seleccionado» conserva la vista previa con la nueva revisión para que «Confirmar todas» siga
+  // disponible (H8). La huella del servidor sí incluye la casilla: las filas que pasan de desmarcadas a marcadas se
+  // recalculan (una por una; con muchas, la vista previa completa) para que el pie no falle con FUENTES_CAMBIARON.
+  // Cualquier otra corrección exige recalcularla completa.
   const conservarPrevia=(antes,cambios)=>{const pv=estado.previa;if(pv&&!pv.parcial&&pv.revision===antes&&Object.keys(cambios).every(k=>k==='seleccionado'))return pv;return null;};
-  async function editar(i,cambios){return tarea(async t=>{const p=copia(estado.archivo.propuesta);if(!p.records[i])throw Error('La operación no existe');p.records[i]={...p.records[i],...cambios};
-   const pv=conservarPrevia(estado.archivo.revision,cambios);await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();}return estado.archivo;});}
+  const FILAS_SUELTAS=8;
+  async function refrescarMarcadas(indices,t){if(!indices.length||!estado.previa||estado.previa.parcial)return;const a=estado.archivo;
+   if(indices.length>FILAS_SUELTAS){const r=await previaPorTramos(a.id,a.revision,t);if(estado.archivo?.id===a.id&&estado.archivo.revision===a.revision){estado.previa=r;estado.previaError=null;avisar();}return;}
+   for(const i of indices)await previaFilaInterna(i,t);}
+  async function editar(i,cambios){return tarea(async t=>{const p=copia(estado.archivo.propuesta);if(!p.records[i])throw Error('La operación no existe');const antes=!!p.records[i].seleccionado;p.records[i]={...p.records[i],...cambios};
+   const pv=conservarPrevia(estado.archivo.revision,cambios);await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();if(cambios.seleccionado&&!antes)await refrescarMarcadas([i],t);}return estado.archivo;});}
   async function revisar(){return tarea(async t=>{const a=estado.archivo;estado.previa=await previaPorTramos(a.id,a.revision,t);estado.previaError=null;avisar();return estado.previa;});}
   async function confirmar(confirmaciones){return tarea(async t=>{const a=estado.archivo;if(!estado.previa||estado.previa.revision!==a.revision||estado.previa.parcial&&confirmaciones.some(c=>!estado.previa.filas.some(x=>x.fila===c.fila)))throw Error('Actualiza la vista previa antes de confirmar');
    let r;try{r=await rpc('CONFIRMAR',{archivo_id:a.id,revision:a.revision,confirmado:true,confirmaciones},t);}
@@ -238,8 +244,9 @@
    estado.resultados=r.resultados;estado.archivo=await rpc('ABRIR',{archivo_id:a.id},t);estado.previa=null;avisar();await cfg.onConfirmed?.(r,estado);cargarSeccion('resumen',t);return r;});}
   // Marcar o desmarcar todas: un solo guardado de la propuesta (las conciliadas conservan su lectura; sólo cambia «seleccionado»).
   async function marcarTodas(valor){return tarea(async t=>{const p=copia(estado.archivo.propuesta);if(!p.records?.length)throw Error('No hay operaciones');
-   if(p.records.every(r=>!!r.seleccionado===!!valor))return estado.archivo;p.records=p.records.map(r=>({...r,seleccionado:!!valor}));
-   const pv=conservarPrevia(estado.archivo.revision,{seleccionado:valor});await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();}return estado.archivo;});}
+   if(p.records.every(r=>!!r.seleccionado===!!valor))return estado.archivo;const cambian=valor?p.records.map((r,i)=>r.seleccionado?-1:i).filter(i=>i>=0):[];
+   p.records=p.records.map(r=>({...r,seleccionado:!!valor}));
+   const pv=conservarPrevia(estado.archivo.revision,{seleccionado:valor});await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();await refrescarMarcadas(cambian,t);}return estado.archivo;});}
   // Confirmación global: sólo operaciones listas y marcadas, con la misma acción CONFIRMAR (revalidación de huellas, subtransacción
   // por operación, idempotencia del servidor). Tramos secuenciales para no exceder el límite por llamada.
   const LISTAS=new Set(['LISTO','YA_CONCILIADO']),FINALES=new Set(['CONCILIADO','CONCILIADO_REUTILIZADO','CHEQUE_CANCELADO']),TRAMO=20;
@@ -257,11 +264,17 @@
   // Misma regla para el lote y para «Confirmar importación y conciliación» (pie): una vinculación pendiente con
   // obligación de la persona en otro periodo cercano, o con identidad sólo por nombre, no se registra sin decisión
   // individual en «Resolver operación». Devuelve la causa o null.
+  function motivoVinculo(p,r){
+   const fuerte=IDENTIDAD_FUERTE.has(r.asociacion?.metodo)||IDENTIDAD_FUERTE.has(r.asociacion?.estado),cercanas=obligacionesCercanas(p,r);
+   const sem=Number(estado?.archivo?.contexto?.semana)||null,propias=cercanas.filter(o=>sem&&Number(o.semana)===sem),otras=cercanas.filter(o=>!(sem&&Number(o.semana)===sem));
+   const lista=xs=>[...new Set(xs.map(o=>'S'+o.semana))].join(', ');
+   if(!fuerte)return{categoria:'REVISION',motivo:'Persona identificada sólo por nombre o sin cuenta documentada'+(cercanas.length?' (tiene obligación en '+lista(cercanas)+')':'')+': confirma la identidad en «Resolver operación».'};
+   if(otras.length)return{categoria:'PERIODO',motivo:'Hay una obligación de esta persona en otro periodo ('+lista(otras)+'): resuélvela en «Resolver operación».'};
+   if(propias.length)return{categoria:'REVISION',motivo:'Su obligación de '+lista(propias)+' no se vinculó sola (importe, concepto o cuenta): elígela en «Resolver operación».'};
+   return null;}
   function bloqueoVinculo(p){const r=estado?.archivo?.propuesta?.records?.[p.fila-1]||{};
    if(p.estado!=='VINCULACION_PENDIENTE'||!p.trabajador_id||vinculoRegistrable(p,r))return null;
-   const cercanas=obligacionesCercanas(p,r);
-   return cercanas.length?{categoria:'PERIODO',motivo:'Hay una obligación de esta persona en otro periodo ('+cercanas.map(o=>'S'+o.semana).join(', ')+'): resuélvela en «Resolver operación».'}
-    :{categoria:'REVISION',motivo:'Persona identificada sólo por nombre o sin cuenta documentada: confirma la identidad en «Resolver operación».'};}
+   return motivoVinculo(p,r)||{categoria:'REVISION',motivo:'Vinculación pendiente: revísala en «Resolver operación».'};}
   function resumenListas(){
    const a=estado?.archivo,pv=estado?.previa;if(!a||!pv||pv.parcial||pv.revision!==a.revision)return null;
    const recs=a.propuesta?.records||[],hechas=new Map((estado.resultados||[]).map(r=>[r?.fila,r])),listas=[],excluidas={CHEQUE:[],IMPORTE:[],REVISION:[],PERIODO:[],BANCO:[],DUPLICADO:[]};let conciliadas=0,desmarcadas=0;
@@ -270,10 +283,8 @@
     // Persona identificada y transferencia exitosa sin obligación aprobada: se registra el pago con vinculación pendiente.
     const vinculo=vinculoRegistrable(p,r);
     if(!vinculo&&(!LISTAS.has(p.estado)||p.accion_cheque==='CONFIRMAR_CANCELACION')){
-     const cercanas=p.estado==='VINCULACION_PENDIENTE'?obligacionesCercanas(p,r):[],periodo=cercanas.length>0;
-     const motivo=periodo?'Hay una obligación de esta persona en otro periodo ('+cercanas.map(o=>'S'+o.semana).join(', ')+'): resuélvela en «Resolver operación».'
-      :p.estado==='VINCULACION_PENDIENTE'&&p.trabajador_id?'Persona identificada sólo por nombre o sin cuenta documentada: confirma la identidad en «Resolver operación».':p.explicacion||p.motivo||p.estado;
-     excluidas[categoria({...p,motivo_lote:periodo?'PERIODO':null})].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo});continue;}
+     const b=p.estado==='VINCULACION_PENDIENTE'&&p.trabajador_id?bloqueoVinculo(p):null;
+     excluidas[b?b.categoria:categoria(p)].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:b?b.motivo:p.explicacion||p.motivo||p.estado});continue;}
     if(!r.seleccionado){desmarcadas++;continue;}
     listas.push({vinculo_pendiente:vinculo,fila:p.fila,huella:p.huella,titular:r.titular||'',importe:r.importe});
    }

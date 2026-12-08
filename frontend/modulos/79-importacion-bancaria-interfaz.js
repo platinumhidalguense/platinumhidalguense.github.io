@@ -55,7 +55,13 @@
    paginas:async bytes=>{if(!window.pdfjsLib)throw Error('No cargó el lector PDF');const doc=await pdfjsLib.getDocument({data:new Uint8Array(bytes)}).promise;try{const pp=[];for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i),t=await p.getTextContent();pp.push({numero:i,texto:t.items.map(x=>x.str).join(' ')});}return pp;}finally{await doc.destroy();}},
    fragmento:async(bytes,pagina)=>{if(!window.PDFLib)throw Error('No cargó el separador de páginas PDF');const src=await PDFLib.PDFDocument.load(bytes),out=await PDFLib.PDFDocument.create();const [pg]=await out.copyPages(src,[pagina-1]);out.addPage(pg);return(await out.save()).buffer;},
    ia:id=>iaLlamar(IA_FN.extract,{tipo:'bbva_historico_fragmento',archivo_id:id},160000),
-   onChange:(s,ocupado)=>{v.ocupado=ocupado;if(actual(v))pintar(s);},
+   onChange:(s,ocupado)=>{v.ocupado=ocupado;if(actual(v)){cancelar(v.tSesion);v.tSesion=null;pintar(s);return;}
+    // 08/12/2026 (O1): con otra sesión en la pestaña no se pinta nada del servicio; terminado lo que estaba en curso,
+    // «Cerrar» queda disponible y la vista se repinta sola (con el lote detenido) cuando vuelve la sesión original.
+    if(vista!==v||!v.host.isConnected)return;if(!ocupado)for(const b of v.host.querySelectorAll('[data-bh="cerrar"]'))b.disabled=false;
+    if(v.tSesion==null){const revisarSesion=()=>{if(vista!==v||!v.host.isConnected){v.tSesion=null;return;}
+      if(actual(v)){v.tSesion=null;pintar(v.servicio.estado());const l=v.servicio.estado()?.lote;if(l?.detenido)mensaje('Lote detenido: '+l.detenido+' Lo enviado antes del cambio pudo guardarse; «Continuar archivo archivado» muestra el avance real y reanudar no duplica.');return;}
+      v.tSesion=temporizar(revisarSesion,150);};v.tSesion=temporizar(revisarSesion,150);}},
    onConfirmed:async(r,s)=>{if(!actual(v))return;markWrite();if(OBRA?.id===s.obra_id){window._pendingRT=true;window._pendingRTManual=true;}if(!r?.silencioso)toast(r?.pendientes?'Pagos registrados; ya aparecen en la ficha de cada trabajador.':'Resultado de importación guardado; revisa los casos pendientes.','ok');}
   });
   function contexto(){const per=q('[data-bh-per]').value,sem=q('[data-bh-semana]').value;return{empresa_codigo:q('[data-bh-empresa]').value,anio:Number(q('[data-bh-anio]').value),periodicidad:per,semana:per==='SEMANAL'&&sem?Number(sem):null,
@@ -155,7 +161,9 @@
     ${!u.en_curso&&ok.length?`<button type="button" class="btn dark" data-bh="subidos-lote" ${bloqueo?'disabled':''}>Registrar lo listo en ${ok.length} original(es) cargado(s)</button>`:''}</div>`;}
   function pintarPendientes(s){const box=q('[data-bh-pendientes]');if(!box)return;
    const pend=v.servicio.pendientes?.()||[],ops=pend.reduce((t,a)=>t+(a.exitosas_sin_registrar!=null?a.exitosas_sin_registrar:a.operaciones!=null?Math.max(0,a.operaciones-(a.registradas||0)):0),0),sinLeer=pend.filter(a=>a.sin_lectura).length,l=s.lotePendientes,bloqueo=v.ocupado||!s.puede_importar||!!v.contextoSucio;
-   if(!pend.length&&!l){box.innerHTML='';return;}
+   // Mientras se recarga el contexto del mismo centro se conserva la lista (inhabilitada) para no cerrar lo abierto (H12).
+   if(!pend.length&&!l){if(box.innerHTML&&box.dataset.obra===String(s.obra_id||'')&&['contexto','archivos','resumen'].some(k=>s.secciones?.[k]?.estado==='CARGANDO')){for(const b of box.querySelectorAll('button'))b.disabled=true;return;}box.innerHTML='';return;}
+   box.dataset.obra=String(s.obra_id||'');
    box.innerHTML=`<div class="card" data-bh-pendientes-panel style="margin:8px 0;padding:8px"><b>Originales con transferencias exitosas sin registrar: ${pend.length}${ops?' · '+ops+' operación(es)':''}${sinLeer?' · '+sinLeer+' sin lectura':''}</b>
     <p class="fhint">Leído no es pagado: el pago aparece en la ficha cuando su operación se registra. «Registrar lo listo» abre cada original, lo relee si cambió el lector, actualiza su vista previa y registra sólo las operaciones exitosas con trabajador, obligación e importe compatibles. Las que requieren decisión (cheque, pago parcial, identidad, periodo o duplicado) quedan sin cambios con su causa. No envía dinero al banco.</p>
     ${pend.length?`<details data-bh-det="pend-lista"><summary>Ver originales pendientes</summary><ul>${pend.slice(0,30).map(a=>`<li data-bh-pendiente="${esc(a.id)}">${esc(a.nombre)} · ${esc(avanceArchivo(a))} <button type="button" class="btn" data-bh="abrir-original" data-id="${esc(a.id)}" ${bloqueo?'disabled':''}>Abrir</button></li>`).join('')}${pend.length>30?'<li>y '+(pend.length-30)+' más</li>':''}</ul></details>

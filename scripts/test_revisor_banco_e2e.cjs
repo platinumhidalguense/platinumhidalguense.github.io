@@ -41,7 +41,9 @@ const P=S.persona;
   // ------------------------------------------------------------------------------------------------ 0. apertura
   await seccion('0 Apertura y controles',async()=>{
    const via=await h.abrirImportador();rev('0.1','Abrir «Importar pagos bancarios» desde la barra lateral',/barra lateral/.test(via),via);
-   rev('0.2','Semana por omisión = semana del día (S37)',await page.$eval('#modals [data-bh-semana]',e=>e.value)==='37',await page.$eval('#modals [data-bh-semana]',e=>e.value));
+   // Premisa (2.ª vuelta, H2): abierto desde el menú, el contexto queda en «Varios periodos · resolver por operación».
+   const sem0=await page.$eval('#modals [data-bh-semana]',e=>({v:e.value,t:e.selectedOptions[0]?.textContent}));
+   rev('0.2','Abierto desde el menú: Semana = «Varios periodos · resolver por operación»',sem0.v===''&&/Varios periodos/.test(sem0.t||''),JSON.stringify(sem0));
    const fi=await page.$eval('#modals [data-bh-files]',e=>({d:e.disabled,t:e.title})).catch(()=>null);
    rev('0.3','Selector de archivos habilitado al abrir',fi&&!fi.d,JSON.stringify(fi));
    nota('0.c','Controles visibles al abrir: '+JSON.stringify(await h.controles()));
@@ -136,6 +138,8 @@ const P=S.persona;
    await q('[data-bh-sel="6"]').click();await S.espera(150);await h.inactivo();
    const ind=await page.$eval('#modals [data-bh-todas]',e=>e.indeterminate);g=await h.texto('[data-bh-global]');
    rev('5.4','Desmarcar una fila (la persona desconocida): 8 de 9 y casilla general indeterminada',/\(8 de 9\)/i.test(g||'')&&ind,g?.slice(0,120));
+   const lt5=await page.$eval('#modals [data-bh="lote"]',b=>({t:b.textContent.trim(),d:b.disabled})),pie5=await page.$eval('#modals [data-bh="confirmar"]',b=>b.disabled);
+   rev('5.5','Cambiar casillas conserva la vista previa: conteo inmediato en «Confirmar todas» y pie habilitado (premisa H8)',/\(\d+\)/.test(lt5.t)&&!pie5,JSON.stringify(lt5)+' pie '+(pie5?'inhabilitado':'habilitado'));
    const tras=await filas();nota('5.4b','Tras cambiar una casilla, resultado de las filas: '+[...new Set(tras.map(x=>x.resultado))].join(' | ')+' · pie confirmar '+await page.$eval('#modals [data-bh="confirmar"]',b=>b.disabled?'inhabilitado':'habilitado'));
   });
   // ------------------------------------------------------------------------------------------------ 6. Confirmar todas + reintentar fallidas
@@ -144,6 +148,9 @@ const P=S.persona;
    const btn=await page.$eval('#modals [data-bh="lote"]',b=>b.textContent.trim());
    const fb=(await filas())[0];rev('6.0a','Fila 1 del global recién cargado (BRUNO) no aparece «Conciliado» antes de registrarla',!/Conciliado/.test(fb?.resultado||''),JSON.stringify(fb));
    const cat=await page.$$eval('#modals [data-bh-cat] summary',s=>s.map(x=>x.textContent.trim()));
+   rev('6.0b','Rechazada y pendiente del banco excluidas en su propia categoría',cat.some(c=>/Rechazadas o pendientes en el banco.*: 2$/.test(c)),JSON.stringify(cat));
+   const catJ=await page.$$eval('#modals [data-bh-cat] li',l=>l.map(x=>x.textContent.trim())).then(l=>l.find(x=>/JORGE/.test(x)));
+   rev('6.0c','JORGE (cuenta no documentada, obligación en la MISMA semana S36) excluido con causa de identidad, no de «otro periodo»',!!catJ&&!/otro periodo/.test(catJ),catJ);
    nota('6.0','Antes de confirmar: '+btn+' · excluidas: '+JSON.stringify(cat)+' · filas: '+JSON.stringify((await filas()).map(x=>x.titular+'='+x.resultado)));
    srv.falla({fn:'control_importacion_bancaria',accion:'CONFIRMAR',tipo:'antes',error:{code:null,message:'TypeError: Failed to fetch'}});
    await q('[data-bh="lote"]').click();await S.espera(200);await h.inactivo();
@@ -158,6 +165,7 @@ const P=S.persona;
    rev('6.6','KARLA: reutiliza el pago anterior (sin duplicar) y lo aplica',pk.length===1&&Number(pk[0].aplicado)===2300,JSON.stringify(pk));
    rev('6.7','IRMA (página completada): pago aplicado',pi.length===1&&Number(pi[0].aplicado)===1900,JSON.stringify(pi));
    rev('6.8','RECHAZADA y PENDIENTE del global no se registran en el lote',pd.length===0&&pe.length===0,JSON.stringify({david:pd,elena:pe}));
+   rev('6.9b','JORGE (sólo nombre) no se registra en el lote',pj.length===0,JSON.stringify(pj));
    nota('6.9','JORGE (cuenta …3131 no documentada en la ficha; nombre único): '+JSON.stringify(pj)+' · fila: '+JSON.stringify((await filas()).find(x=>/JORGE/.test(x.titular))));
    const o=(await opciones()).find(x=>/GLOBAL_S36/.test(x.t));nota('6.10','Etiqueta del global tras el lote: '+o?.t);
    const arch=(await srv.originales()).find(x=>x.nombre==='GLOBAL_S36.pdf');nota('6.11','Estado guardado del global: '+arch?.estado);
@@ -166,7 +174,8 @@ const P=S.persona;
   await seccion('7 Confirmación individual del resto (rechazada y pendiente)',async()=>{
    await page.locator('#modals .m-foot [data-bh="previa"]').click();await S.espera(150);await h.inactivo();
    await q('[data-bh="confirmar"]').click();await S.espera(200);await h.inactivo();
-   const pd=await srv.pagosDe(4),pe=await srv.pagosDe(5);
+   const pd=await srv.pagosDe(4),pe=await srv.pagosDe(5),d7=h.dialogos.at(-1)?.texto||'';
+   rev('7.0','El pie retiene a JORGE (sólo nombre) y lo explica en la confirmación',/Quedan sin registrar/.test(d7)&&/JORGE/.test(d7)&&(await srv.pagosDe(11)).length===0,d7.replace(/\n/g,' / ').slice(0,400));
    rev('7.1','RECHAZADA: queda «Rechazo archivado» sin aplicación',pd.length===1&&pd[0].estado==='RECHAZADO'&&Number(pd[0].aplicado)===0&&pd[0].resoluciones==='RECHAZADO_REGISTRADO',JSON.stringify(pd));
    rev('7.2','PENDIENTE: queda «Estado bancario pendiente» sin aplicación',pe.length===1&&pe[0].estado==='PENDIENTE'&&Number(pe[0].aplicado)===0,JSON.stringify(pe));
    rev('7.3','Las ya conciliadas no se duplican al reenviarlas; BRUNO queda con un pago aplicado',(await srv.pagosDe(2)).length===1&&(await srv.pagosDe(3)).length===1&&Number((await srv.aplicadoObligacion(2,36)).t)===2000,JSON.stringify(await srv.pagosDe(2)));
@@ -221,6 +230,8 @@ const P=S.persona;
    if(btn){await q('[data-bh="subidos-lote"]').click();await S.espera(200);await h.inactivo();}
    const pn=await srv.pagosDe(15),po=await srv.pagosDe(16);
    rev('10.2','«Registrar lo listo» no registra ni aplica rechazadas/pendientes',pn.length===0&&po.length===0,JSON.stringify({pn,po}));
+   const pend10=(await page.$$eval('#modals [data-bh-pendientes] li[data-bh-pendiente]',l=>l.map(x=>x.textContent)).catch(()=>[])).join(' | ');
+   rev('10.3b','Rechazada y pendiente en el banco no dejan el original como pendiente',!/NORMA_RECHAZADA|OSCAR_PENDIENTE/.test(pend10),pend10.slice(0,300));
    nota('10.3','Mensaje: '+await h.mensaje()+' · panel pendientes: '+(await h.texto('[data-bh-pendientes]'))?.slice(0,400));
    await elegirOriginal(/NORMA_RECHAZADA/);await q('[data-bh="confirmar"]').click();await S.espera(200);await h.inactivo();
    const pn2=await srv.pagosDe(15);rev('10.4','Confirmación individual de la rechazada: pago RECHAZADO, nunca aplicado',pn2.length===1&&pn2[0].estado==='RECHAZADO'&&Number(pn2[0].aplicado)===0,JSON.stringify(pn2));
@@ -251,6 +262,8 @@ const P=S.persona;
    await h.elegirArchivos([{name:'HUGO_S35_EN_S36.pdf',buffer:pdfs.hugo}]);
    let f=await filas();nota('12.0','Transferencia de S35 cargada con contexto S36: '+JSON.stringify(f[0])+' · botón lote: '+await page.$eval('#modals [data-bh="lote"]',b=>b.textContent.trim()));
    rev('12.1','Periodo incorrecto no se presenta como «Listo para conciliar»',f[0]?.resultado!=='Listo para conciliar',f[0]?.resultado);
+   const cat12=await page.$$eval('#modals [data-bh-cat] summary',s=>s.map(x=>x.textContent.trim()));
+   rev('12.1b','Excluida en «Periodo por resolver» (no se registra en S36 por el lote)',cat12.some(c=>/Periodo por resolver.*1/.test(c))&&/\(0\)/.test(await page.$eval('#modals [data-bh="lote"]',b=>b.textContent)),JSON.stringify(cat12));
    // Resolver operación: diálogo, Cancelar, ×, y guardar eligiendo la obligación S35.
    await q('[data-bh="resolver"]').first().click();await page.waitForSelector('#modals [data-br-estado="LISTO"],#modals [data-br-estado="ERROR"]',{timeout:20000});
    nota('12.c','Controles del diálogo «Resolver operación»: '+JSON.stringify(await h.controles(D)));
@@ -317,10 +330,18 @@ const P=S.persona;
    const opcs=await opciones(),oi=opcs.find(o=>/OSCAR_INTERRUMPIDO/.test(o.t));
    nota('15.4','Original ARCHIVADO sin lectura en «Continuar archivo archivado»: '+oi?.t+' · ¿en el panel de pendientes?: '+/OSCAR_INTERRUMPIDO/.test(await page.$eval('#modals [data-bh-pendientes]',e=>e.innerHTML).catch(()=>''))+'');
    await elegirOriginal(/OSCAR_INTERRUMPIDO/);
-   const btn=await q('[data-bh="reanudar"]').count();rev('15.5','Un original sin lectura ofrece «Reintentar lectura del original»',btn===1);
-   if(btn){await q('[data-bh="reanudar"]').click();await S.espera(200);await h.inactivo();}
-   f=await filas();rev('15.6','«Reintentar lectura» lee el original archivado',f[0]?.titular==='OSCAR MENDEZ RIOS',JSON.stringify(f[0]));
-   nota('15.7','Vista previa tras «Reintentar lectura»: '+f[0]?.resultado+' · pie confirmar '+await page.$eval('#modals [data-bh="confirmar"]',b=>b.disabled?'inhabilitado':'habilitado'));
+   // Premisa (2.ª vuelta, H6): elegir un original ARCHIVADO/ERROR sin lectura lo lee solo.
+   f=await filas();rev('15.5','Elegir un original sin lectura lo lee automáticamente (sin pulsar «Reintentar lectura»)',f[0]?.titular==='OSCAR MENDEZ RIOS'&&await q('[data-bh="reanudar"]').count()===0,JSON.stringify(f[0]));
+   rev('15.6','Tras la lectura automática hay vista previa (pie habilitado)',!!f[0]?.resultado&&!/PENDIENTE DE VISTA PREVIA/.test(f[0].resultado)&&!(await page.$eval('#modals [data-bh="confirmar"]',b=>b.disabled)),JSON.stringify(f[0]));
+   // Lectura automática que falla (PDF archivado dañado): error visible con reintento, sin dejar la interfaz bloqueada.
+   const malo=Buffer.from('%PDF-1.4\nno es un pdf\n%%EOF'),shaM=srv.sha(malo),rM='bancos-historicos/'+S.OB+'/'+shaM+'.pdf';await srv.guardarObjeto(rM,malo);
+   await srv.sql(`insert into public.control_importaciones_bancarias(id,obra_id,empresa_codigo,contexto,nombre,sha256,ruta,tamano,mime,estado,propuesta,revision,created_at) values(gen_random_uuid(),$1,'PLATINUM',$2,'ARCHIVADO_DANADO.pdf',$3,$4,40,'application/pdf','ARCHIVADO','{}',2,now()-interval '2 hours')`,
+    [S.OB,{empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36,concepto:'TODOS'},shaM,rM]);
+   await q('[data-bh="contexto"]').click();await S.espera(150);await h.inactivo();
+   await elegirOriginal(/ARCHIVADO_DANADO/);const lecM=await h.texto('[data-bh-lectura]');const reM=await q('[data-bh="reanudar"]').count();
+   rev('15.7','Lectura automática fallida: el error queda visible y se ofrece «Reintentar lectura del original»',/No se pudo leer el original/.test(lecM||'')&&reM===1,(lecM||'').slice(0,300));
+   if(reM){await q('[data-bh="reanudar"]').click();await S.espera(200);await h.inactivo();}
+   nota('15.8','Tras «Reintentar lectura» del dañado: '+await h.mensaje()+' · ocupado: '+await page.evaluate(()=>PLATINUM_IMPORTACION_BANCARIA.estaCapturando()));
   });
   // ------------------------------------------------------------------------------------------------ 16. pendientes con recarga a mitad
   await seccion('16 Registrar lo listo en originales pendientes (global largo, recarga)',async()=>{

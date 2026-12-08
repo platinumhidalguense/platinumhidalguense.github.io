@@ -145,15 +145,16 @@ async function seccion(nombre,fn){seccionActual=nombre;console.log('\n== '+nombr
    await h.clic('[data-bh="pendientes-lote"]');
    rev('H.4','«Registrar lo listo» registra al trabajador del original releído',Number((await srv.aplicadoObligacion(13,36)).t)===1600,JSON.stringify(await srv.pagosDe(13)));
    nota('H.5','Detalle del recorrido: '+(await h.texto('[data-bh-pendientes-estado]'))?.replace(/\s+/g,' ').slice(0,400));
-   // Semana del día (S37) sin cambiarla: comprobante del 04/12 (S36).
+   // Premisa (2.ª vuelta, H2): abierto desde el menú queda «Varios periodos»; la semana sale de la obligación de la persona.
    await page.locator('#modals .m-head [data-bh="cerrar"]').click();await S.espera(150);await h.abrirImportador();
+   const sem=await page.$eval('#modals [data-bh-semana]',e=>e.value);
    const mon=S.persona(14),pm=await S.individual({beneficiario:mon.nombre,cuenta:mon.cuenta,importe:1550,folio:'0000001400'});
    await h.elegirArchivos([{name:'MONICA_SIN_CAMBIAR_SEMANA.pdf',buffer:pm}]);
    const g=(await filas())[0],lt=await page.$eval('#modals [data-bh="lote"]',x=>({t:x.textContent.trim(),d:x.disabled}));
-   nota('H.6','Comprobante del 04/12 cargado con la semana del día (S37): '+JSON.stringify(g)+' · '+JSON.stringify(lt));
+   nota('H.6','Comprobante del 04/12 cargado sin tocar la semana (valor «'+sem+'»): '+JSON.stringify(g)+' · '+JSON.stringify(lt));
    if(!lt.d)await h.clic('[data-bh="lote"]');
-   const pg=await srv.pagosDe(14);
-   rev('H.7','Con la semana del día (S37), la transferencia de S36 no se registra en S37 sin decisión',!pg.some(p=>p.semana==='S37'),JSON.stringify(pg.map(p=>({semana:p.semana,res:p.resoluciones,aplicado:p.aplicado}))));
+   const pg=await srv.pagosDe(14),ap=await srv.aplicadoObligacion(14,36);
+   rev('H.7','Sin tocar la semana, la transferencia de una persona con una sola obligación cercana se registra en su semana (S36) y se aplica',pg.length===1&&pg[0].semana==='S36'&&Number(ap.t)===1550,JSON.stringify(pg.map(p=>({semana:p.semana,res:p.resoluciones,aplicado:p.aplicado}))));
   });
   // ------------------------------------------------------------------------------------------------ I. respuesta perdida en «Registrar lo listo»
   await seccion('I Respuesta perdida (la base confirma y la respuesta no llega) durante «Registrar lo listo»',async()=>{
@@ -169,26 +170,24 @@ async function seccion(nombre,fn){seccionActual=nombre;console.log('\n== '+nombr
   });
   // ------------------------------------------------------------------------------------------------ J. reintentos de vista previa y Resolver operación
   await seccion('J Vista previa con error, Resolver operación con error y cambio de trabajador',async()=>{
+   // Premisa (2.ª vuelta, H8): las casillas ya no invalidan la vista previa. El error del diálogo se provoca con la vista previa
+   // aún sin construir: dos fallas inyectadas, la de la vista previa automática y la de la fila que pide «Resolver operación».
    const os=S.persona(16),pdf=await S.individual({beneficiario:os.nombre,cuenta:os.cuenta,importe:1350,folio:'0000001600'});
-   srv.falla({fn:'control_importacion_bancaria',accion:'PREVISUALIZAR',tipo:'antes',error:{code:null,message:'Error de red simulado'}});
+   srv.falla({fn:'control_importacion_bancaria',accion:'PREVISUALIZAR',tipo:'antes',veces:2,error:{code:null,message:'Error de red simulado'}});
    await h.elegirArchivos([{name:'J_OSCAR.pdf',buffer:pdf}]);
    const al=await h.texto('[data-bh-previa-estado="ERROR"]');rev('J.1','Vista previa fallida: alerta con el motivo y «Reintentar»',/Error de red simulado/.test(al||'')&&await q('[data-bh-previa-estado="ERROR"] [data-bh="previa"]').count()===1,al);
-   await h.clic('[data-bh-previa-estado="ERROR"] [data-bh="previa"]');
-   let f=(await filas())[0];const pv=await page.evaluate(()=>PLATINUM_IMPORTACION_BANCARIA&&document.querySelector('#modals [data-bh="confirmar"]').disabled);
-   nota('J.2a','Tras «Reintentar» (sin volver a abrir el original) la fila muestra: '+JSON.stringify(f)+' · pie confirmar '+(pv?'inhabilitado':'habilitado'));
-   const op=(await page.$$eval('#modals [data-bh-archivo] option',os=>os.map(o=>({v:o.value,t:o.textContent})))).find(o=>/J_OSCAR/.test(o.t));
-   await page.selectOption('#modals [data-bh-archivo]',op.v);await S.espera(150);await h.inactivo();
-   f=(await filas())[0];rev('J.2','«Reintentar» construye la vista previa (vista al volver a abrir el original)',f?.resultado==='Listo para conciliar',JSON.stringify(f));
-   // Una casilla deja sin vista previa: Resolver la pide para su fila; si falla, el diálogo muestra el error con «Reintentar».
-   await h.clic('[data-bh-sel="0"]');await h.clic('[data-bh-sel="0"]');
-   srv.falla({fn:'control_importacion_bancaria',accion:'PREVISUALIZAR',tipo:'antes',error:{code:null,message:'Error de red simulado (fila)'}});
    await q('[data-bh="resolver"]').first().click();await page.waitForSelector('#modals [data-br-estado="ERROR"],#modals [data-br-estado="LISTO"]',{timeout:20000});
    const err=await page.locator('#modals [data-br-estado="ERROR"]').count();rev('J.3','Resolver operación: error visible en el diálogo con «Reintentar»',err===1,await page.locator('#modals [data-br-estado]').innerText().catch(()=>null));
    if(err){await page.locator('#modals [data-br-reintentar]').click();await page.waitForSelector('#modals [data-br-estado="LISTO"]',{timeout:20000}).catch(()=>{});}
    rev('J.4','«Reintentar» del diálogo carga la operación',await page.locator('#modals [data-br-estado="LISTO"]').count()===1);
+   await page.locator('#modals .overlay:last-child .x').click();await S.espera(150);
+   const al2=await q('[data-bh-previa-estado="ERROR"] [data-bh="previa"]').count();nota('J.2a','Alerta de la vista previa tras cerrar el diálogo: '+(al2?'sigue visible':'ya no está'));
+   if(al2)await h.clic('[data-bh-previa-estado="ERROR"] [data-bh="previa"]');else await page.locator('#modals .m-foot [data-bh="previa"]').click().then(()=>h.inactivo());
+   let f=(await filas())[0];rev('J.2','«Reintentar» construye la vista previa completa',f?.resultado==='Listo para conciliar'&&!(await page.$eval('#modals [data-bh="confirmar"]',b=>b.disabled)),JSON.stringify(f));
    // Cambiar el trabajador a otra persona: no debe quedar lista sin cotejo.
+   await q('[data-bh="resolver"]').first().click();await page.waitForSelector('#modals [data-br-estado="LISTO"]',{timeout:20000});
    const ana=S.persona(1);await page.selectOption('#modals [data-br-fuente]','');await page.selectOption('#modals [data-br-trabajador]',ana.id);await page.locator('#modals [data-br-guardar]').click();await S.espera(300);await h.inactivo();
-   nota('J.4b','Mensaje del diálogo/guardado: '+(await page.locator('#modals [data-br-mensaje]').innerText().catch(()=>'(diálogo cerrado)'))+' · '+await h.mensaje());
+   nota('J.4b','Mensaje tras guardar: '+(await page.locator('#modals [data-br-mensaje]').innerText().catch(()=>'(diálogo cerrado)'))+' · '+await h.mensaje());
    f=(await filas())[0];const lt=await page.$eval('#modals [data-bh="lote"]',x=>x.textContent.trim());
    rev('J.5','Elegir otro trabajador (ANA) para la transferencia de OSCAR: «Revisar identidad / cuenta» y fuera del lote',/Revisar identidad/.test(f?.resultado||'')&&/\(0\)/.test(lt),JSON.stringify(f)+' · '+lt);
    await q('[data-bh="resolver"]').first().click();await page.waitForSelector('#modals [data-br-estado="LISTO"]',{timeout:20000});
@@ -207,7 +206,7 @@ async function seccion(nombre,fn){seccionActual=nombre;console.log('\n== '+nombr
   await seccion('F Cerrar (× y «Cerrar») y volver a abrir',async()=>{
    await page.locator('#modals .m-head [data-bh="cerrar"]').click();await S.espera(200);
    rev('F.1','«×» cierra el modal',await page.locator('#modals [data-bh-mensaje]').count()===0);
-   await h.abrirImportador();rev('F.2','Al volver a abrir, la semana vuelve a la del día (S37)',await page.$eval('#modals [data-bh-semana]',e=>e.value)==='37',await page.$eval('#modals [data-bh-semana]',e=>e.value));
+   await h.abrirImportador();rev('F.2','Al volver a abrir desde el menú, Semana = «Varios periodos» (premisa H2)',await page.$eval('#modals [data-bh-semana]',e=>e.value)==='',await page.$eval('#modals [data-bh-semana]',e=>e.value));
    const p=await h.texto('[data-bh-pendientes]');nota('F.3','Panel de pendientes al reabrir (S37): '+(p||'').replace(/\s+/g,' ').slice(0,300));
    await page.locator('#modals .m-foot [data-bh="cerrar"]').click();await S.espera(200);rev('F.4','«Cerrar» (pie) cierra el modal',await page.locator('#modals [data-bh-mensaje]').count()===0);
   });
@@ -235,7 +234,7 @@ async function seccion(nombre,fn){seccionActual=nombre;console.log('\n== '+nombr
    await page.locator('#modals [data-bh-lectura] details summary',{hasText:'Lectura por página'}).click().catch(()=>{});
    const comp=q('[data-bh="completar"]').first();const hayComp=await comp.count()&&!(await comp.isDisabled());
    if(hayComp){await comp.click().catch(()=>{});await S.espera(300);await h.inactivo();}
-   nota('G.5','«Completar sólo esta página» visible y habilitado sin escritura: '+hayComp+' · mensaje tras pulsarlo: '+await h.mensaje());
+   rev('G.5','«Completar sólo esta página» inhabilitado para la cuenta sin escritura',!hayComp,'habilitado: '+hayComp+' · mensaje: '+await h.mensaje());
    const despues=await cuenta();rev('G.6','La cuenta sin escritura no cambia nada en el servidor',JSON.stringify(antes)===JSON.stringify(despues),JSON.stringify({antes,despues})+' · rechazos 42501: '+srv.llamadas.filter(x=>x.usuario===S.U_LECTURA&&x.error?.code==='42501').map(x=>x.accion).join(','));
   });
  }finally{

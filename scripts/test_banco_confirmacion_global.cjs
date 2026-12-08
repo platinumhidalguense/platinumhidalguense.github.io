@@ -52,11 +52,12 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  await svc.marcarTodas(true);eq(de(s1,'PROPUESTA').length,1,'marcar todas = un guardado');ok(s1.archivo.propuesta.records.every(r=>r.seleccionado),'todas marcadas');
  await svc.marcarTodas(false);eq(de(s1,'PROPUESTA').length,2,'desmarcar todas = un guardado');ok(s1.archivo.propuesta.records.every(r=>!r.seleccionado),'todas desmarcadas');
  await svc.marcarTodas(false);eq(de(s1,'PROPUESTA').length,2,'sin cambios no guarda');
- // 08/12/2026: la huella de la vista previa no depende de «seleccionado»: marcar/desmarcar la conserva con la nueva revisión.
+ // 08/12/2026: marcar/desmarcar conserva la vista previa con la nueva revisión; como la huella del servidor incluye la
+ // casilla, las filas que pasan a marcadas se recalculan (muchas: vista previa completa) antes de confirmar.
  await svc.marcarTodas(true);ok(svc.resumenListas()!==null&&svc.estado().previa.revision===svc.estado().archivo.revision,'marcar/desmarcar conserva la vista previa vigente con la nueva revisión');
  // 2. Confirmación global: revalida vista previa, sólo listas y marcadas, tramos secuenciales; excluidas aparte con motivo.
  const l1=await svc.confirmarListas();
- {const L=s1.llamadas.map(x=>x.a),c0=L.indexOf('CONFIRMAR'),p0=L.lastIndexOf('PROPUESTA',c0),v0=L.lastIndexOf('PREVISUALIZAR',c0);ok(v0<p0&&p0<c0,'tras cambiar sólo la selección confirma con la vista previa conservada y la revisión vigente (el servidor revalida cada huella)');ok(L.indexOf('PREVISUALIZAR')<L.indexOf('PROPUESTA'),'al abrir el original construye la vista previa automáticamente');}
+ {const L=s1.llamadas.map(x=>x.a),c0=L.indexOf('CONFIRMAR'),p0=L.lastIndexOf('PROPUESTA',c0),v0=L.lastIndexOf('PREVISUALIZAR',c0);ok(p0<v0&&v0<c0,'tras marcar todas, las filas que pasaron a marcadas se recalculan después de guardar y antes de confirmar (huella con la casilla)');ok(L.indexOf('PREVISUALIZAR')<L.indexOf('PROPUESTA'),'al abrir el original construye la vista previa automáticamente');}
  eq(de(s1,'CONFIRMAR').map(x=>x.filas.length),[20,20,6],'tramos de 20 en secuencia');
  eq(l1.totales,{CONFIRMADO:44,YA_EXISTENTE:2,FALLIDO:0,PENDIENTE:0,total:46,procesados:46},'totales');
  eq(Object.fromEntries(Object.entries(l1.excluidas).map(([k,v])=>[k,v.map(x=>x.fila)])),{CHEQUE:[47],IMPORTE:[48],REVISION:[49],PERIODO:[],BANCO:[],DUPLICADO:[50]},'excluidas por categoría (periodo y banco, vacías en este lote)');
@@ -105,6 +106,17 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  const t11=await abrir(s11);await t11.svc.marcarTodas(true);await t11.svc.revisar();const r11=t11.svc.resumenListas();
  eq([r11.listas.map(x=>x.fila),r11.vinculo_pendiente,(r11.excluidas.REVISION||[]).map(x=>x.fila),(r11.excluidas.PERIODO||[]).map(x=>x.fila)],[[3],1,[1],[2]],'sólo nombre → revisión; obligación cercana → periodo; obligación lejana → vinculación registrable');
  const pv11=t11.svc.estado().previa.filas;eq(pv11.map(p=>t11.svc.bloqueoVinculo(p)?.categoria||null),['REVISION','PERIODO',null],'el pie («Confirmar importación») aplica la misma regla que el lote');
+ // 9e. (R3) Motivo: identidad débil se explica como identidad aunque la obligación sea de la misma semana; identidad
+ //     fuerte con obligación de la misma semana no vinculada → revisión; de otra semana → periodo.
+ const s12=servidor(3,{1:'VINCULACION_PENDIENTE',2:'VINCULACION_PENDIENTE',3:'VINCULACION_PENDIENTE'});s12.archivo.propuesta.records[0].asociacion={metodo:'NOMBRE_UNICO',estado:'ASOCIADO'};
+ s12.opciones={1:[{id:'OB1',trabajador_id:'W1',semana:30,hasta:'2026-07-19'}],2:[{id:'OB2',trabajador_id:'W2',semana:30,hasta:'2026-07-19'}],3:[{id:'OB3',trabajador_id:'W3',semana:29,hasta:'2026-07-12'}]};
+ const t12=await abrir(s12);await t12.svc.marcarTodas(true);await t12.svc.revisar();const b12=t12.svc.estado().previa.filas.map(p=>t12.svc.bloqueoVinculo(p));
+ eq(b12.map(b=>b?.categoria),['REVISION','REVISION','PERIODO'],'categorías: identidad débil, misma semana sin vincular, otra semana');
+ ok(/sólo por nombre/.test(b12[0].motivo)&&!/otro periodo/.test(b12[0].motivo)&&/no se vinculó sola/.test(b12[1].motivo)&&/otro periodo \(S29\)/.test(b12[2].motivo),'motivos sin «otro periodo» falso para la semana del contexto');
+ // 9f. (R2) Volver a marcar una fila previsualizada como desmarcada recalcula sólo esa fila antes de confirmar.
+ const s13=servidor(2),t13=await abrir(s13);await t13.svc.marcarTodas(true);await t13.svc.editar(1,{seleccionado:false});await t13.svc.revisar();
+ const n13=s13.llamadas.length;await t13.svc.editar(1,{seleccionado:true});const L13=s13.llamadas.slice(n13).map(x=>x.a);
+ eq(L13,['PROPUESTA','PREVISUALIZAR'],'marcar de nuevo: guarda y recalcula esa fila (huella con la casilla)');ok(t13.svc.resumenListas()?.listas.length===2,'la vista previa sigue vigente con ambas listas');
  // 10. Interfaz: casilla marcar/desmarcar todas, conteo, resumen único, progreso y reintento.
  const {window,document}=parseHTML('<html><body><div id="modals"></div><div id="modal2"></div></body></html>');
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this._valor??this.querySelector('option[selected]')?.getAttribute('value')??this.querySelector('option')?.getAttribute('value')??'';},set(v){this._valor=String(v);}});
