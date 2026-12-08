@@ -78,7 +78,7 @@ const individual=(benef,cuenta,importe,estado='Operado')=>`Fecha y hora de consu
  eq([e.archivo.propuesta.lector_version,svc.etapa(0)],[core.LECTOR_VERSION,'ASOCIADO'],'versión del lector y etapa Asociado');
  const rl=svc.resumenListas();eq([rl.listas.length,rl.vinculo_pendiente],[1,1],'lista para la confirmación única, con vinculación pendiente');
  const lote=await svc.confirmarListas();eq([lote.totales.CONFIRMADO,lote.filas[1].motivo],[1,'Pago registrado · vinculación pendiente'],'confirmada una vez: pago registrado con vinculación pendiente');
- e=svc.estado();eq([svc.etapa(0),e.archivo.resoluciones[0].pago_id,srv.pagos.length],['REGISTRADO','PAGO1',1],'etapa Registrado comprobada con el servidor');
+ e=svc.estado();eq([svc.etapa(0),e.archivo.resoluciones[0].pago_id,srv.pagos.length],['VINCULO','PAGO1',1],'etapa «Pago registrado · vinculación pendiente» comprobada con el servidor');
  // Reimportar el mismo PDF: misma operación, sin pago nuevo.
  await svc.subir([archivoPDF]);eq([srv.archivos.size,srv.pagos.length],[1,1],'reimportar el PDF reutiliza el original y su operación');
  // ---------- 4. Reproceso: lectura antigua (empresa como titular) se corrige desde el original con traza ----------

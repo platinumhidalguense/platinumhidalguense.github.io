@@ -5,9 +5,9 @@
 'use strict';
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const RAIZ=path.join(__dirname,'..'),FIX=path.join(RAIZ,'work/fixtures_privadas/rendimiento_conciliador');
-const MIG=path.join(RAIZ,'supabase/migrations/20261208150000_banco_pendientes_y_estado.sql');
+const MIG=path.join(RAIZ,'supabase/migrations/20261208150000_banco_pendientes_y_estado.sql'),MIG2=path.join(RAIZ,'supabase/migrations/20261208160000_banco_pendientes_exitosas.sql');
 const ARCH=['01_esquema.sql','02_funciones_prod.sql','03_funciones_semanal_prod.sql','04_datos.sql','05_banco_prod.sql','06_banco_prod_b.sql'];
-if(!fs.existsSync(MIG)||!ARCH.every(f=>fs.existsSync(path.join(FIX,f)))){console.log('ALCANCE PÚBLICO test_banco_pendientes_pg: faltan copias privadas o la migración 20261208150000.');process.exit(0);}
+if(!fs.existsSync(MIG)||!fs.existsSync(MIG2)||!ARCH.every(f=>fs.existsSync(path.join(FIX,f)))){console.log('ALCANCE PÚBLICO test_banco_pendientes_pg: faltan copias privadas o la migración 20261208150000.');process.exit(0);}
 let PGlite;try{({PGlite}=require('@electric-sql/pglite'));}catch{({PGlite}=require('./node_modules/@electric-sql/pglite'));}
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};
 const O='7a000000-0000-4000-8000-000000000001',OTRA='7a000000-0000-4000-8000-000000000002';
@@ -78,8 +78,23 @@ end$function$;`;
  ok(avisos2.some(a=>/ya aplicada/.test(a))&&avisos2.some(a=>/0 original\(es\) LEIDO/.test(a)),'Segunda aplicación: ya aplicada y sin cambios');
  const resp=(await db.query(`select md5,md5_nuevo,definicion from platinum_internal.migracion_respaldo_funciones where migracion='20261208150000_banco_pendientes_y_estado'`)).rows;
  ok(resp.length===1&&resp[0].md5_nuevo&&resp[0].md5!==resp[0].md5_nuevo&&/estado='LEIDO',error=null/.test(resp[0].definicion),'Respaldo de la definición anterior con md5 antes y después');
+ // 20261208160000: «pendiente» por transferencia exitosa sin pago; rechazadas y originales sin lectura aparte.
+ const H=await archivo(8,{estado:'ARCHIVADO',recs:[],creado:'2026-12-01T18:00:00Z'});
+ const I=await archivo(9,{recs:[rec(12),rec(13,{estado:'RECHAZADO'})],creado:'2026-11-30T18:00:00Z'});await resol(I,1,'CONCILIADO',{ob:true,ap:true});
+ await db.exec(fs.readFileSync(MIG2,'utf8'));await db.exec(fs.readFileSync(MIG2,'utf8'));n++; // idempotente
+ r=await P({obra_id:O,anio:2026,periodicidad:'SEMANAL'});
+ eq([f(A).exitosas_sin_registrar,f(A).rechazadas,f(A).pendiente],[3,0,true],'A: 3 exitosas sin registrar → pendiente');
+ eq([f(C).exitosas_sin_registrar,f(C).rechazadas,f(C).pendiente],[1,1,true],'C: 1 exitosa sin registrar y 1 pendiente en el banco (no es pago)');
+ eq([f(B).exitosas_sin_registrar,f(B).pendiente],[0,false],'B: todo registrado → no pendiente');
+ eq([f(I).operaciones,f(I).registradas,f(I).rechazadas,f(I).exitosas_sin_registrar,f(I).pendiente],[2,1,1,0,false],'I: registrada + rechazada por el banco → ya no queda pendiente para siempre');
+ eq([f(H).sin_lectura,f(H).pendiente],[true,true],'H: original guardado sin leer → pendiente de lectura');
+ eq([f(D).pendiente],[false],'D: ERROR no se cuenta como pendiente');
+ eq(r.totales,{archivos:6,pendientes:3,operaciones_sin_registrar:4,rechazadas:2,sin_lectura:1},'Totales por transferencia exitosa: A, C y H pendientes; 4 sin registrar; 2 rechazadas; 1 sin lectura');
+ r=await P({obra_id:O,anio:2026,periodicidad:'SEMANAL',solo_pendientes:true});
+ eq(r.filas.map(x=>x.id).sort(),[A,C,H].sort(),'solo_pendientes usa la nueva marca: A, C y H (I queda fuera)');
+ const anon2=(await db.query(`select has_function_privilege('anon','public.control_importacion_pendientes(jsonb)','execute') a`)).rows[0].a;ok(anon2===false,'anon sigue sin EXECUTE tras reemplazar');
  // Permisos: sin sesión no se consulta; anon no puede ejecutar.
  await db.exec('delete from auth.sesion');await assert.rejects(P({obra_id:O,anio:2026,periodicidad:'SEMANAL'}),/Inicia sesión/);n++;
  const anon=(await db.query(`select has_function_privilege('anon','public.control_importacion_pendientes(jsonb)','execute') a`)).rows[0].a;ok(anon===false,'anon sin EXECUTE');
- console.log(`PASS banco pendientes (servidor): ${n} comprobaciones (avance por original con estados separados, guarda de producción, PROPUESTA sin regresar a LEIDO, corrección idempotente, permisos).`);
+ console.log(`PASS banco pendientes (servidor): ${n} comprobaciones (avance por original con estados separados, pendiente por transferencia exitosa, guarda de producción, PROPUESTA sin regresar a LEIDO, corrección idempotente, permisos).`);
 }finally{await db.close();}})().catch(e=>{console.error('FAIL banco pendientes:',e.message);process.exit(1);});

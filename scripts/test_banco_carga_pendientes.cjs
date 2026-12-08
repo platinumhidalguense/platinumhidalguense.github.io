@@ -22,14 +22,18 @@ function entorno({resumen=true}={}){
  t.archivos.set('A2',{id:'A2',obra_id:'O',nombre:'INDIVIDUAL_7.pdf',estado:'LEIDO',revision:3,contexto:ctx,sha256:'b'.repeat(64),ruta:'r/A2',created_at:'2026-12-04T18:34:30Z',propuesta:{tipo:'INDIVIDUAL',lector_version:core.LECTOR_VERSION,records:[rec(7)],paginas:[]}});
  t.archivos.set('A3',{id:'A3',obra_id:'O',nombre:'INDIVIDUAL_9.pdf',estado:'APLICADO',revision:6,contexto:ctx,sha256:'c'.repeat(64),ruta:'r/A3',created_at:'2026-12-03T18:00:00Z',propuesta:{tipo:'INDIVIDUAL',lector_version:core.LECTOR_VERSION,records:[rec(9)],paginas:[]}});
  t.res.set('A3:1',{archivo_id:'A3',fila:1,estado:'CONCILIADO',pago_id:'P9',resultado:{fila:1,estado:'CONCILIADO'}});
+ // Registrado + una rechazada por el banco: el servidor (20261208160000) lo marca pendiente=false; no debe listarse para siempre.
+ t.archivos.set('A4',{id:'A4',obra_id:'O',nombre:'INDIVIDUAL_10.pdf',estado:'PARCIAL',revision:5,contexto:ctx,sha256:'d'.repeat(64),ruta:'r/A4',created_at:'2026-12-02T18:00:00Z',propuesta:{tipo:'INDIVIDUAL',lector_version:core.LECTOR_VERSION,records:[rec(10),rec(11,{estado:'RECHAZADO'})],paginas:[]}});
+ t.res.set('A4:1',{archivo_id:'A4',fila:1,estado:'CONCILIADO',pago_id:'P10',resultado:{fila:1,estado:'CONCILIADO'}});
  const resoluciones=id=>[...t.res.values()].filter(r=>r.archivo_id===id);
  const fila=(a,i)=>{const r=a.propuesta.records[i-1],hecha=t.res.get(a.id+':'+i);return{fila:i,huella:'H'+a.id+i,trabajador_id:r.trabajador_id,estado:hecha?'YA_CONCILIADO':r.trabajador_id&&r.estado==='EXITOSO'?'LISTO':'IDENTIDAD_POR_REVISAR',
   fuente:r.trabajador_id?{clave:'OB'+i,nombre:r.titular,semana:36,concepto:'NOMINA',desde:'2026-11-30',hasta:'2026-12-06',periodicidad:'SEMANAL'}:null,opciones:[],cheques:[],pagos_similares:[],saldo_antes:r.importe,accion_cheque:'NINGUNA'};};
  const resumenFilas=()=>[...t.archivos.values()].filter(a=>!a.padre_id).map(a=>{const rs=resoluciones(a.id);return{id:a.id,nombre:a.nombre,estado:a.estado,created_at:a.created_at,tipo:a.propuesta?.tipo,
-  operaciones:(a.propuesta?.records||[]).length,asociadas:(a.propuesta?.records||[]).filter(r=>r.trabajador_id).length,registradas:rs.filter(r=>r.pago_id).length,finales:rs.length};});
+  operaciones:(a.propuesta?.records||[]).length,asociadas:(a.propuesta?.records||[]).filter(r=>r.trabajador_id).length,registradas:rs.filter(r=>r.pago_id).length,finales:rs.length,exitosas:(a.propuesta?.records||[]).filter(r=>r.estado==='EXITOSO').length,
+  exitosas_sin_registrar:(a.propuesta?.records||[]).filter((r,i)=>r.estado==='EXITOSO'&&!rs.some(z=>z.fila===i+1&&z.pago_id)).length};}).map(x=>({...x,pendiente:x.estado!=='ERROR'&&x.exitosas_sin_registrar>0}));
  const rpc=async(fn,{p_accion:a,p_datos:j}={})=>{t.llamadas.push({fn,a,j});await new Promise(r=>setImmediate(r));
   if(fn==='control_importacion_pendientes'){if(!resumen)return{error:{code:'PGRST202',message:'Could not find the function'}};const f=resumenFilas();
-   return{data:{filas:f,totales:{archivos:f.length,pendientes:f.filter(x=>x.operaciones>x.registradas).length}}};}
+   return{data:{filas:f,totales:{archivos:f.length,pendientes:f.filter(x=>x.pendiente).length}}};}
   if(fn==='control_importacion_contexto'){
    if(a==='CONTEXTO')return{data:{empresa_codigo:'PLATINUM',puede_importar:true,puede_conciliar:true,totales:{personas:3}}};
    if(a==='PERSONAS')return{data:{filas:[{id:'W1',nombre:'PERSONA FICTICIA 1'},{id:'W2',nombre:'PERSONA FICTICIA 2'},{id:'W7',nombre:'PERSONA FICTICIA 7'}],siguiente:null}};
@@ -72,7 +76,8 @@ function entorno({resumen=true}={}){
  const input=q('[data-bh-files]');ok(input&&!input.disabled,'Selector de archivos visible y habilitado');
  const opciones=[...q('[data-bh-archivo]').querySelectorAll('option')].map(o=>o.textContent);
  ok(opciones.some(x=>/GLOBAL_S36\.pdf · Leído · 0 de 3 registradas/.test(x))&&opciones.some(x=>/INDIVIDUAL_9\.pdf · Registrado · 1 de 1/.test(x)),'«Continuar archivo archivado» muestra el avance real (0 de 3 registradas / Registrado)');
- ok(/Originales leídos con operaciones sin registrar: 2 · 4 operación/.test(q('[data-bh-pendientes]').textContent),'Panel de pendientes: 2 originales, 4 operaciones sin registrar');
+ ok(/Originales con transferencias exitosas sin registrar: 2 · 4 operación/.test(q('[data-bh-pendientes]').textContent),'Panel de pendientes: 2 originales, 4 operaciones sin registrar');
+ ok(!q('[data-bh-pendiente="A4"]')&&opciones.some(x=>/INDIVIDUAL_10\.pdf · Registrado · 1 de 2.*1 rechazada/.test(x)),'Registrada + rechazada por el banco: no queda pendiente y la rechazada se explica aparte');
  // Cambiar la semana: el selector se deshabilita con motivo visible y el contexto se aplica solo.
  const ctxAntes=t.llamadas.filter(x=>x.a==='CONTEXTO').length;
  q('[data-bh-semana]').value='35';q('[data-bh-semana]').dispatchEvent(new window.Event('change',{bubbles:true}));await tick();
@@ -96,8 +101,8 @@ function entorno({resumen=true}={}){
  eq(conf.map(x=>[x.j.archivo_id,x.j.confirmaciones.map(c=>c.fila)]).sort(),[['A1',[1,2]],['A2',[1]]],'Sólo las operaciones listas: A1 filas 1 y 2 (la 3 sin trabajador queda fuera) y A2 fila 1');
  const panel=q('[data-bh-pendientes]').textContent;
  ok(/2 de 2 original/.test(panel)&&/registradas 3/.test(panel),'Avance del recorrido: 2 de 2 originales, 3 registradas');
- ok(/Por revisar \(identidad, periodo, ciclo o vínculo\): 1/.test(panel),'La operación sin trabajador queda por revisar con su causa');
- ok(/Originales leídos con operaciones sin registrar: 1 · 1 operación/.test(panel),'Tras registrar, sólo queda pendiente la operación sin trabajador');
+ ok(/Por revisar \(identidad, ciclo o vínculo\): 1/.test(panel),'La operación sin trabajador queda por revisar con su causa');
+ ok(/Originales con transferencias exitosas sin registrar: 1 · 1 operación/.test(panel),'Tras registrar, sólo queda pendiente la operación sin trabajador');
  ok([...q('[data-bh-archivo]').querySelectorAll('option')].some(o=>/INDIVIDUAL_7\.pdf · Registrado · 1 de 1/.test(o.textContent)),'La etiqueta del original pasa a Registrado');
  ok(t.toasts.some(([m])=>/aparecen en la ficha/.test(m)),'Aviso: los pagos ya aparecen en la ficha');
  // Repetir no duplica: CONFIRMAR responde repetido y no hay nuevas resoluciones.
@@ -119,6 +124,6 @@ function entorno({resumen=true}={}){
  e=entorno({resumen:false});await e.box.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:'O',semana:36,anio:2026});await tick();await espera(30);await tick();
  const op2=[...e.q('[data-bh-archivo]').querySelectorAll('option')].map(o=>o.textContent);
  ok(op2.some(x=>/GLOBAL_S36\.pdf · LEIDO/.test(x)),'Sin resumen del servidor, se conserva la etiqueta del estado');
- ok(/Originales leídos con operaciones sin registrar: 2/.test(e.q('[data-bh-pendientes]').textContent),'Sin resumen, los LEIDO cuentan como pendientes');
+ ok(/Originales con transferencias exitosas sin registrar: 2/.test(e.q('[data-bh-pendientes]').textContent),'Sin resumen, los LEIDO cuentan como pendientes');
  console.log(`PASS carga y pendientes bancarios (cliente): ${n} comprobaciones (contexto automático, selector estable, errores por archivo, avance real, registro en lote idempotente, compatibilidad).`);
 })().catch(e=>{console.error('FAIL carga y pendientes bancarios:',e.message);process.exit(1);});

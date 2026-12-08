@@ -119,3 +119,4 @@ supabase/migrations/*_recibos_nss_documento_invalido.sql
 
 # Comprobantes bancarios 08/12/2026 (privada)
 supabase/migrations/*_banco_pendientes_y_estado.sql
+supabase/migrations/*_banco_pendientes_exitosas.sql

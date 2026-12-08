@@ -2,22 +2,29 @@
 (function(){
  'use strict';let vista=null,contador=0;
  const etiquetas={LISTO:'Listo para conciliar',YA_CONCILIADO:'Ya conciliado · reutilizar pago',VINCULACION_PENDIENTE:'Vinculación pendiente',IDENTIDAD_POR_REVISAR:'Revisar identidad / cuenta',CICLO_POR_REVISAR:'Revisar ciclo laboral',PERIODO_POR_REVISAR:'Resolver periodo',PAGO_PARCIAL:'Pago parcial',EXCEDENTE:'Excedente por revisar',CONFIRMACION_PENDIENTE:'Confirmación de cheque pendiente',CHEQUE_PROTEGIDO:'Cheque entregado / protegido',VARIOS_CHEQUES:'Varios cheques por revisar',CHEQUE_CANCELADO:'Cheque cancelado y pago conciliado',CONCILIADO:'Conciliado',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',ERROR_RECUPERABLE:'Error recuperable',RECHAZADO_REGISTRADO:'Rechazo archivado',BANCO_PENDIENTE:'Estado bancario pendiente',AUTORIZACION_PENDIENTE:'Pendiente de conciliador autorizado'};
- const ETAPAS={ARCHIVADO:'Archivado',INCOMPLETO:'Lectura incompleta',LEIDO:'Leído · sin trabajador',ASOCIADO:'Trabajador identificado · sin registrar',REGISTRADO:'Pago registrado',CONCILIADO:'Pago aplicado'};
+ const ETAPAS={ARCHIVADO:'Archivado',INCOMPLETO:'Lectura incompleta',LEIDO:'Leído · sin trabajador',ASOCIADO:'Trabajador identificado · sin registrar',REGISTRADO:'Pago registrado',VINCULO:'Pago registrado · vinculación pendiente',CONCILIADO:'Pago aplicado',
+  RECHAZADO:'Rechazada por el banco · sin pago',BANCO_PENDIENTE:'Pendiente en el banco · sin pago'};
  // Avance real de un original (08/12/2026): «Leído» no es «registrado». Con el resumen del servidor se muestran las
  // operaciones registradas; sin él (servidor anterior) se conserva la etiqueta del estado del archivo.
  const avanceArchivo=a=>{if(!a)return '';if(a.estado==='ERROR')return 'Error de lectura'+(a.error?': '+String(a.error).slice(0,80):'');if(a.estado==='SUBIENDO')return 'Subiendo';
   if(a.operaciones==null)return a.estado==='ARCHIVADO'?'Archivado · sin lectura':etiquetas[a.estado]||String(a.estado||'Pendiente').replace(/_/g,' ');
   const n=Number(a.operaciones),r=Number(a.registradas||0);if(!n)return a.estado==='ARCHIVADO'?'Archivado · sin lectura':'Leído · sin operaciones reconocidas';
-  if(r>=n)return 'Registrado · '+n+' de '+n;return (r?'Parcial · ':'Leído · ')+r+' de '+n+' registradas';};
+  const extra=[a.aplicadas?a.aplicadas+' aplicada(s)':'',a.vinculo_pendiente?a.vinculo_pendiente+' con vinculación pendiente':'',a.exitosas!=null&&n-a.exitosas>0?(n-a.exitosas)+' rechazada(s) o pendiente(s) en el banco':''].filter(Boolean).join(' · ');
+  if(r>=n||a.pendiente===false&&r>0)return 'Registrado · '+r+' de '+n+(extra?' · '+extra:'');return (r?'Parcial · ':'Leído · ')+r+' de '+n+' registradas'+(extra?' · '+extra:'');};
  const CAMPOS_EVIDENCIA={beneficiario:'Beneficiario',cuenta_destino:'Cuenta destino',ordenante:'Ordenante',cuenta_origen:'Cuenta origen',importe:'Importe',fecha:'Fecha',referencia:'Referencia',estado:'Estado'};
  let secResolver=0;
- const EXCLUIDAS={CHEQUE:'Requieren decisión de cheque (confírmalas con «Confirmar importación y conciliación»)',IMPORTE:'Importe por revisar (parcial o excedente)',REVISION:'Por revisar (identidad, periodo, ciclo o vínculo)',DUPLICADO:'Duplicadas en el archivo'},
+ const EXCLUIDAS={CHEQUE:'Requieren decisión de cheque (confírmalas con «Confirmar importación y conciliación»)',IMPORTE:'Importe por revisar (parcial o excedente)',PERIODO:'Periodo por resolver (obligación de la persona en otra semana)',REVISION:'Por revisar (identidad, ciclo o vínculo)',BANCO:'Rechazadas o pendientes en el banco (no se registran como pago)',DUPLICADO:'Duplicadas en el archivo'},
   LOTE={CONFIRMADO:'Confirmada',YA_EXISTENTE:'Ya existente',FALLIDO:'Fallida',PENDIENTE:'Pendiente',PROCESANDO:'Procesando'};
+ const FINAL_FILA=new Set(['CONCILIADO','CONCILIADO_REUTILIZADO','CHEQUE_CANCELADO','RECHAZADO_REGISTRADO']);
  const totalesTexto=t=>`Confirmadas ${t.CONFIRMADO} · ya existentes ${t.YA_EXISTENTE} · fallidas ${t.FALLIDO} · pendientes ${t.PENDIENTE}`;
  const monto=n=>n==null?'Por determinar':'$'+money(n),etiqueta=s=>etiquetas[s]||String(s||'Pendiente').replace(/_/g,' ');
  const obraEmpresa=o=>String(o?.empresa_codigo||empresaDeObra(o)||'');
  const temporizar=(fn,ms)=>typeof setTimeout==='function'?setTimeout(fn,ms):null,cancelar=id=>{if(id!=null&&typeof clearTimeout==='function')clearTimeout(id);};
  function actual(v){return vista===v&&v.host.isConnected&&USER?.id===v.usuario;}
+ // 08/12/2026 (H2): abierto desde el menú, el contexto queda en «Varios periodos · resolver por operación»: la semana de
+ // cada transferencia sale de su obligación (identidad + periodo NOI), no de la semana del día. Las entradas que conocen
+ // la semana (Conciliador, visor, finiquito) la siguen pasando.
+ const opcionesSemana=sem=>'<option value="">Varios periodos · resolver por operación</option>'+Array.from({length:53},(_,i)=>`<option value="${i+1}" ${sem!=null&&sem!==''&&i+1===Number(sem)?'selected':''}>S${i+1}</option>`).join('');
  async function abrir(opciones={}){
   if(vista?.servicio.ocupado()){toast('Espera a que termine la importación actual.','err');return;}
   vista?.servicio.cerrar();const clave='banco-historico-'+(++contador),usuario=USER?.id;
@@ -29,7 +36,7 @@
      <label>Razón social<select data-bh-empresa>${[...new Set(OBRAS.map(obraEmpresa))].map(e=>`<option value="${esc(e)}" ${e===obraEmpresa(obra)?'selected':''}>${esc(EMPRESAS[e]?.corto||e)}</option>`).join('')}</select></label>
      <label>Centro<select data-bh-obra></select></label><label>Año<input type="number" min="2020" max="2100" data-bh-anio value="${Number(opciones.anio)||new Date().getFullYear()}"></label>
      <label>Periodicidad<select data-bh-per><option value="SEMANAL">Semanal</option><option value="QUINCENAL" ${opciones.periodicidad==='QUINCENAL'?'selected':''}>Quincenal</option></select></label>
-     <label data-bh-semana-label>Semana<select data-bh-semana><option value="">Varios periodos · resolver por operación</option>${Array.from({length:53},(_,i)=>`<option value="${i+1}" ${i+1===Number(opciones.semana||semObra())?'selected':''}>S${i+1}</option>`).join('')}</select></label>
+     <label data-bh-semana-label>Semana<select data-bh-semana>${opcionesSemana(opciones.semana)}</select></label>
      <label data-bh-mes-label hidden>Mes<select data-bh-mes>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===Number(opciones.mes||new Date().getMonth()+1)?'selected':''}>${i+1}</option>`).join('')}</select></label>
      <label data-bh-quincena-label hidden>Quincena<select data-bh-quincena><option value="1" ${Number(opciones.quincena)!==2?'selected':''}>Primera</option><option value="2" ${Number(opciones.quincena)===2?'selected':''}>Segunda</option><option value="">Varias · resolver por operación</option></select></label>
      <label>Concepto<select data-bh-concepto>${[['TODOS','Mixto · resolver por operación'],['NOMINA','Nómina'],['FINIQUITO','Finiquitos'],['PREVISION_SOCIAL','Previsión social']].map(([k,t])=>`<option value="${k}" ${opciones.concepto===k?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -58,10 +65,11 @@
   let secCalendario=0;
   async function calendario(){
    const api=window.PLATINUM_PERIODOS;if(!api)return;const g=++secCalendario,o=OBRAS.find(o=>o.id===q('[data-bh-obra]').value),an=Number(q('[data-bh-anio]').value),per=q('[data-bh-per]').value;
-   if(!api.estricto(o))return;
-   q('[data-bh-semana]').innerHTML='<option value="">Varios periodos · resolver por fechas</option>';
+   const sel=q('[data-bh-semana]');
+   if(!api.estricto(o)){if(sel.dataset.calendario){const v0=sel.value;sel.innerHTML=opcionesSemana(null);delete sel.dataset.calendario;sel.value=/^\d+$/.test(v0)&&Number(v0)<=53?v0:'';}return;}
+   sel.dataset.calendario=o.id;q('[data-bh-semana]').innerHTML='<option value="">Varios periodos · resolver por fechas</option>';
    const d=await api.cargar(o.id);if(!actual(v)||g!==secCalendario)return;
-   const ps=d.periodos.filter(p=>p.anio===an&&p.periodicidad===per),current=ps.find(p=>o.id===obra.id&&p.semana===Number(opciones.semana))||ps.find(p=>p.desde<=today()&&p.hasta>=today());
+   const ps=d.periodos.filter(p=>p.anio===an&&p.periodicidad===per),current=ps.find(p=>o.id===obra.id&&p.semana===Number(opciones.semana));
    q('[data-bh-semana]').innerHTML='<option value="">Varios periodos · resolver por fechas</option>'+ps.map(p=>`<option value="${p.semana}">${esc(api.etiqueta(o,p))}</option>`).join('');
    q('[data-bh-semana]').value=String(current?.semana||'');
    if(!ps.length)mensaje('No hay periodos NOI documentados para este centro, año y periodicidad. Incorpóralos en Recibos PDF y XML → Calendario NOI; puedes conservar aquí los originales bancarios con su fecha real.');
@@ -74,14 +82,17 @@
   function programarContexto(){cancelar(v.tContexto);v.tContexto=temporizar(async()=>{v.tContexto=null;if(!actual(v)||!v.contextoSucio)return;
    if(v.ocupado)return programarContexto();try{await cargar();}catch(e){mensaje('No se actualizó el contexto: '+e.message);}},350);}
   function estadoCarga(s){const fi=q('[data-bh-files]');if(!fi)return;
-   const motivo=!s?'Preparando el contexto…':!s.puede_importar?'Tu cuenta sólo consulta en este centro; no puede cargar comprobantes.':v.contextoSucio?'Actualizando el contexto elegido…':v.ocupado?'Espera a que termine la operación en curso.':'';
+   const motivo=!s?'Preparando el contexto…':v.contextoSucio?'Actualizando el contexto elegido…':s.secciones?.contexto?.estado==='CARGANDO'?'Validando permisos y contexto…':s.secciones?.contexto?.estado==='ERROR'?'No se validó el contexto: '+(s.secciones.contexto.error||'reintenta con «Actualizar contexto y archivos»'):!s.puede_importar?'Tu cuenta sólo consulta en este centro; no puede cargar comprobantes.':v.ocupado?'Espera a que termine la operación en curso.':'';
    fi.disabled=!!motivo;fi.title=motivo;const h=q('[data-bh-files-estado]');if(h)h.textContent=motivo;
    for(const x of host.querySelectorAll('[data-bh-archivo],[data-bh-anterior]'))x.disabled=!s||v.ocupado||!!v.contextoSucio;}
   const SECCIONES={archivos:'Archivos del periodo',resumen:'Avance por original',personas:'Personas del centro',fuentes:'Fuentes de conciliación',anteriores:'Originales anteriores'};
   function secciones(s){return '<ul class="fhint" data-bh-secciones style="margin:4px 0 8px;padding-left:18px">'+Object.entries(SECCIONES).filter(([k])=>k!=='anteriores'||s.puede_importar).map(([k,t])=>{const x=s.secciones?.[k]||{};
     const txt=x.estado==='CARGANDO'?'Cargando…':x.estado==='ERROR'?'<span style="color:var(--red)">'+esc(x.error||'Error')+'</span> <button type="button" class="btn" data-bh="reintentar" data-sec="'+k+'">Reintentar</button>':x.estado==='LISTO'?'Listo'+(x.total!=null?' · '+x.total:''):(k==='fuentes'?'Se consultan con el periodo o las fechas del comprobante':'Pendiente');
     return '<li data-bh-sec="'+k+'" data-estado="'+esc(x.estado||'PENDIENTE')+'">'+t+': '+txt+(x.aviso?' <span>'+esc(x.aviso)+'</span>':'')+(x.mas?' <button type="button" class="btn" data-bh="mas" data-sec="'+k+'">Cargar más</button>':'')+'</li>';}).join('')+'</ul>';}
-  function pintar(s){
+  // Los plegables conservan su estado entre repintados (H12): antes se cerraban en cada actualización.
+  function pintar(s){const abiertos=new Set([...host.querySelectorAll('details[data-bh-det]')].filter(d=>d.open).map(d=>d.dataset.bhDet));
+   try{pintarBase(s);}finally{for(const d of host.querySelectorAll('details[data-bh-det]'))if(abiertos.has(d.dataset.bhDet))d.open=true;}}
+  function pintarBase(s){
    for(const b of host.querySelectorAll('button,[data-bh-contexto] input,[data-bh-contexto] select'))b.disabled=v.ocupado;
    const archivo=s?.archivo,filas=archivo?.propuesta?.records||[],pre=s?.previa?.filas||[];
    q('[data-bh="previa"]').disabled=v.ocupado||v.contextoSucio||!filas.length;
@@ -95,7 +106,7 @@
      <label><input type="checkbox" data-bh-todas ${marcadas===filas.length?'checked':''} ${bloqueo?'disabled':''}> Marcar o desmarcar todas (${marcadas} de ${filas.length})</label>
      <button type="button" class="btn dark" data-bh="lote" ${bloqueo||v.contextoSucio||(rl&&!rl.listas.length)?'disabled':''}>Confirmar todas las operaciones listas (${rl?rl.listas.length:'—'})</button>
      <span class="fhint">${rl?`${rl.listas.length} listas y marcadas · ${monto(rl.importe)} · ${rl.desmarcadas} desmarcadas · ${rl.conciliadas} ya conciliadas`:'Se actualizará la vista previa para contar las listas.'}</span>
-     ${rl?Object.entries(EXCLUIDAS).map(([k,t])=>rl.excluidas[k].length?`<details data-bh-cat="${k}"><summary>${esc(t)}: ${rl.excluidas[k].length}</summary><ul>${rl.excluidas[k].map(x=>`<li>Operación ${x.fila} · ${esc(x.titular)} · ${esc(etiqueta(x.motivo))}</li>`).join('')}</ul></details>`:'').join(''):''}
+     ${rl?Object.entries(EXCLUIDAS).map(([k,t])=>rl.excluidas[k].length?`<details data-bh-cat="${k}" data-bh-det="cat-${k}"><summary>${esc(t)}: ${rl.excluidas[k].length}</summary><ul>${rl.excluidas[k].map(x=>`<li>Operación ${x.fila} · ${esc(x.titular)} · ${esc(etiqueta(x.motivo))}</li>`).join('')}</ul></details>`:'').join(''):''}
      ${lote?`<div data-bh-lote-estado role="status" aria-live="polite"><progress max="${lote.totales.total||1}" value="${lote.totales.procesados}"></progress> ${lote.totales.procesados} de ${lote.totales.total} · ${esc(totalesTexto(lote.totales))}
       ${lote.detenido?`<p class="fhint" data-bh-detenido><b>Lote detenido:</b> ${esc(lote.detenido)}</p>`:''}
       ${lote.totales.FALLIDO&&!lote.en_curso?`<button type="button" class="btn" data-bh="reintentar-fallidas">Reintentar solo fallidas (${lote.totales.FALLIDO})</button>`:''}</div>`:''}
@@ -104,11 +115,11 @@
     const ch=p?.cheques.find(c=>c.estatus!=='CANCELADO'),accion=p?.accion_cheque==='CANCELAR_AUTOMATICO'?'Se cancelará automáticamente el pendiente sin folios':p?.accion_cheque==='CONFIRMAR_CANCELACION'?'Requiere confirmar el cheque físico':p?.accion_cheque==='REVISAR_PROCEDIMIENTO'?'Cheque protegido: se conserva':'Sin cambio automático del cheque';
     return `<tr><td><input type="checkbox" data-bh-sel="${i}" ${r.seleccionado?'checked':''} ${v.ocupado||!s.puede_importar?'disabled':''} aria-label="Incluir operación ${i+1}"></td>
      <td><b>${esc(r.titular||'Beneficiario pendiente')}</b><div class="fhint">Beneficiario · cuenta destino ${esc(r.mask?'…'+r.mask:(r.cuenta||'por leer'))} · página ${r.pagina||'—'}</div>${r.ordenante?`<div class="fhint" data-bh-ordenante>Ordenante: ${esc(r.ordenante)}${r.cuenta_origen?' · cuenta …'+esc(String(r.cuenta_origen).slice(-4)):''}</div>`:''}${r.asociacion?.aviso?`<div class="fhint" style="color:var(--amber)">${esc(r.asociacion.aviso)}</div>`:''}
-      ${r.evidencia?`<details data-bh-evidencia><summary>Evidencia · página ${r.pagina||'—'}</summary><ul>${Object.entries(CAMPOS_EVIDENCIA).filter(([k])=>r.evidencia[k]).map(([k,t])=>`<li>${t}: <code>${esc(r.evidencia[k])}</code></li>`).join('')}</ul></details>`:''}
+      ${r.evidencia?`<details data-bh-evidencia data-bh-det="ev-${i}"><summary>Evidencia · página ${r.pagina||'—'}</summary><ul>${Object.entries(CAMPOS_EVIDENCIA).filter(([k])=>r.evidencia[k]).map(([k,t])=>`<li>${t}: <code>${esc(r.evidencia[k])}</code></li>`).join('')}</ul></details>`:''}
       <span class="badge" data-bh-etapa="${i}">${esc(ETAPAS[v.servicio.etapa?.(i)]||'Leído')}</span><button type="button" class="btn" data-bh="resolver" data-i="${i}" ${!s.puede_importar?'disabled':''}>Resolver operación</button></td>
      <td>${esc(r.fecha||'Pendiente')}<br>${esc(r.estado||'Pendiente')}<div class="fhint">${esc(r.folio||'Referencia pendiente')}</div></td><td>${monto(r.importe)}</td>
      <td>${esc(f?.nombre||'Sin obligación vinculada')}<br>${esc(f?.concepto||r.concepto||s.contexto.concepto)}<div class="fhint">${f?`S${f.semana} · ${esc(f.desde)} al ${esc(f.hasta)} · ${esc(f.periodicidad)}`:'Periodo laboral por verificar'}</div>${p?.complemento_prevision?'<div class="fhint">Se aplica también '+monto(Number(r.importe)-Number(p.saldo_fiscal))+' a previsión autorizada, separada del neto fiscal.</div>':''}${f?.fecha_baja?'<div class="fhint">Ciclo '+esc(f.ciclo_desde||'por verificar')+' · baja '+esc(f.fecha_baja)+'</div>':''}</td>
-     <td><strong>${esc(etiqueta(res?.estado||p?.estado||'PENDIENTE_DE_VISTA_PREVIA'))}</strong>${res?.explicacion?'<p class="fhint">'+esc(res.explicacion)+'</p>':''}${lote?.filas?.[i+1]?'<p class="fhint" data-bh-lote-fila="'+(i+1)+'">Lote: '+esc(LOTE[lote.filas[i+1].estado]||lote.filas[i+1].estado)+(lote.filas[i+1].motivo?' · '+esc(lote.filas[i+1].motivo):'')+'</p>':''}${p?'<div class="fhint">Saldo anterior: '+monto(p.saldo_antes)+'</div>':''}</td>
+     <td><strong>${esc(etiqueta(res&&(FINAL_FILA.has(res.estado)||!p)?res.estado:p?.estado||res?.estado||'PENDIENTE_DE_VISTA_PREVIA'))}</strong>${res&&p&&!FINAL_FILA.has(res.estado)&&res.estado!==p.estado?'<p class="fhint">Resultado anterior: '+esc(etiqueta(res.estado))+'</p>':res?.explicacion?'<p class="fhint">'+esc(res.explicacion)+'</p>':''}${lote?.filas?.[i+1]?'<p class="fhint" data-bh-lote-fila="'+(i+1)+'">Lote: '+esc(LOTE[lote.filas[i+1].estado]||lote.filas[i+1].estado)+(lote.filas[i+1].motivo?' · '+esc(lote.filas[i+1].motivo):'')+'</p>':''}${p?'<div class="fhint">Saldo anterior: '+monto(p.saldo_antes)+'</div>':''}</td>
      <td>${ch?`Cheque ${esc(ch.num_cheque||'sin número')} · consecutivo ${esc(ch.consecutivo||'sin consecutivo')}<br>${monto(ch.importe)} · ${esc(ch.estatus)}`:'Sin cheque activo'}${p?.pagos_similares?.some(pg=>String(pg.semana).replace(/\D/g,'')!==String(p.periodo.semana))?'<div class="fhint">El pago compatible se vinculará al periodo laboral mostrado si no tiene aplicaciones anteriores.</div>':''}<div class="fhint">${esc(accion)}</div>${p?.pagos_similares?.length?'<div class="fhint">Se reutilizará el pago compatible existente, salvo operación distinta documentada.</div>':''}</td></tr>`;});
    q('[data-bh-lectura]').innerHTML=`<h3>${esc(archivo.nombre)} · ${filas.length} operaciones</h3>
     ${archivo.aviso_lectura||v.servicio.desactualizada?.(archivo)?`<p data-bh-aviso-lector style="color:var(--amber)">${esc(archivo.aviso_lectura||'Lectura de una versión anterior del lector: reprocésala desde el original antes de confirmar.')}</p>`:''}
@@ -116,7 +127,7 @@
     ${s.previaCargando||s.previaProgreso?'<p role="status" data-bh-previa-estado="CARGANDO">Asociando beneficiarios y proponiendo obligaciones…'+(s.previaProgreso?.total?' <progress max="'+s.previaProgreso.total+'" value="'+s.previaProgreso.hechas+'"></progress> '+s.previaProgreso.hechas+' de '+s.previaProgreso.total+' operaciones':'')+'</p>':s.previaError?`<p role="alert" data-bh-previa-estado="ERROR" style="color:var(--red)">No se construyó la propuesta: ${esc(s.previaError)} <button type="button" class="btn" data-bh="previa">Reintentar</button></p>`:''}<p class="fhint">Contexto del original: ${esc(archivo.contexto.empresa_codigo)} · ${archivo.contexto.anio} · ${esc(archivo.contexto.periodicidad)} · ${archivo.contexto.semana?'S'+archivo.contexto.semana:'periodos por operación'}</p>${!pages.length&&s.puede_importar?'<button class="btn" data-bh="reanudar">Reintentar lectura del original</button>':''}
     ${(archivo.propuesta?.validacion?.errores||[]).map(e=>'<p style="color:var(--amber)">'+esc(e)+'</p>').join('')}
     ${pages.some(p=>p.pendiente)?'<p style="color:var(--amber)">Hay fragmentos pendientes. Las lecturas correctas se conservan; puedes importar las operaciones revisadas y continuar las demás después.</p>':''}
-    <details><summary>Lectura por página y recuperación</summary>${pages.map(p=>`<p>Página ${p.numero} · ${p.records?.length||0} operaciones · ${esc(p.lector||'pendiente')} ${p.error?'<span style="color:var(--red)">'+esc(p.error)+'</span>':''} <button type="button" class="btn" data-bh="completar" data-pagina="${p.numero}">Completar sólo esta página</button></p>`).join('')}</details>
+    <details data-bh-det="paginas"><summary>Lectura por página y recuperación</summary>${pages.map(p=>`<p>Página ${p.numero} · ${p.records?.length||0} operaciones · ${esc(p.lector||'pendiente')} ${p.error?'<span style="color:var(--red)">'+esc(p.error)+'</span>':''} <button type="button" class="btn" data-bh="completar" data-pagina="${p.numero}" ${!s.puede_importar?'disabled title="Tu cuenta sólo consulta"':''}>Completar sólo esta página</button></p>`).join('')}</details>
     ${global}<div style="overflow:auto;max-height:48vh">${ctrlTabla(['Incluir','Trabajador leído','Transferencia / referencia','Importe','Obligación propuesta','Resultado','Acción sobre cheque'],filasHtml,'No se reconocieron operaciones. El original permanece archivado.')}</div>
     ${totPag>1?`<div style="display:flex;gap:8px"><button type="button" class="btn" data-bh="pagina" data-page="${v.pagina-1}" ${v.pagina===0?'disabled':''}>Anterior</button><span>${v.pagina+1} de ${totPag}</span><button type="button" class="btn" data-bh="pagina" data-page="${v.pagina+1}" ${v.pagina+1===totPag?'disabled':''}>Siguiente</button></div>`:''}`;   const todas=q('[data-bh-todas]');if(todas)todas.indeterminate=marcadas>0&&marcadas<filas.length;
   }
@@ -143,15 +154,15 @@
      <td>${f.error?esc(f.error):[f.incompletas?f.incompletas+' con lectura incompleta':'',f.paginas_pendientes?f.paginas_pendientes+' página(s) pendientes':'',f.previa_error?'Vista previa: '+f.previa_error:''].filter(Boolean).map(esc).join(' · ')||'—'}</td></tr>`),'Sin archivos.')}</div>
     ${!u.en_curso&&ok.length?`<button type="button" class="btn dark" data-bh="subidos-lote" ${bloqueo?'disabled':''}>Registrar lo listo en ${ok.length} original(es) cargado(s)</button>`:''}</div>`;}
   function pintarPendientes(s){const box=q('[data-bh-pendientes]');if(!box)return;
-   const pend=v.servicio.pendientes?.()||[],ops=pend.reduce((t,a)=>t+(a.operaciones!=null?Math.max(0,a.operaciones-(a.registradas||0)):0),0),l=s.lotePendientes,bloqueo=v.ocupado||!s.puede_importar||!!v.contextoSucio;
+   const pend=v.servicio.pendientes?.()||[],ops=pend.reduce((t,a)=>t+(a.exitosas_sin_registrar!=null?a.exitosas_sin_registrar:a.operaciones!=null?Math.max(0,a.operaciones-(a.registradas||0)):0),0),sinLeer=pend.filter(a=>a.sin_lectura).length,l=s.lotePendientes,bloqueo=v.ocupado||!s.puede_importar||!!v.contextoSucio;
    if(!pend.length&&!l){box.innerHTML='';return;}
-   box.innerHTML=`<div class="card" data-bh-pendientes-panel style="margin:8px 0;padding:8px"><b>Originales leídos con operaciones sin registrar: ${pend.length}${ops?' · '+ops+' operación(es)':''}</b>
+   box.innerHTML=`<div class="card" data-bh-pendientes-panel style="margin:8px 0;padding:8px"><b>Originales con transferencias exitosas sin registrar: ${pend.length}${ops?' · '+ops+' operación(es)':''}${sinLeer?' · '+sinLeer+' sin lectura':''}</b>
     <p class="fhint">Leído no es pagado: el pago aparece en la ficha cuando su operación se registra. «Registrar lo listo» abre cada original, lo relee si cambió el lector, actualiza su vista previa y registra sólo las operaciones exitosas con trabajador, obligación e importe compatibles. Las que requieren decisión (cheque, pago parcial, identidad, periodo o duplicado) quedan sin cambios con su causa. No envía dinero al banco.</p>
-    ${pend.length?`<details><summary>Ver originales pendientes</summary><ul>${pend.slice(0,30).map(a=>`<li data-bh-pendiente="${esc(a.id)}">${esc(a.nombre)} · ${esc(avanceArchivo(a))} <button type="button" class="btn" data-bh="abrir-original" data-id="${esc(a.id)}" ${bloqueo?'disabled':''}>Abrir</button></li>`).join('')}${pend.length>30?'<li>y '+(pend.length-30)+' más</li>':''}</ul></details>
+    ${pend.length?`<details data-bh-det="pend-lista"><summary>Ver originales pendientes</summary><ul>${pend.slice(0,30).map(a=>`<li data-bh-pendiente="${esc(a.id)}">${esc(a.nombre)} · ${esc(avanceArchivo(a))} <button type="button" class="btn" data-bh="abrir-original" data-id="${esc(a.id)}" ${bloqueo?'disabled':''}>Abrir</button></li>`).join('')}${pend.length>30?'<li>y '+(pend.length-30)+' más</li>':''}</ul></details>
     <button type="button" class="btn dark" data-bh="pendientes-lote" ${bloqueo?'disabled':''}>Registrar lo listo en ${pend.length} original(es) pendiente(s)</button>`:''}
     ${l?`<div data-bh-pendientes-estado role="status" aria-live="polite"><progress max="${l.total||1}" value="${l.hechos}"></progress> ${l.hechos} de ${l.total} original(es)${l.en_curso?' · procesando…':''} · registradas ${l.totales.CONFIRMADO} · ya existentes ${l.totales.YA_EXISTENTE} · fallidas ${l.totales.FALLIDO} · pendientes ${l.totales.PENDIENTE}
      ${Object.entries(EXCLUIDAS).filter(([k])=>l.excluidas[k]).map(([k,t])=>'<div class="fhint">'+esc(t)+': '+l.excluidas[k]+'</div>').join('')}${l.detenido?'<p class="fhint"><b>Recorrido detenido:</b> '+esc(l.detenido)+'</p>':''}
-     <details><summary>Detalle por original</summary><ul>${l.archivos.map(f=>`<li data-bh-pendiente-resultado="${esc(f.id)}">${esc(f.nombre)} · ${esc(({PROCESANDO:'Procesando',TERMINADO:'Terminado',CON_FALLAS:'Con fallas',DETENIDO:'Detenido',ERROR:'Error',SIN_LISTAS:'Sin operaciones listas',SIN_PENDIENTES_LISTAS:'Sin operaciones listas pendientes',SIN_VISTA_PREVIA:'Sin vista previa'})[f.estado]||f.estado)} · registradas ${f.confirmadas} · ya existentes ${f.ya_existentes}${f.fallidas?' · fallidas '+f.fallidas:''}${f.motivo?' · '+esc(f.motivo):''}</li>`).join('')}</ul></details></div>`:''}</div>`;}
+     <details data-bh-det="pend-detalle"><summary>Detalle por original</summary><ul>${l.archivos.map(f=>`<li data-bh-pendiente-resultado="${esc(f.id)}">${esc(f.nombre)} · ${esc(({PROCESANDO:'Procesando',TERMINADO:'Terminado',CON_FALLAS:'Con fallas',DETENIDO:'Detenido',ERROR:'Error',SIN_LISTAS:'Sin operaciones listas',SIN_PENDIENTES_LISTAS:'Sin operaciones listas pendientes',SIN_VISTA_PREVIA:'Sin vista previa',SIN_LECTURA:'Sin operaciones legibles'})[f.estado]||f.estado)} · registradas ${f.confirmadas} · ya existentes ${f.ya_existentes}${f.fallidas?' · fallidas '+f.fallidas:''}${f.motivo?' · '+esc(f.motivo):''}</li>`).join('')}</ul></details></div>`:''}</div>`;}
   async function registrarPendientes(ids,origen){
    const pend=ids||v.servicio.pendientes().map(a=>a.id);if(!pend.length)throw Error('No hay originales con operaciones sin registrar');
    if(!confirm(`Se abrirán ${pend.length} original(es) ${origen==='subidos'?'recién cargado(s)':'con operaciones sin registrar'} y se registrarán sólo las operaciones listas: transferencia exitosa, trabajador identificado y obligación e importe compatibles.\nLas que requieren decisión (cheque, pago parcial, identidad, periodo o duplicado) quedan sin cambios con su causa.\nCada operación se revalida en el servidor y no se duplica si ya estaba registrada. No se envía dinero al banco.\n¿Continuar?`))return;
@@ -207,7 +218,7 @@
   }
   host.addEventListener('change',async e=>{if(!actual(v)||v.ocupado)return;const el=e.target;try{
    if(el.closest('[data-bh-contexto]')){if(el.matches('[data-bh-empresa]'))centros();if(el.matches('[data-bh-per]'))periodos();v.contextoSucio=true;mensaje('Actualizando el contexto elegido…');q('[data-bh="previa"]').disabled=true;q('[data-bh="confirmar"]').disabled=true;estadoCarga(v.servicio.estado());
-    if(el.matches('[data-bh-empresa],[data-bh-obra],[data-bh-anio],[data-bh-per]'))await calendario();
+    if(el.matches('[data-bh-empresa],[data-bh-obra],[data-bh-anio],[data-bh-per]')){try{await calendario();}catch(err){mensaje('No se cargó el calendario NOI del centro ('+err.message+'); se aplica el contexto con «Varios periodos».');}}
     programarContexto();return;}
    if(el.matches('[data-bh-files]')){const files=[...el.files];if(!files.length)return;el.value='';mensaje('Archivando y leyendo '+files.length+' original(es)…');const r=await v.servicio.subir(files);
     const mal=r.filter(x=>x.error),bien=r.length-mal.length;
@@ -231,20 +242,23 @@
     let r=v.servicio.resumenListas();if(!r){mensaje('Actualizando la vista previa…');await v.servicio.revisar();r=v.servicio.resumenListas();}
     if(!r?.listas.length)throw Error('No hay operaciones listas y marcadas para confirmar. Revisa las excluidas y su motivo.');
     const fuera=Object.entries(EXCLUIDAS).map(([k,t])=>r.excluidas[k].length?`\n${t}: ${r.excluidas[k].length}`:'').join('');
-    if(!confirm(`Se confirmarán ${r.listas.length} operación(es) listas por ${monto(r.importe)}, con la misma conciliación que «Confirmar importación y conciliación».`+(r.vinculo_pendiente?`\nDe ellas, ${r.vinculo_pendiente} se registrarán con vinculación pendiente (persona identificada, sin obligación aprobada para su periodo); podrás vincularlas después.`:'')+(r.desmarcadas?`\nDesmarcadas por ti: ${r.desmarcadas}.`:'')+(fuera?`\nNo se incluyen:${fuera}`:'')+`\nCada operación conserva la revalidación de obligación, identidad, importe y cheque. Ningún cheque se cancela sin tu decisión individual.\n¿Continuar sin preguntar por cada operación?`))return;
+    if(!confirm(`Se confirmarán ${r.listas.length} operación(es) listas por ${monto(r.importe)}, con la misma conciliación que «Confirmar importación y conciliación».`+(r.vinculo_pendiente?`\nDe ellas, ${r.vinculo_pendiente} se registrarán con vinculación pendiente (persona identificada por nombre y cuenta, sin ninguna obligación suya en los periodos cercanos); podrás vincularlas después.`:'')+(r.desmarcadas?`\nDesmarcadas por ti: ${r.desmarcadas}.`:'')+(fuera?`\nNo se incluyen:${fuera}`:'')+`\nCada operación conserva la revalidación de obligación, identidad, importe y cheque. Ningún cheque se cancela sin tu decisión individual.\n¿Continuar sin preguntar por cada operación?`))return;
     const l=await v.servicio.confirmarListas();mensaje((l.detenido?'Lote detenido: '+l.detenido+' · ':'Lote terminado · ')+totalesTexto(l.totales));return;
    }
    if(a==='reintentar-fallidas'){const l=await v.servicio.reintentarFallidas();mensaje((l.detenido?'Lote detenido: '+l.detenido+' · ':'Reintento terminado · ')+totalesTexto(l.totales));return;}
    if(a==='confirmar'){
-    const s=v.servicio.estado(),cs=[];
+    const s=v.servicio.estado(),cs=[],retenidas=[];
     for(const p of s.previa.filas){if(!s.archivo.propuesta.records[p.fila-1].seleccionado)continue;const c={fila:p.fila,huella:p.huella};
+     // 08/12/2026: misma regla que el lote; el periodo o la identidad dudosa se deciden en «Resolver operación».
+     const b=v.servicio.bloqueoVinculo?.(p);if(b){retenidas.push('Fila '+p.fila+' · '+(s.archivo.propuesta.records[p.fila-1].titular||'Titular pendiente')+': '+b.motivo);continue;}
      if(p.accion_cheque==='CONFIRMAR_CANCELACION'){const q=p.cheques.find(q=>q.estatus!=='CANCELADO');c.cheque_id=q.id;c.cheque_huella=p.cheque_huella;
       c.decision=confirm(`Este finiquito tiene el cheque ${q.num_cheque||'sin número'}, consecutivo ${q.consecutivo||'sin consecutivo'}, por ${monto(q.importe)}, en estado ${q.estatus}. La transferencia ${s.archivo.propuesta.records[p.fila-1].folio||'sin referencia'} corresponde al mismo trabajador y periodo.\n\nAceptar: confirmar cancelación y conciliar.\nCancelar: conservar cheque y dejar por revisar.\nEsta cancelación interna no realiza gestiones ante el banco.`)?'CANCELAR':'CONSERVAR';
      }cs.push(c);
     }
-    if(!cs.length)throw Error('Selecciona las operaciones a importar');
-    if(!confirm(`¿Confirmas incorporar ${cs.length} operación(es) con las acciones mostradas? Las no conciliables conservarán su vínculo pendiente.`))return;
-    await v.servicio.confirmar(cs);mensaje('Resultado guardado. Los conflictos y parciales quedan visibles para retomarlos.');
+    const aviso=retenidas.length?'\n\nQuedan sin registrar hasta resolverlas una por una:\n'+retenidas.slice(0,8).join('\n')+(retenidas.length>8?'\ny '+(retenidas.length-8)+' más':''):'';
+    if(!cs.length)throw Error(retenidas.length?'Ninguna operación marcada puede registrarse así. '+retenidas.join(' · '):'Selecciona las operaciones a importar');
+    if(!confirm(`¿Confirmas incorporar ${cs.length} operación(es) con las acciones mostradas? Las no conciliables conservarán su vínculo pendiente.${aviso}`))return;
+    await v.servicio.confirmar(cs);mensaje('Resultado guardado. Los conflictos y parciales quedan visibles para retomarlos.'+(retenidas.length?' '+retenidas.length+' operación(es) quedaron por resolver en «Resolver operación».':''));
    }
   }catch(err){mensaje(err.message);toast(err.message,'err');}});
   try{await calendario();await cargar();if(opciones.archivo_id)await v.servicio.seleccionar(opciones.archivo_id);if(opciones.original){await v.servicio.subir([opciones.original]);}}catch(e){mensaje(e.message);}

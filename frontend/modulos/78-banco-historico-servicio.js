@@ -82,6 +82,8 @@
  async function seleccionar(id){return tarea(async t=>{estado.archivo=await rpc('ABRIR',{archivo_id:id},t);estado.previa=null;estado.previaError=null;estado.resultados=estado.archivo.resoluciones?.map(r=>r.resultado)||[];avisar();
    const a=estado.archivo;
    if(desactualizada(a)&&!registradas(a).length&&estado.puede_importar){try{await leerInterno(a,await bytesOriginal(a,t),t,'LECTOR_ACTUALIZADO');}catch(e){if(!vigente(t))throw e;estado.archivo.aviso_lectura='No se pudo reprocesar con el lector vigente: '+e.message;avisar();}}
+   // 08/12/2026 (H6): un original archivado cuya lectura se interrumpió se lee al abrirlo, sin pulsar «Reintentar lectura».
+   else if(!a.padre_id&&!a.propuesta?.records?.length&&['ARCHIVADO','ERROR'].includes(a.estado)&&estado.puede_importar){try{await leerInterno(a,await bytesOriginal(a,t),t);}catch(e){if(!vigente(t))throw e;estado.archivo.aviso_lectura='No se pudo leer el original: '+e.message;avisar();}}
    else if(desactualizada(a))estado.archivo.aviso_lectura='Lectura de una versión anterior del lector; sus operaciones registradas se conservan. Revisa las pendientes.';
    await previaAuto(t);return estado.archivo;});}
   // Versión del lector y trazabilidad: una propuesta de otra versión no se presenta como válida; se reprocesa desde el original.
@@ -124,7 +126,9 @@
   // Etapas comprobadas por operación: Archivado → Leído → Asociado → Registrado → Conciliado.
   function etapa(i){const a=estado?.archivo;if(!a)return null;const r=a.propuesta?.records?.[i];if(!r)return 'ARCHIVADO';
    const res=(a.resoluciones||[]).find(x=>Number(x.fila)===i+1);
-   if(res&&FIN_ETAPA.has(res.estado))return 'CONCILIADO';if(res?.pago_id)return 'REGISTRADO';
+   if(res&&FIN_ETAPA.has(res.estado))return 'CONCILIADO';if(res?.estado==='RECHAZADO_REGISTRADO')return 'RECHAZADO';if(res?.estado==='BANCO_PENDIENTE')return 'BANCO_PENDIENTE';
+   if(res?.estado==='VINCULACION_PENDIENTE'&&res?.pago_id)return 'VINCULO';if(res?.pago_id)return 'REGISTRADO';
+   if(r.estado==='RECHAZADO')return 'RECHAZADO';if(r.estado==='PENDIENTE')return 'BANCO_PENDIENTE';
    // Sin beneficiario, importe, fecha o estado legibles no es una lectura completa: no se presenta como «Leído».
    if(cfg.core.revisarBanco&&!cfg.core.revisarBanco({records:[r]}).ok)return 'INCOMPLETO';
    return r.trabajador_id?'ASOCIADO':'LEIDO';}
@@ -158,16 +162,22 @@
     const f=await archivar(fragmento,'FRAGMENTO_'+pagina+'_'+a.nombre,a.contexto,t,a.id,pagina);
     const j=await cfg.ia(f.id);exigir(t);if(!j?.ok)throw Error(j?.error||'Lectura complementaria pendiente');
     const lectura=cfg.core.validarIA(j,pg.texto||'');
-    if(!lectura.records.length)throw Error(lectura.validacion.errores.join('. ')||'No se reconocieron operaciones en el fragmento');
-    pg.records=combinarPagina(pg.records||[],lectura.records,cfg.core);if(p.tipo==='GLOBAL'&&p.folio_lote)pg.records=folioDelLote(pg.records,p.folio_lote);pg.fragmento_id=f.id;pg.lector='TRADICIONAL_Y_COMPLEMENTARIO';pg.error=null;
-    pg.pendiente=pg.records.some(r=>!cfg.core.revisarBanco({records:[r]}).ok);if(pg.pendiente)pg.error=lectura.validacion.errores.join('. ');
+    // 08/12/2026 (H5): una fila que la validación marca (titular = ordenante, importe sin evidencia literal) no se
+    // incorpora; la página queda pendiente con la causa. La empresa ordenante nunca entra como beneficiaria.
+    const malas=new Set((lectura.validacion.errores||[]).map(e=>/^Fila (\d+):/.exec(e)?.[1]).filter(Boolean).map(x=>Number(x)-1));
+    const buenas=lectura.records.filter((_,i)=>!malas.has(i));
+    if(!buenas.length)throw Error(lectura.validacion.errores.join('. ')||'No se reconocieron operaciones en el fragmento');
+    pg.records=combinarPagina(pg.records||[],buenas,cfg.core);if(p.tipo==='GLOBAL'&&p.folio_lote)pg.records=folioDelLote(pg.records,p.folio_lote);pg.fragmento_id=f.id;pg.lector='TRADICIONAL_Y_COMPLEMENTARIO';pg.error=null;
+    pg.pendiente=pg.records.some(r=>!cfg.core.revisarBanco({records:[r]}).ok)||malas.size>0;if(pg.pendiente)pg.error=lectura.validacion.errores.join('. ')||'Lectura complementaria incompleta';
    }catch(e){pg.pendiente=true;pg.error=e.message;}
    await prepararAsociacion(p.paginas.flatMap(x=>x.records||[]),t);p.records=reunir(p);p.lector_version=versionLector();
    p.validacion=cfg.core.revisarBanco({...p,records:p.records},p.paginas.map(x=>x.texto||'').join('\n'));
    return guardar(p,t);
   }
   async function leerInterno(a,bytes,t,motivo=null){
-   if(a.propuesta?.records?.length&&!motivo&&!desactualizada(a)){estado.archivo=a;avisar();return a;}
+   if(a.propuesta?.records?.length&&!motivo&&!desactualizada(a)){
+    // Original ya leído (p. ej. el mismo PDF otra vez): se abre con sus propias resoluciones, nunca con las de otro.
+    const abierto=a.resoluciones?a:await rpc('ABRIR',{archivo_id:a.id},t);estado.archivo=abierto;estado.resultados=(abierto.resoluciones||[]).map(r=>r.resultado);avisar();return abierto;}
    const paginas=await cfg.paginas(bytes.slice(0));exigir(t);
    const global=paginas.some(x=>/RESUMEN GENERAL|GRUPO DE PAGO|TOTAL DE OPERACIONES|NUMERO DE REGISTROS/i.test(String(x.texto).normalize('NFD').replace(/[\u0300-\u036f]/g,'')));
    let esperados=null,totalEsperado=null,tipo=global?'GLOBAL':'INDIVIDUAL',folioLote='';
@@ -200,17 +210,21 @@
     try{if(!/\.pdf$/i.test(file.name))throw Error('Sólo se admiten PDF (el archivo «'+file.name+'» no termina en .pdf)');
      if(!(file.size>0))throw Error('El archivo está vacío');if(file.size>12582912)throw Error('El PDF pesa '+(file.size/1048576).toFixed(1)+' MB; el máximo es 12 MB');
      const b=await file.arrayBuffer();
-     a=await archivar(b,file.name,estado.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);
+     a=await archivar(b,file.name,estado.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);
      resultados.push({...detalleArchivo(estado.archivo,file.name),repetido:yaLeido});
     }catch(e){if(!vigente(t))throw e;if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
     avisar();
    }
    }finally{if(estado?.subidos)estado.subidos.en_curso=false;}
    avisar();cargarSeccion('resumen',t);return resultados;});}
-  async function completar(pagina){return tarea(t=>completarInterno(pagina,t));}
-  async function recuperar(id){return tarea(async t=>{const f=estado.anteriores?.find(x=>x.id===id);if(!f)throw Error('Original anterior no disponible en este contexto');const bytes=await bytesOriginal(f,t);const a=await archivar(bytes,f.nombre,estado.contexto,t);estado.archivo=a;estado.previa=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);await leerInterno(a,bytes,t);await previaAuto(t);return estado.archivo;});}
-  async function reanudar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');return leerInterno(a,await bytesOriginal(a,t),t);});}
-  async function editar(i,cambios){return tarea(t=>{const p=copia(estado.archivo.propuesta);if(!p.records[i])throw Error('La operación no existe');p.records[i]={...p.records[i],...cambios};return guardar(p,t);});}
+  async function completar(pagina){return tarea(async t=>{await completarInterno(pagina,t);await previaAuto(t);return estado.archivo;});}
+  async function recuperar(id){return tarea(async t=>{const f=estado.anteriores?.find(x=>x.id===id);if(!f)throw Error('Original anterior no disponible en este contexto');const bytes=await bytesOriginal(f,t);const a=await archivar(bytes,f.nombre,estado.contexto,t);estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);await leerInterno(a,bytes,t);await previaAuto(t);return estado.archivo;});}
+  async function reanudar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');await leerInterno(a,await bytesOriginal(a,t),t,a.propuesta?.records?.length?'REINTENTO_SOLICITADO':null);await previaAuto(t);return estado.archivo;});}
+  // Cambiar sólo «seleccionado» no cambia la vista previa del servidor (su huella no depende de la casilla): se conserva
+  // con la nueva revisión para que «Confirmar todas» siga disponible (H8). Cualquier otra corrección exige recalcularla.
+  const conservarPrevia=(antes,cambios)=>{const pv=estado.previa;if(pv&&!pv.parcial&&pv.revision===antes&&Object.keys(cambios).every(k=>k==='seleccionado'))return pv;return null;};
+  async function editar(i,cambios){return tarea(async t=>{const p=copia(estado.archivo.propuesta);if(!p.records[i])throw Error('La operación no existe');p.records[i]={...p.records[i],...cambios};
+   const pv=conservarPrevia(estado.archivo.revision,cambios);await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();}return estado.archivo;});}
   async function revisar(){return tarea(async t=>{const a=estado.archivo;estado.previa=await previaPorTramos(a.id,a.revision,t);estado.previaError=null;avisar();return estado.previa;});}
   async function confirmar(confirmaciones){return tarea(async t=>{const a=estado.archivo;if(!estado.previa||estado.previa.revision!==a.revision||estado.previa.parcial&&confirmaciones.some(c=>!estado.previa.filas.some(x=>x.fila===c.fila)))throw Error('Actualiza la vista previa antes de confirmar');
    let r;try{r=await rpc('CONFIRMAR',{archivo_id:a.id,revision:a.revision,confirmado:true,confirmaciones},t);}
@@ -223,20 +237,43 @@
    }
    estado.resultados=r.resultados;estado.archivo=await rpc('ABRIR',{archivo_id:a.id},t);estado.previa=null;avisar();await cfg.onConfirmed?.(r,estado);cargarSeccion('resumen',t);return r;});}
   // Marcar o desmarcar todas: un solo guardado de la propuesta (las conciliadas conservan su lectura; sólo cambia «seleccionado»).
-  async function marcarTodas(valor){return tarea(t=>{const p=copia(estado.archivo.propuesta);if(!p.records?.length)throw Error('No hay operaciones');
-   if(p.records.every(r=>!!r.seleccionado===!!valor))return estado.archivo;p.records=p.records.map(r=>({...r,seleccionado:!!valor}));return guardar(p,t);});}
+  async function marcarTodas(valor){return tarea(async t=>{const p=copia(estado.archivo.propuesta);if(!p.records?.length)throw Error('No hay operaciones');
+   if(p.records.every(r=>!!r.seleccionado===!!valor))return estado.archivo;p.records=p.records.map(r=>({...r,seleccionado:!!valor}));
+   const pv=conservarPrevia(estado.archivo.revision,{seleccionado:valor});await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();}return estado.archivo;});}
   // Confirmación global: sólo operaciones listas y marcadas, con la misma acción CONFIRMAR (revalidación de huellas, subtransacción
   // por operación, idempotencia del servidor). Tramos secuenciales para no exceder el límite por llamada.
   const LISTAS=new Set(['LISTO','YA_CONCILIADO']),FINALES=new Set(['CONCILIADO','CONCILIADO_REUTILIZADO','CHEQUE_CANCELADO']),TRAMO=20;
-  const categoria=p=>p.estado==='DUPLICADO_EN_ARCHIVO'?'DUPLICADO':p.accion_cheque==='CONFIRMAR_CANCELACION'||/CHEQUE/.test(p.estado)?'CHEQUE':['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)?'IMPORTE':'REVISION';
+  const categoria=p=>p.estado==='DUPLICADO_EN_ARCHIVO'?'DUPLICADO':/^PAGO_(RECHAZADO|PENDIENTE|POR_VERIFICAR)$/.test(p.estado)?'BANCO':p.accion_cheque==='CONFIRMAR_CANCELACION'||/CHEQUE/.test(p.estado)?'CHEQUE':['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)?'IMPORTE':p.motivo_lote==='PERIODO'?'PERIODO':'REVISION';
+  // 08/12/2026 (H2): una operación sin obligación en el periodo del original sólo se registra sola (vinculación
+  // pendiente) si la identidad es por cuenta (no sólo por nombre) y la persona no tiene obligaciones en otros periodos
+  // cercanos: con obligaciones en otra semana es un periodo por resolver, no un pago de esta semana.
+  const IDENTIDAD_FUERTE=new Set(['NOMBRE_Y_CUENTA','NOMBRE_Y_CUENTA_HISTORIAL','CONFIRMADA_MANUAL','RESOLVER_OPERACION']);
+  // Obligación plausible para la transferencia: termina entre 16 días antes y 3 días después de la fecha bancaria
+  // (o sin fechas para juzgar: se trata como plausible). Una obligación lejana (ya liquidada) no bloquea.
+  const dias=(a,b)=>(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/864e5;
+  const obligacionesCercanas=(p,r)=>(Array.isArray(p.opciones)?p.opciones:[]).filter(o=>o.trabajador_id===p.trabajador_id&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.fecha||'')||!/^\d{4}-\d{2}-\d{2}$/.test(String(o.hasta||''))||(d=>d>=-3&&d<=16)(dias(r.fecha,String(o.hasta)))));
+  const vinculoRegistrable=(p,r)=>p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&r.estado==='EXITOSO'&&p.accion_cheque!=='CONFIRMAR_CANCELACION'
+   &&(IDENTIDAD_FUERTE.has(r.asociacion?.metodo)||IDENTIDAD_FUERTE.has(r.asociacion?.estado))&&!obligacionesCercanas(p,r).length;
+  // Misma regla para el lote y para «Confirmar importación y conciliación» (pie): una vinculación pendiente con
+  // obligación de la persona en otro periodo cercano, o con identidad sólo por nombre, no se registra sin decisión
+  // individual en «Resolver operación». Devuelve la causa o null.
+  function bloqueoVinculo(p){const r=estado?.archivo?.propuesta?.records?.[p.fila-1]||{};
+   if(p.estado!=='VINCULACION_PENDIENTE'||!p.trabajador_id||vinculoRegistrable(p,r))return null;
+   const cercanas=obligacionesCercanas(p,r);
+   return cercanas.length?{categoria:'PERIODO',motivo:'Hay una obligación de esta persona en otro periodo ('+cercanas.map(o=>'S'+o.semana).join(', ')+'): resuélvela en «Resolver operación».'}
+    :{categoria:'REVISION',motivo:'Persona identificada sólo por nombre o sin cuenta documentada: confirma la identidad en «Resolver operación».'};}
   function resumenListas(){
    const a=estado?.archivo,pv=estado?.previa;if(!a||!pv||pv.parcial||pv.revision!==a.revision)return null;
-   const recs=a.propuesta?.records||[],hechas=new Map((estado.resultados||[]).map(r=>[r?.fila,r])),listas=[],excluidas={CHEQUE:[],IMPORTE:[],REVISION:[],DUPLICADO:[]};let conciliadas=0,desmarcadas=0;
+   const recs=a.propuesta?.records||[],hechas=new Map((estado.resultados||[]).map(r=>[r?.fila,r])),listas=[],excluidas={CHEQUE:[],IMPORTE:[],REVISION:[],PERIODO:[],BANCO:[],DUPLICADO:[]};let conciliadas=0,desmarcadas=0;
    for(const p of pv.filas){const r=recs[p.fila-1]||{};
     if(FINALES.has(hechas.get(p.fila)?.estado)){conciliadas++;continue;}
     // Persona identificada y transferencia exitosa sin obligación aprobada: se registra el pago con vinculación pendiente.
-    const vinculo=p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&r.estado==='EXITOSO'&&p.accion_cheque!=='CONFIRMAR_CANCELACION';
-    if(!vinculo&&(!LISTAS.has(p.estado)||p.accion_cheque==='CONFIRMAR_CANCELACION')){excluidas[categoria(p)].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:p.explicacion||p.motivo||p.estado});continue;}
+    const vinculo=vinculoRegistrable(p,r);
+    if(!vinculo&&(!LISTAS.has(p.estado)||p.accion_cheque==='CONFIRMAR_CANCELACION')){
+     const cercanas=p.estado==='VINCULACION_PENDIENTE'?obligacionesCercanas(p,r):[],periodo=cercanas.length>0;
+     const motivo=periodo?'Hay una obligación de esta persona en otro periodo ('+cercanas.map(o=>'S'+o.semana).join(', ')+'): resuélvela en «Resolver operación».'
+      :p.estado==='VINCULACION_PENDIENTE'&&p.trabajador_id?'Persona identificada sólo por nombre o sin cuenta documentada: confirma la identidad en «Resolver operación».':p.explicacion||p.motivo||p.estado;
+     excluidas[categoria({...p,motivo_lote:periodo?'PERIODO':null})].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo});continue;}
     if(!r.seleccionado){desmarcadas++;continue;}
     listas.push({vinculo_pendiente:vinculo,fila:p.fila,huella:p.huella,titular:r.titular||'',importe:r.importe});
    }
@@ -305,14 +342,15 @@
   // Un solo recorrido para varios originales (08/12/2026): cada original pendiente se abre (relectura si el lector cambió),
   // se actualiza su vista previa y se confirman sólo sus operaciones listas con la misma acción CONFIRMAR (idempotente en
   // el servidor). Lo demás queda con su causa. Es también la recuperación de los originales LEÍDOS sin registrar.
-  const pendientes=()=>{const r=estado?.resumen;if(!r?.disponible)return (estado?.archivos||[]).filter(a=>a.estado==='LEIDO').map(a=>({...a,operaciones:null,registradas:null}));
-   return r.filas.filter(a=>a.operaciones>a.registradas&&a.estado!=='ERROR');};
+  const esPendiente=a=>a.pendiente!=null?!!a.pendiente:(a.operaciones>a.registradas&&a.estado!=='ERROR');
+  const pendientes=()=>{const r=estado?.resumen;if(!r?.disponible)return (estado?.archivos||[]).filter(a=>a.estado==='LEIDO'||a.estado==='ARCHIVADO').map(a=>({...a,operaciones:null,registradas:null}));
+   return r.filas.filter(esPendiente);};
   async function registrarPendientes(ids,progreso){
    if(!estado)throw Error('Abre el contexto bancario');if(!estado.puede_importar)throw Error('Tu cuenta no puede importar en este centro');
    if(ocupado||enLote)throw Error('Espera a que termine la operación actual');
    const lista=[...new Set(ids||pendientes().map(a=>a.id))];if(!lista.length)throw Error('No hay originales con operaciones sin registrar');
    const t0=secuencia,nombres=new Map([...(estado.resumen?.filas||[]),...estado.archivos].map(a=>[a.id,a.nombre]));
-   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,DUPLICADO:0},desmarcadas:0};
+   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,PERIODO:0,BANCO:0,DUPLICADO:0},desmarcadas:0};
    enLote=true;avisar();
    try{
     for(const id of lista){
@@ -321,9 +359,10 @@
      try{
       await seleccionar(id);
       const res=resumenListas();
-      if(!res){f.estado='SIN_VISTA_PREVIA';f.motivo=estado.previaError||'No se construyó la vista previa; reintenta este original.';}
+      if(!estado.archivo?.propuesta?.records?.length){f.estado='SIN_LECTURA';f.motivo=estado.archivo?.aviso_lectura||'El original no tiene operaciones legibles; revísalo y usa «Completar sólo esta página».';}
+      else if(!res){f.estado='SIN_VISTA_PREVIA';f.motivo=estado.previaError||'No se construyó la vista previa; reintenta este original.';}
       else{
-       for(const k of Object.keys(r.excluidas))r.excluidas[k]+=res.excluidas[k].length;r.desmarcadas+=res.desmarcadas;
+       for(const k of Object.keys(res.excluidas))r.excluidas[k]=(r.excluidas[k]||0)+res.excluidas[k].length;r.desmarcadas+=res.desmarcadas;
        f.excluidas=Object.fromEntries(Object.entries(res.excluidas).map(([k,v])=>[k,v.length]));
        if(!res.listas.length){f.estado=res.conciliadas?'SIN_PENDIENTES_LISTAS':'SIN_LISTAS';f.motivo=res.conciliadas?'Lo listo ya estaba registrado; quedan casos por revisar.':'Ninguna operación lista: revisa sus causas en el original.';}
        else{const l=await confirmarListas();
@@ -340,7 +379,7 @@
    if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales},estado);
    return r;}
   function cerrar(){secuencia++;estado=null;cacheBytes.clear();avisar();}
-  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,resumenListas,confirmarListas,reintentarFallidas,
+  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,bloqueoVinculo,resumenListas,confirmarListas,reintentarFallidas,
    pendientes,registrarPendientes,cerrar,estado:()=>estado,ocupado:()=>ocupado||enLote});
  }
  return Object.freeze({crear,combinarPagina,llave});

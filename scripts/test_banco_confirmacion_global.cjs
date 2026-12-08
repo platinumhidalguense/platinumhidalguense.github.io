@@ -9,8 +9,8 @@ const FIN=['CONCILIADO','CONCILIADO_REUTILIZADO','CHEQUE_CANCELADO'];
 function servidor(total,estados={}){
  const s={estados,version:{},fallos:{},perdida:null,sinPermiso:false,llamadas:[],cheques:{},
   archivo:{id:'F',obra_id:'O',nombre:'LOTE.pdf',contexto:{empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:30},revision:5,estado:'LEIDO',resoluciones:[],
-   propuesta:{paginas:[{numero:1,records:[]}],records:Array.from({length:total},(_,i)=>({titular:'PERSONA '+(i+1),cuenta:'1234567890',importe:100+i,folio:'REF'+i,fecha:'2026-07-20',estado:'EXITOSO',pagina:1,seleccionado:false}))}}};
- const prev=f=>{const e=s.estados[f]||'LISTO';return{fila:f,estado:e,trabajador_id:e==='VINCULACION_PENDIENTE'?'W'+f:null,huella:'H'+f+'.'+(s.version[f]||0),accion_cheque:e==='CONFIRMACION_PENDIENTE'?'CONFIRMAR_CANCELACION':'NINGUNA',cheques:[],pagos_similares:[],explicacion:e==='LISTO'?null:'Motivo '+e};};
+   propuesta:{paginas:[{numero:1,records:[]}],records:Array.from({length:total},(_,i)=>({titular:'PERSONA '+(i+1),cuenta:'1234567890',importe:100+i,folio:'REF'+i,fecha:'2026-07-20',estado:'EXITOSO',pagina:1,seleccionado:false,asociacion:{metodo:'NOMBRE_Y_CUENTA',estado:'ASOCIADO'}}))}}};
+ const prev=f=>{const e=s.estados[f]||'LISTO';return{fila:f,estado:e,trabajador_id:e==='VINCULACION_PENDIENTE'?'W'+f:null,opciones:(s.opciones||{})[f]||[],huella:'H'+f+'.'+(s.version[f]||0),accion_cheque:e==='CONFIRMACION_PENDIENTE'?'CONFIRMAR_CANCELACION':'NINGUNA',cheques:[],pagos_similares:[],explicacion:e==='LISTO'?null:'Motivo '+e};};
  const res=f=>s.archivo.resoluciones.find(r=>r.fila===f);
  s.rpc=async(fn,{p_accion:a,p_datos:d})=>{
   if(fn==='control_importacion_contexto')return{error:{code:'PGRST202',message:'Could not find the function'}};
@@ -52,13 +52,14 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  await svc.marcarTodas(true);eq(de(s1,'PROPUESTA').length,1,'marcar todas = un guardado');ok(s1.archivo.propuesta.records.every(r=>r.seleccionado),'todas marcadas');
  await svc.marcarTodas(false);eq(de(s1,'PROPUESTA').length,2,'desmarcar todas = un guardado');ok(s1.archivo.propuesta.records.every(r=>!r.seleccionado),'todas desmarcadas');
  await svc.marcarTodas(false);eq(de(s1,'PROPUESTA').length,2,'sin cambios no guarda');
- await svc.marcarTodas(true);eq(svc.resumenListas(),null,'la vista previa anterior deja de valer tras cambiar la selección');
+ // 08/12/2026: la huella de la vista previa no depende de «seleccionado»: marcar/desmarcar la conserva con la nueva revisión.
+ await svc.marcarTodas(true);ok(svc.resumenListas()!==null&&svc.estado().previa.revision===svc.estado().archivo.revision,'marcar/desmarcar conserva la vista previa vigente con la nueva revisión');
  // 2. Confirmación global: revalida vista previa, sólo listas y marcadas, tramos secuenciales; excluidas aparte con motivo.
  const l1=await svc.confirmarListas();
- {const L=s1.llamadas.map(x=>x.a),c0=L.indexOf('CONFIRMAR'),p0=L.lastIndexOf('PROPUESTA',c0),v0=L.lastIndexOf('PREVISUALIZAR',c0);ok(v0>p0&&v0<c0,'tras cambiar la selección actualiza la vista previa antes de confirmar');ok(L.indexOf('PREVISUALIZAR')<L.indexOf('PROPUESTA'),'al abrir el original construye la vista previa automáticamente');}
+ {const L=s1.llamadas.map(x=>x.a),c0=L.indexOf('CONFIRMAR'),p0=L.lastIndexOf('PROPUESTA',c0),v0=L.lastIndexOf('PREVISUALIZAR',c0);ok(v0<p0&&p0<c0,'tras cambiar sólo la selección confirma con la vista previa conservada y la revisión vigente (el servidor revalida cada huella)');ok(L.indexOf('PREVISUALIZAR')<L.indexOf('PROPUESTA'),'al abrir el original construye la vista previa automáticamente');}
  eq(de(s1,'CONFIRMAR').map(x=>x.filas.length),[20,20,6],'tramos de 20 en secuencia');
  eq(l1.totales,{CONFIRMADO:44,YA_EXISTENTE:2,FALLIDO:0,PENDIENTE:0,total:46,procesados:46},'totales');
- eq(Object.fromEntries(Object.entries(l1.excluidas).map(([k,v])=>[k,v.map(x=>x.fila)])),{CHEQUE:[47],IMPORTE:[48],REVISION:[49],DUPLICADO:[50]},'excluidas por categoría');
+ eq(Object.fromEntries(Object.entries(l1.excluidas).map(([k,v])=>[k,v.map(x=>x.fila)])),{CHEQUE:[47],IMPORTE:[48],REVISION:[49],PERIODO:[],BANCO:[],DUPLICADO:[50]},'excluidas por categoría (periodo y banco, vacías en este lote)');
  ok(l1.excluidas.CHEQUE[0].motivo&&l1.excluidas.REVISION[0].motivo,'cada excluida con motivo');
  eq(s1.cheques,{},'ningún cheque se decide en lote');eq(mapa(s1)[47],undefined,'cheque pendiente intacto');
  // 3. Equivalencia con la confirmación por selección (misma acción CONFIRMAR, una llamada).
@@ -98,6 +99,12 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  const s10=servidor(4,{3:'VINCULACION_PENDIENTE',4:'IDENTIDAD_POR_REVISAR'}),t10=await abrir(s10);await t10.svc.marcarTodas(true);await t10.svc.revisar();
  const r10=t10.svc.resumenListas();eq([r10.listas.length,r10.vinculo_pendiente,r10.excluidas.REVISION.map(x=>x.fila)],[3,1,[4]],'vinculación pendiente incluida y contada aparte; identidad por revisar excluida');
  const l10=await t10.svc.confirmarListas();eq([l10.filas[3].estado,l10.filas[3].motivo],['CONFIRMADO','Pago registrado · vinculación pendiente'],'registrada con vinculación pendiente');eq(s10.archivo.resoluciones.find(x=>x.fila===3).estado,'VINCULACION_PENDIENTE','resolución guardada en servidor');
+ // 9d. Vinculación pendiente sin identidad fuerte o con obligación cercana del mismo trabajador: no entra al lote.
+ const s11=servidor(3,{1:'VINCULACION_PENDIENTE',2:'VINCULACION_PENDIENTE',3:'VINCULACION_PENDIENTE'});s11.archivo.propuesta.records[0].asociacion={metodo:'NOMBRE_UNICO',estado:'ASOCIADO'};
+ s11.opciones={2:[{id:'OB2',trabajador_id:'W2',hasta:'2026-07-17'}],3:[{id:'OB3',trabajador_id:'W3',hasta:'2026-03-01'}]};
+ const t11=await abrir(s11);await t11.svc.marcarTodas(true);await t11.svc.revisar();const r11=t11.svc.resumenListas();
+ eq([r11.listas.map(x=>x.fila),r11.vinculo_pendiente,(r11.excluidas.REVISION||[]).map(x=>x.fila),(r11.excluidas.PERIODO||[]).map(x=>x.fila)],[[3],1,[1],[2]],'sólo nombre → revisión; obligación cercana → periodo; obligación lejana → vinculación registrable');
+ const pv11=t11.svc.estado().previa.filas;eq(pv11.map(p=>t11.svc.bloqueoVinculo(p)?.categoria||null),['REVISION','PERIODO',null],'el pie («Confirmar importación») aplica la misma regla que el lote');
  // 10. Interfaz: casilla marcar/desmarcar todas, conteo, resumen único, progreso y reintento.
  const {window,document}=parseHTML('<html><body><div id="modals"></div><div id="modal2"></div></body></html>');
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this._valor??this.querySelector('option[selected]')?.getAttribute('value')??this.querySelector('option')?.getAttribute('value')??'';},set(v){this._valor=String(v);}});
@@ -116,7 +123,7 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  q('[data-bh-todas]').checked=true;await cambio(q('[data-bh-todas]'));ok(/25 de 25/.test(q('[data-bh-global]').textContent)&&q('[data-bh-todas]').hasAttribute('checked'),'todas marcadas desde la interfaz');
  ok([...document.querySelectorAll('[data-bh-sel]')].every(x=>x.hasAttribute('checked')),'casillas por fila marcadas');
  const una=q('[data-bh-sel="0"]');una.checked=false;await cambio(una);ok(q('[data-bh-todas]').indeterminate&&/24 de 25/.test(q('[data-bh-global]').textContent),'estado intermedio al desmarcar una');
- ok(/listas \(—\)/.test(q('[data-bh="lote"]').textContent),'sin vista previa vigente: conteo pendiente');
+ ok(/listas \(22\)/.test(q('[data-bh="lote"]').textContent),'vista previa conservada al desmarcar: conteo inmediato');
  q('[data-bh="lote"]').click();await tick();
  eq(preguntas.length,1,'un solo resumen');ok(/Se confirmarán 22 operación/.test(preguntas[0])&&/Desmarcadas por ti: 1/.test(preguntas[0])&&/decisión de cheque.*: 1/.test(preguntas[0])&&/Importe por revisar.*: 1/.test(preguntas[0]),'resumen con listas, desmarcadas y excluidas');
  ok(/Confirmadas 21 · ya existentes 0 · fallidas 1 · pendientes 0/.test(q('[data-bh-lote-estado]').textContent),'progreso y totales');ok(q('progress'),'barra de progreso');
