@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-08.1",
-  "entry": "assets/platinum-app.2fdcc9611b271f52.js",
-  "sha256": "2fdcc9611b271f52b2277667cb28d29494c3a21c52f2faaac8aceea5a94627d4",
-  "integrity": "sha384-49ekj+mj2pWLbEhBLqzjYaABiO6XjaiQmPIf/diJly1JoktY9a0cMhG/k/Vz2jKY",
+  "version": "2026-12-08.2",
+  "entry": "assets/platinum-app.bca56ccc469c8b44.js",
+  "sha256": "bca56ccc469c8b4480818c6b91f4d0b41f08d2e076b423b65ded426bef21ba8c",
+  "integrity": "sha384-eA4z6VjQps5hxoNNbcE4D1n0v+oIdkHvKBC5D8gOS48npxMWzKXwiev35RHD26JK",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "eb87f3e846d30c9577c0f15c8e283469f1e17a99d21ae74e3655c9f1835fe092"
+      "sha256": "d9eb0c2308f3b0cdae708e6bf79f972958dcd5aa186975abc760f968c73a5d27"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -278,7 +278,7 @@
     },
     {
       "path": "frontend/modulos/68-lectura-contextual-recibos.js",
-      "sha256": "b9e9fff2f275971df9b2042203189201fe3dd3a3d4c1932bbff19e4611c4b124"
+      "sha256": "43966ca7a38246abd092d92fc8fd1d84b963c01ee3471ea7decab681e4a79bd9"
     },
     {
       "path": "frontend/modulos/69-personal-lecturas.js",
@@ -346,11 +346,11 @@
     },
     {
       "path": "frontend/modulos/83-recibos-contexto-servicio.js",
-      "sha256": "b025318f41c3df37df4fa916e6c3bc35c8360ee4c3bb7972b7eefd6eaa126644"
+      "sha256": "084f96cf539bb9bd5d4577311f2412e374ce1b4fd830eb9bc12ace14729e48a9"
     },
     {
       "path": "frontend/modulos/84-recibos-contexto-interfaz.js",
-      "sha256": "4fe251bb16536d6650ddedf08085f8c03028ea77b53f9dffdf85befd975de42d"
+      "sha256": "afef073e1388689e06bdcfe9df182d05b9d88366621c59e875482392338847b2"
     },
     {
       "path": "frontend/modulos/85-lectura-asistida.js",
@@ -402,7 +402,7 @@
     },
     {
       "path": "frontend/modulos/99-recibos-lectura-hibrida.js",
-      "sha256": "66ac04df67eb2a1e282670821249ced4524f60b7540c1da5da32d1d117f9025e"
+      "sha256": "a08f6310d6345d84f4dafcc6be254dba1f97809c6fc4bb8363940051fff074b1"
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",

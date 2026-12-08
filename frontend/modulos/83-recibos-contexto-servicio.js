@@ -23,11 +23,16 @@
   }
   async function lecturaGuardar(f,g){
     if(!valido(g))return;
-    const errores=[...(f.lectura?.errores||[]),...(f.lectura?.pendientes||[]).filter(x=>x.campo!=='cfdi_uuid').map(x=>x.campo+': '+x.causa)];
+    // 08/12/2026: NSS y CURP son identificadores de apoyo. Con el RFC leído, uno ilegible no invalida la lectura: queda como
+    // aviso y el servidor coteja la identidad con la ficha (RFC + lo que sí se leyó).
+    const rfcLeido=/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(f.datos?.rfc||f.lectura?.datos?.rfc||'').toUpperCase());
+    const secundario=x=>rfcLeido&&['nss','curp'].includes(x.campo),pend=(f.lectura?.pendientes||[]).filter(x=>x.campo!=='cfdi_uuid');
+    const errores=[...(f.lectura?.errores||[]),...pend.filter(x=>!secundario(x)).map(x=>x.campo+': '+x.causa)];
+    const avisosLectura=pend.filter(secundario).map(x=>x.campo.toUpperCase()+' ilegible en el original ('+x.causa+'); no bloquea: la identidad se coteja por RFC'+(x.campo==='nss'?' y CURP':'')+'.');
     if(f.lectura?.datos?.recibos!==1)errores.push('No se identificó un recibo individual');
     const d=f.lectura?.datos;
     if(d?.percepciones!=null&&d?.deducciones!=null&&Math.round((d.percepciones+(d.otros_pagos||0)-d.deducciones)*100)!==Math.round(d.neto*100))errores.push('La suma de conceptos no coincide con el neto');
-    const propuesta={...f.datos,transcripciones:f.transcripciones||[],evidencia_hibrida:f.lectura?.evidencia_hibrida||[],avisos_hibridos:f.lectura?.avisos_hibridos||[],...(errores.length?{neto:null,errores}:{})};
+    const propuesta={...f.datos,transcripciones:f.transcripciones||[],evidencia_hibrida:f.lectura?.evidencia_hibrida||[],avisos_hibridos:f.lectura?.avisos_hibridos||[],...(avisosLectura.length?{avisos_lectura:avisosLectura}:{}),...(errores.length?{neto:null,errores}:{})};
     Object.assign(f,await rpc('LECTURA',{archivo_id:f.id,lectura:propuesta,...(f.contexto?{contexto:f.contexto}:{})}));f.lectura_interrumpida=false;
     if(errores.length)f.motivo=errores.join(' · ');
    emitir();return f;
@@ -80,11 +85,15 @@
   // 3) Originales sin registrar cuyo resultado dependía de esa evidencia: se revalidan con su lectura guardada.
   const evidenciaPendiente=r=>r?.estado==='CONFLICTO'&&(r.fiscal_pendiente||/evidencia (?:aún|fiscal)/i.test(r.motivo||''));
   const sinTimbrePrevio=f=>!f.documento_id&&f.id&&(f.formato||f.datos?.formato)==='XML'&&!f.datos?.uuid&&!f.datos?.sin_timbre&&/sin timbre|Neto pendiente/i.test(f.datos?.resultado?.motivo||f.motivo||'');
+  // 08/12/2026: lecturas detenidas sólo por NSS/CURP de apoyo (con RFC leído) se releen; las que el servidor marcó como
+  // contradictorias por un NSS que no tiene 11 dígitos se revalidan con su lectura guardada.
+  const soloApoyo=f=>!f.documento_id&&f.id&&Array.isArray(f.datos?.errores)&&f.datos.errores.length>0&&f.datos.errores.every(e=>/^(?:nss|curp):/i.test(String(e)))&&/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(f.datos?.rfc||'').toUpperCase());
+  const nssIncompleto=f=>!f.documento_id&&f.id&&/Identificadores contradictorios/.test(f.datos?.resultado?.motivo||'')&&/^\d{1,10}$|^\d{12,}$/.test(String(f.datos?.nss||'').replace(/\D/g,''));
   const lecturaInterrumpida=f=>!f.documento_id&&f.id&&(f.lectura_interrumpida||(!f.datos?.desde&&transitorio({message:f.datos?.error||f.datos?.resultado?.motivo||''}))
    ||(f.estado==='CONFLICTO'&&!f.datos?.resultado&&!f.datos?.desde&&!f.datos?.error));
   function pendientesRecuperacion(){
    const a=estado?.archivos||[];
-   return{fiscal:a.filter(f=>f.fiscal_pendiente&&f.documento_id&&!f.recuperado),relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f))&&!f.recuperado),revalidar:a.filter(f=>!f.documento_id&&f.id&&evidenciaPendiente(f.datos?.resultado)&&!f.recuperado)};
+   return{fiscal:a.filter(f=>f.fiscal_pendiente&&f.documento_id&&!f.recuperado),relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f)||soloApoyo(f))&&!f.recuperado),revalidar:a.filter(f=>!f.documento_id&&f.id&&(evidenciaPendiente(f.datos?.resultado)||nssIncompleto(f))&&!f.recuperado)};
   }
   async function recuperar(g){
    const p=pendientesRecuperacion(),total=p.fiscal.length+p.relectura.length+p.revalidar.length;

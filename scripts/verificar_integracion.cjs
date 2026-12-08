@@ -150,7 +150,7 @@ suites.push('test_rendimiento_conciliador_cache','test_rendimiento_conciliador_s
 // (sin él imprimen «ALCANCE PÚBLICO» y salen con 0).
 suites.push('test_cheques_interfaz_ui','test_cheques_obligaciones_ui');
 suites.push('test_cheques_entorno_pg','test_cheques_integridad_pg','test_cheques_obligaciones_pg','test_cheques_e2e');
-suites.push('test_recibos_lectura_interrumpida','test_recibos_lectura_conservada_pg');
+suites.push('test_recibos_lectura_interrumpida','test_recibos_lectura_conservada_pg','test_recibos_nss_apoyo','test_recibos_nss_documento_pg');
 for(const file of suites){
  const r=spawnSync(process.execPath,['scripts/'+file+'.cjs'],{encoding:'utf8',maxBuffer:4e6});
  process.stdout.write(r.stdout||'');process.stderr.write(r.stderr||'');if(r.status!==0)process.exit(r.status||1);

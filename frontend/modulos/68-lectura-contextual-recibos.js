@@ -149,7 +149,11 @@
    if(coincidencias.length){
     Object.assign(datos,coincidencias[0].valor);pruebas[campo]=coincidencias.map(x=>x.r);continue;
    }
-   if(campo==='curp'||campo==='nss'){datos[campo]=null;if(!regiones.length||regiones.every(r=>!r.valor||/^(?:—|-|N\/A|NO APLICA)$/i.test(r.valor)))continue;}
+   if(campo==='curp'||campo==='nss'){datos[campo]=null;if(!regiones.length||regiones.every(r=>!r.valor||/^(?:—|-|N\/A|NO APLICA)$/i.test(r.valor)))continue;
+    // 08/12/2026: NSS impreso con separadores o con otra longitud (p. ej. CFDI timbrado con 9 dígitos): se conserva lo leído
+    // como evidencia; el servidor lo coteja y, si no tiene 11 dígitos, no lo usa para identificar y lo informa.
+    if(campo==='nss'){const nss=[...new Set(regiones.map(r=>String(r.valor||'').replace(/[\s.\-\/]/g,'')).filter(v=>/^\d{5,15}$/.test(v)))];
+     if(nss.length===1){datos.nss=nss[0];if(nss[0].length!==11)datos.nss_formato_invalido=true;pruebas.nss=regiones.filter(r=>String(r.valor||'').replace(/[\s.\-\/]/g,'')===nss[0]);continue;}}}
    if((campo==='periodo'&&datos.periodo_inicio&&datos.periodo_fin)||(campo==='neto'&&datos.neto!=null)||(campo==='cfdi_uuid'&&datos.cfdi_uuid))continue;
    if(campo==='rfc'||campo==='rfc_emisor'){
     const anclas=[...(candidatos.rfc||[]),...(candidatos.curp||[]),...(candidatos.nss||[])];

@@ -106,11 +106,18 @@
    if(!dep.vision)throw Error('La lectura visual no está disponible en esta sesión');
    if(Date.now()<pausaVision)throw Error('Gemini está temporalmente en pausa; conserva los originales y reintenta después');
    avisar('Cotejando con Gemini la imagen real de los campos recuperados…');
-   const campos=[...fallos].filter(k=>Object.hasOwn(mapa,k)).sort();f.campos_recuperacion=campos;
-   seguro();const r=await dep.vision({tipo:'recibo_imagen',archivo_id:f.id,original_sha:f.huella,imagen_sha:imagen.huella,imagen:base64(imagen.bytes),pagina,
-    region:{...imagen.region,ancho_pagina:imagen.ancho_pagina,alto_pagina:imagen.alto_pagina,escala:imagen.escala},campos});
-   seguro();let j=r.data||{};if(r.error?.context?.json)try{j=await(r.error.context.clone?.()||r.error.context).json();}catch{}
-   f.region_recuperacion_id=j.id||null;
+   let campos=[...fallos].filter(k=>Object.hasOwn(mapa,k)).sort(),r,j;
+   // 08/12/2026: escalamiento por campo. Si Gemini devuelve un campo fuera de formato, el servidor rechaza toda la propuesta;
+   // se pide una vez más sin ese campo para conservar los demás (el campo rechazado queda pendiente con su causa).
+   for(let intento=0;intento<2;intento++){
+    seguro();r=await dep.vision({tipo:'recibo_imagen',archivo_id:f.id,original_sha:f.huella,imagen_sha:imagen.huella,imagen:base64(imagen.bytes),pagina,
+     region:{...imagen.region,ancho_pagina:imagen.ancho_pagina,alto_pagina:imagen.alto_pagina,escala:imagen.escala},campos});
+    seguro();j=r.data||{};if(r.error?.context?.json)try{j=await(r.error.context.clone?.()||r.error.context).json();}catch{}
+    const m=/Formato visual inválido en (\w+)/.exec(j.error||'');
+    if((r.error||!j.ok)&&m&&campos.includes(m[1])&&campos.length>1&&!intento){(f.lectura.avisos_hibridos??=[]).push('Gemini leyó '+m[1]+' fuera de formato; se conservan los demás campos');campos=campos.filter(k=>k!==m[1]);continue;}
+    break;
+   }
+   f.campos_recuperacion=campos;f.region_recuperacion_id=j.id||null;
    if(r.error||!j.ok){if(j.temporal||[429,503].includes(r.error?.context?.status))pausaVision=Date.now()+45000;throw Error(j.error||r.error?.message||'No se completó la lectura visual');}
    (f.propuestas_visuales??=[]).push({id:j.id,propuesta:j.propuesta,imagen_huella:imagen.huella,pagina,region:imagen.region});
    const aplicado=aplicarVisual(f.lectura,j.propuesta,{metodo:'VISION',region_id:j.id,original_huella:f.huella,imagen_huella:imagen.huella,pagina,region:imagen.region,resultado:'PENDIENTE_COTEJO'},lector);
