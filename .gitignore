@@ -112,3 +112,6 @@ supabase/migrations/*_cheques_*.sql
 
 # Copias temporales del verificador (no se publican)
 scripts/_*.cjs
+
+# Flujo documental 08/12/2026 (privada)
+supabase/migrations/*_recibos_lectura_conservada.sql

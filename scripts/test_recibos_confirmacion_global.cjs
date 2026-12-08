@@ -38,7 +38,7 @@ const window={},box=vm.createContext({window,Uint8Array,Date,AbortController,set
 vm.runInContext(fs.readFileSync('frontend/modulos/83-recibos-contexto-servicio.js','utf8'),box);
 async function abrir(filas,opciones={}){
  const srv=servidor(filas);let estado,busy,vigente=true,usuario='U',verif=0;
- const dep={vigente:()=>vigente,cambio:(e,b)=>{estado=e;busy=b;},usuario:()=>usuario,rpc:(...a)=>srv.rpc(...a),verificar:async()=>{verif++;return{};},hash:async()=>'',leer:async()=>{},incorporar:()=>{}};
+ const dep={espera:async()=>{},vigente:()=>vigente,cambio:(e,b)=>{estado=e;busy=b;},usuario:()=>usuario,rpc:(...a)=>srv.rpc(...a),verificar:async()=>{verif++;return{};},hash:async()=>'',leer:async()=>{},incorporar:()=>{}};
  const svc=box.window.PLATINUM_RECIBOS_CONTEXTO.crear(dep);await svc.abrir('o',{empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:22});
  return{srv,svc,get estado(){return estado;},get busy(){return busy;},set vigente(x){vigente=x;},set usuario(x){usuario=x;},get verif(){return verif;}};
 }
@@ -74,7 +74,7 @@ const vista=t=>({docs:t.srv.docs.map(d=>({cat:d.categoria,trab:d.trab,uuid:d.cfd
  eq(reg(m.srv).length,3,'sólo se registran los listos incluidos');eq(m.srv.filas.get('P1').documento_id,null,'pendiente intacto');
  // 3. Fallo intermedio, respuesta perdida, reintento de fallidos, concurrencia limitada.
  const muchas=Array.from({length:9},(_,i)=>fila('F'+i,'PDF','W'+i,null,(100+i)+'.00'));
- const f=await abrir(muchas);f.srv.demora=5;f.srv.fallos.F3=1;f.srv.perdidas.F5=1;
+ const f=await abrir(muchas);f.srv.demora=5;f.srv.fallos.F3=3;/* 08/12/2026: fallas transitorias se reintentan 3 veces; persistente ⇒ FALLIDO */f.srv.perdidas.F5=1;
  const lf=await f.svc.confirmarLote();
  eq(lf.totales.FALLIDO,1,'una fila fallida');eq(lf.filas.F3.estado,'FALLIDO','conserva su error');ok(/fetch/.test(lf.filas.F3.motivo),'motivo visible');
  eq(lf.totales.CONFIRMADO,8,'las demás continúan (incluida la respuesta recuperada)');eq(lf.filas.F5.motivo,'Respuesta recuperada del servidor','respuesta perdida verificada con ABRIR');
@@ -101,8 +101,8 @@ const vista=t=>({docs:t.srv.docs.map(d=>({cat:d.categoria,trab:d.trab,uuid:d.cfd
  ok(/sesión/.test(le.detenido),'cambio de sesión detiene el lote');ok(reg(se.srv).length<9,'no completa con otra sesión');
  const sc=await abrir(base());sc.srv.contexto={semana:23};const lc=await sc.svc.confirmarLote();ok(/periodo/.test(lc.detenido),'contexto cambiado en servidor');eq(reg(sc.srv).length,0,'sin registros fuera de contexto');
  // 7. Interfaz: botón con elegibles, exclusión, resumen único, progreso, totales y reintento.
- const {document,window:w}=parseHTML('<div id="modals"></div>'),$=id=>document.getElementById(id);
- const srv=servidor([...base(),fila('P1','PDF','W4',null,'1.00',{estado:'PENDIENTE',datos:{nombre:'P1.pdf'}})]);srv.fallos.B1=1;let preguntas=[];
+ const {document,window:w}=parseHTML('<div id="modals"></div>'),$=id=>document.getElementById(id);w.PLATINUM_ESPERA_REINTENTO=async()=>{};
+ const srv=servidor([...base(),fila('P1','PDF','W4',null,'1.00',{estado:'PENDIENTE',datos:{nombre:'P1.pdf'}})]);srv.fallos.B1=3;/* falla persistente (3 intentos) */let preguntas=[];
  const ctx={window:w,document,$,USER:{id:'u'},OBRA:{id:'o',empresa_codigo:'PLATINUM',nombre:'Centro'},OBRAS:[{id:'o',empresa_codigo:'PLATINUM',nombre:'Centro'}],EMPRESAS:{},empresaDeObra:o=>o.empresa_codigo,
   modal:h=>{$('modals').innerHTML=h;},closeModal:()=>{},semObra:()=>22,sha256Hex:async()=>'',sb:{rpc:(...a)=>srv.rpc(...a),storage:{},functions:{invoke:async()=>({})}},Date,File:class{},setTimeout,clearTimeout,AbortController,Uint8Array,
   toast:assert.fail,confirm:t=>{preguntas.push(t);return true;},esc:x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')};

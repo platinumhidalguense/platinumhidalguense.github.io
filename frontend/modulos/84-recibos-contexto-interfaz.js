@@ -1,7 +1,7 @@
 /* Superficie única del archivo fiscal: el cierre es un vínculo posterior opcional. */
 (function(root){
  'use strict';let vista=null,secuencia=0;
- const recuperacionTexto=r=>`Evidencia fiscal del periodo: ${r.procesados} de ${r.total}${r.en_curso?' en curso':''} · ${r.verificados} XML verificados · ${r.revalidados} originales revalidados · ${r.releidos} XML sin timbre (neto 0) releídos${r.pendientes.length?' · '+r.pendientes.length+' sin resolver':''}`;
+ const recuperacionTexto=r=>`Evidencia fiscal del periodo: ${r.procesados} de ${r.total}${r.en_curso?' en curso':''} · ${r.verificados} XML verificados · ${r.revalidados} originales revalidados · ${r.releidos} originales releídos (sin timbre o lectura interrumpida)${r.pendientes.length?' · '+r.pendientes.length+' sin resolver':''}`;
  const CATEGORIAS={LECTURA:'Pendientes de lectura',DISCREPANCIA:'Con discrepancias',ERROR:'Con error',DUPLICADO:'Duplicados'},
   RESULTADO={CONFIRMADO:'Confirmado',YA_EXISTENTE:'Ya existente',FALLIDO:'Fallido',PENDIENTE:'Pendiente',PROCESANDO:'Procesando'};
  const totalesTexto=t=>`Confirmados ${t.CONFIRMADO} · ya existentes ${t.YA_EXISTENTE} · fallidos ${t.FALLIDO} · pendientes ${t.PENDIENTE}`;
@@ -98,8 +98,9 @@
      <label><input type="checkbox" data-rl-todas ${elegibles.size&&![...v.excluir].some(x=>elegibles.has(x))?'checked':''} ${v.ocupado?'disabled':''}> Marcar o desmarcar todas las elegibles (${elegibles.size-[...v.excluir].filter(x=>elegibles.has(x)).length} de ${elegibles.size})</label>
      <button class="btn dark" data-rl="lote" ${res.listos.length&&!v.sucio?'':'disabled'}>Confirmar todos los registros listos (${res.listos.length})</button>
      <span class="fhint">${res.cfdi} CFDI · ${res.omitidos} excluidos por ti · ${res.registrados} ya registrados</span>
+     <p class="fhint" data-rl-estado-actual><b>Estado actual del periodo:</b> ${res.listos.length} listos · ${res.registrados} registrados · ${Object.entries(CATEGORIAS).map(([k,t])=>res.excluidos[k].length+' '+t.toLowerCase().replace(/^con |^pendientes de /,m=>m)).join(' · ')}</p>
      ${Object.entries(CATEGORIAS).map(([k,t])=>res.excluidos[k].length?`<details data-rl-cat="${k}"><summary>${esc(t)}: ${res.excluidos[k].length}</summary><ul>${res.excluidos[k].map(x=>`<li>${esc(x.nombre)} · ${esc(x.motivo)}</li>`).join('')}</ul></details>`:'').join('')}
-     ${lote?`<div data-rl-lote-estado role="status" aria-live="polite"><progress max="${lote.totales.total||1}" value="${lote.totales.procesados}"></progress> ${lote.totales.procesados} de ${lote.totales.total} · ${esc(totalesTexto(lote.totales))}
+     ${lote?`<div data-rl-lote-estado role="status" aria-live="polite"><progress max="${lote.totales.total||1}" value="${lote.totales.procesados}"></progress> <b>Último lote de confirmación:</b> ${lote.totales.procesados} de ${lote.totales.total} incluidos · ${esc(totalesTexto(lote.totales))}${!lote.en_curso&&lote.totales.FALLIDO?' · los fallidos siguen en el estado actual del periodo':''}
       ${lote.detenido?`<p class="fhint" data-rl-detenido><b>Lote detenido:</b> ${esc(lote.detenido)}</p>`:''}
       ${lote.totales.FALLIDO&&!lote.en_curso?`<button class="btn" data-rl="reintentar-fallidos">Reintentar solo fallidos (${lote.totales.FALLIDO})</button>`:''}</div>`:''}
     </div>`:'';
@@ -107,7 +108,7 @@
    const recuperacion=rec||porRecuperar?`<div data-rl-recuperacion class="card" role="status" aria-live="polite" style="margin:8px 0;padding:8px">
      ${rec?`<progress max="${rec.total||1}" value="${rec.procesados}"></progress> ${esc(recuperacionTexto(rec))}
       ${rec.pendientes.length?`<details><summary>Sin resolver: ${rec.pendientes.length}</summary><ul>${rec.pendientes.map(x=>`<li>${esc(x.nombre)} · ${esc(x.motivo)}</li>`).join('')}</ul></details>`:''}`:''}
-     ${porRecuperar&&!rec?.en_curso?`<button class="btn" data-rl="recuperar">Verificar evidencia fiscal pendiente (${porRecuperar})</button>`:''}</div>`:'';
+     ${porRecuperar&&!rec?.en_curso?`<button class="btn" data-rl="recuperar">Recuperar lecturas y evidencia fiscal pendientes (${porRecuperar})</button>`:''}</div>`:'';
    q('[data-rl-lista]').innerHTML=recuperacion+panel+`<div class="cg-table" style="overflow:auto;max-height:48vh"><table><thead><tr><th>Original</th><th>Trabajador / periodo leído</th><th>Neto / UUID</th><th>Resultado y acciones</th></tr></thead><tbody>${files.slice(v.pagina*50,v.pagina*50+50).map(f=>{
     const d=f.datos||{},r=d.resultado||f,trab=r.trabajador||'Identidad por revisar';
     const fuera=!f.documento_id&&f.id&&/^\d{4}-\d{2}-\d{2}$/.test(d.desde||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.hasta||'')&&s.contexto?.desde&&(d.desde<s.contexto.desde||d.hasta>s.contexto.hasta);
@@ -131,7 +132,7 @@
   }
   async function cargar(recuperar=true){v.sucio=false;v.pagina=0;v.excluir.clear();await v.servicio.abrir(q('[data-rl-obra]').value,ctx());mensaje('Originales disponibles. Confirma los datos leídos antes de incorporarlos a la ficha.');
    // Evidencia fiscal pendiente de XML ya archivados (o XML sin timbre leídos antes): se recupera al abrir el periodo.
-   if(recuperar&&v.servicio.pendientesRecuperacion()){mensaje('Recuperando evidencia fiscal pendiente del periodo…');const r=await v.servicio.recuperar();if(r)mensaje(recuperacionTexto(r));}}
+   if(recuperar&&v.servicio.pendientesRecuperacion()){mensaje('Recuperando lecturas interrumpidas y evidencia fiscal pendiente del periodo…');const r=await v.servicio.recuperar();if(r)mensaje(recuperacionTexto(r));}}
   host.onchange=async e=>{if(!actual()||v.ocupado)return;try{
    if(e.target.closest('[data-rl-contexto]')){v.sucio=true;if(e.target.matches('[data-rl-empresa]'))centros();periodos();pintar(v.servicio.estado());mensaje('Cambió el contexto. Carga el periodo antes de continuar.');
     if(e.target.matches('[data-rl-cal]'))seleccionarPeriodo(root.PLATINUM_PERIODOS.lista(q('[data-rl-obra]').value).find(p=>p.periodo_id===e.target.value));
