@@ -47,6 +47,7 @@ function entorno({resumen=true}={}){
    if(a==='PROPUESTA'){x.propuesta=structuredClone(j.propuesta);x.estado='LEIDO';x.revision++;return{data:structuredClone(x)};}
    if(a==='ERROR'){x.estado='ERROR';x.error=j.error;x.revision++;return{data:structuredClone(x)};}
    if(a==='ABRIR')return{data:{...structuredClone(x),resoluciones:structuredClone(resoluciones(x.id))}};
+   if(a==='PREVISUALIZAR'&&t.fallaPrevia===x.id){t.fallaPrevia=null;x.revision++;return{error:{message:'La lectura cambió en otra sesión; actualiza el archivo'}};}
    if(a==='PREVISUALIZAR'){const tot=x.propuesta.records.length,d=Math.max(1,j.desde||1),h=Math.min(tot,j.hasta||tot);const filas=[];for(let i=d;i<=h;i++)filas.push(fila(x,i));return{data:{archivo_id:x.id,revision:x.revision,filas,total:tot,desde:d,hasta:h}};}
    if(a==='CONFIRMAR'){let rep=true;const out=j.confirmaciones.map(c=>{const k=x.id+':'+c.fila;if(t.res.has(k))return{...t.res.get(k).resultado};rep=false;
      const rr={fila:c.fila,estado:'CONCILIADO',pago_id:'P'+x.id+c.fila,conciliado:true};t.res.set(k,{archivo_id:x.id,fila:c.fila,estado:'CONCILIADO',pago_id:rr.pago_id,resultado:rr});return rr;});
@@ -95,9 +96,12 @@ function entorno({resumen=true}={}){
  ok(/Trabajador identificado · sin registrar/.test(q('[data-bh-etapa="0"]').textContent),'Etapa separada: trabajador identificado, aún sin registrar');
  // Registrar lo listo en los originales pendientes (recuperación de LEÍDOS).
  const confirmarAntes=t.llamadas.filter(x=>x.a==='CONFIRMAR').length;
+ // Una confirmación en vuelo de otra pestaña cambia la revisión de A1 mientras el recorrido arma su vista previa.
+ t.fallaPrevia='A1';
  e.document.querySelector('#modals [data-bh="pendientes-lote"]').click();await tick(400);await espera(30);await tick(200);
  ok(t.preguntas.some(x=>/Se abrirán 2 original/.test(x)&&/No se envía dinero al banco/.test(x)),'Confirmación explícita antes de registrar en lote');
  const conf=t.llamadas.filter(x=>x.a==='CONFIRMAR').slice(confirmarAntes);
+ ok(t.fallaPrevia===null&&t.llamadas.map(x=>x.a+':'+(x.j?.archivo_id||'')).join(',').includes('ABRIR:A1,PREVISUALIZAR:A1,ABRIR:A1,PREVISUALIZAR:A1,CONFIRMAR:A1'),'Vista previa fallida por cambio de revisión: el recorrido reabre el original una vez, rehace la vista previa y registra');
  eq(conf.map(x=>[x.j.archivo_id,x.j.confirmaciones.map(c=>c.fila)]).sort(),[['A1',[1,2]],['A2',[1]]],'Sólo las operaciones listas: A1 filas 1 y 2 (la 3 sin trabajador queda fuera) y A2 fila 1');
  const panel=q('[data-bh-pendientes]').textContent;
  ok(/2 de 2 original/.test(panel)&&/registradas 3/.test(panel),'Avance del recorrido: 2 de 2 originales, 3 registradas');

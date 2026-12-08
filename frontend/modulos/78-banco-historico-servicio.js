@@ -369,7 +369,10 @@
      const f={id,nombre:nombres.get(id)||id,estado:'PROCESANDO',motivo:null,confirmadas:0,ya_existentes:0,fallidas:0,pendientes:0};r.archivos.push(f);avisar();progreso?.(r);
      try{
       await seleccionar(id);
-      const res=resumenListas();
+      let res=resumenListas();
+      // Una confirmación en vuelo (otra pestaña o una página recargada) puede cambiar la revisión mientras se arma la
+      // vista previa: se reabre el original una vez antes de dejarlo «sin vista previa».
+      if(!res&&estado.archivo?.propuesta?.records?.length&&vigente(t0)){await seleccionar(id);res=resumenListas();}
       if(!estado.archivo?.propuesta?.records?.length){f.estado='SIN_LECTURA';f.motivo=estado.archivo?.aviso_lectura||'El original no tiene operaciones legibles; revísalo y usa «Completar sólo esta página».';}
       else if(!res){f.estado='SIN_VISTA_PREVIA';f.motivo=estado.previaError||'No se construyó la vista previa; reintenta este original.';}
       else{
