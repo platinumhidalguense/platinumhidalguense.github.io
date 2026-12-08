@@ -26,6 +26,7 @@ const ESC={
  N0:['N0 copias de producción y migración',{migracionNss:true},async({base})=>{
   chk('N0',base.nss.leg0==='798be1d000e003d458a2fa8ba8e02550'&&base.nss.jire0==='b206b37567b33fab8c094c6dff866492','Validadores locales idénticos a producción (md5 legado 798be1d0…, JIRE b206b375…)',base.nss);
   chk('N0',base.nss.leg!==base.nss.leg0&&base.nss.jire!==base.nss.jire0&&base.avisos.filter(a=>/20261208120000.*ya aplicada/.test(a)).length===2,'Migración NSS aplicada dos veces (segunda: «ya aplicada» en ambos)',{nss:base.nss,avisos:base.avisos});
+  if(process.env.RV_MD5_NSS)chk('N0',`${base.nss.leg},${base.nss.jire}`===process.env.RV_MD5_NSS,'md5 tras la migración = los esperados por el autor ('+process.env.RV_MD5_NSS+')',base.nss);
  }],
  N1:['N1 PDF con NSS de 9 dígitos y RFC/CURP correctos',{migracionNss:true},async({s,h})=>{
   await h.abrir(S36ctx);await h.subir([await pdf(1,{nss:'123456789'})]);
@@ -108,6 +109,13 @@ const ESC={
   if(await h.page.locator('#modals [data-rl="lote"]:not([disabled])').count()){await h.clic('[data-rl="lote"]');}
   const docs=await s.sql(`select d.nombre_archivo,d.trabajador_id from public.documentos d`);console.log('   documentos tras «Confirmar todos»:',JSON.stringify(docs));
   chk('N10',!docs.some(d=>/_812\.pdf$/.test(d.nombre_archivo)&&d.trabajador_id===T(11).id),'«Confirmar todos» no registra el recibo de la persona 12 en el expediente de la persona 11',docs);
+ }],
+ N11:['N11 RFC ilegible sin CURP ni NSS impresos; Gemini propone el RFC de otra persona',{migracionNss:true},async({s,h})=>{
+  s.geminiResponder=b=>({data:{ok:true,id:'rg-13',propuesta:{datos:{rfc:T(11).rfc},evidencia:[{campo:'rfc',literal:T(11).rfc,valor_normalizado:T(11).rfc,evidencia:'RFC: '+T(11).rfc}]}}});
+  await h.abrir(S36ctx);await h.subir([await pdf(13,{rfc:'PRUA9001O1A13',curp:null,nss:null})]);
+  const f=fila(await h.filas(),13),srv=(await s.sql(`select trabajador_id,datos->'resultado'->>'estado' e from platinum_internal.archivo_recibo_periodo`))[0];
+  console.log('   fila:',f&&[f.etiqueta,f.trabajador.slice(0,40)].join(' | '),'· servidor',JSON.stringify(srv),'· gemini',JSON.stringify(s.gemini));
+  chk('N11',!srv.trabajador_id||srv.trabajador_id===T(13).id,'Un RFC sólo de Gemini, sin CURP ni NSS en el original, no asigna el recibo a otra persona',{srv,fila:f&&f.etiqueta});
  }],
  N8:['N8 históricos guardados con el error del NSS',{migracionNss:true},async({s,h})=>{
   const S36c={empresa_codigo:'PLATINUM',anio:2026,periodicidad:'SEMANAL',semana:36,desde:'2026-11-30',hasta:'2026-12-06'};

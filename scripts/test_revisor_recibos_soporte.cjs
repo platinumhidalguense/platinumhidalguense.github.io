@@ -39,7 +39,7 @@ async function pdfNomina({emisor=EMISOR,rfc,curp,uuid,nss='12345678901',desde='3
  const {PDFDocument,StandardFonts}=require(require.resolve('pdf-lib',{paths:[path.join(REPO,'scripts')]}));
  const doc=await PDFDocument.create(),p=doc.addPage([612,792]),f=await doc.embedFont(StandardFonts.Helvetica);let y=760;
  const l=t=>{p.drawText(t,{x:40,y,size:9,font:f});y-=16;};
- l('RECIBO DE NOMINA');l('RFC del emisor: '+emisor);l('RFC del trabajador: '+rfc);l('CURP: '+curp);if(nss!=null)l('NSS: '+nss);
+ l('RECIBO DE NOMINA');l('RFC del emisor: '+emisor);l('RFC del trabajador: '+rfc);if(curp!=null)l('CURP: '+curp);if(nss!=null)l('NSS: '+nss);
  l('Periodo del '+desde+' al '+hasta);l('PERCEPCIONES');l('P001 SUELDO '+neto);l('DEDUCCIONES');for(const x of extra)l(x);
  l('Total de percepciones: '+neto);l('Total de deducciones: 0.00');l('Total de otros pagos: 0.00');l('Neto pagado: $'+neto);
  l('Folio fiscal: '+uuid);l('Sello digital del SAT: '+'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo'.repeat(2));l('Este documento es una representacion impresa de un CFDI');
