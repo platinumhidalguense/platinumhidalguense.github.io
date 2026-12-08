@@ -44,6 +44,12 @@ d=leer('1,234.56');ok(d.datos.nss==null&&(d.pendientes||[]).some(p=>p.campo==='n
 d=leer('123456789',[],false,'No. Seguridad Social:');ok(d.datos.nss==='123456789'&&d.datos.nss_formato_invalido===true,'G2: «No. Seguridad Social:» es etiqueta explícita y conserva el NSS de 9 dígitos');
 d=leer('12345678901',[],false,'No. Seguridad Social:');ok(d.datos.nss==='12345678901'&&!d.datos.nss_formato_invalido,'«No. Seguridad Social:» con 11 dígitos');
 d=leer('12.34.56.7890.1',[],false,'Seguridad Social:');ok(d.datos.nss==='12345678901','NSS con puntos bajo etiqueta genérica no se confunde con un importe');
+// L15 (previo): dos columnas con la etiqueta de la derecha sin «:» («R. IMSS: 12345678901 | Salario base 345.67»).
+const dosCol=(celdas)=>{const items=[...filas('x').filter(([y])=>y!==607),[607,celdas]].flatMap(([y,p])=>p.map(([x,str])=>({str,width:str.length*4.5,transform:[9,0,0,9,x,y]})));
+ return campos.leer([{pagina:1,texto:items.map(x=>x.str).join(' '),lineas:campos.lineas(items,1)}],lector);};
+d=dosCol([[32,'R. IM SS:'],[119,'12345678901'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==='12345678901'&&!(d.pendientes||[]).some(p=>p.campo==='nss'),'L15: celda contigua a la etiqueta');
+d=dosCol([[32,'R. IM SS: 12345678901'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==='12345678901','L15: etiqueta y valor en la misma celda, seguidos de otra etiqueta sin «:»');
+d=dosCol([[32,'R. IM SS:'],[119,'ILEGIBLE'],[369,'Salario base'],[446,'345.67']]);ok(d.datos.nss==null&&(d.pendientes||[]).some(p=>p.campo==='nss'),'L15: un valor ilegible sigue pendiente');
 // B) Servicio (83): un NSS/CURP pendiente con RFC leído no bloquea; recuperación de históricos detenidos por NSS.
 const win={},box2=vm.createContext({window:win,Uint8Array,Date,AbortController,setTimeout,clearTimeout});
 for(const m of ['85-lectura-asistida','83-recibos-contexto-servicio'])vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/'+m+'.js','utf8'),box2);

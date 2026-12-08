@@ -50,9 +50,12 @@
    if(/[A-ZÁÉÍÓÚÑ]{2}/i.test(t)&&/:\s*$/.test(t)){const k=valor.indexOf(t);if(k>=0)valor=limpio(valor.slice(0,k));break;}
   }
   valor=valor.slice(0,110);
+  // Celda contigua a la etiqueta (cuando la etiqueta ocupa sola su parte): sirve si la columna derecha no cierra con «:».
+  const soloEtiqueta=iEtiqueta>=0&&!limpio(etiquetar(partes[iEtiqueta].texto).toUpperCase().split(marca[0].toUpperCase().trim())[1]||'');
+  const siguiente=soloEtiqueta&&partes[iEtiqueta+1]?limpio(partes[iEtiqueta+1].texto):null;
   const texto=(marca[0]+' '+valor).trim();
   const part=partes[iEtiqueta]||partes.find(p=>p.texto.toUpperCase().includes(marca[0].toUpperCase()));
-  return {campo,pagina:fila.pagina,x:part?.x??fila.x,y:fila.y,ancho:fila.ancho,alto:fila.alto,etiqueta:marca[0],texto,valor,texto_original:fila.texto_original||fila.texto};
+  return {campo,pagina:fila.pagina,x:part?.x??fila.x,y:fila.y,ancho:fila.ancho,alto:fila.alto,etiqueta:marca[0],texto,valor,siguiente,texto_original:fila.texto_original||fila.texto};
  }
  function resolverLiteral(region,literal,lector){
   const valor=limpio(literal);
@@ -141,6 +144,11 @@
   const importe=r=>/(?:^|[\s$(])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d.])/.test(String(r.valor||''));
   for(const campo of ['rfc_emisor','rfc','curp','nss','cfdi_uuid','neto','periodo']){
    const regiones=(candidatos[campo]||[]).filter(r=>campo!=='nss'||!(generica(r)&&importe(r))),coincidencias=[];
+   // NSS en dos columnas con la etiqueta de la derecha sin «:» («12345678901 Salario base 345.67»): vale la celda contigua.
+   if(campo==='nss')for(const r of regiones){const c=v=>String(v||'').replace(/[\s.\-\/]/g,'');
+    if(/^\d{11}$/.test(c(r.valor)))continue;
+    const inicial=/^(\d[\d\s.\-\/]*\d)\s+[A-ZÁÉÍÓÚÑ]/i.exec(String(r.valor||''))?.[1];
+    if(r.siguiente&&/^\d{6,12}$/.test(c(r.siguiente)))r.valor=r.siguiente;else if(inicial&&/^\d{6,12}$/.test(c(inicial)))r.valor=inicial;}
    for(const r of regiones){
     try{
      // Reunir separadores observados no sustituye letras ni inventa caracteres.

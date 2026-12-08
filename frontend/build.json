@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.2",
-  "entry": "assets/platinum-app.9d647a940eb7d81e.js",
-  "sha256": "9d647a940eb7d81e4f0f795c1aeb1f6e9e7c492971d27e88a3e3ffc8d783d23d",
-  "integrity": "sha384-PfVccdCg6Floko6UvIQ0G+x/UodvPNAuyPqTggJOb5/ZFMAw3o2rHnlhVV3pfTLH",
+  "entry": "assets/platinum-app.b4cfe951d8d668b3.js",
+  "sha256": "b4cfe951d8d668b382c443a89712439da1782d91344f3c8a23f5be538aa9bc1b",
+  "integrity": "sha384-+cPGmEZjp7bPdwfFp15iOMvnr6CwwIuX1Ylq3GkXXuICCE69J6a5wsiP8uOfxlWZ",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -278,7 +278,7 @@
     },
     {
       "path": "frontend/modulos/68-lectura-contextual-recibos.js",
-      "sha256": "f758c5158ce93e1491b792a1ba83093d2f95028178ee6131628aa2bb207a78d1"
+      "sha256": "116a22893ebe1fd0a9dcce9bc889dba5750182164cc2ca50c71946e0ea21cd85"
     },
     {
       "path": "frontend/modulos/69-personal-lecturas.js",
