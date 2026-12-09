@@ -818,6 +818,27 @@ function nssDeOtraPersona(w,editId,personal=WORKERS){
   if(!nss||!curp)return null;
   return (personal||[]).find(x=>x.id!==editId&&!x.eliminado&&String(x.nss||'').trim()===nss&&x.curp&&String(x.curp).trim().toUpperCase()!==curp)||null;
 }
+/* R-2 (09/12/2026): la cuenta o CLABE con la que se dispersa no puede ser de OTRA persona (CURP distinta, ACTIVO o PENDIENTE,
+   en cualquier centro). La RLS limita lo que ve un capturista, así que lo decide el servidor (trabajador_cuenta_duplicada):
+   sólo devuelve conteos y, como mucho, el nombre de un centro visible. Devuelve {campo,mensaje} si NO se debe guardar,
+   también cuando no se pudo comprobar (red o función no disponible): nunca se guarda sin la comprobación. */
+async function cuentaDeOtraPersona(w,editId){
+  const cuenta=/^\d{8,20}$/.test(String(w.cuenta||''))?String(w.cuenta):'',clabe=RX.clabe.test(String(w.clabe||''))?String(w.clabe):'';
+  const prev=editId?WORKERS.find(x=>x.id===editId):null;
+  if(w.forma_pago!=='TRANSFERENCIA'||(!cuenta&&!clabe)||prev?.estatus==='BAJA')return null;
+  let r;
+  try{
+    const {data,error}=await sb.rpc('trabajador_cuenta_duplicada',{p_trabajador_id:editId||null,p_curp:w.curp||'',p_cuenta:cuenta,p_clabe:clabe});
+    if(error)throw error;
+    r=data||{};
+  }catch(e){
+    return {campo:clabe?'clabe':'cuenta',mensaje:`No se pudo comprobar que la ${clabe?'CLABE':'cuenta'} no pertenezca a otro trabajador (${e?.message||e}). No se guardó; tu captura sigue abierta. Revisa la conexión e intenta guardar otra vez.`};
+  }
+  const donde=r.centro?` (centro ${r.centro})`:' (en un centro que no tienes asignado)';
+  for(const [campo,dato,n] of [['clabe','La CLABE '+clabe,Number(r.clabe)],['cuenta','La cuenta '+cuenta,Number(r.cuenta)]])
+    if(n>0)return {campo,mensaje:`${dato} ya está registrada a ${n>1?n+' trabajadores':'otro trabajador'} ACTIVO o PENDIENTE con otra CURP${donde}. Cada persona cobra en su propia cuenta: verifica la carátula o el estado de cuenta. No se guardó.`};
+  return null;
+}
 /* Selector del SIROC en el alta/edición: sólo aparece si el centro elegido tiene catálogo de SIROC. */
 function sirocCampoFormulario(obraId,actual){
   const cat=typeof sirocsObra==='function'?sirocsObra(obraId):[];if(!cat.length)return '';
@@ -859,6 +880,10 @@ function validateWorker(w,editId,{marcar=true}={}){
       warns.push(`La cuenta es de ${b}: conviene anotarlo en observaciones (ej. "CUENTA ${b}").`);
     if(!b&&!w.observaciones)warns.push('Banco no identificado por la CLABE: conviene especificar el banco en observaciones.');
   }
+  // R-3 (09/12/2026): un ACTIVO por transferencia sin cuenta, sin CLABE y sin CREAR no se dispersa y sale de la requisición.
+  const previo=editId?WORKERS.find(x=>x.id===editId):null;
+  if(previo?.estatus==='ACTIVO'&&w.forma_pago==='TRANSFERENCIA'&&String(w.cuenta||'').toUpperCase()!=='CREAR'&&!/^\d{8,20}$/.test(String(w.cuenta||''))&&!RX.clabe.test(String(w.clabe||'')))
+    warns.push(`${fullName(w)||'El trabajador'} quedará ACTIVO con forma de pago TRANSFERENCIA pero sin número de cuenta, sin CLABE y sin solicitar tarjeta (CREAR): NO podrá dispersarse y sale de la requisición de tarjetas. Su pago se hará con cheque o quedará POR DEFINIR hasta que captures la cuenta o la CLABE.`);
   // CURP y RFC con inicio distinto: NO bloquea. Es un caso real y válido
   // (nombres compuestos, palabras que el SAT/RENAPO sustituyen, etc.); ambos
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
@@ -983,6 +1008,10 @@ async function saveWorker(id){
   try{
   if(!await formValidarSesion())return;
   if($('worker-form-body')!==formularioGuardando)return;
+  // R-2: la cuenta/CLABE de transferencia no puede ser de otra persona; se comprueba en el servidor antes de escribir.
+  const otraCuenta=await cuentaDeOtraPersona(w,id);
+  if($('worker-form-body')!==formularioGuardando)return;
+  if(otraCuenta){formEnfocarError(otraCuenta.campo,otraCuenta.mensaje);toast(otraCuenta.mensaje,'err');return;}
   markWrite();
   const falt=datosFaltantes(w);
   // v19: corte semanal — si la fecha de alta cae DESPUÉS del domingo de la semana

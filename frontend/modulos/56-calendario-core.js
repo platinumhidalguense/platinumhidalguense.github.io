@@ -34,6 +34,15 @@
   const meta={version:1,motor_nomina:w.periodo_pago==='QUINCENAL'?'QUINCENAL_V1':'SEMANAL_V1',modo:i&&f?'INCREMENTAL_IMSS':'AUTOMATICO',faltas:f,incapacidad_imss:i&&f?i:0,premios:0,sd:Number(calculado.sd),sdi:Number(calculado.sdi),sueldo_registrado:Number(calculado.sal_semanal),dias:contexto.dias};if(i&&f)meta.descuento_base_id=base.id;
   return{monto:q.retroactivo?total:Math.abs(cent(total-anterior)),monto_grupo:total,contrato:contrato(meta),resultado:r};
  }
+ /* R-7 (09/12/2026): misma regla que GUARDAR del servidor (control_calendario_trabajador · ABONO): la cuota debe ser positiva
+    y no superar monto_inicial menos las cuotas APLICADAS (cobradas y reservadas). Con los datos de LISTAR: saldo - reservado. */
+ function validarAbono(prestamo,monto){
+  if(!prestamo)throw Error('Selecciona un préstamo');
+  const m=cent(monto),disponible=cent(Number(prestamo.saldo)-Number(prestamo.reservado)),f=x=>(Number(x)||0).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(!Number.isFinite(Number(monto))||m<=0)throw Error('Captura una cuota positiva');
+  if(!Number.isFinite(disponible)||m>disponible)throw Error(`El abono supera el saldo disponible, incluyendo cuotas reservadas: disponible $${f(Math.max(0,disponible||0))} (saldo $${f(prestamo.saldo)} menos reservado $${f(prestamo.reservado)}).`);
+  return m;
+ }
  function alertasLegales({sd,sm,dias,salarioDisponible,infonavit=0,fonacot=0,prestamos=0,ausencia=false,sbc=false,extra=0}){
   const a=[],base=Math.max(0,Number(sd)*dias),min=Math.max(0,Number(sm)*dias);
   if(infonavit+fonacot+prestamos+extra>Math.max(0,salarioDisponible))a.push({nivel:'rojo',codigo:'CAPACIDAD',texto:'Créditos y préstamos superan el neto disponible. Revise capacidad y prelación; no se ajustarán importes automáticamente.'});
@@ -44,5 +53,5 @@
   if(sbc)a.push({nivel:'ambar',codigo:'SBC',texto:'Este concepto requiere revisar integración al SBC. La captura neta no modifica SDI ni determina exención fiscal.'});
   return a;
  }
- return Object.freeze({celdasMes,useIncidencias,useCalculoRetencion,useInyectorPercepciones,alertasLegales,errorBruto});
+ return Object.freeze({celdasMes,useIncidencias,useCalculoRetencion,useInyectorPercepciones,validarAbono,alertasLegales,errorBruto});
 });

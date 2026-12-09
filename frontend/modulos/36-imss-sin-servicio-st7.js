@@ -1,6 +1,26 @@
 /* El expediente IMSS es una sola lista; se conservan los registros originales. */
 async function openCtrlCasosIMSS(){return openCtrlIncidentes();}
-function openCtrlNuevoCasoIMSS(incidenteId=''){
+/* R-4 (09/12/2026): certificados, casos IMSS y ST-7 son datos de salud (RLS: control_puede_ver_salud = ADMIN o CONTADOR).
+   El permiso se consulta al servidor como en el recorrido operativo (control_rrhh_operar · PERMISOS). Sin permiso, o si no
+   se pudo comprobar, no se ofrece su captura ni se envía ningún certificado a lectura; los incidentes siguen disponibles. */
+async function ctrlPermisoSalud(){
+  const usuario=USER?.id;if(!usuario)return {salud:false,error:'sin sesión'};
+  try{
+    const {data,error}=await sb.rpc('control_rrhh_operar',{p_accion:'PERMISOS',p_datos:{}});
+    if(error)throw error;
+    if(!data||data.usuario_id!==usuario||USER?.id!==usuario)throw new Error('la consulta de permisos pertenece a otra sesión');
+    return {salud:data.salud===true};
+  }catch(e){return {salud:false,error:e?.message||String(e)};}
+}
+function ctrlAvisoSinSalud(error){
+  return error
+    ?`No se pudo comprobar tu permiso de salud (${error}). Por seguridad no se ofrece la captura de incapacidades, certificados IMSS ni ST-7 y no se envía ningún certificado a lectura. Actualiza e intenta de nuevo.`
+    :'Tu usuario no tiene permiso de salud (sólo ADMIN o CONTADOR): no puede ver ni capturar incapacidades, certificados IMSS ni ST-7, y no se envía ningún certificado a lectura. Puedes registrar incidentes; pide a un ADMIN o CONTADOR que capture el certificado.';
+}
+async function openCtrlNuevoCasoIMSS(incidenteId=''){
+  const obra=OBRA?.id,usuario=USER?.id,anterior=$('modals')?.lastElementChild,permiso=await ctrlPermisoSalud();
+  if(OBRA?.id!==obra||USER?.id!==usuario||$('modals')?.lastElementChild!==anterior)return;
+  if(!permiso.salud){toast(ctrlAvisoSinSalud(permiso.error),'err');return;}
   const inc=(window._CTRLINC||[]).find(x=>x.id===incidenteId);
   window._CTRLIMSS_CERT=null;
   modal(ctrlNav('＋ Caso IMSS','openCtrlCasosIMSS')+`<div class="m-body">
@@ -34,6 +54,10 @@ async function ctrlLeerCertificadoIMSS(input){
   if($('im-pagadores'))$('im-pagadores').style.display='none';
   if(!file)return;
   if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)||file.size>8388608){toast('Usa JPG, PNG, WebP o PDF de hasta 8 MB.','err');input.value='';return;}
+  // R-4: sin permiso de salud no se ofrece la lectura ni se envía el certificado (datos de salud) a un servicio externo.
+  const permiso=await ctrlPermisoSalud();
+  if(!input.isConnected)return;
+  if(!permiso.salud){const aviso=ctrlAvisoSinSalud(permiso.error);input.value='';if(box)box.innerHTML=`<p class="fhint" role="alert">${esc(aviso)}</p>`;toast(aviso,'err');return;}
   if(!confirm('Esta lectura enviará el certificado —incluidos NSS y CURP— a Gemini. ¿Continuar?')){input.value='';return;}
   if(box)box.innerHTML='<p class="fhint">Leyendo el certificado…</p>';
   try{
@@ -468,10 +492,14 @@ async function openCtrlIncidentes(trabajadorId=null){
   if(!obra)return;
   const alcance=q=>trabajadorId?q.eq('trabajador_id',trabajadorId):q;
   ctrlAuditar('INCIDENTES_IMSS','ABRIR');
+  // R-4: los incidentes no son datos de salud; casos IMSS y ST-7 sólo se consultan y ofrecen con permiso de salud.
+  const incidentesP=fetchAllRows(()=>alcance(sb.from(CTRL_TABLAS.inc).select('*').eq('obra_id',obra)),'fecha_hora');
+  incidentesP.catch(()=>{}); // la falla se atiende abajo en Promise.all, igual que antes
+  const permiso=await ctrlPermisoSalud(),salud=permiso.salud,sinSalud={data:[],error:null};
   const [ir,cr,sr]=await Promise.all([
-    fetchAllRows(()=>alcance(sb.from(CTRL_TABLAS.inc).select('*').eq('obra_id',obra)),'fecha_hora'),
-    fetchAllRows(()=>alcance(sb.from(CTRL_TABLAS.casosIMSS).select('*,control_casos_imss_semanas(*)').eq('obra_id',obra).is('eliminado_en',null)),'created_at'),
-    fetchAllRows(()=>alcance(sb.from(CTRL_TABLAS.st7).select('*').eq('obra_id',obra)),'recibido_en')
+    incidentesP,
+    salud?fetchAllRows(()=>alcance(sb.from(CTRL_TABLAS.casosIMSS).select('*,control_casos_imss_semanas(*)').eq('obra_id',obra).is('eliminado_en',null)),'created_at'):sinSalud,
+    salud?fetchAllRows(()=>alcance(sb.from(CTRL_TABLAS.st7).select('*').eq('obra_id',obra)),'recibido_en'):sinSalud
   ]);
   if(OBRA?.id!==obra||USER?.id!==usuario||NAV_MENU_ACCION!==menu||$('modals')?.lastElementChild!==anterior)return false;
   const error=ir.error||cr.error||sr.error;if(error){toast(ctrlFaltaScript(error),'err');return;}
@@ -498,16 +526,17 @@ async function openCtrlIncidentes(trabajadorId=null){
   }).sort((a,b)=>(Number(a.numero)||999999)-(Number(b.numero)||999999)||a.nombre.localeCompare(b.nombre,'es'));
   window._CTRLSALUD=grupos;
   modal(ctrlNav('🦺 Expediente único de incidentes e IMSS')+`<div class="m-body">
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" onclick="openCtrlNuevoIncidente()">＋ Incidente</button><button class="btn dark" onclick="openCtrlNuevoCasoIMSS()">＋ Incapacidad / importar certificado</button><button class="btn" onclick="openCtrlNuevoST7()">＋ Recepción ST-7</button><button class="btn" onclick="ctrlExportIncidentes()">⬇ Excel de incidentes</button><button class="btn" onclick="openCtrlGuiaST7()">? Guía ST-7</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" onclick="openCtrlNuevoIncidente()">＋ Incidente</button>${salud?'<button class="btn dark" onclick="openCtrlNuevoCasoIMSS()">＋ Incapacidad / importar certificado</button><button class="btn" onclick="openCtrlNuevoST7()">＋ Recepción ST-7</button>':''}<button class="btn" onclick="ctrlExportIncidentes()">⬇ Excel de incidentes</button><button class="btn" onclick="openCtrlGuiaST7()">? Guía ST-7</button></div>
+    ${salud?'':`<p id="salud-sin-permiso" class="fhint" role="status" style="margin-top:9px;padding:9px;background:var(--amber-bg);border-radius:8px">🔒 ${esc(ctrlAvisoSinSalud(permiso.error))}</p>`}
     <p class="fhint" style="margin-top:9px">Un expediente por trabajador reúne hechos, certificados, calendario de nómina y ST-7; cada documento conserva su fecha y folio. “Probable riesgo” no equivale a calificación del IMSS.</p>
     <div style="margin-top:10px"><label>Buscar por número, nombre o folio</label><input id="salud-buscar" type="search" placeholder="Ej. 366, Yovani, PK247642" oninput="ctrlFiltrarSalud(this.value)"><small id="salud-conteo" style="display:block;margin-top:4px;color:var(--mut)">${grupos.length} trabajador(es) · ${incidentes.length} incidente(s) · ${casos.length} caso(s) IMSS · ${acuses.length} ST-7</small></div>
     ${grupos.length?grupos.map((g,idx)=>`<div data-salud-idx="${idx}" style="border:1px solid var(--line);border-radius:10px;margin-top:12px;padding:12px">
       <div style="font-weight:800;color:var(--navy);font-size:14px">#${esc(g.numero??'—')} · ${esc(g.nombre)}</div>
       <small style="color:var(--mut)">${g.incidentes.length} incidente(s) · ${g.casos.length} certificado(s)/caso(s) · ${g.st7.length} ST-7</small>
-      ${g.incidentes.map(i=>`<div style="margin-top:10px;padding:9px;border-left:3px solid var(--amber);background:var(--amber-bg);border-radius:5px"><b>🦺 Incidente · ${st7Fecha(i.fecha_hora)}</b> · ${esc(i.tipo)} · ${esc(i.severidad)} · ${ctrlEstado(i.estado)}<br><small>${i.posible_riesgo_trabajo?'Probable riesgo · ':''}${esc(i.lugar||'')} · ${esc(i.folio_st7||i.folio_imss||'Sin folio')}</small><br>${i.estado!=='CERRADO'?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSeguimientoInc('${i.id}')">Seguimiento</button> `:''}<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAbrirCasoDesdeIncidente('${i.id}')">${g.casos.some(c=>c.incidente_id===i.id)?'Abrir calendario vinculado':'Nuevo certificado de este incidente'}</button></div>`).join('')}
+      ${g.incidentes.map(i=>`<div style="margin-top:10px;padding:9px;border-left:3px solid var(--amber);background:var(--amber-bg);border-radius:5px"><b>🦺 Incidente · ${st7Fecha(i.fecha_hora)}</b> · ${esc(i.tipo)} · ${esc(i.severidad)} · ${ctrlEstado(i.estado)}<br><small>${i.posible_riesgo_trabajo?'Probable riesgo · ':''}${esc(i.lugar||'')} · ${esc(i.folio_st7||i.folio_imss||'Sin folio')}</small><br>${i.estado!=='CERRADO'?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSeguimientoInc('${i.id}')">Seguimiento</button> `:''}${salud?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAbrirCasoDesdeIncidente('${i.id}')">${g.casos.some(c=>c.incidente_id===i.id)?'Abrir calendario vinculado':'Nuevo certificado de este incidente'}</button>`:''}</div>`).join('')}
       ${g.casos.map(c=>{const ss=c.control_casos_imss_semanas||[];return `<div style="margin-top:10px;padding:9px;border-left:3px solid var(--blue);background:var(--blue-bg);border-radius:5px"><b>🏥 ${esc(c.tipo_caso||'Caso IMSS')} · ${c.certificado_desde?fmtD(c.certificado_desde)+' a '+fmtD(c.certificado_hasta):'Certificado pendiente'}</b> · ${ctrlEstado(c.estado)}<br><small>${esc((c.ramo_certificado||'').replaceAll('_',' '))} · Folio ${esc(c.folio_certificado||'pendiente')}${c.incidente_id?' · Vinculado a incidente':''}</small><br><small>${ss.map(s=>`S${s.semana}: ${s.dias_pagados_empresa} empresa · ${s.dias_imss_estimados||0} IMSS esperado · ${s.dias_sin_subsidio||0} sin pago`).join(' | ')||'Sin distribución semanal'}</small><br><button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSemanaIMSS('${c.id}')">Calendario</button> <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlEditarCasoIMSS('${c.id}')">Editar</button> <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlActualizarCasoIMSS('${c.id}')">Seguimiento</button>${c.datos_documento?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlDetalleDocumentoIMSS('${c.id}')">Datos</button>`:''}${c.certificado_archivo?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlVerCertificadoIMSS('${c.id}')">📎 Certificado</button>`:` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAdjuntarCertificadoIMSS('${c.id}')">Adjuntar certificado</button>`}${esAdmin()?` <button class="btn danger" style="padding:4px 7px;margin-top:4px" onclick="ctrlArchivarCasoIMSS('${c.id}')">Eliminar caso</button>`:''}</div>`;}).join('')}
       ${g.st7.map(s=>`<div style="margin-top:10px;padding:9px;border-left:3px solid var(--green);background:var(--green-bg);border-radius:5px"><b>📋 ST-7 ${esc(s.folio_st7)}</b> · Recibido ${st7Fecha(s.recibido_en)} · ${s.devuelto_en?'Devuelto '+st7Fecha(s.devuelto_en):'Pendiente de devolución'}${st7Pendientes(s)}<small>IMSS: ${st7Fecha(s.aviso_imss_en)} · STPS: ${st7Fecha(s.aviso_stps_en)} · ${s.acuse_firmado_archivo?'Acuse archivado':'Sin acuse firmado archivado'}</small><br><button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlImprimirAcuseST7('${s.id}')">Imprimir acuse</button>${!s.devuelto_en?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlEntregaST7('${s.id}')">Registrar entrega</button>`:''} <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlAvisosST7('${s.id}')">Avisos</button>${s.acuse_firmado_archivo?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlVerAcuseST7('${s.id}')">Ver firmado</button>`:s.devuelto_en?` <label class="btn" style="padding:4px 7px;display:inline-block;cursor:pointer">Archivar firmado<input id="st7-scan-${s.id}" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none" onchange="ctrlSubirAcuseST7('${s.id}')"></label>`:''}</div>`).join('')}
-    </div>`).join(''):'<div class="empty">No hay incidentes, incapacidades ni ST-7 en este centro.</div>'}
+    </div>`).join(''):`<div class="empty">${salud?'No hay incidentes, incapacidades ni ST-7 en este centro.':'No hay incidentes en este centro.'}</div>`}
   </div>`,'lg');
 }
 function ctrlFiltrarSalud(texto){

@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.3",
-  "entry": "assets/platinum-app.fe5445d06cda47d6.js",
-  "sha256": "fe5445d06cda47d66aece31e142a15cb241bcc97bcacb547e940c1efe4f6ba9b",
-  "integrity": "sha384-7F0w5ZEFjJNalKAwrJi4YTNUKlG5RtT3e8zME+JW82GaVWIj1NGGzq1MGtCdCkwV",
+  "entry": "assets/platinum-app.30f679152368834b.js",
+  "sha256": "30f679152368834b9bcf0591d0a9e2574f5b94c04142a7a95437cde13f3004ef",
+  "integrity": "sha384-CEe5tILTiQPrcALKfEEDtNQHoc2ZK8iBKRj/1N6TtoVUeB/pcjYiWOw/5zuECMGo",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -26,7 +26,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "be558339d5f083155c6f050c762a7aea0da0c4e5908d648dde96a14e88262bae"
+      "sha256": "8f0a6cd24c7050d9761ea90f94bc82f817d07697da242553f923bdb85ab6641a"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "60ca834383ad9f14860f1101f3e68eba18169f411ed46c39823eec5fa8d3771f"
+      "sha256": "2d3f502d3b43f4f55560a89add0a6282240fe3b41dd003a8ac2c593138746e16"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -78,7 +78,7 @@
     },
     {
       "path": "frontend/modulos/18-exportacion-banca-tarjetas.js",
-      "sha256": "fafe2232395ff24b9303ccd2a3b6f07cb5bc86b9887ce0efce6151e765b4cfe8"
+      "sha256": "25ba720f73fab7c3e0c4230b2aa06f61af36ea689502f93bbe3c7347f32bb19a"
     },
     {
       "path": "frontend/modulos/19-cheques.js",
@@ -138,7 +138,7 @@
     },
     {
       "path": "frontend/modulos/33-finiquitos.js",
-      "sha256": "7a712d7a894071ee0c3dd477ea24443a1e15f46eff9d0672db65d95b946cbd13"
+      "sha256": "2a6eeb52604a948c7cd3de9a2f7d28aaab4e169f027c436bc90c12b7b1a4f78a"
     },
     {
       "path": "frontend/modulos/34-dashboard-respaldos.js",
@@ -150,7 +150,7 @@
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
-      "sha256": "6e695806512907f4dc573f8bd4a7f623de55b1c7a5343c7fada7183fe668bfcc"
+      "sha256": "6b85f51f33a2d280b28391b3e0d468ef44c628149fd6ce2c74575ed35d046dbb"
     },
     {
       "path": "frontend/modulos/37-avisos-infonavit.js",
@@ -230,11 +230,11 @@
     },
     {
       "path": "frontend/modulos/56-calendario-core.js",
-      "sha256": "a9b49c54386ff97f5563857d9ebdc7a4f307e03bc7c6ab0d9689cd79e8e3e1c7"
+      "sha256": "7a95514ed9633f39d6a846f77e36cc5f652b5292f506dd5cac4b4ee71c61a830"
     },
     {
       "path": "frontend/modulos/57-calendario-trabajador.js",
-      "sha256": "9fb3ff026dcb58e8254e1cc32d8cd2b7dd9e0d5b9474dcd4e5e7f19513915da6"
+      "sha256": "bec1c8e95f7fc585f3bdc7ed77e044627cb309294258283317f8df8128728420"
     },
     {
       "path": "frontend/modulos/58-conciliador-core.js",
@@ -246,7 +246,7 @@
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "53ac5b43986d1c57b954ef9e022462ae7bddf802a78e0c1202e969481347d678"
+      "sha256": "87385034c0baa095a0f8b117a2c14d8ae1efdcc48fe2c73e3b30864be18923c4"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
