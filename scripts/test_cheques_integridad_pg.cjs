@@ -133,7 +133,7 @@ const REEMPLAZADAS=['platinum_internal.reposicion_cancelar_guard()','control_pro
   await falla(operar('ENTREGAR',{cheque_id:IDS.Q2,version:'2000-01-01T00:00:00+00:00',operacion_id:op()},'operadorA'),/cambió/,'ENTREGAR con versión vieja');
   await falla(entregar(IDS.Q2,'operadorC'),/Sin permiso/,'ENTREGAR de otro centro');
   await falla(entregar(IDS.Q2,'consultaA'),/Sin permiso/,'ENTREGAR sin escritura');
-  const o1=op(),r=await entregar(IDS.Q2,'operadorA',o1,{nota:'ENTREGA FICTICIA',fecha_entrega:new Date().toISOString().slice(0,10)});
+  const o1=op(),r=await entregar(IDS.Q2,'operadorA',o1,{nota:'ENTREGA FICTICIA',fecha_entrega:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(new Date())});
   eq([r.estado,r.cheque.estatus],['ENTREGADO','ENTREGADO'],'ENTREGAR desde EXPEDIDO');
   ok((await entregar(IDS.Q2,'operadorA',o1)).repetida,'ENTREGAR doble con la misma operación es idempotente');
   await falla(entregar(IDS.Q2,'operadorA'),/EXPEDIDOS/,'ENTREGAR de nuevo con otra operación no repite efectos');
