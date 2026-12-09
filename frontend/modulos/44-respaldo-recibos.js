@@ -45,8 +45,10 @@
   const ps=all.filter(e=>local(e)==='Percepcion').map(e=>({sat:att(e,'TipoPercepcion'),concepto:att(e,'Concepto'),gravado:att(e,'ImporteGravado'),exento:att(e,'ImporteExento')}));
   const rfc=String(att(rec,'Rfc')||'').toUpperCase(),curp=String(att(nr,'Curp')||'').toUpperCase(),nss=att(nr,'NumSeguridadSocial'),rfc_emisor=String(att(emp,'Rfc')||'').toUpperCase();
   let concepto=clasificarPercepciones(ps);
-  // Neto 0 sin importes de percepción: el tipo de nómina ordinaria del propio XML define el concepto.
-  if(!stamp&&concepto.estado==='POR_CLASIFICAR'&&att(nom,'TipoNomina')==='O')concepto={...concepto,tipo:'NOMINA',estado:'NOMINA',fundamento:'TipoNomina O (ordinaria) con neto 0'};
+  // Neto 0 sin importes de percepción: el tipo de nómina ordinaria del propio XML define el concepto. Aplica con o sin
+  // timbre (09/12/2026, simulación semanal R-10): un CFDI timbrado legítimo en cero —p. ej. incapacidad EG toda la semana,
+  // sin salario patronal— quedaba «Concepto pendiente de lectura» y no había ruta para registrarlo. Sólo neto exactamente 0.
+  if(neto===0&&concepto.estado==='POR_CLASIFICAR'&&att(nom,'TipoNomina')==='O')concepto={...concepto,tipo:'NOMINA',estado:'NOMINA',fundamento:'TipoNomina O (ordinaria) con neto 0'};
   return {recibos:1,rfc,curp,nss,rfc_emisor,identificadores:[rfc,curp,nss,rfc_emisor].filter(Boolean),cfdi_uuid:uuid,neto,percepciones,deducciones,otros_pagos:otros,
    fecha_inicio_rel_laboral:att(nr,'FechaInicioRelLaboral'),numero_empleado_documento:att(nr,'NumEmpleado'),folio_interno:[att(comp,'Serie'),att(comp,'Folio')].filter(Boolean).join(' '),
    periodo_inicio:att(nom,'FechaInicialPago'),periodo_fin:att(nom,'FechaFinalPago'),fecha_pago:att(nom,'FechaPago'),concepto,evidencia_neto:'Total XML: '+neto.toFixed(2),

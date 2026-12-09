@@ -123,6 +123,10 @@ supabase/migrations/*_banco_pendientes_exitosas.sql
 supabase/migrations/*_banco_previo_calendario.sql
 supabase/migrations/*_banco_previo_calendario_unico.sql
 supabase/migrations/*_ia_encolar_definer.sql
+supabase/migrations/*_diagnostico_cfdi_verificado.sql
 
 # Simulación semanal 09/12/2026 · R-2 CLABE/cuenta de otro trabajador (privada)
 supabase/migrations/*_trabajadores_cuenta_duplicada.sql
+
+# Simulación semanal 09/12/2026 · R-9 pagos bancarios por autorizar visibles para el conciliador (privada)
+supabase/migrations/*_banco_pendientes_por_autorizar.sql

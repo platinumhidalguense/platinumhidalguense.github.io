@@ -25,6 +25,11 @@ const timbrado=api.extraerXML(xml({total:'300.00',per:'300.00',timbre:true,ps:[[
 eq([timbrado.cfdi_uuid,timbrado.sin_timbre,!!timbrado.evidencia_timbrado],['12345678-1234-1234-1234-123456789012',undefined,true],'el timbrado no cambia con la opción');
 const timbradoCero=api.extraerXML(xml({timbre:true}),DOMParser,sinTimbre);
 eq([timbradoCero.cfdi_uuid,timbradoCero.sin_timbre],['12345678-1234-1234-1234-123456789012',undefined],'timbrado con neto 0 sigue siendo CFDI timbrado');
+// R-10 (simulación semanal 09/12/2026): el CFDI timbrado legítimo en cero (incapacidad toda la semana) se clasifica NOMINA
+// por TipoNomina O igual que el XML sin timbre; la extraordinaria y cualquier neto distinto de 0 no se infieren.
+eq([timbradoCero.concepto.estado,timbradoCero.concepto.tipo],['NOMINA','NOMINA'],'timbrado neto 0 ordinario: NOMINA por TipoNomina O');
+eq(api.extraerXML(xml({timbre:true,tipo:'E'}),DOMParser).concepto.estado,'POR_CLASIFICAR','timbrado neto 0 extraordinario: no se infiere');
+eq(api.extraerXML(xml({timbre:true}),DOMParser).concepto.tipo,'NOMINA','timbrado neto 0 también sin la opción de archivo por periodo');
 
 // ---------- 2. Servicio de archivo por periodo (módulo 83) ----------
 const U1='22222222-AAAA-4AAA-8AAA-000000000001',U2='22222222-AAAA-4AAA-8AAA-000000000002',MOTIVO_VIEJO='UUID con datos distintos o evidencia aún incompleta; original conservado.';
