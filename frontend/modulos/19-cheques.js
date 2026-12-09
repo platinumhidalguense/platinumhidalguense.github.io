@@ -300,6 +300,15 @@ async function saveCheque(id){
   }catch(err){if(window._CHQ_FORM===e)toast('No se guardaron los folios: '+err.message,'err');}
   finally{e.ocupado=false;if($('c-save')===btn){btn.disabled=!e.permisos?.puede?.capturar;btn.textContent='💾 Guardar folios';}}
 }
+/* 09/12/2026 (R-11): el aviso de expedición depende de la aplicación que devolvió el servidor. Un cheque existente cuya
+   persona tiene diferencias de respaldo (p. ej. CFDI sin verificación fiscal) o sin versión autorizada queda EXPEDIDO con la
+   vinculación pendiente (registrar_cheque: REVISAR_VINCULACION_CHEQUE) y la obligación conserva su saldo. */
+function chqMensajeExpedido(out){
+  const a=out?.aplicacion;
+  if(a?.id)return {tipo:'ok',texto:'Cheque expedido; el pago quedó aplicado a su obligación.'};
+  if(a?.informada)return {tipo:'err',texto:'Cheque expedido, pero el pago NO se aplicó a su obligación: quedó con vinculación pendiente y el saldo sigue abierto. Ocurre cuando la persona tiene diferencias de respaldo por conciliar (NOI, recibo o CFDI sin verificación fiscal) o el cierre no tiene versión autorizada vigente. Al resolverlo, una cuenta VIP lo vincula en el Conciliador del periodo › «Vincular comprobantes · vista previa».'};
+  return {tipo:'ok',texto:'Cheque expedido. Revisa en los saldos del cierre si el pago quedó aplicado.'};
+}
 /* «Expedir» es explícito: exige folios y el servidor valida importe contra la obligación o su fuente. */
 async function chqExpedir(id){
   if(!puedeEditarTrabajador()){toast('Tu cuenta es de consulta.','err');return;}
@@ -313,7 +322,7 @@ async function chqExpedir(id){
   modal(`<div class="m-head"><h2>Expedir cheque</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><div class="kv"><b>Trabajador</b><span>#${esc(c.no_trab??'—')} ${esc(c.nombre)}</span></div><div class="kv"><b>Semana y concepto</b><span>${esc(c.semana)} · ${c.tipo_pago==='FINIQUITO'?'Finiquito':'Nómina'}</span></div>
     <div class="kv"><b>Número de cheque</b><span>${esc(c.num_cheque)}</span></div><div class="kv"><b>Consecutivo</b><span>${esc(c.consecutivo)}</span></div><div class="kv"><b>Importe</b><span>$${money(c.importe)}</span></div>
-    <p class="fhint">Al expedir, el sistema registra la aplicación del pago a la obligación, como hasta ahora. La entrega física es una acción aparte: «Marcar entregado» o la reunión de entrega.</p><p id="chx-error" role="alert"></p></div>
+    <p class="fhint">Al expedir, el sistema registra la aplicación del pago a la obligación autorizada si el respaldo fiscal de la persona está conciliado; si no, el cheque queda expedido con la vinculación pendiente y el saldo abierto. La entrega física es una acción aparte: «Marcar entregado» o la reunión de entrega.</p><p id="chx-error" role="alert"></p></div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Volver</button><button class="btn dark" id="chx-confirmar">Expedir cheque</button></div>`,'sm');
   const btn=$('chx-confirmar');
   btn.onclick=async()=>{
@@ -322,7 +331,7 @@ async function chqExpedir(id){
     try{
       const out=await chqServicio().expedir({id,version:estado.version});
       if(window._CHQ_EXPEDIR!==estado||OBRA?.id!==estado.obra)return;
-      delete window._CHQ_EXPEDIR;chqIncorporar(out);closeModal();toast('Cheque expedido; el pago quedó registrado. Marca la entrega por separado cuando ocurra.','ok');
+      delete window._CHQ_EXPEDIR;chqIncorporar(out);closeModal();const m=chqMensajeExpedido(out);toast(m.texto+' Marca la entrega por separado cuando ocurra.',m.tipo);
     }catch(err){if($('chx-confirmar')===btn)$('chx-error').textContent=err.message;}
     finally{estado.ocupado=false;if($('chx-confirmar')===btn){btn.disabled=false;btn.textContent='Expedir cheque';}}
   };

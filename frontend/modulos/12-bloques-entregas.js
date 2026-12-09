@@ -220,7 +220,7 @@ async function expedirChequeReunion(id,cid){
   const servicio=window.PLATINUM_CHEQUES_PRERREGISTRO?.servicio?.();if(!servicio){toast('El módulo de cheques no terminó de cargar. Recarga la página.','err');return;}
   const listo=()=>window._REUNION_ENTREGA===st&&$('re-exp-btn')===btn,restaurar=()=>{if(listo()){btn.disabled=false;btn.textContent='Guardar folios y expedir';}};
   btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';markWrite();
-  let actual,folios=false;
+  let actual,out,folios=false;
   try{
     // Versión y permisos del servidor (PERMISOS); la fila de la reunión puede estar desactualizada.
     const p=await servicio.permisos(q.id);actual={...q,version:p.version||q.updated_at};
@@ -233,10 +233,10 @@ async function expedirChequeReunion(id,cid){
     }
   }catch(error){restaurar();toast('No se guardaron folios ni se expidió: '+error.message,'err');return;}
   try{
-    const out=await servicio.expedir({id:q.id,version:actual.version??actual.updated_at});
+    out=await servicio.expedir({id:q.id,version:actual.version??actual.updated_at});
     Object.assign(q,out);if(typeof chqIncorporar==='function')chqIncorporar(out);
   }catch(error){restaurar();toast((folios?'Folios guardados, pero ':'')+'la expedición no se completó: '+error.message,'err');if(folios&&listo()){closeModal2();await openReunionEntrega(id);}return;}
-  if(listo())closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);toast('Cheque expedido; el pago quedó registrado. Confirma la entrega en la reunión.','ok');await openReunionEntrega(id);
+  if(listo())closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);const m=typeof chqMensajeExpedido==='function'?chqMensajeExpedido(out):{tipo:'ok',texto:'Cheque expedido.'};toast(m.texto+' Confirma la entrega en la reunión.',m.tipo);await openReunionEntrega(id);
 }
 async function marcarChequeEntregado(id,cid){
   const st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q)return;if(!confirm(`¿Confirmar que se entregó físicamente el cheque ${q.num_cheque} a ${q.nombre}?`))return;markWrite();const {error}=await sb.rpc('reunion_marcar_entregado',{p_reunion:id,p_cheque:cid});if(error){toast(reError(error),'err');return;}await ctrlAuditar('REUNION_CHEQUES','ENTREGAR',{cheque_id:cid,num_cheque:q.num_cheque},'reunion_entrega',id);toast('Entrega confirmada y registrada.','ok');await openReunionEntrega(id);

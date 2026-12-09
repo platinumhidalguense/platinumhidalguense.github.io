@@ -58,8 +58,12 @@
   }
   function expedir(q){
    return unaVez(['EXPEDIR',q.id,q.version??q.updated_at].join('|'),async op=>{
-    const out=cheque(await operar('EXPEDIR',{cheque_id:q.id,version:q.version??q.updated_at,operacion_id:op}));
+    const r=await operar('EXPEDIR',{cheque_id:q.id,version:q.version??q.updated_at,operacion_id:op}),out=cheque(r);
     if(out?.id!==q.id||out.estatus!=='EXPEDIDO')throw Error('El servidor no confirmó la expedición. Actualiza la lista antes de reintentar.');
+    // 09/12/2026 (R-11): expedir no siempre aplica el pago (cheque existente con diferencias de respaldo o sin versión
+    // autorizada: el servidor lo deja «vinculación pendiente»). La aplicación que devuelve el servidor viaja aparte de la fila
+    // (propiedad no enumerable) para que la interfaz no afirme un pago que no se aplicó.
+    Object.defineProperty(out,'aplicacion',{value:{informada:Object.prototype.hasOwnProperty.call(r,'aplicacion_id'),id:r.aplicacion_id||null},enumerable:false});
     return out;
    });
   }

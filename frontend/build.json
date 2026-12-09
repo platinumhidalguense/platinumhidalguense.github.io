@@ -1,8 +1,8 @@
 {
   "version": "2026-12-08.3",
-  "entry": "assets/platinum-app.30f679152368834b.js",
-  "sha256": "30f679152368834b9bcf0591d0a9e2574f5b94c04142a7a95437cde13f3004ef",
-  "integrity": "sha384-CEe5tILTiQPrcALKfEEDtNQHoc2ZK8iBKRj/1N6TtoVUeB/pcjYiWOw/5zuECMGo",
+  "entry": "assets/platinum-app.3cb97010a24838b9.js",
+  "sha256": "3cb97010a24838b911249de9c04eb8a50f2a7ad61f57e0b3ed9a9119cff9a7fc",
+  "integrity": "sha384-QDRtNZLVsxstv7cuEYI5ga8F8/gXfSH39i4wJJMFJ2OV/ZtmUabizkVFcVikeXyN",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -46,7 +46,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "2d3f502d3b43f4f55560a89add0a6282240fe3b41dd003a8ac2c593138746e16"
+      "sha256": "67bf9654d0685a9b487a18cdba2b1a772c7165be1365eee6e392ea55b51b9839"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -54,7 +54,7 @@
     },
     {
       "path": "frontend/modulos/12-bloques-entregas.js",
-      "sha256": "ca0234f306d38a82e2570be84b88959fe9d898bd510b5a09cccbeaa1b8946f9b"
+      "sha256": "42af3355f25fde0a7d5e110cdc759b139b60f238c79bf41477aab622f99ff160"
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": "frontend/modulos/19-cheques.js",
-      "sha256": "e277cdbba4ea26fd89487b1c68c1a8cad8c42278ef7794210151bcfedbb01934"
+      "sha256": "0a010783f217dd07d096ee43342246467508f4988e58533545071db7125bdad3"
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
@@ -182,7 +182,7 @@
     },
     {
       "path": "frontend/modulos/44-respaldo-recibos.js",
-      "sha256": "8955dd45ba27d798e03aba79fae86781214b075a8d315e51838ad4084f06c644"
+      "sha256": "1f56e15393511d39df714d19991af90bea1519f020ed304bced8eec9296ecc80"
     },
     {
       "path": "frontend/modulos/45-exportacion-altas-noi.js",
@@ -326,11 +326,11 @@
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",
-      "sha256": "67536af665ccd73600b09acfb4515f13adb94ab70b79ae453112c3f72406a774"
+      "sha256": "3a51819941e175a40835bd3837f3ad81606e960c8ed4d0d5a2211fd228693f5e"
     },
     {
       "path": "frontend/modulos/79-importacion-bancaria-interfaz.js",
-      "sha256": "724e7e65752a81f396b0d6b865d4634189426d1cee6f6858d63912322caa5b2c"
+      "sha256": "0bdda1fd65ee028f1993bd0eb9cc2b3fbaef5a8bcf5c261e4be8cb7cb29a7ba8"
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "frontend/modulos/89-cheques-preregistro.js",
-      "sha256": "0f5e759a0de5e8694bb69ce288935fbb16ac445b79621805fb3d7e59ffc81083"
+      "sha256": "cecc9938d74890c1a43bcb35cd0e2618532a79c2407bba9bf3c277ec10223dc4"
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",

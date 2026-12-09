@@ -296,7 +296,9 @@
    }
    return{listas,vinculo_pendiente:listas.filter(x=>x.vinculo_pendiente).length,excluidas,conciliadas,desmarcadas,importe:listas.reduce((x,y)=>x+(Number(y.importe)||0),0)};
   }
-  const totalesLote=l=>{const t={CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0,total:0,procesados:0};for(const x of Object.values(l.filas)){t.total++;t[x.estado==='PROCESANDO'?'PENDIENTE':x.estado]++;if(!['PENDIENTE','PROCESANDO'].includes(x.estado))t.procesados++;}return t;};
+  // 09/12/2026 (R-9): POR_AUTORIZAR = pago registrado cuya conciliación espera a un conciliador autorizado (banco_puede_conciliar);
+  // no es fallida ni «sin registrar». La clave sólo aparece cuando hay alguna (los totales anteriores conservan su forma).
+  const totalesLote=l=>{const t={CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0,total:0,procesados:0};for(const x of Object.values(l.filas)){t.total++;const k=x.estado==='PROCESANDO'?'PENDIENTE':x.estado;t[k]=(t[k]||0)+1;if(!['PENDIENTE','PROCESANDO'].includes(x.estado))t.procesados++;}return t;};
   const sinPermiso=e=>e?.code==='42501'||/permiso|Cambió el centro o la sesión/i.test(e?.message||'');
   let loteEnCurso=null,numLote=0;
   function confirmarListas(){return loteEnCurso||=loteBanco(false).finally(()=>{loteEnCurso=null;});}
@@ -316,6 +318,7 @@
    const anotar=(rs,repetido)=>{for(const rr of rs||[]){const f=l.filas[rr.fila];if(!f)continue;
     if(FINALES.has(rr.estado))Object.assign(f,{estado:repetido||rr.estado==='CONCILIADO_REUTILIZADO'?'YA_EXISTENTE':'CONFIRMADO',motivo:repetido?'Ya conciliada':rr.estado==='CONCILIADO_REUTILIZADO'?'Pago existente reutilizado':null});
     else if(rr.pago_id&&rr.estado==='VINCULACION_PENDIENTE')Object.assign(f,{estado:'CONFIRMADO',motivo:'Pago registrado · vinculación pendiente'});
+    else if(rr.pago_id&&rr.estado==='AUTORIZACION_PENDIENTE')Object.assign(f,{estado:'POR_AUTORIZAR',motivo:'Pago registrado · pendiente de conciliador autorizado'});
     else if(rr.estado==='ERROR_RECUPERABLE')Object.assign(f,{estado:'FALLIDO',motivo:rr.explicacion||'Error recuperable'});
     else Object.assign(f,{estado:'PENDIENTE',motivo:rr.explicacion||rr.estado});}};
    const enviar=async tramo=>{for(let intento=0;;intento++){
@@ -345,13 +348,14 @@
       // Respuesta perdida: consulta lo guardado antes de marcar fallo.
       let g=null;try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
       if(g)estado.archivo=g;const guardadas=new Map((g?.resoluciones||[]).map(x=>[x.fila||x.resultado?.fila,x.resultado]));
-      for(const x of tramo){const rr=guardadas.get(x.fila);if(FINALES.has(rr?.estado))Object.assign(l.filas[x.fila],{estado:'CONFIRMADO',motivo:'Respuesta recuperada del servidor'});else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
+      for(const x of tramo){const rr=guardadas.get(x.fila);if(FINALES.has(rr?.estado))Object.assign(l.filas[x.fila],{estado:'CONFIRMADO',motivo:'Respuesta recuperada del servidor'});
+       else if(rr?.pago_id&&rr.estado==='AUTORIZACION_PENDIENTE')Object.assign(l.filas[x.fila],{estado:'POR_AUTORIZAR',motivo:'Pago registrado · pendiente de conciliador autorizado'});else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
      }
      l.totales=totalesLote(l);avisar();
     }
     if(l.detenido)for(const x of Object.values(l.filas))if(x.estado==='PENDIENTE'&&!x.motivo)x.motivo=l.detenido;
     if(vigente(t)){estado.archivo=await rpc('ABRIR',{archivo_id:id},t);estado.resultados=estado.archivo.resoluciones?.map(r=>r.resultado)||[];estado.previa=null;}
-    if(l.totales.CONFIRMADO+l.totales.YA_EXISTENTE)await cfg.onConfirmed?.({archivo_id:id,lote:true,resultados:estado.resultados,silencioso:enLote},estado);
+    if(l.totales.CONFIRMADO+l.totales.YA_EXISTENTE+(l.totales.POR_AUTORIZAR||0))await cfg.onConfirmed?.({archivo_id:id,lote:true,resultados:estado.resultados,silencioso:enLote},estado);
     if(vigente(t)&&!enLote)cargarSeccion('resumen',t);
     return l;
    }finally{l.en_curso=false;l.totales=totalesLote(l);}
@@ -367,12 +371,12 @@
    if(ocupado||enLote)throw Error('Espera a que termine la operación actual');
    const lista=[...new Set(ids||pendientes().map(a=>a.id))];if(!lista.length)throw Error('No hay originales con operaciones sin registrar');
    const t0=secuencia,nombres=new Map([...(estado.resumen?.filas||[]),...estado.archivos].map(a=>[a.id,a.nombre]));
-   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,PERIODO:0,BANCO:0,DUPLICADO:0},desmarcadas:0};
+   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0,POR_AUTORIZAR:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,PERIODO:0,BANCO:0,DUPLICADO:0},desmarcadas:0};
    enLote=true;avisar();
    try{
     for(const id of lista){
      if(!vigente(t0)){r.detenido='Cambió el centro, el contexto o la sesión; el recorrido se detuvo sin mezclar resultados.';break;}
-     const f={id,nombre:nombres.get(id)||id,estado:'PROCESANDO',motivo:null,confirmadas:0,ya_existentes:0,fallidas:0,pendientes:0};r.archivos.push(f);avisar();progreso?.(r);
+     const f={id,nombre:nombres.get(id)||id,estado:'PROCESANDO',motivo:null,confirmadas:0,ya_existentes:0,fallidas:0,pendientes:0,por_autorizar:0};r.archivos.push(f);avisar();progreso?.(r);
      try{
       await seleccionar(id);
       let res=resumenListas();
@@ -386,8 +390,8 @@
        f.excluidas=Object.fromEntries(Object.entries(res.excluidas).map(([k,v])=>[k,v.length]));
        if(!res.listas.length){f.estado=res.conciliadas?'SIN_PENDIENTES_LISTAS':'SIN_LISTAS';f.motivo=res.conciliadas?'Lo listo ya estaba registrado; quedan casos por revisar.':'Ninguna operación lista: revisa sus causas en el original.';}
        else{const l=await confirmarListas();
-        f.confirmadas=l.totales.CONFIRMADO;f.ya_existentes=l.totales.YA_EXISTENTE;f.fallidas=l.totales.FALLIDO;f.pendientes=l.totales.PENDIENTE;
-        for(const k of Object.keys(r.totales))r.totales[k]+=l.totales[k];
+        f.confirmadas=l.totales.CONFIRMADO;f.ya_existentes=l.totales.YA_EXISTENTE;f.fallidas=l.totales.FALLIDO;f.pendientes=l.totales.PENDIENTE;f.por_autorizar=l.totales.POR_AUTORIZAR||0;
+        for(const k of Object.keys(r.totales))r.totales[k]+=l.totales[k]||0;
         f.estado=l.detenido?'DETENIDO':l.totales.FALLIDO?'CON_FALLAS':'TERMINADO';f.motivo=l.detenido||null;
         if(l.detenido&&sinPermiso({message:l.detenido})){r.detenido=l.detenido;}
        }
@@ -396,7 +400,7 @@
      r.hechos++;avisar();progreso?.(r);if(r.detenido)break;
     }
    }finally{enLote=false;r.en_curso=false;if(estado&&vigente(t0)){try{await cargarSeccion('resumen',t0);}catch{}}avisar();}
-   if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales},estado);
+   if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE+r.totales.POR_AUTORIZAR)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales},estado);
    return r;}
   function cerrar(){secuencia++;estado=null;cacheBytes.clear();avisar();}
   return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,bloqueoVinculo,resumenListas,confirmarListas,reintentarFallidas,

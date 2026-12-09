@@ -385,12 +385,17 @@ function buildProyDispersionWS({titulo,sub,pie,colB,modelo}){
     for(const r of rs.slice(1)){if(r===b+1)b=r;else{bloques.push(`${col}${a}:${col}${b}`);a=b=r;}}
     bloques.push(`${col}${a}:${col}${b}`);return `SUM(${bloques.join(',')})`;
   };
+  // 09/12/2026 (R-13): un neto en cero (p. ej. incapacidad toda la semana) no es un pago: no entra a transferencias ni
+  // cheques. Queda en su propia sección «SIN PAGO», igual que el servidor trata la obligación de importe 0
+  // (control_saldos_pago: SIN_OBLIGACION; conciliación semanal: SIN_IMPORTE). La fotografía y su método no cambian.
+  const sinPago=x=>Number.isFinite(x.neto)&&x.neto<=0;
   const secciones=[
-    ['NÓMINA POR TRANSFERENCIA',x=>!x.fin&&!x.sinCuenta&&x.pago==='TRANSFERENCIA'],
-    ['FINIQUITOS POR TRANSFERENCIA',x=>x.fin&&x.pago==='TRANSFERENCIA'],
-    ['NÓMINA POR CHEQUE',x=>!x.fin&&!x.sinCuenta&&x.pago==='CHEQUE'],
-    ['FINIQUITOS POR CHEQUE',x=>x.fin&&x.pago==='CHEQUE'],
-    ['NÓMINA SIN CUENTA · POR DEFINIR',x=>!x.fin&&x.sinCuenta]
+    ['NÓMINA POR TRANSFERENCIA',x=>!sinPago(x)&&!x.fin&&!x.sinCuenta&&x.pago==='TRANSFERENCIA'],
+    ['FINIQUITOS POR TRANSFERENCIA',x=>!sinPago(x)&&x.fin&&x.pago==='TRANSFERENCIA'],
+    ['NÓMINA POR CHEQUE',x=>!sinPago(x)&&!x.fin&&!x.sinCuenta&&x.pago==='CHEQUE'],
+    ['FINIQUITOS POR CHEQUE',x=>!sinPago(x)&&x.fin&&x.pago==='CHEQUE'],
+    ['NÓMINA SIN CUENTA · POR DEFINIR',x=>!sinPago(x)&&!x.fin&&x.sinCuenta],
+    ['SIN PAGO · NETO EN CERO',sinPago]
   ];
   for(const [nombre,elegir] of secciones){
     const grupo=modelo.filas.filter(elegir).sort(orden);if(!grupo.length)continue;
@@ -403,9 +408,9 @@ function buildProyDispersionWS({titulo,sub,pie,colB,modelo}){
       if(!Number.isFinite(x.neto)||!Number.isFinite(x.sueldo)||x.sueldo<0)throw Error(`Sueldo registrado o neto inválido para el trabajador #${x.w.no_trab}. Revisa su cálculo antes de exportar.`);
       const w=x.w,clabe=String(w.clabe||'').replace(/\D/g,''),cuenta=String(w.cuenta||'').trim();
       rows.push([w.no_trab??'',bVal(w),fullName(w),clabe.length>=10?'/'+clabe:'—',
-        cuenta.toUpperCase()!=='CREAR'&&cuenta.replace(/\D/g,'').length>=6?cuenta:'—',w.banco||'—',x.sueldo,x.neto,x.pago]);
+        cuenta.toUpperCase()!=='CREAR'&&cuenta.replace(/\D/g,'').length>=6?cuenta:'—',w.banco||'—',x.sueldo,x.neto,sinPago(x)?'SIN PAGO':x.pago]);
       dataRows.push(rows.length);rs.push(rows.length);previsionFilas.push({r:rows.length,x});
-      const otroBanco=x.pago==='TRANSFERENCIA'&&proyTransferenciaOtroBanco(w);
+      const otroBanco=!sinPago(x)&&x.pago==='TRANSFERENCIA'&&proyTransferenciaOtroBanco(w);
       styles.push(cols.map((_,i)=>{
         const st=i===6||i===7?(x.fin?ST.finMoney:ST.money):x.fin?ST.fin:i===0?ST.cellC:ST.cell;
         return {...st,alignment:{...st.alignment,...(i===0?{horizontal:'center'}:i<6||i===8?{wrapText:true}:{})},
