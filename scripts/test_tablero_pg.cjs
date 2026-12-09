@@ -13,6 +13,12 @@ const datos=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/tablero/cas
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(a,b,m);n++;};
 const plano=x=>JSON.parse(JSON.stringify(x===undefined?null:x));
 const AUSENTE='__AUSENTE__';
+// Calendario NOI de los centros JIRE ficticios. public.obras no guarda periodos (el cliente los recibe del servidor:
+// control_periodos_nomina / CATALOGOS) y desde 2026-11-20 el modelo no deriva periodos JIRE de fecha_inicio: sin
+// calendario documentado lanza «Periodo NOI no documentado», también en la aplicación. Se documenta expresamente,
+// igual que en test_tablero_modelo, con las fechas del calendario interno que usa la migración local del tablero.
+const calendarioJIRE=o=>Array.from({length:53},(_,i)=>['SEMANAL','QUINCENAL'].map(per=>({...M.calendario.periodo({...o,empresa_codigo:'PLATINUM'},i+1,per),anio:2026,clase:'ORDINARIO'}))).flat();
+const conCalendario=obras=>obras.map(o=>o.empresa_codigo==='JIRE'&&!o.periodos_noi?{...o,periodos_noi:calendarioJIRE(o)}:o);
 function leer(obj,ruta){let cur=obj;for(const seg of ruta.match(/[^.{}\[\]]+|\{[^}]*\}|\[\d+\]/g)){if(cur===undefined||cur===null)return undefined;
  if(seg[0]==='{'){const [k,v]=seg.slice(1,-1).split('=');cur=cur.filter(x=>String(x[k])===v);}else if(seg[0]==='[')cur=cur[Number(seg.slice(1,-1))];
  else cur=Object.prototype.hasOwnProperty.call(cur,seg)||Array.isArray(cur)&&seg==='length'?cur[seg]:undefined;}return cur;}
@@ -64,7 +70,7 @@ const TABLAS={obras:'obras',trabajadores:'trabajadores',cuadrillas:'cuadrillas',
   f.efectivo_autorizado=(await db.query(`select coalesce(jsonb_agg(jsonb_build_object('obligacion_id',o.id,'importe',(e->>'finiquito_efectivo')::numeric,
    'fecha',((e->>'registrado_en')::timestamptz at time zone 'America/Mexico_City')::date)),'[]') j from public.control_obligaciones_pago o
    cross join lateral(select platinum_internal.excepcion_noi(o.cierre_id,o.trabajador_id) e) x where o.tipo='FINIQUITO' and e is not null and o.importe=(e->>'finiquito_efectivo')::numeric`)).rows[0].j;
-  f.errores=[];return f;
+  f.obras=conCalendario(f.obras);f.errores=[];return f;
  }
  const usuarios=new Map();
  async function usuario(p){
@@ -84,6 +90,9 @@ const TABLAS={obras:'obras',trabajadores:'trabajadores',cuadrillas:'cuadrillas',
  let consultas=0,esperadas=0;
  for(const caso of datos.casos){
   await cargar(caso.fuentes);const base=await fuentesDeBase();
+  if(caso.id==='semana_interna_no_iso'){ // el calendario ficticio no oculta la regla de producción
+   assert.throws(()=>M.calcular({...base,obras:base.obras.map(({periodos_noi,...o})=>o),ahora:caso.fuentes.ahora,permisos:{vip:true}},caso.comprobaciones[0].filtros),
+    /Periodo NOI no documentado para CENTRO DOS/,'JIRE sin calendario documentado sigue siendo un error explícito');n++;}
   for(const [i,c] of caso.comprobaciones.entries()){
    const permisos=c.permisos||caso.fuentes.permisos||{vip:true},uid=await usuario(permisos),et=`${caso.id}#${i} ${c.accion}`;
    const sql=await rpcInterna(uid,c.accion,{filtros:c.filtros||{},opciones:c.opciones||{}},caso.fuentes.ahora);
