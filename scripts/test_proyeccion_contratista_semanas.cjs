@@ -12,7 +12,7 @@ const box={Date,Math,Number,String,Object,Array,JSON,console,window:{},consultas
  proyRetenciones:(w,sem)=>{box.consultas.push([w.id,sem]);return [];},proyFiniquito:w=>({w,fin:true,costo:0,neto:0,items:[]}),finTransDe:()=>false};
 box.window=box;vm.createContext(box);
 vm.runInContext(pick('frontend/modulos/00-configuracion-utilidades.js',['SEMANA1'])+pick('frontend/modulos/29-bajas-creditos-motor.js',['isoWeekDe'])
- +pick('frontend/modulos/13-control-salarial-diferenciales.js',['pcSemanaTrabajador'])+pick('frontend/modulos/10-proyeccion-nomina.js',['proyModelo']),box);
+ +pick('frontend/modulos/13-control-salarial-diferenciales.js',['pcSemanaTrabajador'])+pick('frontend/modulos/10-proyeccion-nomina.js',['proyModelo','proySueldoPeriodo','proyInicioVigencia']),box);
 vm.runInContext("function difDe(tid,sem){const ns=normSem(sem);const d=(DIFS||[]).find(x=>x.activo!==false&&x.trabajador_id===tid&&String(x.semana).replace(/\\D/g,'')===ns);return d?Number(d.monto):0;}",box);
 const w=(id,obra,periodo='SEMANAL')=>({id,obra_id:obra,no_trab:1,sal_semanal:2534,periodo_pago:periodo,cuenta:'1234567890',forma_pago:'TRANSFERENCIA'});
 // Traducción de semana: mismo periodo (30/11–06/12/2026), número de cada centro.

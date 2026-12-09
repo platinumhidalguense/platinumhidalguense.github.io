@@ -16,8 +16,8 @@ const b={Date,Intl,WORKERS:[w],DESC:live,DIFS:[],FINTRANS:[],OBRA:{id:'O',nombre
  redondearCentavos:x=>Math.round(x*100)/100,money:x=>Number(x).toFixed(2)};
 vm.createContext(b);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),b);b.periodoPago=w=>w.periodo_pago||'SEMANAL';
-vm.runInContext(functions('frontend/modulos/08-retenciones-incidencias.js',['retencionesDePeriodo','descuentosDe']),b);
-vm.runInContext(functions('frontend/modulos/10-proyeccion-nomina.js',['proyRetenciones','proyModelo','proyFiniquito']),b);
+vm.runInContext(functions('frontend/modulos/08-retenciones-incidencias.js',['retencionesDePeriodo','descuentosDe','retFecha','retISO','retSumarDias']),b);
+vm.runInContext(functions('frontend/modulos/10-proyeccion-nomina.js',['proyRetenciones','proyModelo','proyFiniquito','proySueldoPeriodo','proyInicioVigencia']),b);
 vm.runInContext(functions('frontend/modulos/39-rrhh-adaptadores.js',['rrhhReferenciasModelo']),b);
 const actualRefs=b.rrhhReferenciasModelo;b.rrhhReferenciasModelo=(...args)=>{if(failRefs)throw Error('Fallo de referencias ficticio');return actualRefs(...args);};
 vm.runInContext(functions('frontend/modulos/38-adaptadores-arranque.js',['proySnapshotIntegrado']),b);

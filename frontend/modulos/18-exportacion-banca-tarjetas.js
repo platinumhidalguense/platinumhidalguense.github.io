@@ -119,9 +119,23 @@ function exportExcelExp(){
   dl(wb,`RESPUESTA_BANCO_TARJETAS_${today()}.xlsx`);
   toast('Excel clasificado generado. También sirve para el importador de cuentas (trae CURP, CUENTA, CLABE).','ok');
 }
+/* Simulación semanal 09/12/2026 (R-1): con la RLS, un UPDATE sin permiso no da error: responde 204 sin filas. Antes se
+   contaba como aplicado y se generaba el acuse aunque nada se guardó (p. ej. con un usuario de sólo consulta). Ahora se
+   exige permiso de escritura antes de empezar y cada cuenta cuenta como aplicada sólo si el servidor devuelve la fila. */
+function cuentasExigirEscritura(){
+  if(typeof PUEDE_EDITAR_TRABAJADORES!=='undefined'&&!PUEDE_EDITAR_TRABAJADORES){toast('Tu usuario no tiene permiso para modificar cuentas de trabajadores. No se aplicó nada.','err');return false;}
+  return true;
+}
+async function cuentasActualizar(id,upd){
+  const {data,error}=await sb.from('trabajadores').update(upd).eq('id',id).select('id');
+  if(error)return {ok:false,error:error.message};
+  if(!Array.isArray(data)||data.length!==1)return {ok:false,error:'El servidor no actualizó la ficha (sin permiso sobre ese trabajador o la ficha ya no existe).'};
+  return {ok:true};
+}
 async function applyImportExp(){
   const conCta=IMPEXP.filter(x=>x.w&&x.clabeOk&&(x.res==='TARJETA CREADA'||x.res==='YA TIENE PLÁSTICO'));
   if(!conCta.length){toast('No hay tarjetas con cuenta/CLABE válida para aplicar.','err');return;}
+  if(!cuentasExigirEscritura())return;
   if(!confirm(`Se llenará cuenta y CLABE en los trabajadores que estén vacíos o en CREAR (${conCta.length} con cuenta del banco), y se generará el acuse de recepción para firmas.\nA quien ya tenga una cuenta DISTINTA no se le sobrescribe. ¿Continuar?`))return;
   markWrite();
   let ok=0,skip=0,fail=0; const acuse=[];
@@ -132,8 +146,8 @@ async function applyImportExp(){
     // el pago. Si ya tiene cuenta distinta, se cuenta como "skip".
     const vacia=(!base.cuenta||baseCta==='CREAR'||baseCta==='');
     if(vacia){
-      const {error}=await sb.from('trabajadores').update({cuenta:x.cta,clabe:x.clabe,banco:bankFromClabe(x.clabe)||'BBVA'}).eq('id',base.id);
-      if(error)fail++;else ok++;
+      const r=await cuentasActualizar(base.id,{cuenta:x.cta,clabe:x.clabe,banco:bankFromClabe(x.clabe)||'BBVA'});
+      if(!r.ok){fail++;continue;}ok++;
     } else if(String(base.cuenta)!==x.cta||String(base.clabe)!==x.clabe){ skip++; }
     acuse.push({nombre:fullName(base),cuenta:x.cta,res:x.motivo||x.res,contratista:base.contratista||''});
   }
@@ -224,6 +238,7 @@ function renderImport(){
 async function applyImport(){
   const sel=IMP.filter(x=>x.sel&&x.w);
   if(!sel.length){toast('No hay filas seleccionadas para aplicar.','err');return;}
+  if(!cuentasExigirEscritura())return;
   if(!confirm(`¿Aplicar cuenta y CLABE a ${sel.length} trabajador(es)? Cada cambio quedará en el historial y se generará el acuse de recepción para firma.`))return;
   const semAcuse=$('imp-sem')?$('imp-sem').value:isoWeek();
   $('imp-btn').innerHTML='<span class="spin"></span> Aplicando...';
@@ -234,8 +249,8 @@ async function applyImport(){
     upd.banco=bankFromClabe(upd.clabe)||'BBVA';
     if(x.res&&x.res.includes('EXISTENTE')&&!(x.w.observaciones||'').includes('EXISTENTE'))
       upd.observaciones=((x.w.observaciones||'')?x.w.observaciones+' | ':'')+'BANCO: '+x.res;
-    const {error}=await sb.from('trabajadores').update(upd).eq('id',x.w.id);
-    if(error)fail++;else{ok++;aplicados.push({nombre:fullName(x.w),cuenta:upd.cuenta,res:x.res||'',contratista:x.w.contratista||''});}
+    const r=await cuentasActualizar(x.w.id,upd);
+    if(!r.ok)fail++;else{ok++;aplicados.push({nombre:fullName(x.w),cuenta:upd.cuenta,res:x.res||'',contratista:x.w.contratista||''});}
   }
   closeModal();
   toast(`Importación aplicada: ${ok} actualizados${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');

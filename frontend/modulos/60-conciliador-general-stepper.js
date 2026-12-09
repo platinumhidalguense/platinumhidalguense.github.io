@@ -59,8 +59,8 @@
    vincular:(archivo,propuesta)=>persist.propuesta(archivo,propuesta)});
   try{const r=await guardar.guardar({cierre:c,archivo:a,lectura:st,escritura:u.permisos.escritura&&!u.estado.solo_lectura});if(!vigente())return;
    u.dato=r.datos;window._CTRL_CIERRE=u.dato.cierre;u.estado=persist.estado();PLATINUM_FLOWS.cargarContexto?.(u.dato,u.permisos);
-   const mensaje=r.vinculo_pendiente?'Conciliación guardada y comprobada. Falta completar el vínculo del original: '+r.error+'. Pulsa Guardar para recuperar el vínculo sin duplicar filas.':r.datos.resumen.noi.fuente_pendiente?'Conciliación guardada y comprobada. La fotografía tiene fuentes desactualizadas; prepara la fotografía y retoma el original antes de autorizar.':'Conciliación guardada y comprobada'+(r.recuperado?' (guardado recuperado)':'')+'. Puedes autorizar explícitamente la versión.';
-   if(!r.vinculo_pendiente)pintar(u);if($c('mensaje'))$c('mensaje').textContent=mensaje;toast(mensaje,r.vinculo_pendiente?'warn':'ok');return r;
+   const mensaje=r.vinculo_pendiente?'Conciliación guardada y comprobada. Falta completar el vínculo del original: '+r.error+'. Pulsa Guardar para recuperar el vínculo sin duplicar filas.':r.datos.resumen.noi.fuente_pendiente?'Conciliación guardada y comprobada. La fotografía tiene fuentes desactualizadas; prepara la fotografía y retoma el original antes de autorizar.':(r.datos.resumen.noi.cero?'Conciliación guardada y comprobada'+(r.recuperado?' (guardado recuperado)':'')+'. Puedes autorizar explícitamente la versión.':'Conciliación guardada'+(r.recuperado?' (guardado recuperado)':'')+' con diferencias abiertas frente a NOI. Revisa y corrige cada diferencia; la versión no puede autorizarse mientras existan.');
+   if(!r.vinculo_pendiente)pintar(u);if($c('mensaje'))$c('mensaje').textContent=mensaje;toast(mensaje,r.vinculo_pendiente||!r.datos.resumen.noi.cero?'warn':'ok');return r;
   }finally{if(valido(u)&&$('noi-save'))$('noi-save').disabled=false;}
  }
  async function leerBanco(u,a,file){return openImportPago({obra_id:u.obra,semana:u.dato.cierre.semana,periodicidad:u.dato.cierre.periodo,original:file||await persist.descargar(a)});}

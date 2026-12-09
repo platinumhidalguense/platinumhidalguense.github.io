@@ -274,6 +274,29 @@ function proyFiniquito(w,audits){
     costo:redondearCentavos(neto+credito),neto,items,fuente:a?'FINIQUITO APLICADO':'NETO GUARDADO SIN CRÉDITO',
     pago:'CHEQUE'};
 }
+/* Ingreso (alta o reingreso) después del primer día del periodo (simulación semanal 09/12/2026, R-6): antes se pagaba
+   la semana completa de la ficha aunque la relación laboral empezara a media semana. Ahora la semana paga sólo los días
+   naturales de vigencia, del ingreso al fin del periodo, con el MISMO motor semanal y sin cambiar sus fórmulas: los días
+   previos al ingreso entran como días sin pago dentro del periodo (sin séptimo y sin cotización, LSS art. 15), y la
+   tarifa de ISR y el subsidio siguen siendo los del periodo semanal de pago, como en las incapacidades. El ajuste respeta
+   un sueldo semanal capturado a mano (mismo contrato que descuentoFaltasSemanal: sal_semanal − (neto completo − neto
+   con vigencia)). La quincena no cambia aquí: su ISR se ajusta por mes en otro motor y no hay caso documentado. */
+function proyInicioVigencia(w,desde,hasta){
+  const alta=String(w.fecha_alta||'').slice(0,10),re=String(w.fecha_reingreso||'').slice(0,10);
+  const ini=re&&re>=desde&&re<=hasta?re:(alta>=desde&&alta<=hasta?alta:'');
+  return ini&&ini>desde?ini:'';
+}
+function proySueldoPeriodo(w,sw){
+  const completo=redondearCentavos(Number(w.sal_semanal)||0);
+  if(!sw||!(w.fecha_alta||w.fecha_reingreso)||String(w.periodo_pago||'SEMANAL').toUpperCase()!=='SEMANAL')return {sueldo:completo};
+  const p=calendarioNominaDe(w,sw),ini=p&&proyInicioVigencia(w,p.desde,p.hasta);
+  if(!ini)return {sueldo:completo};
+  const sinVigencia=Math.round((retFecha(ini)-retFecha(p.desde))/86400000),dias=7-sinVigencia;
+  const N=nominaSemanal(w,{faltas:0}),V=nominaSemanal(w,{faltas:0,incapacidadIMSS:sinVigencia});
+  const base=Number(w.sal_semanal)||N.neto;
+  return {sueldo:redondearCentavos(Math.max(0,base-(N.neto-V.neto))),vigencia:{desde:ini,hasta:p.hasta,dias,
+    sueldo_semana_completa:completo,criterio:'DIAS_NATURALES_DESDE_INGRESO_PERIODO_SEMANAL'}};
+}
 /* semDe (opcional): semana propia del centro de cada trabajador. Con varios centros («Por contratista») el mismo
    periodo tiene un número distinto en cada uno (p. ej. S35 en ADMON SEMANAL = S36 en INFONAVIT); diferenciales,
    incidencias y créditos se guardan con el número de su centro. */
@@ -281,11 +304,11 @@ function proyModelo(act,fins,sem,audits=[],semDe=null){
   const suma=xs=>redondearCentavos(xs.reduce((s,x)=>s+x.monto,0));
   const normales=act.map(w=>{
     const sw=(semDe&&semDe(w))||sem;
-    const items=proyRetenciones(w,sw), sueldo=redondearCentavos(Number(w.sal_semanal)||0);
+    const items=proyRetenciones(w,sw), {sueldo,vigencia}=proySueldoPeriodo(w,sw);
     const incidencias=suma(items.filter(x=>x.clase==='INCIDENCIA')),creditos=suma(items.filter(x=>x.clase==='CREDITO')),
       otras=suma(items.filter(x=>x.clase==='OTRA')),prevision=redondearCentavos(difDe(w.id,sw));
     const tieneCuenta=String(w.cuenta||'').toUpperCase()!=='CREAR'&&String(w.cuenta||'').replace(/\D/g,'').length>=6||String(w.clabe||'').replace(/\D/g,'').length>=10;
-    return {w,fin:false,sueldo,incidencias,creditos,otras,prevision,motor_nomina:motorNominaDe(w),motor_config:motorNominaConfiguracion(w),
+    return {w,fin:false,sueldo,...(vigencia?{vigencia}:{}),incidencias,creditos,otras,prevision,motor_nomina:motorNominaDe(w),motor_config:motorNominaConfiguracion(w),
       costo:redondearCentavos(Math.max(0,sueldo-incidencias)),
       neto:redondearCentavos(Math.max(0,sueldo+prevision-incidencias-creditos-otras)),items,
       pago:!tieneCuenta?'POR DEFINIR':(w.forma_pago||'TRANSFERENCIA')==='TRANSFERENCIA'?'TRANSFERENCIA':'CHEQUE',sinCuenta:!tieneCuenta};

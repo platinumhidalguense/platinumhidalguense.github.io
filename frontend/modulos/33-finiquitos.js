@@ -358,9 +358,13 @@ function calcPrestaciones(id){
     total+=separacion.bruto;
   }
   // ISR del finiquito (método contadoras: aguinaldo exento hasta 30 UMA, prima vac. exenta hasta 15 UMA, vacaciones gravadas, tarifa MENSUAL Anexo 8)
+  // Los salarios pendientes son sueldo ordinario sin exención: entran al gravado igual que en el papel del servidor
+  // (prestaciones_calcular: grav = sp + vac + ag − exag + pv − expv). Antes se omitían y el asistente proponía un ISR menor
+  // que el papel, por lo que toda baja con días pendientes se detenía en «El papel y el cálculo individual difieren»
+  // (simulación semanal 09/12/2026, R-5).
   const f26=FISC();
   const exAg=Math.min(aguinaldo,Math.max(0,30*f26.uma-Number(fuente.exento_ag_usado||0))), exPV=Math.min(primaVac,15*f26.uma);
-  const gravado=Math.max(0,(aguinaldo-exAg)+(primaVac-exPV)+vacProp);
+  const gravado=Math.max(0,salarioPend+(aguinaldo-exAg)+(primaVac-exPV)+vacProp);
   const isrCalculado=isrMensual(gravado);
   const isrRaw=$('pr-isr-noi')?$('pr-isr-noi').value:'';
   const isrManual=isrRaw!=='';
