@@ -697,7 +697,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261210.4">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261210.5">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -787,7 +787,8 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
   <h3 id="nav-grupo-empleados-0">Padrón y alta</h3>
   <div class="nav-tools"><button data-nav-primary="" class="sb-item on" id="vb-trab" type="button" data-nav-label="Padrón de trabajadores" onclick="navVista('trab')"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-users" /></svg><span class="nav-action-label">Padrón de trabajadores</span></button>
     <button data-nav-primary="" class="sb-item" type="button" data-nav-label="Nueva alta" data-nav-permiso="edicion" data-nav-lectura="directa" onclick="sbGo(()=>openForm(null),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-add" /></svg><span class="nav-action-label">Nueva alta</span></button>
-    <button class="sb-item" type="button" data-nav-label="Altas por semana" onclick="sbGo(openAltasSemana,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calendar" /></svg><span class="nav-action-label">Altas por semana</span></button></div>
+    <button class="sb-item" type="button" data-nav-label="Altas por semana" onclick="sbGo(openAltasSemana,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calendar" /></svg><span class="nav-action-label">Altas por semana</span></button>
+    <button data-nav-primary="" class="sb-item" type="button" data-nav-label="Personal por semana" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_PERSONAL_SEMANA.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-chart" /></svg><span class="nav-action-label">Personal por semana</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Cambios y adscripción" aria-labelledby="nav-grupo-empleados-1">
   <h3 id="nav-grupo-empleados-1">Cambios y adscripción</h3>
@@ -1130,9 +1131,9 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <script src="platinum-sync.js?v=20261205.1"></script>
 <script src="platinum-workflows.js?v=20261119.3"></script>
 <script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261210.4"></script>
+<script src="platinum-pagos-sabado.js?v=20261210.5"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.3edb137e7e75e991.js" integrity="sha384-v6IMs/eSLcO3l+C2wfdcBIjAR1cvmpXVah4SQdtqfSdLEyaPenlo8ytjIsePTr5c" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.07048572deb50f5a.js" integrity="sha384-JvwwhYdHXYnNG877oPtbw8aME5Z9XNN9aaKQ/bDAef05Zp4hAqnW6QmBZyU4b4ui" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js"></script>
 </body>
 </html>

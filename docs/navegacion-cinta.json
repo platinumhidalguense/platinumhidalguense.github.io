@@ -110,6 +110,21 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Personal por semana",
+      "modulo": "Empleados y Expedientes",
+      "grupo": "Padrón y movimientos",
+      "destino": "sbGo(()=>PLATINUM_PERSONAL_SEMANA.abrir(),this)",
+      "carga": "Lectura directa del centro (sólo lectura)",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Empleados",
+      "grupoNuevo": "Padrón y alta",
+      "contextuales": [
+        "frontend/modulos/100-reporte-idse.js",
+        "frontend/modulos/101-personal-semana.js"
+      ]
+    },
+    {
       "etiqueta": "Control de cambios de salario",
       "modulo": "Empleados y Expedientes",
       "grupo": "Padrón y movimientos",
