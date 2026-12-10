@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-10.5",
-  "entry": "assets/platinum-app.07048572deb50f5a.js",
-  "sha256": "07048572deb50f5a9a245fbe57ca7d18f1e9dd3b1e9d899e484a33a12b67bc66",
-  "integrity": "sha384-JvwwhYdHXYnNG877oPtbw8aME5Z9XNN9aaKQ/bDAef05Zp4hAqnW6QmBZyU4b4ui",
+  "version": "2026-12-10.6",
+  "entry": "assets/platinum-app.6b191bbf8f6d3a65.js",
+  "sha256": "6b191bbf8f6d3a659c5a1ba03eeea6f4e255ac181653f61509561a2321403c47",
+  "integrity": "sha384-wFdtNHElLJ92otkpC1k5o1SyJQoRRjqXjV8ZM8jHr7/1+V/a1EYSF3/kgXz0QSvy",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "5b33791e613c4f9697cc6b3656d889e0f83fd0570f17ef5e651a07bc15e4145d"
+      "sha256": "4072ac4b4e16e9c5f330672a35a027ce6bf720ebf53a0b23825062867a78f68a"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -410,7 +410,7 @@
     },
     {
       "path": "frontend/modulos/101-personal-semana.js",
-      "sha256": "883d5bfbba037071a2b494b70f93ffd0e0423ba4a542dc0f47a1a85c42dc3b8e"
+      "sha256": "e80e24019f0dc9610b58135f4280b006fed202188e11ad0c40a55b6fafad4eee"
     }
   ]
 }

@@ -91,7 +91,7 @@ eq(tot(11),11,'semana 11: t11 sigue contando (su baja del 08/06 se deshizo; la f
 eq(tot(13),11,'semana 13: t12 regresó de Jardines con su baja original recapturada: no vuelve a contar');
 eq(tot(18),11,'semana 18: la ida y vuelta del mismo día (t10) no cuenta');
 ok(!r.contratistas.includes('CATALINO'),'CATALINO no aparece en el centro');
-eq([r.personas,r.mismo_dia,r.papelera],[14,1,1],'personas distintas, sólo-mismo-día y eliminadas');
+eq([r.personas,r.mismo_dia,r.papelera,r.omitidas],[14,1,1,0],'personas distintas, sólo-mismo-día, eliminadas y semanas omitidas');
 ok(r.semanas.every(x=>x.contratistas.reduce((a,c)=>a+c.total,0)===x.total),'el desglose por contratista siempre suma el total');
 eq([r.semanas.length,r.semanas.at(-1).semana.numero,r.semanas.at(-1).en_curso],[18,18,true],'desde la semana 1 hasta la semana en curso');
 eq(calc('2026-12-10').semanas.length,37,'se actualiza con las semanas posteriores');
@@ -109,6 +109,16 @@ eq(S.tramosPersona({obraId:O,eventos:[{tipo:'ALTA',subtipo:'ALTA',fecha:'2026-05
  ficha:{obra_id:O,estatus:'BAJA',fecha_alta:'2026-05-04',fecha_baja:'2026-06-03'}}).tramos,[['2026-05-04','2026-06-03']],'ficha en BAJA con tramo abierto: se cierra en su fecha de baja');
 eq(S.tramosPersona({obraId:O,eventos:[{tipo:'ALTA',subtipo:'ALTA',fecha:'2026-05-04',obra_id:O,id:'h1:alta',historial_id:1},{tipo:'REINGRESO',subtipo:'REINGRESO',fecha:'2026-05-04',obra_id:O,id:'h3',historial_id:3},{tipo:'BAJA',subtipo:'BAJA',fecha:'2026-06-01',obra_id:O,id:'h2',historial_id:2}],
  ficha:{obra_id:'OTRA',estatus:'ACTIVO'}}).tramos,[['2026-05-04','2026-06-01']],'reingreso encimado se funde; ficha en otro centro no reabre');
+{const ev=(t,sub,f,h,extra={})=>({tipo:t,subtipo:sub,fecha:f,obra_id:O,id:'h'+h,historial_id:h,capturado:'2026-10-2'+(h%10)+'T12:00:00Z',...extra});
+ eq(S.tramosPersona({obraId:O,eventos:[ev('ALTA','ALTA','2026-08-03',1),ev('BAJA','BAJA','2026-10-12',2),ev('ALTA','REINGRESO',null,3,{motivo:'REACTIVACION_SIN_FECHA'}),ev('BAJA','BAJA','2026-10-19',4)],
+  ficha:{obra_id:O,estatus:'BAJA',fecha_alta:'2026-08-03',fecha_baja:'2026-10-19'}}).tramos,[['2026-08-03','2026-10-19']],'reactivación sin fecha deshace la baja anterior; vale la baja posterior');
+ eq(S.tramosPersona({obraId:O,eventos:[ev('ALTA','ALTA','2026-10-19',11),ev('BAJA','BAJA','2026-10-19',12),ev('ALTA','REINGRESO',null,13,{motivo:'REACTIVACION_SIN_FECHA'}),ev('BAJA','BAJA','2026-10-19',14),ev('ALTA','REINGRESO','2026-11-09',15),ev('BAJA','BAJA','2026-11-23',16)],
+  ficha:{obra_id:O,estatus:'BAJA',fecha_alta:'2026-10-19',fecha_baja:'2026-11-23',fecha_reingreso:'2026-11-09'}}).tramos,[['2026-10-19','2026-10-19'],['2026-11-09','2026-11-23']],'baja recapturada después de la reactivación vuelve a cerrar el mismo día');
+ eq(S.tramosPersona({obraId:O,eventos:[ev('ALTA','ALTA','2026-08-03',21),ev('ALTA','REINGRESO',null,22,{motivo:'REACTIVACION_SIN_FECHA'})]}).excepciones,[],'reactivación sin fecha resuelta: no es excepción');}
+{const SEM2=I.semanasCentro({periodos:[],estricto:false,base:'2026-03-02'});
+ const r2=S.plantilla({obraId:O,filas:todasFilas(),fichas:fichas(),observaciones,semanas:SEM2,hasta:'2026-07-31'});
+ eq([r2.omitidas,r2.semanas[0].semana.numero,r2.semanas[0].total],[4,5,2],'semanas iniciales sin personal omitidas; la numeración del centro se conserva');
+ eq(S.plantilla({obraId:'VACIO',filas:[],fichas:[],semanas:SEM,hasta:'2026-07-31'}).semanas,[],'centro sin personal: sin semanas');}
 eq(S.tramosPersona({obraId:O,eventos:[{tipo:'ALTA',subtipo:'ALTA',fecha:'fecha mala',obra_id:O,id:'h1:alta',historial_id:1}]}).excepciones.length,1,'fecha inválida: excepción');
 {const linea=S.lineaContratista([{accion:'ALTA',fecha:'2026-04-01T00:00:00Z',c:'LEO'},{accion:'MODIFICACION',fecha:'2026-06-10T00:00:00Z',c:'MG',a_c:'LEO'},{accion:'MODIFICACION',fecha:'2026-07-01T00:00:00Z',c:null,a_c:null}],{contratista:'MG'});
  eq([linea('2026-05-01'),linea('2026-06-10'),linea('2026-08-01')],['LEO','MG','MG'],'contratista vigente por fecha; fila sin dato no lo cambia');

@@ -13,8 +13,10 @@
    - Contratista: el vigente al último día de la semana en que la persona estuvo en el centro, según el historial de
      cambios de la ficha (fecha de captura); antes del primer registro del historial, el primero conocido.
    - Altas y bajas de la semana incluyen las llegadas y salidas por cambio de centro.
-   Validado contra los cierres de nómina de INFONAVIT S24–S36 (2026-12-10): 12 de 13 semanas iguales; S28 difiere en 1 por un
-   reingreso corregido después de pagar la nómina. */
+   - Reactivación sin fecha de reingreso: deshace la baja capturada antes que ella.
+   - Las semanas iniciales del calendario sin personal (numeración anterior a la obra) se omiten.
+   Validado contra los cierres de nómina (personas distintas, 2026-12-10): INFONAVIT S24–S36 12 de 13 iguales (S28 difiere en 1
+   por un reingreso corregido después de pagar la nómina); Jardines S18, S19, S20 y S23 iguales; Bancomer igual. */
 (function(root){
  'use strict';
  const ISO=/^\d{4}-\d{2}-\d{2}$/;
@@ -38,11 +40,19 @@
  function tramosPersona({obraId,eventos=[],cambios=[],ficha=null,fechaCambio=c=>fecha10(c.capturado)}){
   const marcas=[],excepciones=[];
   const conserva=ficha&&/REINGRESO POR TRANSFERENCIA/i.test(ficha.observaciones||'')&&/CONSERVA ANTIG/i.test(ficha.observaciones||'');
+  const bajas=eventos.filter(e=>e.obra_id===obraId&&e.tipo==='BAJA'&&valida(e.fecha)&&secuencia(e.historial_id)!=null);
   for(const e of eventos){
    if(e.obra_id!==obraId)continue;
    let f=e.fecha;
    // Alta que conserva antigüedad: la fecha de la ficha es la de antigüedad; la llegada es la de la transferencia o su captura.
    if(conserva&&e.subtipo==='ALTA'&&String(e.id).startsWith('h'))f=I().fechaTransferencia(ficha.observaciones,'')||fecha10(e.capturado)||f;
+   /* Reactivación sin fecha de reingreso: deshace la última baja capturada antes que ella; se ubica justo después de esa
+      baja (misma fecha, orden de captura), de modo que una baja recapturada después la vuelve a cerrar. */
+   if(!valida(f)&&e.subtipo==='REINGRESO'&&e.motivo==='REACTIVACION_SIN_FECHA'){
+    const o=secuencia(e.historial_id),previa=o==null?null:bajas.filter(b=>secuencia(b.historial_id)<o).sort((a,b)=>secuencia(b.historial_id)-secuencia(a.historial_id))[0];
+    const fd=previa?previa.fecha:fecha10(e.capturado);
+    if(valida(fd)){marcas.push({fecha:fd,fin:fd,entra:true,deshace:true,orden:o,cambio:false});continue;}
+   }
    if(!valida(f)){excepciones.push({motivo:e.motivo||'FECHA_INVALIDA',subtipo:e.subtipo,fecha:e.fecha});continue;}
    const entra=e.tipo!=='BAJA';
    marcas.push({fecha:f,fin:f,entra,orden:secuencia(e.historial_id),cambio:false});
@@ -57,13 +67,14 @@
   /* Orden: fecha del suceso y, el mismo día, el orden de captura (llegó y se fue el mismo día por cambio de centro = nunca
      estuvo). Sin orden de captura, primero la entrada (alta y baja el mismo día = un día en el centro). */
   marcas.sort((a,b)=>a.fecha.localeCompare(b.fecha)||(a.orden!=null&&b.orden!=null&&a.orden!==b.orden?a.orden-b.orden:(a.entra===b.entra?0:a.entra?-1:1)));
-  const tramos=[];let dentro=null;
+  const tramos=[];let dentro=null,porBaja=false;
   for(const m of marcas){
+   if(m.deshace&&dentro==null&&porBaja&&tramos.length){dentro=tramos.pop()[0];porBaja=false;continue;}
    if(m.entra){if(dentro==null)dentro=m.fecha;continue;}
    if(dentro==null)continue;
    // Salida por cambio el mismo día de la llegada: el tramo queda vacío (no se cuenta). Baja: al menos el día de la baja.
    if(m.fin>=dentro)tramos.push([dentro,m.fin]);else if(!m.cambio)tramos.push([dentro,dentro]);
-   dentro=null;
+   porBaja=!m.cambio;dentro=null;
   }
   if(dentro!=null)tramos.push([dentro,null]);
   cuadrarConFicha(tramos,ficha,obraId,conserva);
@@ -158,7 +169,9 @@
     contratistas:[...cuenta].map(([nombre,n])=>({nombre,total:n})).sort((a,b)=>b.total-a.total||a.nombre.localeCompare(b.nombre,'es'))};
   });
   const cuentan=personas.filter(p=>p.tramos.some(([i,f])=>f!==i)).length;
-  return {semanas:resultado,contratistas:[...contratistas].sort((a,b)=>a.localeCompare(b,'es')),personas:cuentan,mismo_dia:personas.length-cuentan,excepciones,papelera};
+  // Semanas iniciales sin personal (calendarios cuya numeración empieza antes de la obra): se omiten.
+  const primera=resultado.findIndex(x=>x.total>0),omitidas=primera<0?resultado.length:primera;
+  return {semanas:resultado.slice(omitidas),omitidas,contratistas:[...contratistas].sort((a,b)=>a.localeCompare(b,'es')),personas:cuentan,mismo_dia:personas.length-cuentan,excepciones,papelera};
  }
  function etiqueta(s){
   if(!s)return '';
@@ -222,7 +235,7 @@
   modal(`<div class="m-head"><h2>👷 Personal por semana</h2><span class="fhint" style="margin-left:8px">${escH(obra.nombre)}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="ps-root" data-turno="${t}">
     <style>${ESTILO}</style>
-    <p class="fhint">Personas registradas en el centro cada semana, desde la semana 1 de la obra hasta la semana en curso. Abre una semana para ver el desglose por contratista. Altas y bajas incluyen los cambios de centro. Se calcula con el padrón y su historial cada vez que abres esta pantalla.</p>
+    <p class="fhint">Personas registradas en el centro cada semana, desde la primera semana con personal hasta la semana en curso. Abre una semana para ver el desglose por contratista. Altas y bajas incluyen los cambios de centro. Se calcula con el padrón y su historial cada vez que abres esta pantalla.</p>
     <p id="ps-estado" role="status" aria-live="polite">Consultando el personal del centro…</p>
     <div id="ps-resumen"></div>
     <div class="cg-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
@@ -289,14 +302,15 @@
     ${x.contratistas.length?`<table class="ps-det"><thead><tr><th scope="col">Contratista</th><th scope="col">Trabajadores</th><th scope="col">%</th><th scope="col" style="width:40%">Proporción</th></tr></thead><tbody>
      ${x.contratistas.map(c=>`<tr><td>${escH(c.nombre)}</td><td><b>${c.total}</b></td><td>${(100*c.total/x.total).toFixed(1)}%</td><td>${barra(c.total,x.total,true)}</td></tr>`).join('')}</tbody></table>`
      :'<p class="fhint">Sin personal registrado en esta semana.</p>'}
-    ${x.mismo_dia?`<p class="fhint" style="margin:6px 0 0">Además, ${x.mismo_dia} alta${x.mismo_dia===1?'':'s'} dada${x.mismo_dia===1?'':'s'} de baja el mismo día (no llegaron a trabajar; no se cuentan).</p>`:''}</details>`;}).join(''):'<div class="empty">El calendario del centro aún no tiene semanas hasta hoy.</div>';
+    ${x.mismo_dia?`<p class="fhint" style="margin:6px 0 0">Además, ${x.mismo_dia} alta${x.mismo_dia===1?'':'s'} dada${x.mismo_dia===1?'':'s'} de baja el mismo día (no llegaron a trabajar; no se cuentan).</p>`:''}</details>`;}).join(''):'<div class="empty">El centro aún no tiene personal registrado en su calendario.</div>';
   const notas=el('ps-notas'),n=r.excepciones.length,md=r.mismo_dia||0;
-  notas.hidden=!n&&!r.papelera&&!md;
+  notas.hidden=!n&&!r.papelera&&!md&&!r.omitidas;
   notas.querySelector('summary').textContent='Notas del cálculo'+(md?' · '+md+' persona(s) sólo con alta y baja el mismo día':'')+(n?' · '+n+' movimiento(s) sin fecha':'')+(r.papelera?' · '+r.papelera+' expediente(s) eliminados omitidos':'');
   const ps=[];
   if(md)ps.push(md+' persona(s) tuvieron alta y baja el mismo día y nunca más volvieron: no llegaron a trabajar y no cuentan en ninguna semana (se indican dentro de cada semana).');
   if(n)ps.push('Movimientos del historial sin fecha (por ejemplo, reactivaciones sin fecha de reingreso); para esas personas se tomó el estado actual de su ficha: '+[...new Set(r.excepciones.map(x=>'#'+(x.numero??'?')))].slice(0,40).map(escH).join(', ')+(n>40?'…':'')+'.');
   if(r.papelera)ps.push(r.papelera+' expediente(s) eliminados no se cuentan.');
+  if(r.omitidas)ps.push('Se omiten '+r.omitidas+' semana(s) iniciales del calendario del centro sin personal registrado.');
   notas.querySelector('div').innerHTML=ps.map(t=>'<p>'+t+'</p>').join('');
  }
  function descargar(){
