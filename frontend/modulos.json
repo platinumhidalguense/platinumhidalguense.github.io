@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "2026-12-09.1",
+  "version": "2026-12-10.1",
   "modules": [
     "frontend/modulos/00-configuracion-utilidades.js",
     "frontend/modulos/01-sesion-centros-sincronizacion.js",

@@ -55,6 +55,9 @@ function prAjusteNoiAplicable(w,fecha){
 }
 function prFormulario(w,fecha,unificado=false){
   const id=w.id,infoDesc=creditoInfonavitActivo(w,fecha);
+  // 10/12/2026: la unificación de baja y finiquito (2026-11-10.3) quitó esta definición; desde entonces toda baja de una
+  // persona con crédito INFONAVIT activo fallaba al abrir el cálculo con «numeroCredito is not defined».
+  const numeroCredito=numeroCreditoInfonavit(infoDesc);
   return `
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
         <div><label>Fecha de cálculo / baja</label><input id="pr-fecha" type="date" value="${esc(fecha)}" ${unificado?'readonly':''} oninput="calcPrestaciones('${id}')"></div>

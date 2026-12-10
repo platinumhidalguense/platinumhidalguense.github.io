@@ -170,6 +170,13 @@ function bajaDocumento(motivo,escenario){
   el(s,'bf-panel').innerHTML=`<h3>Resultado del ciclo confirmado sin servicio</h3><dl class="bf-resumen"><dt>Inicio del ciclo</dt><dd>${esc(s.c.inicio_ciclo)}</dd><dt>Fecha efectiva real de baja</dt><dd><strong>${esc(s.fecha)}</strong></dd><dt>Total a pagar de este ciclo</dt><dd>$0.00</dd><dt>Destino</dt><dd>Sin pago</dd></dl><p>Se guardarán la clasificación, el papel justificativo en cero y la baja en una sola operación. No se genera cheque ni pago. Los ciclos anteriores conservan sus derechos y comprobantes.</p><label><input id="bf-confirma-servicio" type="checkbox" ${s.confirmacionServicio?'checked':''}> Confirmo que no hubo trabajo efectivo en este ciclo y que la fecha de baja mostrada es la real.</label>`;
   acciones(s,'<button type="button" class="btn" data-bf="volver">Regresar</button><button type="button" class="btn dark" id="pr-usar" data-bf="revisar">Continuar a revisión</button>');
  }
+ // Datos del crédito FONACOT activo para orientar la captura; el importe del finiquito sale de NOI o de la cédula.
+ function bajaFonacotAyuda(descuentos){
+  const ds=(descuentos||[]).filter(d=>d.tipo==='FONACOT'&&d.activo);
+  if(!ds.length)return '';
+  const txt=ds.map(d=>{const m=Number(d.cuota_mensual),c=Number(d.monto);return [Number.isFinite(m)&&m>0?'cuota mensual $'+money(m):'',Number.isFinite(c)&&c>0?'retención por periodo $'+money(c):''].filter(Boolean).join(' · ')||'crédito activo';}).join(' | ');
+  return `<p class="fhint">Crédito FONACOT activo: ${esc(txt)}. Captura el importe que NOI o la cédula retienen en este finiquito.</p>`;
+ }
  function dibujarCalculo(s){
   if(s.servicio==='SI')return dibujarSinServicio(s);
   etapa(s,2);
@@ -184,8 +191,8 @@ function bajaDocumento(motivo,escenario){
       ${p?'<button type="button" class="btn" data-bf="papel">Cargar datos del papel</button>':''}
       <div class="grid bf-grid">
         <div><label for="bf-precision">ISR del papel con precisión completa (opcional)</label><input id="bf-precision" type="number" step="any" min="0" value="${esc(s.precision)}"></div>
-        ${requiereFonacot?`<div><label for="bf-fonacot">FONACOT respaldado ($, incluido cero)</label><input id="bf-fonacot" type="number" min="0" step=".01" value="${esc(s.fonacot)}"></div>`:''}
-        <div><label for="bf-referencia">Referencia NOI o del soporte cuando hay ajuste</label><input id="bf-referencia" maxlength="300" value="${esc(s.referencia)}"></div>
+        ${requiereFonacot?`<div><label for="bf-fonacot">FONACOT retenido en el finiquito ($, obligatorio; 0 si no se retiene)</label><input id="bf-fonacot" type="number" min="0" step=".01" value="${esc(s.fonacot)}">${bajaFonacotAyuda(s.c.descuentos)}</div>`:''}
+        <div><label for="bf-referencia">Referencia NOI o del soporte${requiereFonacot?' (obligatoria: soporte del FONACOT)':' cuando hay ajuste'}</label><input id="bf-referencia" maxlength="300" value="${esc(s.referencia)}"></div>
       </div><div id="bf-comparacion" class="fhint" aria-live="polite"></div>
       <button type="button" class="btn" data-bf="comparar">Comparar con el papel</button>
     </section>`;
@@ -232,8 +239,12 @@ function bajaDocumento(motivo,escenario){
   if(a.requiere_noi_manual||a.requiere_revision_legal)throw Error('Confirma el neto NOI y las validaciones que corresponden a este caso.');
   const legal=a.entradas.escenario_separacion!=='NO';
   if(legal&&s.motivo!==prMotivoSeparacion(a.entradas.escenario_separacion))throw Error('La causal de la baja y el escenario jurídico no coinciden.');
-  const fon=el(s,'bf-fonacot')?prMontoLegal(s.fonacot,'FONACOT respaldado',{centavos:true}):0;
-  if(el(s,'bf-fonacot')&&s.referencia.length<3)throw Error('Indica el soporte para el monto FONACOT.');
+  // 10/12/2026: con crédito FONACOT activo el importe retenido en el finiquito y su soporte son obligatorios (también lo exige
+  // el servidor); los mensajes ahora dicen qué campo falta y qué capturar.
+  const campoFon=el(s,'bf-fonacot');
+  if(campoFon&&String(s.fonacot??'').trim()==='')throw Error('Falta el FONACOT del finiquito: captura en «FONACOT retenido en el finiquito» el importe que descuenta NOI o la cédula FONACOT en esta baja (escribe 0 si no se retiene).');
+  const fon=campoFon?prMontoLegal(s.fonacot,'FONACOT retenido en el finiquito',{centavos:true}):0;
+  if(campoFon&&s.referencia.length<3)throw Error('Falta el soporte del FONACOT: escribe en «Referencia NOI o del soporte» de dónde sale el importe (p. ej. «NOI finiquito» o «cédula FONACOT»), mínimo 3 caracteres.');
   a.resultado.fonacot=fon;
   a.monto_modelo=redondearCentavos(a.monto_modelo-fon);
   if(a.entradas.noi_manual==null)a.monto_aplicado=a.monto_modelo;

@@ -9,7 +9,7 @@ const w={id:'w',obra_id:'p',no_trab:12,estatus:'ACTIVO',sd:300,fecha_alta:'2026-
 const ppfBase={fecha_alta:'2026-10-01',fecha_baja:fecha,fecha_pago:fecha,sd:'300',dias_aguinaldo:'33',dias_vacaciones:'34',
  tabla_vacaciones:'12',dias_pendientes:'0',credito:'0',dias_infonavit:0,numero_credito:'',exento_ag_usado:'0',exento_pv_usado:'0',isr_precision:'',d001:''};
 const papel={id:'papel',huella:'huella',revision:2,fecha_baja:fecha,entradas:ppfBase,resultado:{d001:6.02,neto_con_credito:440}};
-const llamadas=[],afirmaciones=[],aplicadas=[];
+const llamadas=[],afirmaciones=[],aplicadas=[],toasts=[];let descuentosCtx=[];
 let caja,edita=true,respuestaPerdida=false,guardada=null,lecturaBloqueada=null;
 let evidencia={d:{ausencias:{discrepancias:[]}},conc:{acreditado:0,reservado:0,pendiente:[]}};
 function fuente(f){const q=evidencia.ciclo?.conc||evidencia.conc;return {firma:'fuente-prestaciones',trabajador_id:w.id,obra_id:w.obra_id,inicio_ciclo:w.fecha_reingreso,desde:w.fecha_reingreso,corte:f,dias_base:33,faltas:0,dias_aguinaldo:33,etiqueta:'Cálculo con faltas registradas disponibles',aguinaldo_acreditado:q.acreditado||0,exento_ag_usado:q.acreditado||0,referencias:[],reservas:q.reservado?[{id:'reserva',importe:q.reservado}]:[],informativos:q.pendiente||[],detalle:[],limitaciones:[]};}
@@ -24,7 +24,7 @@ const rpc=async(_,{p_accion:a,p})=>{
  if(a==='CONTEXTO'){
   if(lecturaBloqueada)await lecturaBloqueada;
   return {data:{obra_id:w.obra_id,fecha:p.fecha,inicio_ciclo:w.fecha_reingreso,trabajador:{...w},periodicidad:'SEMANAL',
-    periodo:{desde:'2026-11-02',hasta:'2026-11-08'},semana_fecha:32,firma:'fuente',prestaciones_fuente:fuente(p.fecha),descuentos:[],noi:null,papel:p.fecha===fecha?papel:null}};
+    periodo:{desde:'2026-11-02',hasta:'2026-11-08'},semana_fecha:32,firma:'fuente',prestaciones_fuente:fuente(p.fecha),descuentos:descuentosCtx,noi:null,papel:p.fecha===fecha?papel:null}};
  }
  if(a==='ESTADO')return {data:guardada||{estado:'NO_REGISTRADA'}};
  if(a==='VER')return {data:{trabajador:{...w,estatus:'BAJA',fecha_baja:fecha},operacion:guardada}};
@@ -45,7 +45,7 @@ function calcular(){
 }
 function modelo(e){
  const d001=e.d001===''?6.02:Number(e.d001);
- return {d001,neto_con_credito:Math.round((446.02-d001)*100)/100,isr_calculado:6.0224,isr_precision:6.0224,
+ return {d001,neto_con_credito:Math.round((446.02-d001-Number(e.credito||0))*100)/100,isr_calculado:6.0224,isr_precision:6.0224,
   d001_propuesto:6.03,neto_papel:439.99,neto_noi:Math.round((446.02-d001)*100)/100,bruto_noi:446.02};
 }
 Object.assign(window,{PLATINUM_PERSONAL:{aplicarFila:f=>aplicadas.push(f)},PLATINUM_FALTAS_HIST:{
@@ -55,7 +55,7 @@ caja=vm.createContext({window,document,$,WORKERS:[w],OBRA:{id:'p',nombre:'CENTRO
  SOLO_CONTRATOS:false,MOTIVOS_BAJA:['RENUNCIA VOLUNTARIA','OTRO'],today:()=> '2026-11-10',_uuid:()=> 'op-fixture',
  esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
  fullName:()=> 'PERSONA FICTICIA',razonSocialEmpresa:()=> 'EMPRESA FICTICIA',empresaDeTrabajador:()=> 'PLATINUM',
- iniAntig:x=>x.fecha_reingreso||x.fecha_alta,puedeEditarTrabajador:()=>edita,toast:()=>{},markWrite:()=>{},
+ iniAntig:x=>x.fecha_reingreso||x.fecha_alta,puedeEditarTrabajador:()=>edita,toast:m=>toasts.push(String(m)),markWrite:()=>{},
  prAntiguedadLegal:()=>({completos:0}),prFechaUTC:x=>new Date(x),prHuellaRevision:()=>'',prMontoLegal:x=>Number(x),
  prMotivoSeparacion:()=> 'OTRO',modal,modal2,closeModal:cerrar,closeModal2:cerrar,
  calcPrestaciones:calcular,faltasAguinaldo:()=>0,confirm:m=>{afirmaciones.push(m);return true;},structuredClone,
@@ -109,6 +109,21 @@ async function click(accion){
  assert.equal(aplicadas.length,1);
  assert($('bf-panel').textContent.includes('Baja registrada'));
  await click('cerrar');assert($('ficha-base'));assert(!$('bf-flujo'));
+ // 10/12/2026 · FONACOT activo: el importe retenido y su soporte son obligatorios, con mensajes que dicen qué capturar.
+ const guardadaAntes=guardada;edita=true;caja.OBRA={id:'p',nombre:'CENTRO FICTICIO'};guardada=null;lecturaBloqueada=null;respuestaPerdida=false;for(const x of [w,...caja.WORKERS])Object.assign(x,{estatus:'ACTIVO',fecha_baja:'2026-08-25'});toasts.length=0;descuentosCtx=[{id:'f1',tipo:'FONACOT',activo:true,cuota_mensual:919.27,monto:208.57}];
+ await api.abrir(w.id,{papel});$('bf-causal').value='RENUNCIA VOLUNTARIA';await click('calcular');
+ assert($('bf-fonacot'),'campo FONACOT presente con crédito activo: '+($('bf-panel')?.textContent||'sin panel').slice(0,300)+' toasts:'+toasts.join(' | ')+' lect:'+String(lecturaBloqueada));
+ assert($('bf-panel').textContent.includes('cuota mensual $919.27'),'ayuda con la cuota de la cédula');
+ assert($('bf-panel').textContent.includes('obligatoria: soporte del FONACOT'),'referencia marcada como obligatoria');
+ assert($('bf-d001-vista').textContent.includes('Falta el FONACOT del finiquito'),'mensaje claro sin importe');
+ await click('revisar');assert($('bf-aviso').textContent.includes('Falta el FONACOT del finiquito'),'revisar sin importe: '+$('bf-aviso').textContent);
+ $('bf-fonacot').value='50';await click('revisar');
+ assert($('bf-aviso').textContent.includes('Falta el soporte del FONACOT'),'revisar sin referencia: '+$('bf-aviso').textContent);
+ $('bf-referencia').value='NOI finiquito';await click('revisar');
+ assert($('bf-panel').textContent.includes('Revisar y confirmar'),'con importe y soporte avanza a revisión: '+$('bf-aviso').textContent);
+ assert($('bf-panel').textContent.includes('390.00'),'el FONACOT se descuenta del neto (446.02 − 6.02 − 50)');
+ descuentosCtx=[];
+ await click('cerrar');guardada=guardadaAntes;
  for(const caso of [
   {conc:{acreditado:0,reservado:0,pendiente:[]},discrepancias:[],permite:true},
   {conc:{acreditado:80,reservado:0,pendiente:[]},discrepancias:[],permite:true},
@@ -169,5 +184,5 @@ async function click(accion){
  liberar();await anterior;
  assert(!$('pr-fecha'));
  assert.equal(llamadas.filter(x=>x.a==='CONFIRMAR').length,1);
- console.log('PASS baja y finiquito UI: contenedor flexible y pie accesible, D001 real 6.02 → 6.03 sin autoaplicar, confirmación y borrador, revisión, doble clic, recuperación y respuesta descartada al cambiar de centro.');
+ console.log('PASS baja y finiquito UI: contenedor flexible y pie accesible, D001 real 6.02 → 6.03 sin autoaplicar, confirmación y borrador, revisión, doble clic, recuperación y respuesta descartada al cambiar de centro; FONACOT activo con importe y soporte obligatorios y mensajes claros.');
 })().catch(error=>{console.error(error.stack);process.exitCode=1;});
