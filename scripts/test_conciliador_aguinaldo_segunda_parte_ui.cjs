@@ -50,6 +50,12 @@ const r2=v=>Math.round(v*100)/100,mx=v=>Number(v).toLocaleString('es-MX',{minimu
  box.sb={rpc:async(fn,args)=>{const acc=args.p_accion||'';llamadas.push(fn+(acc?'/'+acc:''));
   if(fn==='control_conciliador_aguinaldo_conflictos')return {data:respuestas.conflictos,error:null};
   if(fn==='control_conciliador_aguinaldo'&&acc==='ABRIR')return {data:abrirResp(),error:null};
+  if(fn==='control_conciliador_aguinaldo'&&acc==='ARCHIVO_INICIAR')return {data:{id:'arch1',estado:'ARCHIVADO',revision:1,ruta:'r'},error:null};
+  if(fn==='control_conciliador_aguinaldo'&&acc==='PROPUESTA'){respuestas.propuesta=args.p_datos.propuesta;return {data:{id:'arch1',estado:'LEIDO',revision:2},error:null};}
+  if(fn==='control_conciliador_aguinaldo'&&acc==='IMPORTAR_BANCO')return {data:{archivo_id:'arch1',importados:respuestas.propuesta.records.filter(r=>r.seleccionado).length,reutilizados:0},error:null};
+  if(fn==='control_conciliador_aguinaldo_bajas_pagadas'){respuestas.bajas=args.p_datos;
+   if(acc==='PREVISUALIZAR')return {data:respuestas.vistaBajas,error:null};
+   if(acc==='CONFIRMAR'){expediente={...expediente,revision:expediente.revision+1,snapshot:{...expediente.snapshot,items:[...expediente.snapshot.items,{trabajador_id:B.id,numero:2,nombre:'LOPEZ ANA',pago:'TRANSFERENCIA',transferir:900,finiquito:true,partes:[{parte:1,fecha:'2026-12-04',transferir:900}]}]}};return {data:{agregadas:1},error:null};}}
   if(fn==='control_conciliador_aguinaldo_segunda_parte'){respuestas.ultima=args.p_datos;
    if(acc==='PREVISUALIZAR')return {data:respuestas.vista,error:null};
    if(acc==='CONFIRMAR'){expediente={...expediente,snapshot:snap2,revision:8,snapshot_sha256:'b'.repeat(64)};return {data:{expediente_id:'exp1',folio:1,revision:8,personas:2},error:null};}}
@@ -101,5 +107,33 @@ const r2=v=>Math.round(v*100)/100,mx=v=>Number(v).toLocaleString('es-MX',{minimu
  const p4=CA.enviar(pr);await tick(20);
  ok(!$('cag2-ok')&&$('cag2').textContent.includes('mayor al recalculado'),'lo pagado mayor al recalculado: se señala y no se registra');
  click($('cag2-cancelar'));await p4;
- console.log(`PASS conciliador de aguinaldo · segunda parte (interfaz): ${n} comprobaciones; corrida recalculada sobre el expediente con la 1ª parte pagada, vista previa, confirmación con huella, bajas «en finiquito» sin diferencia NOI, dispersión de la parte 2 y bloqueos.`);
+ // 5) Pago único ya hecho (otro centro) y bajas posteriores: el comprobante de una baja fuera de la fotografía se agrega «en finiquito».
+ Object.assign(box,{pdfBytesToText:async b=>new TextDecoder().decode(b)});
+ const imp=v=>Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const texto=`Resumen general Número de registros: 2 Importe total: ${imp(1000+900)} 04/12/2026 *7890 PEREZ JUAN EXITOSO ${imp(1000)} MXP 04/12/2026 *5555 LOPEZ ANA EXITOSO ${imp(900)} MXP`;
+ const itemA={trabajador_id:A.id,numero:1,nombre:'PEREZ JUAN',pago:'TRANSFERENCIA',transferir:1000,partes:[{parte:1,fecha:'2026-12-04',transferir:1000}]};
+ const lb=P.leerBanco(texto,[itemA],[A,B],['2026-12-04']);
+ const rA=lb.records.find(r=>r.trabajador_id===A.id),rB=lb.records.find(r=>!r.trabajador_id);
+ ok(rA&&rA.seleccionado&&rB&&rB.baja_fuera&&rB.baja_fuera.trabajador_id===B.id&&!rB.seleccionado,'lector: la baja posterior al pago fuera de la fotografía se reconoce y no se selecciona sola');
+ ok(!P.leerBanco(texto,[itemA],[A,{...B,fecha_baja:'2026-12-01'}],['2026-12-04']).records.some(r=>r.baja_fuera),'una baja anterior al pago no se propone');
+ ok(!P.leerBanco(texto,[itemA],[A,{...B,estatus:'ACTIVO'}],['2026-12-04']).records.some(r=>r.baja_fuera),'un activo fuera de la fotografía no se propone (se incluye desde la corrida)');
+ expediente={id:'exp1',folio:1,ejercicio:2026,revision:3,paso_actual:1,estado:'ABIERTO',empresa_codigo:'PLATINUM',snapshot:{partes:1,fechas:['2026-12-04'],items:[itemA]},snapshot_sha256:'c'.repeat(64),noi:null};
+ respuestas={vistaBajas:{filas:[{trabajador_id:B.id,numero:2,nombre:'LOPEZ ANA',importe:900,fecha:'2026-12-04',estado:'AGREGAR'}],errores:0,huella:'hb',puede_confirmar:true}};
+ box.closeModal?.(true);await CA.abrirExpediente('exp1',2);await tick(10);
+ const el=$('cag-banco');Object.defineProperty(el,'files',{value:[{name:'AGUINALDO_04_DIC.pdf',size:texto.length,type:'application/pdf',arrayBuffer:async()=>new TextEncoder().encode(texto).buffer}],configurable:true});
+ el.dispatchEvent(new window.Event('change',{bubbles:true}));await tick(40);
+ ok($('cag-panel').textContent.includes('1 pago(s) de baja(s) posteriores al pago')&&document.querySelector('[data-cag="agregar-bajas"]'),'el paso 2 avisa y ofrece agregar la baja pagada');
+ click(document.querySelector('[data-cag="agregar-bajas"]'));await tick(40);
+ eq([respuestas.bajas.revision,respuestas.bajas.huella,respuestas.bajas.filas],[3,'hb',[{trabajador_id:B.id,importe:'900.00',fecha:'2026-12-04'}]],'vista previa y confirmación con la huella, el importe y la fecha del comprobante');
+ ok(toasts.at(-1).s.includes('agregadas a la fotografía')&&!document.querySelector('[data-cag="agregar-bajas"]'),'agregada: desaparece el aviso');
+ click(document.querySelector('[data-cag="importar-banco"]'));await tick(40);
+ const sel=respuestas.propuesta.records.filter(r=>r.seleccionado);
+ eq(sel.map(r=>[r.trabajador_id,r.asociacion.estado]).sort(),[[A.id,'COINCIDE'],[B.id,'COINCIDE']].sort(),'se registran ambos pagos: el activo y la baja ya agregada');
+ respuestas={vistaBajas:{filas:[{trabajador_id:B.id,numero:2,estado:'ERROR',motivo:'Supera la exención de 30 UMA'}],errores:1,huella:'hx',puede_confirmar:false}};
+ expediente={...expediente,snapshot:{partes:1,fechas:['2026-12-04'],items:[itemA]}};await CA.abrirExpediente('exp1',2);await tick(10);
+ const el2=$('cag-banco');Object.defineProperty(el2,'files',{value:[{name:'B.pdf',size:texto.length,type:'application/pdf',arrayBuffer:async()=>new TextEncoder().encode(texto).buffer}],configurable:true});
+ el2.dispatchEvent(new window.Event('change',{bubbles:true}));await tick(40);
+ click(document.querySelector('[data-cag="agregar-bajas"]'));await tick(40);
+ ok(toasts.at(-1).t==='err'&&toasts.at(-1).s.includes('30 UMA')&&!respuestas.bajas.huella,'con error del servidor no se confirma y se explica');
+ console.log(`PASS conciliador de aguinaldo · segunda parte (interfaz): ${n} comprobaciones; corrida recalculada sobre el expediente con la 1ª parte pagada, vista previa, confirmación con huella, bajas «en finiquito» sin diferencia NOI, dispersión de la parte 2, bloqueos y bajas pagadas fuera de la fotografía.`);
 })().catch(e=>{console.error(e);process.exit(1);});

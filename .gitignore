@@ -133,3 +133,4 @@ supabase/migrations/*_banco_pendientes_por_autorizar.sql
 supabase/migrations/*_aguinaldo_partes_pagadas_finiquito.sql
 supabase/migrations/*_finiquito_ciclo_nuevo.sql
 supabase/migrations/*_aguinaldo_segunda_parte.sql
+supabase/migrations/*_aguinaldo_bajas_pagadas_fotografia.sql

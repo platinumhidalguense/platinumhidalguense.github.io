@@ -57,8 +57,13 @@
   const lectura=window.PLATINUM_CONCILIADOR_CORE.leerTradicional(texto,{});
   const ids=new Set(items.map(i=>i.trabajador_id)),personas=items.map(i=>({...(workers.find(w=>w.id===i.trabajador_id)||{}),id:i.trabajador_id,nombre:i.nombre}));
   const parteDe=f=>fechas.length<2||!f?1:Math.abs(new Date(f)-new Date(fechas[0]))<=Math.abs(new Date(f)-new Date(fechas[1]))?1:2;
+  // Bajas posteriores al pago fuera de la fotografía (la corrida sólo trae activos): se proponen para agregarlas «en finiquito».
+  const bajas=(workers||[]).filter(w=>String(w.estatus||'').toUpperCase()==='BAJA'&&w.fecha_baja&&!ids.has(w.id)).map(w=>({...w,nombre:fullName(w)}));
   const records=lectura.records.map(r=>{const asociacion=window.PLATINUM_CONCILIADOR_CORE.asociar(r,personas),tid=asociacion.trabajador_id&&ids.has(asociacion.trabajador_id)?asociacion.trabajador_id:null;
-   return {...r,asociacion,trabajador_id:tid,parte:parteDe(r.fecha),seleccionado:!!tid&&asociacion.estado==='COINCIDE'&&r.estado==='EXITOSO'};});
+   let baja_fuera=null;
+   if(!tid&&bajas.length&&r.estado==='EXITOSO'&&r.fecha){const a=window.PLATINUM_CONCILIADOR_CORE.asociar(r,bajas),w=a.estado==='COINCIDE'&&bajas.find(x=>x.id===a.trabajador_id);
+    if(w&&String(w.fecha_baja).slice(0,10)>=String(r.fecha).slice(0,10))baja_fuera={trabajador_id:w.id,numero:w.no_trab,nombre:fullName(w),fecha_baja:w.fecha_baja,asociacion:a};}
+   return {...r,asociacion,trabajador_id:tid,parte:parteDe(r.fecha),seleccionado:!!tid&&asociacion.estado==='COINCIDE'&&r.estado==='EXITOSO',...(baja_fuera?{baja_fuera}:{})};});
   return {tipo:lectura.tipo,folio:lectura.folio||'',esperados:lectura.esperados,totalEsperado:lectura.totalEsperado,validacion:lectura.validacion,records};
  }
  // CFDI de nómina extraordinaria: lector XML del archivo de recibos + ISR retenido y tipo de nómina del propio XML.
@@ -149,6 +154,7 @@
    <p>Se registra la evidencia de transferencias; este apartado no envía dinero al banco. Cada operación se asigna a la parte de pago más cercana a su fecha (se puede corregir). Los rechazos quedan separados.</p>
    ${lect?'':'<label>Comprobantes BBVA · PDF individual o global</label><input type="file" id="cag-banco" accept=".pdf" multiple>'}
    ${b?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${esc(b.nombre)}</b> · ${b.lectura.tipo} · ${b.lectura.records.length} operación(es)${b.lectura.validacion.ok?'':'<br><span style="color:var(--red)">'+esc(b.lectura.validacion.errores.join(' · '))+'</span>'}</div>
+    ${(()=>{const xs=b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id);return xs.length?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${xs.length} pago(s) de baja(s) posteriores al pago que no están en la fotografía</b> (la corrida sólo trae activos): ${xs.map(r=>'#'+esc(r.baja_fuera.numero)+' '+esc(r.baja_fuera.nombre)+' · $'+money(r.importe)+' · baja '+fmtD(r.baja_fuera.fecha_baja)).join('; ')}.<br><span class="fhint">Se agregan «en finiquito» con lo pagado; su finiquito resta ese aguinaldo (hasta lo devengado; el excedente no se descuenta).</span>${lect?'':`<div class="cg-toolbar" style="margin-top:6px">${boton('Agregar '+xs.length+' baja(s) pagada(s) a la fotografía','agregar-bajas','',false,true)}</div>`}</div>`:'';})()}
     ${tabla(['','Titular / cuenta','Fecha','Estado','Importe','Persona','Parte','Esperado'],filas)}<div class="cg-toolbar" style="margin-top:8px">${boton('Registrar pagos seleccionados','importar-banco','',!b.lectura.validacion.ok,true)}</div>`:''}
    ${tablaPagos(u)}${panelFiniquitos(u)}`;
  }
@@ -260,6 +266,15 @@
   if(a==='guardar-noi'){const n=u.noi;if(!n)return;const r=await api('GUARDAR_NOI',{expediente_id:u.id,archivo_id:n.archivo.id,revision:n.archivo.revision});
    toast(r.cero?'Conciliación NOI guardada: cero diferencias.':`NOI guardado con ${r.diferencias} diferencia(s).`,r.cero?'ok':'err');u.noi=null;return recargar(u,1);}
   if(a==='importar-banco')return importarBanco(u);
+  if(a==='agregar-bajas'){const b=u.banco,xs=b?b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id):[];if(!xs.length)return;
+   const datos={expediente_id:u.id,revision:u.d.expediente.revision,filas:xs.map(r=>({trabajador_id:r.baja_fuera.trabajador_id,importe:Number(r.importe).toFixed(2),fecha:String(r.fecha).slice(0,10)}))};
+   const v=await rpcBajas('PREVISUALIZAR',datos);
+   if(v.errores)throw Error('No se pueden agregar: '+v.filas.filter(f=>f.estado==='ERROR').map(f=>'#'+(f.numero??'?')+' '+f.motivo).join('; '));
+   if(!v.puede_confirmar)throw Error('Agregar personas a la fotografía requiere administración o contabilidad.');
+   if(!confirm(`Agregar a la fotografía ${xs.length} baja(s) que cobraron su aguinaldo (${v.filas.map(f=>'#'+f.numero+' $'+money(f.importe)).join(', ')})? Quedan «en finiquito»; si ya había NOI guardado se vuelve a cargar.`))return;
+   await rpcBajas('CONFIRMAR',{...datos,huella:v.huella});
+   for(const r of xs){r.trabajador_id=r.baja_fuera.trabajador_id;r.asociacion=r.baja_fuera.asociacion;r.seleccionado=true;delete r.baja_fuera;}
+   toast(xs.length+' baja(s) agregadas a la fotografía. Registra ahora los pagos seleccionados.','ok');return recargar(u,2);}
   if(a==='excel-parte')return excelParte(u,Number(b.dataset.parte)-1);
   if(a==='finiquitos-revisar'){u.finiquitos=await rpcFiniquitos('PREVISUALIZAR',{obra_id:u.obra,ejercicio:u.d.expediente.ejercicio});return pintar(u);}
   if(a==='finiquitos-actualizar'){const f=u.finiquitos;if(!f)return;const xs=f.filas.filter(x=>x.estado==='ACTUALIZAR');if(!xs.length)throw Error('No hay finiquitos por actualizar.');
@@ -352,6 +367,7 @@
    };
   });
  }
+ const rpcBajas=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo_bajas_pagadas',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const rpc2=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo_segunda_parte',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  /* Dispersión de una parte (Excel): cuentas de la ficha y el neto a transferir de esa parte. */
  function excelParte(u,k){

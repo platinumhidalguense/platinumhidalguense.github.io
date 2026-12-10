@@ -1,6 +1,6 @@
 # Aguinaldo pagado por partes: finiquitos y segunda parte
 
-Versión 2026-12-10.3. Aplica a la nómina extraordinaria de aguinaldo conciliada en el **Conciliador de aguinaldo**.
+Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliada en el **Conciliador de aguinaldo**.
 
 ## Reglas
 
@@ -34,10 +34,19 @@ Versión 2026-12-10.3. Aplica a la nómina extraordinaria de aguinaldo conciliad
 
    Al confirmar, el expediente queda en dos partes y se vuelve a cargar el NOI con el aguinaldo total recalculado. El paso 2
    descarga el Excel de dispersión de la parte 2.
+6. **Bajas posteriores a un pago que ya cobraron su aguinaldo** (aplica a cualquier centro, con pago único o en partes). La
+   corrida solo trae activos, así que quien cobró y después causó baja no está en la fotografía. Al cargar sus comprobantes
+   en el paso 2, el conciliador los detecta (baja con fecha igual o posterior al pago) y ofrece «Agregar baja(s) pagada(s) a
+   la fotografía»:
+   - quedan «en finiquito», con lo pagado como aguinaldo exento;
+   - si el importe supera 30 UMA, se deben incluir desde la corrida, para tomar su desglose fiscal.
+
+   Después se registra su pago y «Actualizar finiquitos» deja el aguinaldo del finiquito en $0 si ya cobró completo. El
+   excedente no se descuenta de otros conceptos.
 
 ## Pruebas
 
 - `scripts/test_conciliador_aguinaldo_ui.cjs`: registro de pagos con NOI pendiente y panel de finiquitos.
 - `scripts/test_conciliador_aguinaldo_segunda_parte_ui.cjs`: vista previa, confirmación, NOI con bajas «en finiquito»,
-  dispersión de la parte 2 y bloqueos.
+  dispersión de la parte 2, bloqueos y bajas pagadas fuera de la fotografía.
 - Escenario PostgreSQL de servidor en el sandbox local, con datos sintéticos. No se publica.
