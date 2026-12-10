@@ -130,3 +130,6 @@ supabase/migrations/*_trabajadores_cuenta_duplicada.sql
 
 # Simulación semanal 09/12/2026 · R-9 pagos bancarios por autorizar visibles para el conciliador (privada)
 supabase/migrations/*_banco_pendientes_por_autorizar.sql
+supabase/migrations/*_aguinaldo_partes_pagadas_finiquito.sql
+supabase/migrations/*_finiquito_ciclo_nuevo.sql
+supabase/migrations/*_aguinaldo_segunda_parte.sql

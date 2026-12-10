@@ -97,7 +97,9 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  for(const w of [A,B])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres,curp,rfc,nss) values($1,$2,$3,$4,$5,$6,$7)',[w.id,w.obra_id,w.no_trab,w.nombres,w.curp,w.rfc,w.nss]);
  await db.query("insert into public.cheques(obra_id,num_cheque,consecutivo) values($1,'7001','N-1')",[OBRA.id]);
  await db.exec(fs.readFileSync(path.join(dir,mig),'utf8'));if(mig2)await db.exec(fs.readFileSync(path.join(dir,mig2),'utf8'));
- box.sb={rpc:async(fn,args)=>{llamadas.push(fn==='control_conciliador_aguinaldo'?args.p_accion:fn);await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:uid,email:'x@prueba.test'})]);
+ const finq={llamadas:[],respuestas:[]};
+ box.sb={rpc:async(fn,args)=>{if(fn==='control_finiquitos_aguinaldo_pagado'){finq.llamadas.push({accion:args.p_accion,datos:args.p_datos});return {data:finq.respuestas.shift(),error:null};}
+  llamadas.push(fn==='control_conciliador_aguinaldo'?args.p_accion:fn);await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:uid,email:'x@prueba.test'})]);
    try{const r=fn==='control_conciliador_aguinaldo'?await db.query('select public.control_conciliador_aguinaldo($1,$2::jsonb) r',[args.p_accion,JSON.stringify(args.p_datos)])
     :fn==='control_conciliador_aguinaldo_cancelar'?await db.query('select public.control_conciliador_aguinaldo_cancelar($1,$2) r',[args.p_expediente,args.p_motivo])
     :await db.query(`select public.${fn}($1::jsonb) r`,[JSON.stringify(args.p_datos)]);return {data:r.rows[0].r,error:null};}catch(e){return {data:null,error:{message:e.message}};}},
@@ -108,7 +110,10 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  const creados=await CA.enviar(pr);await tick();
  eq(creados.map(c=>[c.centro,c.folio]),[['CENTRO FICTICIO',1]],'expediente creado desde la proyección');
  let S=P.estado();ok(S&&S.vista===1&&panel().includes('Sin NOI guardado'),'abre el paso 1 sin NOI');
- ok([...document.querySelectorAll('[data-cag="vista"]')].slice(1).every(b=>b.disabled),'pasos 2-4 bloqueados hasta NOI');
+ ok([...document.querySelectorAll('[data-cag="vista"][data-paso="3"],[data-cag="vista"][data-paso="4"]')].every(b=>b.disabled)&&!document.querySelector('.cg-paso[data-paso="2"]').disabled,'pasos 3-4 bloqueados hasta NOI; el 2 sólo registra pagos ya realizados');
+ {const antes=llamadas.length;click(document.querySelector('.cg-paso[data-paso="2"]'));await tick(20);
+  ok(P.estado().vista===2&&panel().includes('NOI aún no está en cero')&&!llamadas.slice(antes).includes('PASO'),'paso 2 con NOI pendiente: consulta y registro de pagos realizados sin mover el expediente');
+  click(document.querySelector('.cg-paso[data-paso="1"]'));await tick(20);ok(P.estado().vista===1,'regresa al paso 1');}
  // NOI con un centavo de diferencia → guardado con diferencia; corregido → cero.
  await subirA('cag-noi',[archivo('noi_aguinaldo.xlsx',noiLibro(0.01))]);
  ok(panel().includes('1 diferencia')&&msg().includes('Pendiente de guardar'),'lectura NOI comparada antes de guardar');
@@ -133,6 +138,19 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  ok(panel().includes('cero diferencias')&&!document.querySelector('[data-cag="vista"][data-paso="2"]').disabled,'NOI cuadrado al centavo habilita los pasos');
  // Pagos BBVA (A en dos partes).
  click(document.querySelector('[data-cag="vista"][data-paso="2"]'));await tick(30);S=P.estado();eq(S.vista,2,'paso 2');
+ // Finiquitos de bajas con aguinaldo pagado en esta nómina (la función de servidor vive en otra migración privada: aquí se simula su respuesta).
+ {const fila={trabajador_id:A.id,numero:1,nombre:'PEREZ JUAN CARLOS',fecha_baja:'2026-12-07',pagado_extraordinaria:238.03,aguinaldo_antes:104.14,aguinaldo_despues:0,excedente_no_descontado:133.89,monto_actual:221.32,monto_nuevo:117.18,estado:'ACTUALIZAR'};
+  finq.respuestas=[{filas:[fila,{...fila,trabajador_id:B.id,numero:2,nombre:'LOPEZ ANA',estado:'BLOQUEADO',motivo:'El cheque del finiquito ya fue expedido o entregado: usa cancelación y reposición'}],huella:'h1',puede_confirmar:true,por_actualizar:1},
+   {actualizados:1},{filas:[{...fila,monto_actual:117.18,estado:'AL_CORRIENTE'}],huella:'h2',puede_confirmar:true,por_actualizar:0}];
+  click(document.querySelector('[data-cag="finiquitos-revisar"]'));await tick(20);
+  ok(panel().includes('117.18')&&panel().includes('133.89')&&panel().includes('Por actualizar')&&panel().includes('usa cancelación y reposición'),'finiquitos: antes/después, pagado de más sin descontar y bloqueo explicado');
+  ok(document.querySelector('[data-cag="finiquitos-actualizar"]').textContent.includes('Actualizar 1 finiquito'),'botón con el número por actualizar');
+  click(document.querySelector('[data-cag="finiquitos-actualizar"]'));await tick(30);
+  eq(finq.llamadas.map(c=>c.accion),['PREVISUALIZAR','CONFIRMAR','PREVISUALIZAR'],'revisar → confirmar → volver a revisar');
+  eq(finq.llamadas[1].datos,{obra_id:OBRA.id,ejercicio:2026,huella:'h1',trabajadores:[A.id]},'confirma sólo los finiquitos por actualizar, con la huella revisada');
+  ok(panel().includes('Al corriente')&&!document.querySelector('[data-cag="finiquitos-actualizar"]')&&toasts.at(-1).s.includes('1 finiquito(s) actualizados'),'tras actualizar: al corriente y sin botón');
+  finq.respuestas=[{filas:[fila],huella:'h3',puede_confirmar:false,por_actualizar:1}];click(document.querySelector('[data-cag="finiquitos-revisar"]'));await tick(20);
+  ok(!document.querySelector('[data-cag="finiquitos-actualizar"]')&&panel().includes('administración o la contadora autorizada'),'sin permiso: se ve la propuesta pero no se actualiza');}
  await subirA('cag-banco',[archivo('bbva_aguinaldo.pdf',banco,'application/pdf')]);
  ok(panel().includes('2 operación(es)')&&document.querySelectorAll('[data-cag-rec]:checked').length===2,'operaciones asociadas y seleccionadas');
  click(document.querySelector('[data-cag="importar-banco"]'));await tick(40);

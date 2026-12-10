@@ -16,6 +16,7 @@
  let U=null,SEQ=0;
  const api=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const rpc=async(fn,datos)=>{const r=await sb.rpc(fn,{p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
+ const rpcFiniquitos=async(accion,datos)=>{const r=await sb.rpc('control_finiquitos_aguinaldo_pagado',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const $a=id=>$('cag-'+id),boton=(txt,acc,extra='',dis=false,dark=false)=>`<button type="button" class="btn${dark?' dark':''}" data-cag="${acc}" ${extra} ${dis?'disabled':''}>${txt}</button>`;
  const tabla=(h,rs,vacio='Sin registros.')=>ctrlTabla(h,rs,vacio);
  const $m=v=>v==null||v===''?'—':'$'+money(v);
@@ -116,7 +117,7 @@
   const d=u.d,e=d.expediente,noi=d.resumen.noi,lect=d.solo_lectura;
   $a('barra').innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1">${esc(razonSocialEmpresa(e.empresa_codigo))} · <b>${esc(e.estado)}</b> · ${d.resumen.totales.personas} persona(s) · ${e.snapshot.partes===2?'2 partes: '+e.snapshot.fechas.map(fmtD).join(' y '):'pago '+fmtD(e.snapshot.fechas[0])} · huella ${esc(e.snapshot_sha256.slice(0,12))}</span>
    ${boton('Cambiar expediente','lista')}${!lect&&d.permisos.aprobar?boton('Cancelar expediente','cancelar-expediente'):''}</div>
-   <nav class="cg-pasos" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:12px 0" aria-label="Etapas del conciliador de aguinaldo">${PASOS.map(([t,s],i)=>`<button type="button" class="cg-paso btn${i+1===u.vista?' dark':''}" data-cag="vista" data-paso="${i+1}" ${i>0&&!noi.cero?'disabled':''} aria-current="${i+1===u.vista?'step':'false'}"><b>${i+1}. ${t}</b><small style="display:block">${s}</small></button>`).join('')}</nav>`;
+   <nav class="cg-pasos" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:12px 0" aria-label="Etapas del conciliador de aguinaldo">${PASOS.map(([t,s],i)=>`<button type="button" class="cg-paso btn${i+1===u.vista?' dark':''}" data-cag="vista" data-paso="${i+1}" ${i>1&&!noi.cero?'disabled':''} aria-current="${i+1===u.vista?'step':'false'}"><b>${i+1}. ${t}</b><small style="display:block">${s}</small></button>`).join('')}</nav>`;
   $a('panel').innerHTML=[panelNOI,panelBanco,panelTimbrados,panelCheques][u.vista-1](u);
  }
  const totalesFila=t=>`<div class="stats"><div class="stat b"><div class="n">$${money(t.transferir)}</div><div class="l">A transferir</div></div><div class="stat a"><div class="n">$${money(t.isr)}</div><div class="l">ISR retenido</div></div><div class="stat g"><div class="n">$${money(t.pagado)}</div><div class="l">Pagado · ${t.pagados} de ${t.personas} completos</div></div><div class="stat"><div class="n">${t.timbrados_coinciden}</div><div class="l">CFDI que coinciden</div></div></div>`;
@@ -130,7 +131,8 @@
     :guardada.length?`<details ${n.cero?'':'open'}><summary>Conciliación guardada</summary>${tabla(['No.','Trabajador','Proyección (neto)','NOI','Diferencia','Estado'],guardada.map(fila))}</details>`:''}
    <details><summary>Fotografía · ${ex.snapshot.items.length} persona(s)</summary>${tabla(['No.','Trabajador','Forma de pago','Aguinaldo','Exento','Gravado','ISR','Neto','Diferencial','A transferir',...ex.snapshot.fechas.map((f,k)=>'Parte '+(k+1)+' · '+fmtD(f))],
     ex.snapshot.items.map(i=>`<tr><td>${esc(i.numero??'')}</td><td>${esc(i.nombre)}</td><td>${esc(i.pago)}</td><td>${$m(i.bruto)}</td><td>${$m(i.exento)}</td><td>${$m(i.gravado)}</td><td>${$m(i.isr)}</td><td>${$m(i.neto)}</td><td>${$m(i.dif)}</td><td><b>${$m(i.transferir)}</b></td>${i.partes.map(p=>`<td>${$m(p.transferir)}</td>`).join('')}</tr>`))}</details>
-   ${n.cero&&!lect?`<div class="cg-toolbar" style="margin-top:10px">${boton('Continuar a pagos BBVA →','vista','data-paso="2"',false,true)}</div>`:''}`;
+   ${n.cero&&!lect?`<div class="cg-toolbar" style="margin-top:10px">${boton('Continuar a pagos BBVA →','vista','data-paso="2"',false,true)}</div>`
+    :`<div class="cg-toolbar" style="margin-top:10px">${boton('Registrar pagos ya realizados (comprobantes BBVA) →','vista','data-paso="2"')}</div><p class="fhint">Los pagos que ya salieron del banco se registran aunque NOI siga pendiente; el avance del expediente, los timbrados y los cheques siguen exigiendo NOI en cero.</p>`}`;
  }
  function personaDe(u,tid){return u.d.resumen.personas.find(p=>p.trabajador_id===tid);}
  function panelBanco(u){
@@ -140,11 +142,26 @@
    <td>${d.expediente.snapshot.partes===2?`<select data-cag-parte="${i}" ${r.registrado?'disabled':''}><option value="1" ${r.parte===1?'selected':''}>Parte 1</option><option value="2" ${r.parte===2?'selected':''}>Parte 2</option></select>`:'Pago único'}</td>
    <td>${p?$m(p.partes[(r.parte||1)-1]?.transferir):'—'}</td></tr>`;}):[];
   return `<h3>2. Pagos BBVA de la nómina extraordinaria</h3>${totalesFila(d.resumen.totales)}
+   ${d.resumen.noi.cero?'':'<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>NOI aún no está en cero.</b> Aquí sólo se registran pagos ya realizados (con fecha de hoy o anterior); el expediente no avanza hasta conciliar NOI.</div>'}
+   ${u.colaBanco?.length?`<p class="fhint">${u.colaBanco.length} comprobante(s) más en espera: se leen al registrar el actual.</p>`:''}
    <p>Se registra la evidencia de transferencias; este apartado no envía dinero al banco. Cada operación se asigna a la parte de pago más cercana a su fecha (se puede corregir). Los rechazos quedan separados.</p>
    ${lect?'':'<label>Comprobantes BBVA · PDF individual o global</label><input type="file" id="cag-banco" accept=".pdf" multiple>'}
    ${b?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${esc(b.nombre)}</b> · ${b.lectura.tipo} · ${b.lectura.records.length} operación(es)${b.lectura.validacion.ok?'':'<br><span style="color:var(--red)">'+esc(b.lectura.validacion.errores.join(' · '))+'</span>'}</div>
     ${tabla(['','Titular / cuenta','Fecha','Estado','Importe','Persona','Parte','Esperado'],filas)}<div class="cg-toolbar" style="margin-top:8px">${boton('Registrar pagos seleccionados','importar-banco','',!b.lectura.validacion.ok,true)}</div>`:''}
-   ${tablaPagos(u)}`;
+   ${tablaPagos(u)}${panelFiniquitos(u)}`;
+ }
+ /* Bajas con aguinaldo ya pagado en esta nómina extraordinaria: el finiquito resta lo pagado (hasta lo devengado a la baja; lo
+    pagado de más no se descuenta de otros conceptos). Los finiquitos registrados antes del pago se reexpiden aquí (sin pago aún). */
+ const ESTADO_FIN={ACTUALIZAR:'Por actualizar',AL_CORRIENTE:'Al corriente',BLOQUEADO:'Revisar'};
+ function panelFiniquitos(u){
+  const f=u.finiquitos,lect=u.d.solo_lectura;
+  const filas=f?f.filas.map(x=>`<tr><td>#${esc(x.numero??'')} ${esc(x.nombre||'')}</td><td>${fmtD(x.fecha_baja)}</td><td>${$m(x.pagado_extraordinaria)}</td><td>${$m(x.aguinaldo_antes)}</td><td>${$m(x.aguinaldo_despues)}</td><td>${Number(x.excedente_no_descontado)>0?$m(x.excedente_no_descontado):'—'}</td><td>${$m(x.monto_actual)}</td><td><b>${$m(x.monto_nuevo)}</b></td><td>${esc(ESTADO_FIN[x.estado]||x.estado)}${x.motivo?'<br><small>'+esc(x.motivo)+'</small>':''}</td></tr>`):[];
+  return `<h4 style="margin-top:14px">Finiquitos de bajas con aguinaldo pagado</h4>
+   <p class="fhint">El aguinaldo del finiquito se recalcula a la fecha de baja y se le resta lo pagado en esta nómina extraordinaria. Si lo pagado excede lo devengado, el aguinaldo del finiquito queda en $0 y el excedente no se descuenta de otros conceptos. Sólo se actualizan finiquitos sin pago (cheque pendiente o sin cheque).</p>
+   <div class="cg-toolbar">${boton(f?'Volver a revisar':'Revisar finiquitos','finiquitos-revisar')}${f&&f.por_actualizar&&f.puede_confirmar&&!lect?boton(`Actualizar ${f.por_actualizar} finiquito(s)`,'finiquitos-actualizar','',false,true):''}</div>
+   ${f?(f.filas.length?tabla(['No. / trabajador','Baja','Pagado aguinaldo','Aguinaldo antes','Aguinaldo finiquito','Pagado de más (no se descuenta)','Finiquito actual','Finiquito nuevo','Situación'],filas)
+    +(f.por_actualizar&&!f.puede_confirmar?'<p class="fhint">Actualizar requiere administración o la contadora autorizada (corrige el importe de cheques pendientes).</p>':'')
+    :'<p class="fhint">No hay bajas con aguinaldo pagado en esta nómina antes de su fecha de baja.</p>'):''}`;
  }
  function tablaPagos(u){
   const d=u.d,dos=d.expediente.snapshot.partes===2;
@@ -204,7 +221,7 @@
    const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:a.id,revision:a.revision,propuesta:lectura});
    if(!vigente(u))return;u.banco={archivo:g,nombre:file.name,lectura};pintar(u);
    $a('msg').textContent=`${file.name}: ${lectura.records.length} operación(es). Revisa la selección y registra.`;
-   if(files.length>1)break;// una lectura a la vez: se revisa y registra antes de la siguiente
+   const resto=files.slice(files.indexOf(file)+1);u.colaBanco=resto;if(resto.length){pintar(u);break;}// una lectura a la vez: se revisa y registra antes de la siguiente
   }
  }
  async function importarBanco(u){
@@ -213,6 +230,7 @@
   const r=await api('IMPORTAR_BANCO',{expediente_id:u.id,archivo_id:g.id,revision:g.revision,confirmar:true});
   toast(r.repetido?'El comprobante ya estaba registrado.':`${r.importados} pago(s) registrados${r.reutilizados?' · '+r.reutilizados+' vinculados a existentes':''}.`,'ok');
   u.banco=null;await recargar(u,2);
+  const cola=u.colaBanco||[];u.colaBanco=[];if(cola.length&&vigente(u))await cargarBanco(u,cola);
  }
  async function cargarCFDI(u,files){
   u.mensajes=[];const xml=files.filter(f=>/\.xml$/i.test(f.name)),pdf=files.filter(f=>/\.pdf$/i.test(f.name)),ex=u.d.expediente.snapshot;
@@ -235,11 +253,17 @@
  async function accion(b){
   const u=U;if(!vigente(u))return;const a=b.dataset.cag;
   if(a==='lista')return abrir();
-  if(a==='vista'){const paso=Number(b.dataset.paso);if(!u.d.solo_lectura&&paso!==u.d.expediente.paso_actual){const r=await api('PASO',{expediente_id:u.id,paso,revision:u.d.expediente.revision});u.d.expediente.paso_actual=r.paso_actual;u.d.expediente.revision=r.revision;}
+  if(a==='vista'){const paso=Number(b.dataset.paso),consulta=paso===2&&!u.d.resumen.noi.cero;if(!u.d.solo_lectura&&!consulta&&paso!==u.d.expediente.paso_actual){const r=await api('PASO',{expediente_id:u.id,paso,revision:u.d.expediente.revision});u.d.expediente.paso_actual=r.paso_actual;u.d.expediente.revision=r.revision;}
    u.vista=paso;if(paso===4&&!u.candidatos)u.candidatos=await api('CANDIDATOS',{expediente_id:u.id});return pintar(u);}
   if(a==='guardar-noi'){const n=u.noi;if(!n)return;const r=await api('GUARDAR_NOI',{expediente_id:u.id,archivo_id:n.archivo.id,revision:n.archivo.revision});
    toast(r.cero?'Conciliación NOI guardada: cero diferencias.':`NOI guardado con ${r.diferencias} diferencia(s).`,r.cero?'ok':'err');u.noi=null;return recargar(u,1);}
   if(a==='importar-banco')return importarBanco(u);
+  if(a==='finiquitos-revisar'){u.finiquitos=await rpcFiniquitos('PREVISUALIZAR',{obra_id:u.obra,ejercicio:u.d.expediente.ejercicio});return pintar(u);}
+  if(a==='finiquitos-actualizar'){const f=u.finiquitos;if(!f)return;const xs=f.filas.filter(x=>x.estado==='ACTUALIZAR');if(!xs.length)throw Error('No hay finiquitos por actualizar.');
+   const dif=xs.reduce((s,x)=>s+Number(x.monto_actual)-Number(x.monto_nuevo),0);
+   if(!confirm(`Actualizar ${xs.length} finiquito(s): el aguinaldo ya pagado se resta y el total baja $${money(dif)}. Se crea una nueva revisión de cada papel (la anterior se conserva), se corrige la ficha y el cheque pendiente. ¿Continuar?`))return;
+   const r=await rpcFiniquitos('CONFIRMAR',{obra_id:u.obra,ejercicio:u.d.expediente.ejercicio,huella:f.huella,trabajadores:xs.map(x=>x.trabajador_id)});
+   toast(r.actualizados+' finiquito(s) actualizados con el aguinaldo ya pagado.','ok');u.finiquitos=await rpcFiniquitos('PREVISUALIZAR',{obra_id:u.obra,ejercicio:u.d.expediente.ejercicio});return pintar(u);}
   if(a==='candidatos'){u.candidatos=await api('CANDIDATOS',{expediente_id:u.id});u.seleccion=new Set();return pintar(u);}
   if(a==='confirmar-cheques'){const c=u.candidatos,sel=[...u.seleccion].map(i=>c.filas[i]).filter(f=>f?.elegible);if(!sel.length)throw Error('Selecciona candidatos.');
    if(!confirm(`Crear ${sel.length} cheque(s) de aguinaldo por $${money(sel.reduce((s,f)=>s+Number(f.importe),0))}?`))return;
