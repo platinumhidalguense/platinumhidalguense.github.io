@@ -11,7 +11,8 @@
  const r2=v=>redondearCentavos(Number(v)||0);
  const PASOS=[['Fotografía y NOI','Neto NOI = proyección'],['Pagos BBVA','Una o dos partes'],['Timbrados y pago','CFDI de la nómina extraordinaria'],['Cheques y cierre','Sin cuenta o forma cheque']];
  const ESTADO={COINCIDE:'Coincide',DIFERENCIA:'Diferencia',SIN_NOI:'Sin NOI',NOI_DUPLICADO:'NOI duplicado',FUERA_FOTOGRAFIA:'Fuera de la fotografía',NOI_EN_CERO:'NOI en cero',
-  SIN_TIMBRAR:'Sin timbrar',PENDIENTE:'Pendiente',PARCIAL:'Parcial',PAGADO:'Pagado',EXCEDENTE:'Excedente'};
+  SIN_TIMBRAR:'Sin timbrar',PENDIENTE:'Pendiente',PARCIAL:'Parcial',PAGADO:'Pagado',EXCEDENTE:'Excedente',EN_FINIQUITO:'En finiquito (baja)'};
+ const ESTADO_2A={RECALCULADO:'Recalculado',NUEVO:'Nuevo en la corrida',BAJA_FINIQUITO:'Baja: saldo en finiquito',BAJA_SIN_PAGO:'Baja sin 1ª parte',SIN_RECALCULO:'Sin recálculo (conserva total)',ERROR:'Revisar'};
  const UUID_RX=/[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/i;
  let U=null,SEQ=0;
  const api=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
@@ -47,9 +48,9 @@
   const cruces=ctrlCruzarIdentidadNOI(leidas,items.map(i=>({trabajador_id:i.trabajador_id,numero:i.numero,nombre:i.nombre})),workers,obraId);
   const rows=cruces.map(c=>({trabajador_id:c.w?.id||null,numero:c.n.no,nombre:c.n.nombre,neto_noi:r2(c.n.m),hoja:c.n.hoja,fila:c.n.fila}));
   const comparacion=items.map(i=>{const r=rows.filter(x=>x.trabajador_id===i.trabajador_id);
-   return {numero:i.numero,nombre:i.nombre,platinum:i.neto,noi:r.length===1?r[0].neto_noi:null,diferencia:r.length===1?r2(i.neto-r[0].neto_noi):null,estado:!r.length?'SIN_NOI':r.length>1?'NOI_DUPLICADO':r2(i.neto-r[0].neto_noi)===0?'COINCIDE':'DIFERENCIA'};})
+   return {numero:i.numero,nombre:i.nombre,platinum:i.neto,noi:r.length===1?r[0].neto_noi:null,diferencia:r.length===1?r2(i.neto-r[0].neto_noi):null,estado:!r.length?(i.finiquito?'EN_FINIQUITO':'SIN_NOI'):r.length>1?'NOI_DUPLICADO':r2(i.neto-r[0].neto_noi)===0?'COINCIDE':'DIFERENCIA'};})
    .concat(rows.filter(x=>!x.trabajador_id||!items.some(i=>i.trabajador_id===x.trabajador_id)).map(x=>({numero:x.numero,nombre:x.nombre,platinum:null,noi:x.neto_noi,diferencia:null,estado:x.neto_noi===0?'NOI_EN_CERO':'FUERA_FOTOGRAFIA'})));
-  return {rows,comparacion,diferencias:comparacion.filter(c=>!['COINCIDE','NOI_EN_CERO'].includes(c.estado)).length,hojas:detectadas.map(d=>d.h.nombre)};
+  return {rows,comparacion,diferencias:comparacion.filter(c=>!['COINCIDE','NOI_EN_CERO','EN_FINIQUITO'].includes(c.estado)).length,hojas:detectadas.map(d=>d.h.nombre)};
  }
  // Comprobantes BBVA: lector por roles del Conciliador; asociación contra las personas de la fotografía.
  function leerBanco(texto,items,workers,fechas){
@@ -144,6 +145,7 @@
   return `<h3>2. Pagos BBVA de la nómina extraordinaria</h3>${totalesFila(d.resumen.totales)}
    ${d.resumen.noi.cero?'':'<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>NOI aún no está en cero.</b> Aquí sólo se registran pagos ya realizados (con fecha de hoy o anterior); el expediente no avanza hasta conciliar NOI.</div>'}
    ${u.colaBanco?.length?`<p class="fhint">${u.colaBanco.length} comprobante(s) más en espera: se leen al registrar el actual.</p>`:''}
+   ${d.expediente.snapshot.partes===2?`<div class="cg-toolbar">${boton('Excel de dispersión · parte 2 ('+fmtD(d.expediente.snapshot.fechas[1])+')','excel-parte','data-parte="2"')}</div>`:''}
    <p>Se registra la evidencia de transferencias; este apartado no envía dinero al banco. Cada operación se asigna a la parte de pago más cercana a su fecha (se puede corregir). Los rechazos quedan separados.</p>
    ${lect?'':'<label>Comprobantes BBVA · PDF individual o global</label><input type="file" id="cag-banco" accept=".pdf" multiple>'}
    ${b?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${esc(b.nombre)}</b> · ${b.lectura.tipo} · ${b.lectura.records.length} operación(es)${b.lectura.validacion.ok?'':'<br><span style="color:var(--red)">'+esc(b.lectura.validacion.errores.join(' · '))+'</span>'}</div>
@@ -258,6 +260,7 @@
   if(a==='guardar-noi'){const n=u.noi;if(!n)return;const r=await api('GUARDAR_NOI',{expediente_id:u.id,archivo_id:n.archivo.id,revision:n.archivo.revision});
    toast(r.cero?'Conciliación NOI guardada: cero diferencias.':`NOI guardado con ${r.diferencias} diferencia(s).`,r.cero?'ok':'err');u.noi=null;return recargar(u,1);}
   if(a==='importar-banco')return importarBanco(u);
+  if(a==='excel-parte')return excelParte(u,Number(b.dataset.parte)-1);
   if(a==='finiquitos-revisar'){u.finiquitos=await rpcFiniquitos('PREVISUALIZAR',{obra_id:u.obra,ejercicio:u.d.expediente.ejercicio});return pintar(u);}
   if(a==='finiquitos-actualizar'){const f=u.finiquitos;if(!f)return;const xs=f.filas.filter(x=>x.estado==='ACTUALIZAR');if(!xs.length)throw Error('No hay finiquitos por actualizar.');
    const dif=xs.reduce((s,x)=>s+Number(x.monto_actual)-Number(x.monto_nuevo),0);
@@ -291,6 +294,8 @@
    fotografias:fs.map(f=>({obra_id:f.obra_id,trabajadores:f.snapshot.items.map(i=>i.trabajador_id)}))});
   const conflictos=c?.conflictos||[],bloqueos=conflictos.filter(x=>!x.reemplazable),reemplazos=conflictos.filter(x=>x.reemplazable);
   const describe=x=>`${x.centro}: aguinaldo ${pr.p.ejercicio} folio ${x.folio} (${String(x.estado).toLowerCase()}) con ${x.en_conflicto} de estas personas`;
+  const segunda=pr.partes===1?bloqueos.filter(x=>x.estado==='ABIERTO'&&x.obra_id===x.obra_pedida&&Number(x.pagos)>0&&!Number(x.timbrados)&&!Number(x.cheques)):[];
+  if(segunda.length&&segunda.length===bloqueos.length&&!reemplazos.length)return enviarSegundaParte(pr,fs,segunda);
   if(bloqueos.length){
    const texto='No se crea una nueva fotografía porque estas personas ya están en un expediente vigente:\n'+bloqueos.map(x=>'• '+describe(x)+'. '+x.motivo+'.').join('\n');
    const propio=bloqueos.find(x=>x.obra_id===OBRA?.id);
@@ -317,6 +322,48 @@
   const aqui=creados.find(c=>c.obra_id===OBRA?.id);if(aqui){closeModal();await abrirExpediente(aqui.id,1);}
   return creados;
  }
+ /* Segunda parte: el expediente de la 1ª parte (ya pagada, con sus comprobantes) recibe el total recalculado de la corrida:
+    parte 1 = lo pagado, parte 2 = recalculado − pagado; bajas sólo con lo pagado («en finiquito»). Vista previa y confirmación. */
+ async function enviarSegundaParte(pr,fs,segunda){
+  const fecha=pr.fechas[0],res=[];
+  for(const x of segunda){
+   const f=fs.find(y=>y.obra_id===x.obra_id),d=await api('ABRIR',{expediente_id:x.id}),e=d.expediente;
+   if(fecha<=e.snapshot.fechas[0])throw Error(`El folio ${x.folio} de ${x.centro} ya tiene pagos del ${fmtD(e.snapshot.fechas[0])}. Para registrar la segunda parte, genera la corrida con un solo pago en una fecha posterior.`);
+   const datos={expediente_id:x.id,revision:e.revision,fecha,snapshot:f.snapshot};
+   const v=await rpc2('PREVISUALIZAR',datos);res.push({x,f,datos,v,f1:e.snapshot.fechas[0]});
+  }
+  return new Promise((ok,mal)=>{
+   const tablaV=r=>tabla(['No. / trabajador','Situación','Total anterior','Pagado 1ª parte','Total recalculado','2ª parte'],r.v.filas.map(f=>`<tr><td>#${esc(f.numero??'')} ${esc(f.nombre||'')}</td><td>${esc(ESTADO_2A[f.estado]||f.estado)}${f.motivo?'<br><small>'+esc(f.motivo)+'</small>':''}</td><td>${$m(f.total_antes)}</td><td>${$m(f.pagado)}</td><td>${$m(f.total)}</td><td><b>${$m(f.parte2)}</b></td></tr>`));
+   const errores=res.reduce((s,r)=>s+r.v.errores,0),puede=res.every(r=>r.v.puede_confirmar);
+   modal2(`<div class="m-head"><h2>🎄 Segunda parte del aguinaldo · pago ${fmtD(fecha)}</h2><button class="x" id="cag2-x">×</button></div><div class="m-body" id="cag2">${res.map(r=>`<h3>${esc(r.x.centro)} · folio ${r.x.folio}</h3>
+     <p>Primera parte del ${fmtD(r.f1)} ya pagada: se toma de los comprobantes registrados. El total de cada persona es el aguinaldo recalculado de esta corrida (faltas y bajas de la semana); NOI debe traer ese total. Las bajas reciben sólo lo pagado y su saldo se calcula en el finiquito.</p>
+     <div class="stats"><div class="stat b"><div class="n">$${money(r.v.resumen.parte2)}</div><div class="l">A transferir el ${fmtD(fecha)} · ${r.v.resumen.personas} persona(s)</div></div><div class="stat g"><div class="n">$${money(r.v.resumen.pagado)}</div><div class="l">Pagado en la 1ª parte</div></div><div class="stat"><div class="n">${r.v.resumen.recalculados}</div><div class="l">Recalculados</div></div><div class="stat a"><div class="n">${r.v.resumen.bajas}</div><div class="l">Bajas al finiquito</div></div><div class="stat"><div class="n">${r.v.resumen.sin_recalculo}</div><div class="l">Sin recálculo</div></div></div>
+     ${tablaV(r)}`).join('')}
+     ${errores?`<p style="color:var(--red)">${errores} persona(s) con lo pagado mayor al recalculado: revísalas en la corrida antes de registrar la segunda parte.</p>`:''}
+     ${!puede&&!errores?'<p class="fhint">Registrar la segunda parte requiere administración o contabilidad.</p>':''}</div>
+     <div class="m-foot"><button type="button" class="btn" id="cag2-cancelar">Cancelar</button>${puede?'<button type="button" class="btn dark" id="cag2-ok">Registrar segunda parte</button>':''}</div>`,'lg');
+   const cancelar=()=>{closeModal2();ok([]);};$('cag2-cancelar').onclick=cancelar;$('cag2-x').onclick=cancelar;
+   if($('cag2-ok'))$('cag2-ok').onclick=async()=>{
+    try{$('cag2-ok').disabled=true;const hechos=[];
+     for(const r of res){const c=await rpc2('CONFIRMAR',{...r.datos,huella:r.v.huella});hechos.push({...c,id:c.expediente_id,obra_id:r.x.obra_id,centro:r.x.centro,segunda_parte:true});}
+     toast(`Segunda parte registrada: ${hechos.map(h=>h.centro+' folio '+h.folio).join(', ')}. Carga ahora el reporte NOI de la nómina extraordinaria (aguinaldo total recalculado).`,'ok');
+     const aqui=hechos.find(h=>h.obra_id===OBRA?.id);closeModal2();closeModal();if(aqui)await abrirExpediente(aqui.id,1);ok(hechos);
+    }catch(x){if($('cag2-ok'))$('cag2-ok').disabled=false;toast(x.message,'err');mal(x);}
+   };
+  });
+ }
+ const rpc2=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo_segunda_parte',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
+ /* Dispersión de una parte (Excel): cuentas de la ficha y el neto a transferir de esa parte. */
+ function excelParte(u,k){
+  const ex=u.d.expediente,s=ex.snapshot,fecha=s.fechas[k],rows=[[`AGUINALDO ${ex.ejercicio} · PARTE ${k+1} DE ${s.partes} · PAGO ${fmtD(fecha)} · FOLIO ${ex.folio}`],['NO.','NOMBRE','FORMA DE PAGO','CUENTA','CLABE','BANCO','AGUINALDO TOTAL','PAGADO PARTES ANTERIORES','NETO A TRANSFERIR']];
+  let total=0;
+  for(const i of s.items){const p=i.partes[k];if(!p||!(Number(p.transferir)>0))continue;const w=WORKERS.find(x=>x.id===i.trabajador_id)||{};
+   const antes=r2(i.partes.slice(0,k).reduce((a,x)=>a+Number(x.transferir),0));total=r2(total+Number(p.transferir));
+   rows.push([i.numero??'',i.nombre,i.pago,String(w.cuenta||''),String(w.clabe||''),w.banco||'',Number(i.transferir),antes,Number(p.transferir)]);}
+  rows.push(['','TOTAL','','','','','','',total]);
+  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:7},{wch:38},{wch:15},{wch:16},{wch:20},{wch:14},{wch:16},{wch:18},{wch:16}];
+  XLSX.utils.book_append_sheet(wb,ws,'PARTE '+(k+1));XLSX.writeFile(wb,`AGUINALDO_${ex.ejercicio}_FOLIO_${ex.folio}_PARTE_${k+1}_${String(fecha).split('-').reverse().join('-')}.xlsx`);
+ }
  window.PLATINUM_CONCILIADOR_AGUINALDO=Object.freeze({abrir:()=>abrir().catch(e=>toast(e.message,'err')),abrirExpediente,enviar,
-  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,estado:()=>U})});
+  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,excelParte,estado:()=>U})});
 })();
