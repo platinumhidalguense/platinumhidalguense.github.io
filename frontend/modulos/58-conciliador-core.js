@@ -10,6 +10,14 @@
  function fechaTexto(s){const n=normal(s),m=n.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);if(m)return fecha(m[3],m[2],m[1]);const p=n.match(/\b(\d{1,2})\s+(?:DE\s+)?([A-Z]{3,10})\.?\s+(?:DE\s+)?(\d{4})\b/);return p&&meses[p[2].slice(0,3)]?fecha(p[3],meses[p[2].slice(0,3)],p[1]):null;}
  const estado=s=>/RECHAZ|DEVUEL|CANCEL|FALLID|NO APLICAD|NO PROCESAD/.test(normal(s))?'RECHAZADO':/EXITOS|APLICAD|REALIZAD[AO].*EXITO|OPERACION.*EXITOSA/.test(normal(s))?'EXITOSO':'PENDIENTE';
  const cuenta=s=>String(s??'').replace(/\D/g,''),nomWorker=w=>[w.nombres,w.primer_apellido,w.segundo_apellido].filter(Boolean).join(' ')||w.nombre||'';
+ // Cada palabra de «a» corresponde a una de «b» (sin repetir): exacta, con una letra distinta (3+ letras), con una letra de
+ // más al inicio o al final, o recortada (4+ letras en común desde el inicio). Al menos una exacta y dos palabras por lado.
+ const parecida=(x,y)=>x.length>=3&&(x.length===y.length&&[...x].filter((c,k)=>c!==y[k]).length===1||y.length-x.length===1&&(y.endsWith(x)||y.startsWith(x)))
+  ||Math.min(x.length,y.length)>=4&&x.length!==y.length&&(y.startsWith(x)||x.startsWith(y));
+ function variante(a,b){const ta=nombre(a).split(' ').filter(Boolean).sort(),tb=nombre(b).split(' ').filter(Boolean).sort();if(ta.length<2||tb.length<2)return false;
+  const usados=new Set();let exactos=0;
+  for(const x of ta){let j=tb.findIndex((y,k)=>!usados.has(k)&&y===x);if(j>=0)exactos++;else j=tb.findIndex((y,k)=>!usados.has(k)&&parecida(x,y));if(j<0)return false;usados.add(j);}
+  return exactos>=1;}
  function asociar(r,personas){
   const mask=cuenta(r.cuenta||r.mask),n=nombre(r.titular),pool=[...new Map((personas||[]).map(w=>[w.id,w])).values()];
   const porNombre=pool.filter(w=>{const a=nombre(nomWorker(w));return a&&n&&(a.split(' ').sort().join(' ')===n.split(' ').sort().join(' ')||a.replace(/ /g,'')===n.replace(/ /g,''));});
@@ -22,6 +30,11 @@
   if(porNombre.length===1&&!mask)return{estado:'REVISAR_CUENTA',trabajador_id:porNombre[0].id,metodo:'NOMBRE_UNICO'};
   if(porNombre.length===1&&!porCuenta.length)return{estado:mask?'CUENTA_NO_DOCUMENTADA':'REVISAR_CUENTA',trabajador_id:porNombre[0].id,metodo:'NOMBRE_UNICO'};
   if(porNombre.length&&porCuenta.length&&!inter.length)return{estado:'IDENTIDAD_CONTRADICTORIA',trabajador_id:null,metodo:null};
+  // 11/12/2026: el banco recorta el nombre (campo de longitud fija: «VILLASEÑOR DE LOS SANT») o cambia una letra («ESCOVAR»
+  // por «ESCOBAR»). Con la cuenta de la ficha única, la variante en ambos sentidos identifica a la persona (mismo criterio
+  // que el servidor, platinum_internal.banco_nombre_variante).
+  if(porCuenta.length===1&&!porNombre.length&&variante(r.titular,nomWorker(porCuenta[0]))&&variante(nomWorker(porCuenta[0]),r.titular))
+   return{estado:'COINCIDE',trabajador_id:porCuenta[0].id,metodo:'NOMBRE_VARIANTE_Y_CUENTA',aviso:'El banco abrevia o escribe distinto el nombre; coincide con la cuenta de la ficha.'};
   if(porCuenta.length===1&&!porNombre.length)return{estado:'REVISAR_NOMBRE',trabajador_id:porCuenta[0].id,metodo:'CUENTA_UNICA'};
   return{estado:porNombre.length>1||porCuenta.length>1?'AMBIGUO':'SIN_ASOCIAR',trabajador_id:null,metodo:null};
  }
@@ -113,5 +126,5 @@
  }
  async function leerDual(texto,legacy,ia,forzar=false){const p=leerTradicional(texto,legacy);if(!forzar&&p.validacion.ok)return{...p,lector:'TRADICIONAL'};const j=await ia();if(!j?.ok)throw Error(j?.error||'Gemini no completó la lectura. El original sigue pendiente.');return{...validarIA(j,texto),lector:'GEMINI_PROPUESTA'};}
  function conciliarPrevision({fiscal,prevision,pagado}){if(fiscal==null||prevision==null||pagado==null)return{estado:'FUENTE_INCOMPLETA',diferencia:null};const esperado=centavos(fiscal)+centavos(prevision),diferencia=centavos(pagado)-esperado;return{estado:diferencia===0?'COINCIDE':diferencia<0?'PAGO_PARCIAL':'EXCEDENTE',esperado:esperado/100,diferencia:diferencia/100};}
- return Object.freeze({LECTOR_VERSION,centavos,fechaTexto,asociar,rolesIndividual,leerTradicional,revisarBanco,validarIA,leerDual,conciliarPrevision});
+ return Object.freeze({LECTOR_VERSION,centavos,fechaTexto,asociar,nombreVariante:variante,rolesIndividual,leerTradicional,revisarBanco,validarIA,leerDual,conciliarPrevision});
 });

@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-11.5",
-  "entry": "assets/platinum-app.965d743dd6733a23.js",
-  "sha256": "965d743dd6733a2370b0ac172c71ed6e86d81cbb0cbd31c89725441d9d7341c2",
-  "integrity": "sha384-7WzdsIzpHz+XfcvE0lEpZnQWg57mVr9i/PhygVBCAMYUmr6enqdO3sRjWekj1aXG",
+  "version": "2026-12-11.6",
+  "entry": "assets/platinum-app.68e2125c32d42453.js",
+  "sha256": "68e2125c32d4245335bf2b1830e551cdadcccafe2a95d72415ddad86441da329",
+  "integrity": "sha384-CvITDHrPeZqxElWspA7uPhpGoIXplkKYFw1xRI4TTqCTTxi3aLiFFDpHmE2jI6YQ",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "298babe9810b5b579ce7bb71a8877e3b11d20c52f2481f0b30c595889df899b2"
+      "sha256": "833b67f3b424c66eace175a434d32dadaf986f6ff6969ac362f797ed4875a234"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -238,7 +238,7 @@
     },
     {
       "path": "frontend/modulos/58-conciliador-core.js",
-      "sha256": "7a9ec3ab18b88fab8f13cde2737d51a92db8541cd576fca0ae3a1bd5de4c8a05"
+      "sha256": "f5d040529291bf1ce847948dfc6309cd820c260e8974e6e7c3ed18cd2eb3f98c"
     },
     {
       "path": "frontend/modulos/59-conciliador-persistencia.js",
@@ -326,11 +326,11 @@
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",
-      "sha256": "3a51819941e175a40835bd3837f3ad81606e960c8ed4d0d5a2211fd228693f5e"
+      "sha256": "2adde779a9f37a4539dd1f90d2a1156758d41aed24bd68cf7dc146be2e7df311"
     },
     {
       "path": "frontend/modulos/79-importacion-bancaria-interfaz.js",
-      "sha256": "0bdda1fd65ee028f1993bd0eb9cc2b3fbaef5a8bcf5c261e4be8cb7cb29a7ba8"
+      "sha256": "7b9779be2ba023318769406d0d60596e231432f0b4e311a193929f08a93a2120"
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
@@ -415,6 +415,10 @@
     {
       "path": "frontend/modulos/102-dispersion-otros-bancos.js",
       "sha256": "d8f37a43dcaaf180fe1e464c8ebe0a03b94fbc83e12be04d52489433147fc53d"
+    },
+    {
+      "path": "frontend/modulos/103-faltan-comprobantes-bancarios.js",
+      "sha256": "ff9fc5a74b2fc3a228f55e12149d25729c8d937e108bbf4bb107014a08e0c31d"
     }
   ]
 }

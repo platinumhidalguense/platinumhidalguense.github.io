@@ -202,7 +202,10 @@
   const detalleArchivo=(a,nombre)=>{const recs=a?.propuesta?.records||[],pv=estado.previa?.archivo_id===a?.id&&!estado.previa?.parcial?estado.previa:null;
    return{id:a?.id||null,nombre:nombre||a?.nombre,estado:a?.estado||null,tipo:a?.propuesta?.tipo||null,operaciones:recs.length,asociadas:recs.filter(r=>r.trabajador_id).length,
     incompletas:recs.filter(r=>cfg.core.revisarBanco&&!cfg.core.revisarBanco({records:[r]}).ok).length,paginas_pendientes:(a?.propuesta?.paginas||[]).filter(p=>p.pendiente).length,
-    listas:pv?pv.filas.filter(x=>LISTAS.has(x.estado)||x.estado==='VINCULACION_PENDIENTE'&&x.trabajador_id).length:null,previa_error:estado.archivo?.id===a?.id?estado.previaError||null:null,
+    // 11/12/2026: «listas» son sólo las que «Registrar lo listo» registraría; una vinculación pendiente sin nómina del
+    // periodo no cuenta como lista (antes se contaban todas y el resultado parecía listo para conciliar).
+    listas:pv?pv.filas.filter(x=>LISTAS.has(x.estado)||vinculoRegistrable(x,recs[x.fila-1]||{})).length:null,
+    sin_fuente:pv?pv.filas.filter(x=>sinFuentePeriodo(x,recs[x.fila-1]||{})).length:null,aviso_periodo:pv&&estado.archivo?.id===a?.id?periodoSinNomina()?.texto||null:null,previa_error:estado.archivo?.id===a?.id?estado.previaError||null:null,
     repetido:!!a?.repetido};};
   async function subir(files){return tarea(async t=>{const resultados=[];estado.subidos={en_curso:true,total:files.length,filas:resultados};avisar();
    try{
@@ -232,8 +235,19 @@
   async function editar(i,cambios){return tarea(async t=>{const p=copia(estado.archivo.propuesta);if(!p.records[i])throw Error('La operación no existe');const antes=!!p.records[i].seleccionado;p.records[i]={...p.records[i],...cambios};
    const pv=conservarPrevia(estado.archivo.revision,cambios);await guardar(p,t);if(pv){estado.previa={...pv,revision:estado.archivo.revision};avisar();if(cambios.seleccionado&&!antes)await refrescarMarcadas([i],t);}return estado.archivo;});}
   async function revisar(){return tarea(async t=>{const a=estado.archivo;estado.previa=await previaPorTramos(a.id,a.revision,t);estado.previaError=null;avisar();return estado.previa;});}
+  const TRAMO_PIE=20,esTiempo=e=>e?.code==='57014'||/statement timeout/i.test(e?.message||'');
   async function confirmar(confirmaciones){return tarea(async t=>{const a=estado.archivo;if(!estado.previa||estado.previa.revision!==a.revision||estado.previa.parcial&&confirmaciones.some(c=>!estado.previa.filas.some(x=>x.fila===c.fila)))throw Error('Actualiza la vista previa antes de confirmar');
-   let r;try{r=await rpc('CONFIRMAR',{archivo_id:a.id,revision:a.revision,confirmado:true,confirmaciones},t);}
+   // 11/12/2026: por tramos, como el lote. Una sola llamada con cientos de operaciones excedía el límite del servidor
+   // (8 s) y se revertía completa sin registrar nada. Un tramo que agota el tiempo se divide; una operación sola que lo
+   // agota queda como error recuperable visible. Lo confirmado en tramos anteriores se conserva.
+   let r;try{const resultados=[],cola=[];for(let i=0;i<confirmaciones.length;i+=TRAMO_PIE)cola.push(confirmaciones.slice(i,i+TRAMO_PIE));
+    for(let tramo;(tramo=cola.shift());){exigir(t);
+     try{const x=await rpc('CONFIRMAR',{archivo_id:a.id,revision:estado.archivo.revision,confirmado:true,confirmaciones:tramo},t);
+      estado.archivo={...estado.archivo,revision:x.revision??estado.archivo.revision,estado:x.estado??estado.archivo.estado};resultados.push(...(x.resultados||[]));}
+     catch(e){if(!esTiempo(e))throw e;if(tramo.length>1){const m=Math.ceil(tramo.length/2);cola.unshift(tramo.slice(0,m),tramo.slice(m));continue;}
+      resultados.push({fila:tramo[0].fila,estado:'ERROR_RECUPERABLE',explicacion:'El servidor agotó su tiempo de espera; reintenta esta operación.',codigo:'57014'});}
+    }
+    r={archivo_id:a.id,revision:estado.archivo.revision,estado:estado.archivo.estado,resultados,errores:resultados.filter(x=>x?.estado==='ERROR_RECUPERABLE').length};}
    catch(error){
     exigir(t);let guardado;try{guardado=await rpc('ABRIR',{archivo_id:a.id},t);}catch{throw error;}
     estado.archivo=guardado;estado.previa=null;
@@ -254,11 +268,35 @@
   // 08/12/2026 (H2): una operación sin obligación en el periodo del original sólo se registra sola (vinculación
   // pendiente) si la identidad es por cuenta (no sólo por nombre) y la persona no tiene obligaciones en otros periodos
   // cercanos: con obligaciones en otra semana es un periodo por resolver, no un pago de esta semana.
-  const IDENTIDAD_FUERTE=new Set(['NOMBRE_Y_CUENTA','NOMBRE_Y_CUENTA_HISTORIAL','CONFIRMADA_MANUAL','RESOLVER_OPERACION']);
+  const IDENTIDAD_FUERTE=new Set(['NOMBRE_Y_CUENTA','NOMBRE_Y_CUENTA_HISTORIAL','NOMBRE_VARIANTE_Y_CUENTA','CONFIRMADA_MANUAL','RESOLVER_OPERACION']);
   // Obligación plausible para la transferencia: termina entre 16 días antes y 3 días después de la fecha bancaria
   // (o sin fechas para juzgar: se trata como plausible). Una obligación lejana (ya liquidada) no bloquea.
   const dias=(a,b)=>(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/864e5;
   const obligacionesCercanas=(p,r)=>(Array.isArray(p.opciones)?p.opciones:[]).filter(o=>o.trabajador_id===p.trabajador_id&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.fecha||'')||!/^\d{4}-\d{2}-\d{2}$/.test(String(o.hasta||''))||(d=>d>=-3&&d<=16)(dias(r.fecha,String(o.hasta)))));
+  // 11/12/2026: periodo de la transferencia sin fuente. Ninguna opción de la persona cubre la semana del original (o, en
+  // «Varios periodos», la fecha bancaria): no hay nómina autorizada (cierre o versión) ni recibo timbrado verificado de ese
+  // periodo. Es la causa de «Vinculación pendiente» cuando la nómina de la semana aún no se autoriza; no es error de lectura.
+  const diaISO=x=>String(x||'').slice(0,10),esDia=x=>/^\d{4}-\d{2}-\d{2}$/.test(x);
+  const semanaArchivo=()=>Number(estado?.archivo?.contexto?.semana)||null;
+  const cubrePeriodo=(o,r,sem)=>!!o&&(sem?Number(o.semana)===sem:esDia(r.fecha||'')&&esDia(diaISO(o.desde))&&esDia(diaISO(o.hasta))&&diaISO(o.desde)<=r.fecha&&r.fecha<=diaISO(o.hasta));
+  const sinFuentePeriodo=(p,r)=>p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&!(Array.isArray(p.opciones)?p.opciones:[]).some(o=>cubrePeriodo(o,r,semanaArchivo()));
+  const fechaMx=x=>esDia(x)?x.slice(8,10)+'/'+x.slice(5,7)+'/'+x.slice(0,4):String(x||'');
+  // Aviso del original: ninguna operación tiene obligación de su periodo. Las que no pueden registrarse solas (obligación
+  // en otra semana cercana) muestran esta causa en vez de «resolver periodo»; se concilian cuando la nómina del periodo se
+  // autoriza (o se incorporan sus recibos timbrados). La regla de registro (vinculoRegistrable) no cambia.
+  let memoSinNomina={pv:null,rev:null,res:null};
+  function periodoSinNomina(){const a=estado?.archivo,pv=estado?.previa;if(!a||!pv||pv.parcial||pv.revision!==a.revision)return null;
+   if(memoSinNomina.pv===pv&&memoSinNomina.rev===a.revision)return memoSinNomina.res;
+   const recs=a.propuesta?.records||[],sem=semanaArchivo(),fechas=new Set();let sin=0,res=null;
+   const alguna=pv.filas.some(p=>{const r=recs[p.fila-1]||{};return cubrePeriodo(p.fuente,r,sem)||(Array.isArray(p.opciones)?p.opciones:[]).some(o=>cubrePeriodo(o,r,sem));});
+   if(!alguna){for(const p of pv.filas){const r=recs[p.fila-1]||{};if(sinFuentePeriodo(p,r)){sin++;if(esDia(r.fecha||''))fechas.add(r.fecha);}}}
+   if(sin){const fs=[...fechas].sort(),periodo=sem?'S'+sem:'el periodo del '+(fs.length?fs.map(fechaMx).join(', '):'pago');
+    res={operaciones:sin,semana:sem,fechas:fs,periodo,
+     motivo:'Sin nómina autorizada ni recibo timbrado verificado de '+periodo+': se concilia al autorizar ese cierre.',
+     texto:'Ninguna operación de este original tiene obligación de '+periodo+': no hay nómina autorizada (cierre) ni recibos timbrados verificados de ese periodo para estas personas. '
+      +'Por eso '+sin+' operación(es) quedan con «Vinculación pendiente»; no es un error de lectura. Autoriza el cierre de '+(sem?'S'+sem:'ese periodo')
+      +' (o incorpora sus recibos timbrados) y después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF.'};}
+   memoSinNomina={pv,rev:a.revision,res};return res;}
   const vinculoRegistrable=(p,r)=>p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&r.estado==='EXITOSO'&&p.accion_cheque!=='CONFIRMAR_CANCELACION'
    &&(IDENTIDAD_FUERTE.has(r.asociacion?.metodo)||IDENTIDAD_FUERTE.has(r.asociacion?.estado))&&!obligacionesCercanas(p,r).length;
   // Misma regla para el lote y para «Confirmar importación y conciliación» (pie): una vinculación pendiente con
@@ -280,7 +318,11 @@
     const otra=obligacionesCercanas(p,r).find(o=>o.clave!==p.fuente?.clave&&o.importe!=null&&centavos(o.importe)===centavos(r.importe));
     return otra?{categoria:'PERIODO',motivo:'El importe coincide exacto con su obligación de S'+otra.semana+(p.fuente?.semana?' (la vista previa la aplicaría a S'+p.fuente.semana+' como '+(p.estado==='EXCEDENTE'?'excedente':'pago parcial')+')':'')+': resuélvela en «Resolver operación».'}:null;}
    if(p.estado!=='VINCULACION_PENDIENTE'||!p.trabajador_id||vinculoRegistrable(p,r))return null;
-   return motivoVinculo(p,r)||{categoria:'REVISION',motivo:'Vinculación pendiente: revísala en «Resolver operación».'};}
+   // 11/12/2026: si el periodo del original no tiene nómina autorizada ni recibos timbrados, la causa se dice tal cual (antes:
+   // «obligación en otro periodo (S36)», aunque S36 ya estuviera pagada). Las categorías no cambian.
+   const m=motivoVinculo(p,r),sinNomina=sinFuentePeriodo(p,r)&&periodoSinNomina();
+   if(m&&sinNomina&&m.categoria==='PERIODO')return{categoria:'PERIODO',motivo:sinNomina.motivo+' Si la transferencia corresponde a otra semana, resuélvela en «Resolver operación».'};
+   return m||{categoria:'REVISION',motivo:sinNomina?sinNomina.motivo:'Vinculación pendiente: revísala en «Resolver operación».'};}
   function resumenListas(){
    const a=estado?.archivo,pv=estado?.previa;if(!a||!pv||pv.parcial||pv.revision!==a.revision)return null;
    const recs=a.propuesta?.records||[],hechas=new Map((estado.resultados||[]).map(r=>[r?.fila,r])),listas=[],excluidas={CHEQUE:[],IMPORTE:[],REVISION:[],PERIODO:[],BANCO:[],DUPLICADO:[]};let conciliadas=0,desmarcadas=0;
@@ -388,7 +430,9 @@
       else{
        for(const k of Object.keys(res.excluidas))r.excluidas[k]=(r.excluidas[k]||0)+res.excluidas[k].length;r.desmarcadas+=res.desmarcadas;
        f.excluidas=Object.fromEntries(Object.entries(res.excluidas).map(([k,v])=>[k,v.length]));
-       if(!res.listas.length){f.estado=res.conciliadas?'SIN_PENDIENTES_LISTAS':'SIN_LISTAS';f.motivo=res.conciliadas?'Lo listo ya estaba registrado; quedan casos por revisar.':'Ninguna operación lista: revisa sus causas en el original.';}
+       const sinNomina=periodoSinNomina();
+       if(!res.listas.length&&sinNomina&&!res.conciliadas){f.estado='SIN_NOMINA';f.motivo=sinNomina.texto;}
+       else if(!res.listas.length){f.estado=res.conciliadas?'SIN_PENDIENTES_LISTAS':'SIN_LISTAS';f.motivo=res.conciliadas?'Lo listo ya estaba registrado; quedan casos por revisar.':'Ninguna operación lista: revisa sus causas en el original.';}
        else{const l=await confirmarListas();
         f.confirmadas=l.totales.CONFIRMADO;f.ya_existentes=l.totales.YA_EXISTENTE;f.fallidas=l.totales.FALLIDO;f.pendientes=l.totales.PENDIENTE;f.por_autorizar=l.totales.POR_AUTORIZAR||0;
         for(const k of Object.keys(r.totales))r.totales[k]+=l.totales[k]||0;
@@ -403,7 +447,7 @@
    if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE+r.totales.POR_AUTORIZAR)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales},estado);
    return r;}
   function cerrar(){secuencia++;estado=null;cacheBytes.clear();avisar();}
-  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,bloqueoVinculo,resumenListas,confirmarListas,reintentarFallidas,
+  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,bloqueoVinculo,resumenListas,periodoSinNomina,confirmarListas,reintentarFallidas,
    pendientes,registrarPendientes,cerrar,estado:()=>estado,ocupado:()=>ocupado||enLote});
  }
  return Object.freeze({crear,combinarPagina,llave});

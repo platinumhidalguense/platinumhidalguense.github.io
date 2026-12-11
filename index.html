@@ -697,7 +697,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261211.5">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261211.6">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -871,6 +871,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="Pagos y cheques" aria-labelledby="nav-grupo-pagos-1">
   <h3 id="nav-grupo-pagos-1">Pagos y cheques</h3>
   <div class="nav-tools"><button type="button" class="sb-item" data-nav-label="Importar pagos bancarios" onclick="sbGo(()=>openImportPago(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-wallet" /></svg><span class="nav-action-label">Importar pagos bancarios</span></button>
+    <button type="button" class="sb-item" data-nav-label="Faltan comprobantes bancarios" onclick="sbGo(()=>PLATINUM_FALTAN_COMPROBANTES.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Faltan comprobantes bancarios</span></button>
     <button data-nav-primary="" type="button" class="sb-item" id="vb-cheques" data-nav-label="Gestión de Cheques" onclick="navGestionCheques()"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-wallet" /></svg><span class="nav-action-label">Gestión de Cheques</span></button>
     <button type="button" class="sb-item" data-nav-label="Revisión de pagos del sábado" onclick="sbGo(()=>PLATINUM_PAGOS_SABADO.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-wallet" /></svg><span class="nav-action-label">Revisión de pagos del sábado</span></button></div>
 </section>
@@ -1132,9 +1133,9 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <script src="platinum-sync.js?v=20261205.1"></script>
 <script src="platinum-workflows.js?v=20261119.3"></script>
 <script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261211.5"></script>
+<script src="platinum-pagos-sabado.js?v=20261211.6"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.965d743dd6733a23.js" integrity="sha384-7WzdsIzpHz+XfcvE0lEpZnQWg57mVr9i/PhygVBCAMYUmr6enqdO3sRjWekj1aXG" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.68e2125c32d42453.js" integrity="sha384-CvITDHrPeZqxElWspA7uPhpGoIXplkKYFw1xRI4TTqCTTxi3aLiFFDpHmE2jI6YQ" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js"></script>
 </body>
 </html>

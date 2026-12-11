@@ -535,6 +535,20 @@
       ]
     },
     {
+      "etiqueta": "Faltan comprobantes bancarios",
+      "modulo": "Pagos, Bancos y Cheques",
+      "grupo": "Pagos y cheques",
+      "destino": "sbGo(()=>PLATINUM_FALTAN_COMPROBANTES.abrir(),this)",
+      "carga": "Centro completo bajo demanda",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Pagos y conciliación",
+      "grupoNuevo": "Pagos y cheques",
+      "contextuales": [
+        "frontend/modulos/103-faltan-comprobantes-bancarios.js"
+      ]
+    },
+    {
       "etiqueta": "Gestión de Cheques",
       "modulo": "Pagos, Bancos y Cheques",
       "grupo": "Pagos y cheques",
