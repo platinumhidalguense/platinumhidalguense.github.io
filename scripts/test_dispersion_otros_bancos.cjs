@@ -104,12 +104,38 @@ function contexto({conRegla=true}={}){
  ok(!/CHEQUE|EFECTIVO|BANCOMER|BORRADO|CREAR/.test($('db-lista').textContent),'nadie excluido aparece');
  ok($('db-alcance').querySelector('option[value="TODOS"]'),'opción de todos los centros con más de un centro');
 
+ /* ---------- Filtro por contratista ---------- */
+ eq(X.porContratista(X.lista(PADRON,OBRAS)),[{contratista:'ALFA',n:4},{contratista:'BETA',n:1},{contratista:'SIN CONTRATISTA',n:1},{contratista:'ZETA',n:1}],'conteo por contratista: de más a menos');
+ const chips=()=>[...$('db-resumen').querySelectorAll('button[data-contratista]')];
+ const pulsar=c=>$('db-resumen').onclick({target:chips().find(x=>x.getAttribute('data-contratista')===c)});
+ const visibles=()=>[...$('db-lista').querySelectorAll('tbody tr:not(.db-centro)')];
+ eq(chips().map(x=>x.textContent),['Todos · 6','ALFA · 4','SIN CONTRATISTA · 1','ZETA · 1'],'botones con cuántos de cada contratista cobran en otro banco');
+ eq(chips().map(x=>x.getAttribute('aria-pressed')),['true','false','false','false'],'al abrir se ven todos');
+ ok(chips().every(x=>x.getAttribute('type')==='button')&&$('db-resumen').querySelector('[role="group"][aria-labelledby="db-et-c"]'),'grupo de botones accesible');
+ pulsar('ALFA');
+ eq(visibles().map(f=>f.querySelectorAll('td')[1].textContent),['ALFA','ALFA','ALFA','ALFA'],'al elegir ALFA sólo se ven sus 4 personas');
+ eq(chips().map(x=>x.getAttribute('aria-pressed')),['false','true','false','false'],'ALFA marcado');
+ ok(/^4 de ALFA · ordenados por nombre$/.test($('db-lista').querySelector('caption').textContent),'leyenda del filtro: '+$('db-lista').querySelector('caption').textContent);
+ ok(/Por banco · ALFA/.test($('db-resumen').textContent)&&/AZTECA · 1/.test($('db-resumen').textContent)&&!/HSBC/.test($('db-resumen').textContent),'el conteo por banco se reduce al contratista elegido');
+ eq(chips().map(x=>x.textContent),['Todos · 6','ALFA · 4','SIN CONTRATISTA · 1','ZETA · 1'],'los conteos por contratista no cambian con el filtro');
+ ok(/^6 personas de 14 activas/.test($('db-estado').textContent),'el total del centro se conserva');
+ await $('db-recargar').onclick();
+ eq([visibles().length,chips()[1].getAttribute('aria-pressed')],[4,'true'],'«Actualizar» conserva el contratista elegido');
+ pulsar('');
+ eq([visibles().length,chips()[0].getAttribute('aria-pressed')],[6,'true'],'«Todos» quita el filtro');
+
  /* ---------- Vista: todos los centros ---------- */
  await $('db-alcance').onchange({target:{value:'TODOS'}});
  eq(ctx.consultas.at(-1).filtros[0],['in','obra_id',[A,B,C]],'todos los centros visibles');
  const centros=[...$('db-lista').querySelectorAll('tr.db-centro')].map(x=>x.textContent);
  eq(centros,['CENTRO PRUEBA A','CENTRO PRUEBA B'],'separador por centro sólo donde hay personas');
  ok(/NUÑEZ/.test($('db-lista').textContent)&&/7 personas de 16 activas en tus centros/.test($('db-estado').textContent),'incluye el otro centro: '+$('db-estado').textContent);
+ eq(chips().map(x=>x.textContent),['Todos · 7','ALFA · 4','BETA · 1','SIN CONTRATISTA · 1','ZETA · 1'],'en todos los centros se suman por contratista');
+ pulsar('BETA');
+ eq([visibles().length,$('db-lista').querySelectorAll('tr.db-centro').length,$('db-lista').querySelector('caption').textContent],[1,1,'1 de BETA · ordenados por centro y nombre'],'filtro en todos los centros: sólo el centro donde está');
+ await $('db-alcance').onchange({target:{value:'CENTRO'}});
+ eq([visibles().length,chips()[0].getAttribute('aria-pressed')],[6,'true'],'si el contratista no está en el centro elegido, se vuelve a «Todos»');
+ await $('db-alcance').onchange({target:{value:'TODOS'}});
 
  /* ---------- Centro sin otros bancos ---------- */
  ctx.OBRA=OBRAS[2];await X.abrir();
@@ -143,5 +169,5 @@ function contexto({conRegla=true}={}){
  ok(/data-nav-section="Cálculo y proyecciones"[\s\S]*?data-nav-label="Dispersión a otros bancos" data-nav-lectura="directa" onclick="sbGo\(\(\)=>PLATINUM_OTROS_BANCOS\.abrir\(\),this\)"[\s\S]*?<\/section>/.test(plantilla.slice(plantilla.indexOf('nav-panel-nomina'))),'botón en Nómina → Cálculo y proyecciones');
  ok(JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules.includes('frontend/modulos/102-dispersion-otros-bancos.js'),'módulo registrado en el paquete');
 
- console.log(`PASS dispersión a otros bancos: ${comprobaciones} comprobaciones (regla de la proyección, CLABE sobre nombre, cheque/efectivo/CREAR/bajas fuera, orden, vista, alcance, vacío, error y respuesta atrasada).`);
+ console.log(`PASS dispersión a otros bancos: ${comprobaciones} comprobaciones (regla de la proyección, CLABE sobre nombre, cheque/efectivo/CREAR/bajas fuera, orden, vista, filtro por contratista, alcance, vacío, error y respuesta atrasada).`);
 })().catch(e=>{console.error(e);process.exit(1);});

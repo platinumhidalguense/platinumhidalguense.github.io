@@ -7,13 +7,15 @@
    - Banco mostrado: el de la clave de la CLABE; si la ficha anota otro, se señala para revisarlo. Sin CLABE completa, el
      nombre del catálogo contenido en el de la ficha (BANCO AZTECA → AZTECA), para contar igual a la misma institución.
    - Lee el padrón directo de la base (el padrón en pantalla puede estar parcial): el centro actual o todos los centros
-     que el usuario puede ver. */
+     que el usuario puede ver.
+   - Filtro por contratista (2026-12-11): cuántas personas de cada contratista cobran en otro banco; al elegir uno, la
+     lista y el conteo por banco se reducen a esa gente. */
 (function(root){
  'use strict';
  const COLS='id,obra_id,no_trab,nombres,primer_apellido,segundo_apellido,contratista,banco,cuenta,clabe,forma_pago,estatus,eliminado';
  const SIN='SIN CONTRATISTA';
  const digitos=v=>String(v??'').replace(/\D/g,'');
- const normal=v=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toUpperCase();
+ const normal=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 
  /* ---------------- Reglas ---------------- */
  function cuentaValida(w){const c=String(w.cuenta??'').trim();return c&&c.toUpperCase()!=='CREAR'&&digitos(c).length>=6?c:'';}
@@ -45,6 +47,10 @@
     banco:b.banco,banco_ficha:b.ficha,cuenta:cuentaValida(w),clabe:clabeValida(w)};
   }).sort((a,b)=>orden(a.obra_id)-orden(b.obra_id)||a.contratista.localeCompare(b.contratista,'es')||a.nombre.localeCompare(b.nombre,'es'));
  }
+ function porContratista(filas){
+  const m=new Map();for(const f of filas)m.set(f.contratista,(m.get(f.contratista)||0)+1);
+  return [...m].map(([contratista,n])=>({contratista,n})).sort((a,b)=>b.n-a.n||a.contratista.localeCompare(b.contratista,'es'));
+ }
  function porBanco(filas){
   const m=new Map();for(const f of filas)m.set(f.banco,(m.get(f.banco)||0)+1);
   return [...m].map(([banco,n])=>({banco,n})).sort((a,b)=>b.n-a.n||a.banco.localeCompare(b.banco,'es'));
@@ -59,7 +65,7 @@
  }
 
  /* ---------------- Vista ---------------- */
- const st={turno:0,alcance:'CENTRO',filas:null,obras:[]};
+ const st={turno:0,alcance:'CENTRO',filas:null,obras:[],filtro:null};
  const el=id=>document.getElementById(id);
  const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const obraActual=()=>typeof OBRA!=='undefined'?OBRA:null;
@@ -67,6 +73,9 @@
  const ESTILO='#db-root .db-tabla{overflow-x:auto}#db-root table{width:100%;min-width:0}#db-root th{position:static;cursor:default}'
   +'#db-root td,#db-root th{padding:6px 8px;vertical-align:top}#db-root .db-num{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}'
   +'#db-root .db-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}#db-root .db-chip{border:1px solid var(--border,#e4e8ed);border-radius:999px;padding:2px 10px;font-size:12px}'
+  +'#db-root .db-et{display:block;font-size:11px;color:var(--mut,#697180);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}'
+  +'#db-root button.db-chip{background:var(--card,#fff);color:inherit;cursor:pointer;font:inherit;font-size:12.5px;padding:4px 12px;min-height:30px;width:auto;margin:0}'
+  +'#db-root button.db-chip:hover{background:var(--hover,#eef2f7)}#db-root button.db-chip[aria-pressed="true"]{background:var(--blue-bg,#eaf1f9);border-color:var(--blue,#2f6db0);color:var(--brand-txt,#1f3a5c);font-weight:600}'
   +'#db-root .db-centro td{background:var(--head-bg,#fbfcfd);font-weight:600}#db-root .db-nota{color:var(--amber,#b7791f);font-size:11.5px}'
   /* En celular cada persona es una tarjeta: la cuenta y la CLABE quedan a la vista sin desplazar la tabla. */
   +'@media (max-width:640px){#db-root thead{display:none}#db-root table,#db-root tbody,#db-root tr,#db-root td{display:block}'
@@ -75,7 +84,7 @@
   +'#db-root .db-centro td{padding:6px 8px}}';
  function abrir(){
   const obra=obraActual();if(!obra){if(typeof toast==='function')toast('Selecciona un centro de trabajo.','err');return;}
-  st.alcance='CENTRO';
+  st.alcance='CENTRO';st.filtro=null;
   modal(`<div class="m-head"><h2>🏦 Dispersión a otros bancos</h2><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="db-root"><style>${ESTILO}</style>
     <p class="fhint">Personas activas que cobran por transferencia en una cuenta que no es de BBVA. El banco sale de la CLABE; si la ficha anota otro, se señala para revisarlo.</p>
@@ -85,6 +94,11 @@
    <div class="m-foot"><button type="button" class="btn" id="db-recargar">Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
   el('db-alcance').onchange=e=>{st.alcance=e.target.value;return cargar();};
   el('db-recargar').onclick=()=>cargar();
+  el('db-resumen').onclick=e=>{
+   const b=e.target.closest?.('button[data-contratista]');if(!b)return;
+   st.filtro=b.dataset.contratista||null;pintarLista();
+   [...el('db-resumen').querySelectorAll('button[data-contratista]')].find(x=>x.dataset.contratista===(st.filtro||''))?.focus();
+  };
   return cargar();
  }
  async function cargar(){
@@ -101,8 +115,17 @@
   const filas=st.filas||[],todos=st.alcance==='TODOS',donde=todos?'tus centros':'este centro';
   el('db-estado').textContent=filas.length?`${filas.length} persona${filas.length===1?'':'s'} de ${activos} activa${activos===1?'':'s'} en ${donde} se dispersa${filas.length===1?'':'n'} a un banco distinto de BBVA.`
    :`Nadie en ${donde} se dispersa a otro banco: todas las transferencias van a BBVA.`;
-  el('db-resumen').innerHTML=filas.length?`<div class="db-chips" aria-label="Personas por banco">${porBanco(filas).map(b=>`<span class="db-chip">${escH(b.banco)} · ${b.n}</span>`).join('')}</div>`:'';
-  if(!filas.length){el('db-lista').innerHTML='';return;}
+  if(st.filtro&&!filas.some(f=>f.contratista===st.filtro))st.filtro=null;
+  pintarLista();
+ }
+ function pintarLista(){
+  const todas=st.filas||[],filtro=st.filtro,filas=filtro?todas.filter(f=>f.contratista===filtro):todas,todos=st.alcance==='TODOS';
+  if(!todas.length){el('db-resumen').innerHTML='';el('db-lista').innerHTML='';return;}
+  const boton=(valor,texto,n)=>`<button type="button" class="db-chip" data-contratista="${escH(valor)}" aria-pressed="${(filtro||'')===valor}">${escH(texto)} · ${n}</button>`;
+  el('db-resumen').innerHTML=`<span class="db-et" id="db-et-c">Por contratista</span>
+   <div class="db-chips" role="group" aria-labelledby="db-et-c">${boton('','Todos',todas.length)}${porContratista(todas).map(c=>boton(c.contratista,c.contratista,c.n)).join('')}</div>
+   <span class="db-et" id="db-et-b">Por banco${filtro?' · '+escH(filtro):''}</span>
+   <div class="db-chips" role="group" aria-labelledby="db-et-b">${porBanco(filas).map(b=>`<span class="db-chip">${escH(b.banco)} · ${b.n}</span>`).join('')}</div>`;
   const fila=f=>`<tr><td>${escH(f.nombre)}${f.no_trab!=null?`<div class="fhint">#${escH(f.no_trab)}</div>`:''}</td><td data-k="Contratista">${escH(f.contratista)}</td>
    <td data-k="Banco">${escH(f.banco)}${f.banco_ficha?`<div class="db-nota">La ficha dice ${escH(f.banco_ficha)}</div>`:''}</td><td class="db-num" data-k="Cuenta">${escH(f.cuenta)||'—'}</td><td class="db-num" data-k="CLABE">${escH(f.clabe)||'—'}</td></tr>`;
   let cuerpo='',centro=null;
@@ -110,8 +133,8 @@
    if(todos&&f.obra_id!==centro){centro=f.obra_id;cuerpo+=`<tr class="db-centro"><td colspan="5">${escH(f.centro||'Centro')}</td></tr>`;}
    cuerpo+=fila(f);
   }
-  el('db-lista').innerHTML=`<div class="db-tabla"><table><caption class="fhint" style="text-align:left">Ordenado por ${todos?'centro, ':''}contratista y nombre</caption>
+  el('db-lista').innerHTML=`<div class="db-tabla"><table><caption class="fhint" style="text-align:left">${filtro?`${filas.length} de ${escH(filtro)} · ordenados por ${todos?'centro y ':''}nombre`:`Ordenado por ${todos?'centro, ':''}contratista y nombre`}</caption>
    <thead><tr><th scope="col">Trabajador</th><th scope="col">Contratista</th><th scope="col">Banco</th><th scope="col">Cuenta</th><th scope="col">CLABE</th></tr></thead><tbody>${cuerpo}</tbody></table></div>`;
  }
- root.PLATINUM_OTROS_BANCOS=Object.freeze({abrir,lista,seDispersa,otroBanco,bancoDe,porBanco,_estado:st});
+ root.PLATINUM_OTROS_BANCOS=Object.freeze({abrir,lista,seDispersa,otroBanco,bancoDe,porBanco,porContratista,_estado:st});
 })(typeof window!=='undefined'?window:globalThis);
