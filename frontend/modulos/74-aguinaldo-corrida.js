@@ -172,6 +172,12 @@
   }
   return {personas,coberturas,salud,pendientes,metricas,agotado:false};
  }
+ // Sin control salarial interno ni diferenciales capturados (el servidor no ofrece ninguna fuente): la persona se calcula
+ // sólo con su registrado. Con fuente capturada sin confirmar (o reservada) sigue pendiente: no se supone que no tiene.
+ function sinDiferencial(f){
+  if(f?.fuente?.estado!=='NO_DETERMINADO'||!Array.isArray(f.opciones)||f.opciones.length)return null;
+  return {estado:'SIN_DIFERENCIAL',fuente:'SIN DIFERENCIAL REGISTRADO',motivo:'Sin diferencial registrado (sin control salarial interno ni diferenciales capturados): se calcula sólo el aguinaldo registrado.',motivo_servidor:f.fuente.motivo||null};
+ }
  // Pedido de un lote al servidor (y fuentes diferenciales si se piden). Lanza el error del servidor tal cual.
  function llamarCiclo(ej,p,senal){
   return async lote=>{
@@ -183,7 +189,7 @@
     let zq=sb.rpc('control_aguinaldo',{p_accion:'DIFERENCIALES',p_datos:{ejercicio:ej,corte:p.corte,trabajadores:lote}});
     if(senal&&typeof zq.abortSignal==='function')zq=zq.abortSignal(senal);
     const z=await zq;if(z.error)throw z.error;
-    for(const x of data.personas){const f=z.data?.personas?.find(a=>a.trabajador_id===x.trabajador_id);x.fuente_diferencial=f?.fuente;x.opciones_diferencial=f?.opciones||[];}
+    for(const x of data.personas){const f=z.data?.personas?.find(a=>a.trabajador_id===x.trabajador_id);x.fuente_diferencial=sinDiferencial(f)||f?.fuente;x.opciones_diferencial=f?.opciones||[];}
    }
    return data;
   };
@@ -466,7 +472,7 @@
     <td>#${esc(f.w.no_trab??'—')} <b>${esc(fullName(f.w))}</b><div class="fhint">${esc(periodoPago(f.w))}${f.sel.programado?' · programado':''}</div></td>
     <td>${esc(obra(f.w.obra_id))}${sirocNombre(f.w)?`<div class="fhint">${esc(sirocNombre(f.w))}</div>`:''}</td><td>${fmtD(inicio)}${d.tramos?.length>1?`<div class="fhint">${d.tramos.length} tramos</div>`:''}${C().resumen(f.x?.ciclo).aplica?`<div class="fhint">Reconocida desde ${fmtD(C().resumen(f.x.ciclo).inicio)} · incorporación ${fmtD(C().resumen(f.x.ciclo).incorporacion)} · origen ${esc(C().resumen(f.x.ciclo).origen_empresa)}, traspaso ${fmtD(C().resumen(f.x.ciclo).fecha_traspaso)}</div>`:''}</td><td>${antiguedad(f.w,f.x?.ciclo)}</td>
     <td>${d.dias_vinculo??'—'}${d.dias_proyectados?`<div class="fhint">${d.dias_proyectados} proyectados</div>`:''}</td><td>${dd(d.faltas_afectan)}</td><td>${dd(d.dias_computables)}</td>
-    <td>$${money(f.w.sd)} / día${f.fila.componentes?.DIFERENCIAL?'<div class="fhint">Diferencial: '+(f.x.fuente_diferencial?.estado==='DETERMINADO'?'$'+money(f.x.fuente_diferencial.monto)+' '+esc(f.x.fuente_diferencial.periodicidad)+' ÷ '+f.x.fuente_diferencial.divisor:'Diferencial no determinado')+'</div>':''}</td><td>${S.p.dias_pactados}</td><td>${f.fila.bruto_causado!=null?'$'+money(f.fila.bruto_causado):'Por calcular'}</td><td>${c.pendiente?.length?'Por confirmar':'$'+money(r2((c.acreditado||0)+(c.reservado||0)))}</td><td><b>${f.fila.bruto_a_pagar!=null?'$'+money(f.fila.bruto_a_pagar):'Por calcular'}</b></td>
+    <td>$${money(f.w.sd)} / día${f.fila.componentes?.DIFERENCIAL?'<div class="fhint">Diferencial: '+(f.x.fuente_diferencial?.estado==='DETERMINADO'?'$'+money(f.x.fuente_diferencial.monto)+' '+esc(f.x.fuente_diferencial.periodicidad)+' ÷ '+f.x.fuente_diferencial.divisor:f.x.fuente_diferencial?.estado==='SIN_DIFERENCIAL'?'Sin diferencial registrado':'Diferencial no determinado')+'</div>':f.fila.sin_diferencial?'<div class="fhint">Sin diferencial: sólo registrado</div>':''}</td><td>${S.p.dias_pactados}</td><td>${f.fila.bruto_causado!=null?'$'+money(f.fila.bruto_causado):'Por calcular'}</td><td>${c.pendiente?.length?'Por confirmar':'$'+money(r2((c.acreditado||0)+(c.reservado||0)))}</td><td><b>${f.fila.bruto_a_pagar!=null?'$'+money(f.fila.bruto_a_pagar):'Por calcular'}</b></td>
     <td>${importeFila(f,x.exento)}</td><td>${importeFila(f,x.gravado)}</td><td>${importeFila(f,x.isr)}</td><td><b>${importeFila(f,x.neto)}</b></td>
     <td><strong>${esc(REVISION[f.estado_revision])}</strong>${motivosDe(f).map(txt=>`<div style="color:var(--red);font-size:11px">${esc(txt)}</div>`).join('')}${av.map(o=>`<div style="color:var(--amber);font-size:11px">⚠ ${esc(o.texto)}</div>`).join('')}</td>
     <td>${f.fila.componentes?.DIFERENCIAL?`<button type="button" class="btn" data-agc-acc="base-diferencial" data-i="${i}">Fuente diferencial</button>`:''}<button type="button" class="btn" data-agc-acc="desglose" data-i="${i}">Desglose</button>${accionEvidencia(f,i)}
@@ -641,7 +647,7 @@
   const filas=fs.map(f=>{
    const escenario=interna?importesInternosDe(f,p):{total:importesDe(f,modo)},t=escenario.total,anio=String(f.dest.fecha_pago).slice(0,4),fuera=op.fechas.find(d=>d.slice(0,4)!==anio);
    if(fuera)throw Error(`El pago del ${fmtD(fuera)} cae en otro ejercicio fiscal que el cálculo de #${f.w.no_trab} (${anio}): la exención de 30 UMA es por año de pago. Ajusta el periodo de referencia y recalcula.`);
-   return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),total:t,partes:partesDe(t,op.partes),...(interna?{referencia_fiscal:escenario.referencia,criterio_interno:escenario.criterio_interno}:{}),...formaPagoDe(f.w)};
+   return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),sin_diferencial:modo!=='REGISTRADO'&&!!f.fila.sin_diferencial,total:t,partes:partesDe(t,op.partes),...(interna?{referencia_fiscal:escenario.referencia,criterio_interno:escenario.criterio_interno}:{}),...formaPagoDe(f.w)};
   });
   filas.sort((a,b)=>a.centro.localeCompare(b.centro,'es')||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9));
   return {...op,filas,diferencial:modo!=='REGISTRADO',p,empresa,interna,criterio:interna?'30_UMA_COMPLETAS_INTERNO_V1':'FISCAL_ANUAL'};
@@ -664,10 +670,10 @@
    const rs=[];
    for(const x of grupo){
     const v=x.partes[k],otroBanco=clave==='TRANSFERENCIA'&&typeof proyTransferenciaOtroBanco==='function'&&proyTransferenciaOtroBanco(x.w);
-    rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),x.cuenta||'—',x.clabe?'/'+x.clabe:'—',x.banco||'—',...claves.map(c=>v[c]),clave]);
+    rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),x.cuenta||'—',x.clabe?'/'+x.clabe:'—',x.banco||'—',...claves.map(c=>c==='dif'&&x.sin_diferencial?'':v[c]),clave]);
     const r=rows.length;rs.push(r);datos.push(r);hs.push({hpt:24});
     styles.push(cols.map((_,i)=>{const st=din.includes(i)?ST.money:i===0?ST.cellC:ST.cell;return otroBanco?{...st,fill:{patternType:'solid',fgColor:{rgb:'FFFF00'}}}:st;}));
-    formulas.push([col('bruto')+r,`${col('exento')}${r}+${col('gravado')}${r}`],[col('transferir')+r,`${col('bruto')}${r}-${col('isr')}${r}${pr.diferencial?'+'+col('dif')+r:''}`]);
+    formulas.push([col('bruto')+r,`${col('exento')}${r}+${col('gravado')}${r}`],[col('transferir')+r,`${col('bruto')}${r}-${col('isr')}${r}${pr.diferencial&&!x.sin_diferencial?'+'+col('dif')+r:''}`]);
    }
    rows.push(['SUBTOTAL '+nombre,'','','','','',...claves.map(c=>sumaParte(grupo,k,c)),'']);
    styles.push(cols.map((_,i)=>din.includes(i)?ST.totalMoney:ST.total));hs.push({hpt:24});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:5}});
@@ -689,7 +695,7 @@
   const cols=['NO.','NOMBRE COMPLETO','CENTRO','FORMA DE PAGO',...claves.map(c=>nombres[c]),...pr.fechas.map((d,k)=>`PARTE ${k+1} · ${fmtD(d)}\nA TRANSFERIR`)],fin=cols.length-1;
   const rows=[[`AGUINALDO ${pr.p.ejercicio} · ${pr.interna?'PROYECCIÓN INTERNA · ':''}CONCENTRADO DEL PAGO EN DOS PARTES${pr.siroc?' · '+pr.siroc.nombre:''}`],[razonSocialEmpresa()+' · simulación '+fmtD(today())],cols];
   const styles=[ST.title,ST.sub,ST.head];
-  for(const x of pr.filas){rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),x.pago,...claves.map(c=>x.total[c]),...x.partes.map(v=>v.transferir)]);styles.push(cols.map((_,i)=>i>=4?ST.money:i===0?ST.cellC:ST.cell));}
+  for(const x of pr.filas){rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),x.pago,...claves.map(c=>c==='dif'&&x.sin_diferencial?'':x.total[c]),...x.partes.map(v=>v.transferir)]);styles.push(cols.map((_,i)=>i>=4?ST.money:i===0?ST.cellC:ST.cell));}
   const u=rows.length;rows.push(['TOTAL','','','',...cols.slice(4).map((_,j)=>r2(rows.slice(3).reduce((s,r)=>s+Number(r[4+j]),0)))]);styles.push(cols.map((_,i)=>i>=4?ST.totalMoney:ST.total));
   const ws=buildSheet(rows,styles,[8,36,24,16,...cols.slice(4).map(()=>16)],[{s:{r:0,c:0},e:{r:0,c:fin}},{s:{r:1,c:0},e:{r:1,c:fin}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:3}}],[{hpt:30},{hpt:20},{hpt:40}]);
   for(let i=4;i<=fin;i++){const c=XLSX.utils.encode_col(i);if(ws[c+(u+1)]){ws[c+(u+1)].t='n';ws[c+(u+1)].f=`SUM(${c}4:${c}${u})`;}}
@@ -699,7 +705,7 @@
   const cols=['NO.','NOMBRE COMPLETO','CENTRO','BRUTO REGISTRADO','EXENTO FISCAL CALCULADO','GRAVADO FISCAL','ISR FISCAL DE REFERENCIA','NETO FISCAL REGISTRADO','AGUINALDO DIFERENCIAL','NETO FISCAL + DIFERENCIAL','BASE INTERNA 30 UMA','ISR ESTIMADO INTERNO','NETO DE PROYECCIÓN','DIFERENCIA INTERNA'];
   const rows=[['REFERENCIA FISCAL ANUAL Y PROYECCIÓN INTERNA'],['La referencia conserva lo usado en el año. La proyección interna no se aplica a nómina ni timbrado.'],cols];
   const styles=[ST.title,ST.sub,ST.head];
-  for(const x of pr.filas){const r=x.referencia_fiscal,t=x.total;rows.push([x.w.no_trab??'',fullName(x.w),x.centro,r.bruto,r.exento,r.gravado,r.isr,r.neto,r.dif,r.transferir,t.exento,t.isr,t.transferir,x.criterio_interno.diferencia_neto]);styles.push(cols.map((_,i)=>i>=3?ST.money:i===0?ST.cellC:ST.cell));}
+  for(const x of pr.filas){const r=x.referencia_fiscal,t=x.total;rows.push([x.w.no_trab??'',fullName(x.w),x.centro,r.bruto,r.exento,r.gravado,r.isr,r.neto,x.sin_diferencial?'':r.dif,r.transferir,t.exento,t.isr,t.transferir,x.criterio_interno.diferencia_neto]);styles.push(cols.map((_,i)=>i>=3?ST.money:i===0?ST.cellC:ST.cell));}
   const last=rows.length;rows.push(['TOTAL','','',...cols.slice(3).map((_,j)=>r2(rows.slice(3).reduce((s,r)=>s+Number(r[j+3]),0)))]);styles.push(cols.map((_,i)=>i>=3?ST.totalMoney:ST.total));
   const ws=buildSheet(rows,styles,[8,36,24,...cols.slice(3).map(()=>19)],[{s:{r:0,c:0},e:{r:0,c:13}},{s:{r:1,c:0},e:{r:1,c:13}},{s:{r:last,c:0},e:{r:last,c:2}}],[{hpt:30},{hpt:30},{hpt:45}]);
   for(let i=3;i<cols.length;i++){const c=XLSX.utils.encode_col(i);if(ws[c+(last+1)])ws[c+(last+1)].f=`SUM(${c}4:${c}${last})`;}
@@ -817,7 +823,7 @@
   return '<section class="bf-papel"><h3>Aguinaldo por componente</h3>'+ctrlTabla(['Componente','Base diaria','Bruto causado','Pendiente bruto','Exento','Gravado','ISR atribuible','Neto'],Object.entries(cs).map(([k,c])=>{
    const x=c.fiscal,imp=v=>v==null||!Number.isFinite(Number(v))?'Por determinar':'$'+money(v);
    return '<tr><td>Aguinaldo '+(k==='REGISTRADO'?'registrado':'diferencial')+'</td><td>'+imp(k==='REGISTRADO'?f.w.sd:c.fuente_salarial?.monto/c.fuente_salarial?.divisor)+'</td><td>'+imp(c.bruto_causado)+'</td><td>'+imp(c.bruto_a_pagar)+'</td><td>'+imp(x?.exento)+'</td><td>'+imp(x?.gravado)+'</td><td>'+imp(x?.isr)+'</td><td>'+imp(x?.neto)+'</td></tr>';
-  }))+'<p class="fhint">La separación administrativa no crea otra exención. La proyección no acredita el pago: lo acredita el CFDI timbrado.</p>'+(f.x.fuente_diferencial?'<p>Fuente diferencial: '+esc(f.x.fuente_diferencial.fuente||f.x.fuente_diferencial.motivo||'Diferencial no determinado')+' · '+esc(f.x.fuente_diferencial.criterio||'')+' · vigencia '+esc(f.x.fuente_diferencial.vigente_desde||'por confirmar')+'–'+esc(f.x.fuente_diferencial.vigente_hasta||'vigente al corte')+'</p>':'')+'</section>';
+  }))+'<p class="fhint">La separación administrativa no crea otra exención. La proyección no acredita el pago: lo acredita el CFDI timbrado.</p>'+(f.fila.sin_diferencial?'<p>Sin diferencial registrado: el aguinaldo es sólo el registrado.</p>':f.x.fuente_diferencial?'<p>Fuente diferencial: '+esc(f.x.fuente_diferencial.fuente||f.x.fuente_diferencial.motivo||'Diferencial no determinado')+' · '+esc(f.x.fuente_diferencial.criterio||'')+' · vigencia '+esc(f.x.fuente_diferencial.vigente_desde||'por confirmar')+'–'+esc(f.x.fuente_diferencial.vigente_hasta||'vigente al corte')+'</p>':'')+'</section>';
  }
 
  /* Documento de entrega por componente. La entrega íntegra del diferencial es un
@@ -832,23 +838,27 @@
   const rows=[[ (analisis?'ANÁLISIS':'AGUINALDO')+' '+p.ejercicio+' · REGISTRADO Y DIFERENCIAL POR COLUMNAS'],
    [razonSocialEmpresa()+' · corte '+fmtD(p.corte)+' · '+(incluido?'Ambos componentes':'Sólo diferencial; registrado como referencia')],encabezados];
   const styles=[ST.title,ST.sub,encabezados.map((_,i)=>({...ST.head,fill:{fgColor:{rgb:i>=27&&i<=29?'704B00':i>=18&&i<=26?'176B5B':'203B60'}}}))],moneda=new Set([9,10,11,12,13,14,15,16,17,18,20,21,22,23,24,25,26,27,28,29]),sumables=[10,11,12,13,14,15,16,...(incluido?[17]:[]),21,22,23,24,25,26,27,28,29],formulas=[];
-  const val=(c,k)=>n(c?.[k]),fiscal=(c,k)=>ok(c)?n(c.fiscal?.[k]):'',saldo=c=>ok(c)?n(c.bruto_a_pagar):'';
+  const val=(c,k)=>n(c?.[k]),fiscal=(c,k)=>ok(c)?n(c.fiscal?.[k]):'',saldo=c=>ok(c)?n(c.bruto_a_pagar):'',soloRegistrado=new Set();
   for(const f of fs){
    const cs=f.fila.componentes||{},r=cs.REGISTRADO,d=cs.DIFERENCIAL,dr=r?.derecho,dd=d?.derecho,fu=d?.fuente_salarial||f.x?.fuente_diferencial;
+   // Sin diferencial: sólo el registrado (columnas del diferencial vacías); su total de entrega es el neto registrado.
+   const solo=!!f.fila.sin_diferencial&&!d;if(solo)soloRegistrado.add(rows.length);
    const netR=fiscal(r,'neto'),entD=saldo(d),netM=['LISTA','SIN_SALDO'].includes(f.fila.estado)?n(f.fila.fiscal?.neto):'';
-   const entrega=entD!==''&&(!incluido||netR!=='')?r2((incluido?netR:0)+entD):'',diferencia=entrega!==''&&netM!==''?r2(entrega-netM):'';
+   const entrega=solo?(incluido&&netR!==''?netR:''):entD!==''&&(!incluido||netR!=='')?r2((incluido?netR:0)+entD):'',diferencia=entrega!==''&&netM!==''?r2(entrega-netM):'';
    rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'',periodoPago(f.w),dr?.dias_vinculo??'',d4(dr?.faltas_afectan),d4(dr?.dias_computables),p.dias_pactados,
     dr?.salario_base??'',val(r,'bruto_causado'),val(r?.conciliacion,'acreditado'),val(r?.conciliacion,'reservado'),saldo(r),fiscal(r,'exento'),fiscal(r,'gravado'),fiscal(r,'isr'),netR,
-    fu?.estado==='DETERMINADO'?n(fu.monto):'',fu?.estado==='DETERMINADO'?n(fu.divisor):'',fu?.estado==='DETERMINADO'?n(Number(fu.monto)/Number(fu.divisor)):'',val(d,'bruto_causado'),val(d?.conciliacion,'acreditado'),val(d?.conciliacion,'reservado'),entD,entD===''?'':0,entD,entrega,netM,diferencia,REVISION[f.estado_revision]||f.estado_revision||'',analisis?motivosDe(f).join(' '):'']);
+    fu?.estado==='DETERMINADO'?n(fu.monto):'',fu?.estado==='DETERMINADO'?n(fu.divisor):'',fu?.estado==='DETERMINADO'?n(Number(fu.monto)/Number(fu.divisor)):'',val(d,'bruto_causado'),val(d?.conciliacion,'acreditado'),val(d?.conciliacion,'reservado'),entD,entD===''?'':0,entD,entrega,netM,diferencia,(REVISION[f.estado_revision]||f.estado_revision||'')+(solo?' · SÓLO REGISTRADO (SIN DIFERENCIAL)':''),analisis?motivosDe(f).join(' '):'']);
    styles.push(encabezados.map((_,i)=>moneda.has(i)?ST.money:i===1||i===3||i===30||i===31?ST.cell:ST.cellC));
    const at=rows.length,cell=i=>XLSX.utils.encode_col(i)+at;
    if(netR!=='')formulas.push([cell(17),cell(13)+'-'+cell(16)]);
    if(entD!=='')formulas.push([cell(26),cell(24)]);
-   if(entrega!=='')formulas.push([cell(27),incluido?cell(17)+'+'+cell(26):cell(26)]);
+   if(entrega!=='')formulas.push([cell(27),solo?cell(17):incluido?cell(17)+'+'+cell(26):cell(26)]);
    if(diferencia!=='')formulas.push([cell(29),cell(27)+'-'+cell(28)]);
   }
   const ultima=rows.length,total=Array(encabezados.length).fill('');total[1]='TOTAL';
-  for(const c of sumables){const ns=rows.slice(3).map(r=>r[c]).filter(v=>typeof v==='number');total[c]=ns.length===fs.length&&ns.length?r2(ns.reduce((a,b)=>a+b,0)):'';}
+  // Total completo: toda persona aporta su número; las columnas del diferencial de quien no tiene se suman como vacías.
+  const vaciaPermitida=(i,c)=>soloRegistrado.has(i)&&c>=18&&c<=26;
+  for(const c of sumables){const vs=rows.slice(3).map((r,k)=>[r[c],k+3]),ns=vs.filter(([v])=>typeof v==='number').map(([v])=>v);total[c]=ns.length&&vs.every(([v,i])=>typeof v==='number'||vaciaPermitida(i,c))&&vs.length===fs.length?r2(ns.reduce((a,b)=>a+b,0)):'';}
   rows.push(total);const tr=rows.length;styles.push(encabezados.map((_,i)=>moneda.has(i)?ST.totalMoney:ST.total));
   for(const c of sumables)if(total[c]!=='')formulas.push([XLSX.utils.encode_col(c)+tr,'SUM('+XLSX.utils.encode_col(c)+'4:'+XLSX.utils.encode_col(c)+ultima+')']);
   rows.push(['El diferencial se presenta íntegro como entrega separada, sin retención al trabajador en este documento. Esto no lo clasifica como exento fiscal. El neto del modelo actual y su diferencia se conservan como referencia: exportar no aplica ajustes ni registra pagos. El registrado conserva su cálculo fiscal vigente.']);styles.push(ST.sub);

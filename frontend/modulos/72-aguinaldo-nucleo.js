@@ -546,12 +546,18 @@
   const apps=(aplicaciones||[]).filter(a=>a.estado==='APLICADO'),tipo=a=>a.componente||'REGISTRADO';
   const reg=calcularFila(e);reg.componente='REGISTRADO';
   if((modo==='REGISTRADO'||!modo)&&!apps.some(a=>tipo(a)==='DIFERENCIAL'))return {...reg,componentes:{REGISTRADO:reg}};
+  // SIN_DIFERENCIAL (sin control salarial interno ni diferenciales capturados): con «Registrado y diferencial» la persona se
+  // calcula completa sólo con su registrado (mismo desglose y total que «Aguinaldo registrado»), sin componente diferencial.
+  // Antes se bloqueaba y el Excel dejaba fuera a quien no tiene diferencial. Con diferencial ya aplicado sigue en revisión.
+  if(modo==='AMBOS'&&fuente?.estado==='SIN_DIFERENCIAL'&&!apps.some(a=>tipo(a)==='DIFERENCIAL'))
+   return {...reg,componentes:{REGISTRADO:reg},sin_diferencial:true,observaciones:[...(reg.observaciones||[]),{codigo:'SIN_DIFERENCIAL',texto:fuente.motivo||'Sin diferencial registrado: se calcula sólo el aguinaldo registrado.',bloquea:false}]};
   const faltante=texto=>({componente:'DIFERENCIAL',estado:'BLOQUEADA',derecho:reg.derecho,
    bruto_a_pagar:null,bruto_causado:null,observaciones:[{codigo:'DIFERENCIAL_NO_DETERMINADO',texto,bloquea:true}]});
-  let dif;
-  if(!fuente||fuente.estado!=='DETERMINADO'||!(Number(fuente.divisor)>0)||fuente.monto==null)dif=faltante(fuente?.motivo||'Diferencial no determinado');
+  // «Sólo diferencial» sin diferencial: nada que pagar (SIN_SALDO); con diferencial ya aplicado, revisión.
+  let dif;const sinDif=fuente?.estado==='SIN_DIFERENCIAL';
+  if(!sinDif&&(!fuente||fuente.estado!=='DETERMINADO'||!(Number(fuente.divisor)>0)||fuente.monto==null))dif=faltante(fuente?.motivo||'Diferencial no determinado');
   else {
-   const di=Number(fuente.monto)/Number(fuente.divisor);
+   const di=sinDif?0:Number(fuente.monto)/Number(fuente.divisor);
    if(!Number.isFinite(di)||di<0)dif=faltante('Base del diferencial inválida.');
    else {
     const ad=apps.filter(a=>tipo(a)==='DIFERENCIAL');
