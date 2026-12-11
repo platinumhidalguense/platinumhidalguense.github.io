@@ -99,7 +99,8 @@
      ${stat(d.faltas_historicas,'Faltas históricas (complemento)','b')}${stat(dd(d.faltas_afectan),d.septimo_proporcional?'Días que afectan (con séptimo proporcional NOI)':'Faltas que afectan','a')}${stat(dd(d.dias_computables),'Días computables','g')}
      ${stat('$'+money(c.acreditado),`Aguinaldo acreditado${c.reservado?` · $${money(c.reservado)} en borrador`:''}`,'g')}</div>
     ${disc.map(x=>`<p role="alert" style="color:var(--red);font-size:12px">⛔ Discrepancia: ${esc(x.texto)} Se conservan visibles las ${x.digitales} capturas del sistema.</p>`).join('')}
-    ${pend.map(x=>`<p style="color:var(--amber);font-size:12px">⚠ ${esc(x.fuente)} ${esc(x.motivo==='SIN_CLASIFICAR'?'sin clasificar':x.motivo==='AGREGADO_SIN_DESGLOSE'?'agregado que el corte del cálculo parte; sólo se consume si el cálculo cubre todo su rango':'sin días exactos dentro del corte')}${x.desde?` (${fmtD(x.desde)} a ${fmtD(x.hasta)})`:''}.</p>`).join('')}
+    ${pend.map(x=>x.motivo==='AGREGADO_SIN_DESGLOSE'?`<p role="alert" style="color:var(--red);font-size:12px">⛔ ${esc(A().textoPendiente(x,d.tramos))}</p>`
+     :`<p style="color:var(--amber);font-size:12px">⚠ ${esc(x.fuente)} ${esc(x.motivo==='SIN_CLASIFICAR'?'sin clasificar':'sin días exactos dentro del corte')}${x.desde?` (${fmtD(x.desde)} a ${fmtD(x.hasta)})`:''}.</p>`).join('')}
     ${r.avisos.map(a=>`<p style="color:${a.bloquea?'var(--red)':'var(--amber)'};font-size:12px">${a.bloquea?'⛔':'⚠'} ${esc(a.texto)}</p>`).join('')}
     ${huecos.length?`<p class="fhint">Captura digital desde ${fmtD(cob.desde)}. Antes de esa fecha (${huecos.map(t=>fmtD(t.desde)).join(', ')}) las faltas sólo constan si se registran aquí; un total de cero también se puede acreditar.</p>`:''}
     ${c.pendiente.length?`<p style="color:var(--amber);font-size:12px">⚠ ${c.pendiente.length} pago(s) anterior(es) sin desglose del aguinaldo (finiquito global o baja sin papeles).</p>`:''}
@@ -116,8 +117,17 @@
      <td>${v.estado==='VIGENTE'&&p.correccion?`<button type="button" class="btn" data-fh="corregir" data-id="${esc(v.id)}">Corregir</button> <button type="button" class="btn" data-fh="revertir" data-id="${esc(v.id)}">Revertir</button>`:''}</td></tr>`;});
    $h('fh-registros').innerHTML=`<div class="sect" style="margin-top:12px">Registros históricos ${est.ej}</div>${ctrlTabla(['Rango','Faltas','Naturaleza','Motivo y fuente','Versión',''],filas,'Sin registros históricos en este ejercicio.')}`;
   }
+  /* Periodos del vínculo en el ejercicio. El aguinaldo se calcula por ciclo (desde el último ingreso), por eso el
+     rango sugerido empieza en el ciclo vigente y un registro no puede cruzar una baja y su reingreso. */
+  const tramosEj=()=>est.res?.d?.tramos||[];
+  function cruce(desde,corte){
+   const ts=tramosEj();
+   for(let k=0;k<ts.length-1;k++){const a=ts[k],b=ts[k+1];if(desde<=a.hasta&&corte>=b.desde)return {baja:a.hasta,reingreso:b.desde};}
+   return null;
+  }
   function formulario(modo,previo){
-   const ej=est.ej,inicio=est.res.d.tramos[0]?.desde||`${ej}-01-01`,hoyEj=ej===ejActual?hoy:`${ej}-12-31`;
+   const ej=est.ej,hoyEj=ej===ejActual?hoy:`${ej}-12-31`,ts=tramosEj();
+   const inicio=(ts.find(t=>t.desde<=hoyEj&&t.hasta>=hoyEj)||ts[ts.length-1])?.desde||`${ej}-01-01`;
    const v=previo||{rango_desde:inicio,fecha_corte:hoyEj,naturaleza:'FALTA_INJUSTIFICADA',fuente:'RESPALDO_PAPEL',fechas:[],total_acreditado:''};
    est.form={modo,previo};
    $h('fh-form').innerHTML=`<div class="tbl-card" style="padding:12px;margin:10px 0"><div class="sect">${previo?'Corregir registro (nueva versión)':modo==='FECHAS'?'Capturar faltas históricas por fecha':'Corregir total acumulado al corte'}</div>
@@ -141,6 +151,8 @@
    if(desde>corte)throw Error('El rango está invertido.');
    if(desde.slice(0,4)!==String(ej)||corte.slice(0,4)!==String(ej))throw Error('El rango debe pertenecer al ejercicio '+ej+'.');
    if(corte>hoy)throw Error('El corte no puede ser una fecha futura.');
+   const c=cruce(desde,corte);
+   if(c)throw Error(`El rango cruza la baja del ${fmtD(c.baja)} y el reingreso del ${fmtD(c.reingreso)}. El aguinaldo se calcula por ciclo y no se sabría en cuál cayeron las faltas: registra un total por ciclo (del ${fmtD(desde)} al ${fmtD(c.baja)} y del ${fmtD(c.reingreso)} al ${fmtD(corte)}).`);
    const j={trabajador_id:w.id,ejercicio:ej,modo:f.modo,rango_desde:desde,fecha_corte:corte,naturaleza:nat,fuente:$h('fh-fuente').value,referencia:$h('fh-ref').value.trim(),
     motivo:$h('fh-motivo').value.trim(),tramo_inicio:est.res.d.tramos.find(t=>t.desde<=desde&&t.hasta>=desde)?.desde||null};
    if(f.modo==='FECHAS'){

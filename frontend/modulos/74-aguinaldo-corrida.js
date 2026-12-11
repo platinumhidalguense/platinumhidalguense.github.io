@@ -245,11 +245,18 @@
    septimo:typeof e.afecta_septimo==='boolean'?e.afecta_septimo:[2,4,6,8].includes(Number(e.id_incidencia)),periodo:periodo(e.periodo)}));
   if((x.calendario||[]).some(e=>e.reservado)||(x.incapacidades||[]).some(e=>e.reservado))avisos.push({codigo:'SALUD_RESERVADA',bloquea:false,texto:'Hay incapacidades reservadas: sólo un usuario con permiso de salud puede clasificarlas y completar el cálculo.'});
   const rangos=[];
+  // Total acreditado al corte vigente que abarca un periodo completo: ya incluye sus faltas (el núcleo lo usa en lugar de las capturas).
+  const totales=(x.historicas||[]).filter(h=>h.modo==='TOTAL_AL_CORTE'&&h.estado==='VIGENTE'&&(h.naturaleza||'FALTA_INJUSTIFICADA')==='FALTA_INJUSTIFICADA'),dia=v=>String(v||'').slice(0,10);
+  const totalQueCubre=p=>totales.find(h=>p.desde>=dia(h.rango_desde)&&p.hasta<=dia(h.fecha_corte));
   for(const d of x.faltas_semana||[]){
    if(d.conflicto_continuidad){avisos.push({codigo:'FALTAS_CONTINUIDAD_DISTINTAS',bloquea:true,texto:`La semana ${d.periodo?.desde||''} a ${d.periodo?.hasta||''} tiene faltas distintas en las fichas de JIRE y PLATINUM de la misma continuidad: corrige la que no corresponda.`});continue;}
    const q=cantidadFaltas(d),p=d.periodo||{};
    if(!iso.test(p.desde||'')||!iso.test(p.hasta||''))continue;
-   if(!q){avisos.push({codigo:'FALTA_SIN_CANTIDAD',bloquea:true,texto:`Falta de S${d.semana} sin desglose de días: no se infiere de la nota. Corrige la incidencia o registra el total acreditado al corte.`});continue;}
+   if(!q){
+    // Sin desglose pero dentro de un total verificado: el total ya la cuenta; no se infiere nada de la nota.
+    const t=totalQueCubre(p);
+    if(t){avisos.push({codigo:'FALTA_SIN_CANTIDAD_EN_TOTAL',bloquea:false,texto:`Falta de S${d.semana} (${fmtD(p.desde)} a ${fmtD(p.hasta)}) sin desglose de días: queda incluida en el total de faltas históricas (${Number(t.total_acreditado)} del ${fmtD(t.rango_desde)} al ${fmtD(t.fecha_corte)}).`});continue;}
+    avisos.push({codigo:'FALTA_SIN_CANTIDAD',bloquea:true,texto:`Falta de S${d.semana} (${fmtD(p.desde)} a ${fmtD(p.hasta)}) sin desglose de días: no se infiere de la nota. Corrige la incidencia o registra en la ficha (Faltas históricas) el total acreditado al corte que abarque ese periodo.`});continue;}
    if(q.faltas>0)rangos.push({id:d.id,desde:p.desde,hasta:p.hasta,cantidad:q.faltas,naturaleza:'FALTA_INJUSTIFICADA',fuente:'DESCUENTO',septimo:true});
    if(q.sin_dias)avisos.push({codigo:'INCIDENCIA_SIN_DIAS',bloquea:false,texto:`Incidencia de S${d.semana} sin días ni caso IMSS («${String(d.motivo||'').slice(0,70)}»): no se descuenta del aguinaldo. Registra el caso IMSS o la falta para que cuente.`});
   }

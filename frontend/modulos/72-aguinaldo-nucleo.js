@@ -428,6 +428,24 @@
   return {metodo:'ART174',gravado:g,mensualizado,ingreso_mensual_ordinario:ord,isr_con:con.impuesto,isr_sin:sin.impuesto,diferencia,tasa,isr:r2(Math.max(0,g*tasa))};
  }
 
+ /* Ausencia agregada que el cálculo no puede ubicar: dice qué parte del rango queda fuera del
+    periodo calculado y cómo corregirla. Un total del año capturado antes de una baja y reingreso
+    abarca también el ciclo anterior: no se sabe en cuál cayeron las faltas ni se reparte por suposición. */
+ const dmy=f=>{const [y,m,d]=String(f||'').slice(0,10).split('-');return d&&m&&y?`${d}/${m}/${y}`:String(f||'');};
+ function textoPendiente(p,tramos){
+  const base=`${p.fuente==='HISTORICA'?'Faltas históricas':p.fuente}: ${p.dias} día(s) del ${dmy(p.desde)} al ${dmy(p.hasta)}`;
+  const ts=(tramos||[]).filter(t=>t.desde<=p.hasta&&t.hasta>=p.desde);
+  if(p.fuente!=='HISTORICA'||p.motivo!=='AGREGADO_SIN_DESGLOSE'||!ts.length)return `${base} sin ubicar dentro del corte; requiere evidencia de los días.`;
+  const ini=ts[0].desde,fin=ts[ts.length-1].hasta;
+  if(p.desde<ini)return `${base}: el registro empieza antes del periodo que se calcula (desde el ${dmy(ini)}, inicio del ciclo vigente) y no se sabe cuántas de esas faltas caen en él. `+
+   `En la ficha → Faltas históricas, «Corregir»: si las faltas son de este ciclo, que el rango empiece el ${dmy(ini)}; si son de un ciclo anterior (antes de la baja y el reingreso), que termine antes del ${dmy(ini)}.`;
+  if(p.hasta>fin)return `${base}: el registro termina después del corte del cálculo (${dmy(fin)}); calcula con un corte igual o posterior al ${dmy(p.hasta)} o corrige el registro para que termine el ${dmy(fin)}.`;
+  const i=ts.findIndex((t,k)=>k<ts.length-1&&ts[k+1].desde>sumar(t.hasta,1)),baja=i>=0?ts[i].hasta:null,reingreso=i>=0?ts[i+1].desde:null;
+  if(baja)return `${base}: el registro cruza la baja del ${dmy(baja)} y el reingreso del ${dmy(reingreso)}; el aguinaldo se calcula por ciclo y no se sabe en cuál cayeron las faltas. `+
+   `En la ficha → Faltas históricas, «Corregir»: que quede en un solo ciclo (del ${dmy(p.desde)} al ${dmy(baja)} o del ${dmy(reingreso)} al ${dmy(p.hasta)}); si hubo faltas en ambos, registra un total por ciclo.`;
+  return `${base}: el registro abarca días fuera del vínculo; corrígelo en la ficha para que quede dentro de un solo periodo.`;
+ }
+
  /* ---------- Fila completa ----------
     Une derecho, conciliación, fiscal y observaciones. Una observación con
     bloquea=true impide aplicar la fila; las demás filas siguen. */
@@ -440,7 +458,7 @@
   let d;try{d=calcularDerecho(e);}catch(x){add('CALCULO',x.message,true);return {estado:'BLOQUEADA',observaciones:obs};}
   const a=d.ausencias;
   if(a.sin_clasificar>0)add('AUSENCIA_SIN_CLASIFICAR',`${a.sin_clasificar} día(s) de ausencia sin clasificar.`,true);
-  a.pendientes.filter(p=>p.motivo!=='SIN_CLASIFICAR').forEach(p=>add(p.motivo,`${p.fuente}: ${p.dias} día(s) entre ${p.desde} y ${p.hasta} sin ubicar dentro del corte; requiere evidencia de los días.`,true));
+  a.pendientes.filter(p=>p.motivo!=='SIN_CLASIFICAR').forEach(p=>add(p.motivo,textoPendiente(p,d.tramos),true));
   a.discrepancias.forEach(x=>add('DISCREPANCIA_FALTAS',x.texto,true));
   if(d.tramos.some(t=>t.verificar))add('TRAMO_POR_VERIFICAR','Tramo con baja intermedia no registrada: los días van corridos (art. 18 LFT).',false);
   if(e.cobertura&&e.cobertura.desde){
@@ -569,5 +587,5 @@
 
  return Object.freeze({calcularComponentes,VERSION,NATURALEZAS,EXENTO_SIN_DATO,UMA,naturalezaCatalogo,naturalezaRamo,computaNaturaleza,eventosCorregidos,tramosServicio,recortar,activoEnFecha,seleccionar,
   ausenciasAplicables,calcularDerecho,conciliar,umaVigente,exencion,isrSemanalMotor,isrArt96Semanal,isrArt96Quincenal,
-  isrMensualTarifa,isrArt174,calcularFila,desgloseExencion,canonico,util:Object.freeze({fecha,iso,sumar,dias,diasAnio,r2})});
+  isrMensualTarifa,isrArt174,calcularFila,desgloseExencion,canonico,textoPendiente,util:Object.freeze({fecha,iso,sumar,dias,diasAnio,r2})});
 });

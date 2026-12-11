@@ -111,7 +111,21 @@ eq(A.naturalezaCatalogo(99,null,'AUSENTISMO'),'SIN_CLASIFICAR','clave fuera del 
   incapacidades:['2026-10-21','2026-10-22','2026-10-23'].map(f=>inc(f))},'2026-07-06');
  eq(r4(r.d.faltas_afectan),5.3333,'falta incremental sobre incapacidad: los 3 días IMSS salen del caso (una vez) + 2 faltas × 7/6');
  r=derecho(W(),{faltas_semana:[{id:'s',tipo:'FALTA',motivo:'NOTA LIBRE',calculo:null,periodo:{desde:'2026-10-19',hasta:'2026-10-25'}}]},'2026-07-06');
- ok(r.aus.avisos.some(a=>a.codigo==='FALTA_SIN_CANTIDAD'&&a.bloquea),'falta sin cantidad: sigue bloqueando');}
+ ok(r.aus.avisos.some(a=>a.codigo==='FALTA_SIN_CANTIDAD'&&a.bloquea),'falta sin cantidad: sigue bloqueando');
+ ok(/19\/10\/2026 a 25\/10\/2026/.test(r.aus.avisos.find(a=>a.codigo==='FALTA_SIN_CANTIDAD').texto),'el aviso dice el periodo de la falta');}
+// Falta sin desglose (ajuste único NOI) dentro del total de faltas históricas del año: el total ya la cuenta y no bloquea.
+{const ajuste={id:'s13',tipo:'FALTA',motivo:'1 FALTA · AJUSTE ÚNICO NOI S13 (19–25/10/2026)',calculo:null,monto:333.51,periodo:{desde:'2026-10-19',hasta:'2026-10-25'}};
+ const total=(o={})=>({id:'ht',modo:'TOTAL_AL_CORTE',estado:'VIGENTE',naturaleza:'FALTA_INJUSTIFICADA',rango_desde:'2026-01-01',fecha_corte:'2026-12-10',total_acreditado:11,...o});
+ let r=derecho(W({fecha_alta:'2025-11-24'}),{faltas_semana:[ajuste],calendario:[cal('2026-12-07')],historicas:[total()]},'2025-11-24');
+ eq([codigos(r.aus),r.aus.avisos[0].bloquea,r.d.faltas_afectan,r.d.faltas_historicas,r.d.ausencias.pendientes.length],[['FALTA_SIN_CANTIDAD_EN_TOTAL'],false,11,10,0],
+  'ajuste NOI sin desglose dentro del total de 11: no bloquea; cuentan las 11 del total (10 de complemento + la falta del calendario)');
+ ok(/incluida en el total de faltas históricas \(11 del 01\/01\/2026 al 10\/12\/2026\)/.test(r.aus.avisos[0].texto),'el aviso dice qué total la incluye');
+ r=derecho(W({fecha_alta:'2025-11-24'}),{faltas_semana:[ajuste],historicas:[total({fecha_corte:'2026-10-20'})]},'2025-11-24');
+ ok(r.aus.avisos.some(a=>a.codigo==='FALTA_SIN_CANTIDAD'&&a.bloquea),'si el total no abarca toda la semana, sigue bloqueando');
+ r=derecho(W({fecha_alta:'2025-11-24'}),{faltas_semana:[ajuste],historicas:[total({naturaleza:'ENFERMEDAD_GENERAL'})]},'2025-11-24');
+ ok(r.aus.avisos.some(a=>a.codigo==='FALTA_SIN_CANTIDAD'&&a.bloquea),'un total de incapacidad no incluye una falta: sigue bloqueando');
+ r=derecho(W({fecha_alta:'2025-11-24'}),{faltas_semana:[ajuste],historicas:[total({estado:'SUSTITUIDA'})]},'2025-11-24');
+ ok(r.aus.avisos.some(a=>a.codigo==='FALTA_SIN_CANTIDAD'&&a.bloquea),'un total sustituido no cuenta');}
 
 // 6) Faltas históricas: el total al corte ya está en días.
 {const h={id:'h',modo:'TOTAL_AL_CORTE',estado:'VIGENTE',naturaleza:'FALTA_INJUSTIFICADA',rango_desde:'2026-07-06',fecha_corte:'2026-09-30',total_acreditado:5};
@@ -138,7 +152,22 @@ eq(A.naturalezaCatalogo(99,null,'AUSENTISMO'),'SIN_CLASIFICAR','clave fuera del 
  const f=P.calcularPersona(w,x,p);
  eq([f.fila.derecho.factor_falta,f.fila.derecho.faltas_afectan,f.fila.bruto_causado],[7/6,9,2529.04],'la corrida aplica el factor del motor y lee el caso IMSS');
  ok(f.fila.observaciones.some(o=>o.codigo==='INCAPACIDAD_SIN_CERTIFICADO'&&!o.bloquea),'el aviso de incapacidad sin certificado llega a la fila sin bloquearla');
- eq(A.VERSION,'AGUINALDO_2026_V3','versión de reglas actualizada');}
+ eq(A.VERSION,'AGUINALDO_2026_V3','versión de reglas actualizada');
+
+ // Corrida de una persona con baja y reingreso en el año: un total del año completo no se puede ubicar en el ciclo vigente.
+ const ciclo=y=>({...JSON.parse(JSON.stringify(fx)),ciclo:{...fx.ciclo,inicio:'2026-07-13',desde:'2026-07-13'},faltas_semana:[],calendario:[],incapacidades:[],historicas:y});
+ const wr=W({id:fx.trabajador_id,fecha_alta:'2025-09-01',fecha_baja:'2026-06-29',fecha_reingreso:'2026-07-13',sd:362});
+ const anual={id:'ha',modo:'TOTAL_AL_CORTE',estado:'VIGENTE',naturaleza:'FALTA_INJUSTIFICADA',rango_desde:'2026-01-01',fecha_corte:'2026-12-10',total_acreditado:1};
+ const xc=ciclo([anual]);delete xc.ciclo.continuidad;delete xc.ciclo.incorporacion;
+ let g=P.calcularPersona(wr,xc,p),o=g.fila.observaciones.find(z=>z.codigo==='AGREGADO_SIN_DESGLOSE');
+ ok(o&&o.bloquea&&g.fila.estado!=='LISTA','total del 01/01 con reingreso el 13/07: sigue sin poder ubicarse (no se reparte por suposición)');
+ ok(/empieza antes del periodo que se calcula \(desde el 13\/07\/2026/.test(o.texto)&&/«Corregir»/.test(o.texto)&&/que el rango empiece el 13\/07\/2026/.test(o.texto),'el mensaje dice el inicio del ciclo y cómo corregirlo');
+ const xd=ciclo([{...anual,rango_desde:'2026-07-13'}]);delete xd.ciclo.continuidad;delete xd.ciclo.incorporacion;
+ g=P.calcularPersona(wr,xd,p);
+ eq([g.fila.observaciones.some(z=>z.bloquea),g.fila.derecho.faltas_afectan],[false,1],'corregido para empezar en el reingreso: se calcula con 1 falta');
+ const xa=ciclo([{...anual,rango_desde:'2026-01-01',fecha_corte:'2026-06-29'}]);delete xa.ciclo.continuidad;delete xa.ciclo.incorporacion;
+ g=P.calcularPersona(wr,xa,p);
+ eq([g.fila.observaciones.some(z=>z.bloquea),g.fila.derecho.faltas_afectan],[false,0],'corregido al ciclo anterior: no afecta el ciclo vigente');}
 
 // 9) Servidor: migración privada, fuera del repositorio público.
 {const ign=fs.readFileSync('.gitignore','utf8');ok(ign.includes('supabase/migrations/*_aguinaldo_incidencias_noi.sql'),'la migración de incidencias es privada');

@@ -333,6 +333,24 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  delCiclo=await FH.resumen(reingreso,2026,'2026-11-04','2026-09-21');
  eq(delCiclo.ciclo.d.ausencias.discrepancias.length,1,'cinco capturadas contra cuatro acreditadas conserva la discrepancia real');
 
+ // Ficha con baja y reingreso en el año: el total sugerido empieza en el ciclo vigente y no puede cruzar la baja.
+ ctx.w6.historicas=[];permisos={captura:true,correccion:true};
+ {const viejo=$('ficha'),fh=viejo.cloneNode(false);viejo.replaceWith(fh);await FH.montar(fh,reingreso,()=>true);
+  const tr=(await FH.resumen(reingreso,2026,'2026-11-10')).d.tramos;
+  ok(tr.length===2,'dos periodos de vínculo en el año');
+  click(fh.querySelector('[data-fh="total"]'));
+  eq($('fh-desde').value,tr[1].desde,'el rango sugerido empieza en el reingreso (ciclo vigente), no en el primer periodo del año');
+  valor('fh-desde','2026-08-10');valor('fh-corte','2026-11-04');valor('fh-total','1');valor('fh-motivo','Reporte de NOI del ejercicio');
+  const antes=llamadas.length;click(fh.querySelector('[data-fh="guardar"]'));await tick();
+  ok(/cruza la baja del 07\/09\/2026 y el reingreso del /.test(toasts.at(-1).s)&&/registra un total por ciclo/.test(toasts.at(-1).s),'un total que cruza la baja se rechaza con la indicación de separarlo por ciclo');
+  ok(!llamadas.slice(antes).some(c=>c.fn==='control_faltas_historicas'&&c.args.p_accion==='REGISTRAR'),'no se registra');
+  // Un registro anterior que cruza la baja se señala con la corrección a hacer.
+  ctx.w6.historicas=[{id:'cruza',estado:'VIGENTE',modo:'TOTAL_AL_CORTE',rango_desde:'2026-08-10',fecha_corte:'2026-11-04',total_acreditado:1,naturaleza:'FALTA_INJUSTIFICADA'}];
+  fh.querySelector('#fh-ej').dispatchEvent(new window.Event('change',{bubbles:true}));await tick(20);
+  const alerta=[...fh.querySelectorAll('#fh-resumen [role="alert"]')].map(x=>x.textContent).join(' ');
+  ok(/cruza la baja del 07\/09\/2026/.test(alerta)&&/«Corregir»/.test(alerta),'el registro que cruza la baja aparece con su corrección');
+  ctx.w6.historicas=[];fh.replaceWith(viejo);}
+
  // ---------- 7. Proyección: post-proceso, Excel, fotografía y auditoría ----------
  const fila=(w,o)=>({w,fin:false,sueldo:3000,incidencias:0,creditos:0,otras:0,prevision:200,costo:3000,neto:3200,items:[],pago:'TRANSFERENCIA',...o});
  const base={sem:'S37',filas:[fila(w1),fila(w2,{prevision:0,neto:3000}),fila(w4,{fin:true,sueldo:5200,prevision:0,costo:5200,neto:5200,pago:'CHEQUE'})],items:[],neto:11400,costo:11200};
