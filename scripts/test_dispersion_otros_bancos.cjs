@@ -67,12 +67,15 @@ function contexto({conRegla=true}={}){
  const por=Object.fromEntries(X.lista(PADRON,OBRAS).map(f=>[f.id,f]));
  eq([por.w2.banco,por.w2.cuenta,por.w2.clabe,por.w2.banco_ficha],['AZTECA','1234567890','127180001234567891',''],'banco por la clave de la CLABE, cuenta y CLABE de la ficha');
  eq([por.w3.banco,por.w3.banco_ficha],['BANORTE','BBVA'],'la CLABE manda y se señala que la ficha anota otro banco');
- eq([por.w7.banco,por.w7.contratista,por.w7.cuenta,por.w7.clabe],['BANCO AZTECA','ALFA','12345678',''],'sin CLABE: banco de la ficha; contratista normalizado');
+ eq([por.w7.banco,por.w7.banco_ficha,por.w7.contratista,por.w7.cuenta,por.w7.clabe],['AZTECA','','ALFA','12345678',''],'sin CLABE: banco de la ficha con el nombre del catálogo; contratista normalizado');
  eq([por.w15.banco,por.w15.banco_ficha],['NU MEXICO',''],'nombre abreviado del mismo banco: sin aviso');
  eq(por.w16.banco,'CLAVE 999','clave de CLABE fuera del catálogo: se muestra la clave');
+ eq(X.bancoDe({banco:'Banco Xyz',cuenta:'12345678'}).banco,'BANCO XYZ','banco fuera del catálogo: el nombre de la ficha');
+ eq(X.bancoDe({banco:'CITIBANAMEX',cuenta:'12345678'}).banco,'BANAMEX','nombre comercial que contiene el del catálogo');
+ eq(X.bancoDe({banco:'BANCO DEL BIENESTAR',cuenta:'12345678'}).banco,'BANCO DEL BIENESTAR','se prefiere el nombre más largo del catálogo');
  eq(por.w12.contratista,'SIN CONTRATISTA','sin contratista se agrupa aparte');
  eq([por.w11.centro,por.w2.centro],['CENTRO PRUEBA B','CENTRO PRUEBA A'],'nombre del centro');
- eq(X.porBanco(X.lista(PADRON,OBRAS)),[{banco:'NU MEXICO',n:2},{banco:'AZTECA',n:1},{banco:'BANCO AZTECA',n:1},{banco:'BANORTE',n:1},{banco:'CLAVE 999',n:1},{banco:'HSBC',n:1}],'conteo por banco');
+ eq(X.porBanco(X.lista(PADRON,OBRAS)),[{banco:'AZTECA',n:2},{banco:'NU MEXICO',n:2},{banco:'BANORTE',n:1},{banco:'CLAVE 999',n:1},{banco:'HSBC',n:1}],'conteo por banco');
  const sinRegla=contexto({conRegla:false});
  assert.throws(()=>sinRegla.PLATINUM_OTROS_BANCOS.lista(PADRON,OBRAS),/regla de dispersión/);comprobaciones++;
 
@@ -94,9 +97,10 @@ function contexto({conRegla=true}={}){
  const est=$('db-estado');
  ok(/^6 personas de 14 activas en este centro se dispersan a un banco distinto de BBVA\.$/.test(est.textContent),'resumen: '+est.textContent);
  eq(est.getAttribute('role'),'status','estado anunciable');
- ok(/AZTECA · 1/.test($('db-resumen').textContent)&&/BANORTE · 1/.test($('db-resumen').textContent),'chips por banco');
+ ok(/AZTECA · 2/.test($('db-resumen').textContent)&&/BANORTE · 1/.test($('db-resumen').textContent),'chips por banco');
  const fila7=filas.find(f=>/ABREGO/.test(f.textContent));
  eq([fila7.querySelectorAll('td')[3].textContent,fila7.querySelectorAll('td')[4].textContent],['12345678','—'],'sin CLABE se muestra guion');
+ eq([...fila7.querySelectorAll('td')].map(c=>c.getAttribute('data-k')),[null,'Contratista','Banco','Cuenta','CLABE'],'etiquetas para la vista de celular');
  ok(!/CHEQUE|EFECTIVO|BANCOMER|BORRADO|CREAR/.test($('db-lista').textContent),'nadie excluido aparece');
  ok($('db-alcance').querySelector('option[value="TODOS"]'),'opción de todos los centros con más de un centro');
 

@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-11.2",
-  "entry": "assets/platinum-app.809228ae440cfee3.js",
-  "sha256": "809228ae440cfee3f7b6b46a5555d4c8618cc7ad4eb94f038d398621e2178000",
-  "integrity": "sha384-vkjcszSE15WtGS9O+rxoe2jXBEguyBGVf3XaWwxDlDstk5rmqzUqhYcZObhaPaNO",
+  "version": "2026-12-11.3",
+  "entry": "assets/platinum-app.a51cc4b743249f8b.js",
+  "sha256": "a51cc4b743249f8b849ec5f90495cc1c5870f7ada762af1339a505b79ae88b29",
+  "integrity": "sha384-ZfCfh1ixIdnaFykwgATWsxDkauNR/G/xzkra7O6YUaFHXo7j5eb3sF10LZAoxCbE",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "66cbe26667ae4e97bfde76eeb148738696155f886659d88093d9c2acedbd5719"
+      "sha256": "8873b1bc38fbdcb338a65ddb0d38ad31b20de3b6682a08833731e0260c31dbd1"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -414,7 +414,7 @@
     },
     {
       "path": "frontend/modulos/102-dispersion-otros-bancos.js",
-      "sha256": "f2193f2f92445b11520639c15739faf46783dabab3590184d795ba38d34d8c3c"
+      "sha256": "ee172699d3291ecb8f23005e28cec80bcb7af9b27c2ce158c3a5f21c1ea0f171"
     }
   ]
 }

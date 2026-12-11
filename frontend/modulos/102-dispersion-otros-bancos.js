@@ -4,7 +4,8 @@
      distinta de CREAR) o CLABE (10+ dígitos): la misma regla de la proyección de nómina.
    - Es de otro banco según la regla de la proyección (proyTransferenciaOtroBanco): la CLABE de 18 dígitos manda (clave
      012 = BBVA); sin CLABE completa, el banco anotado en la ficha.
-   - Banco mostrado: el de la clave de la CLABE; si la ficha anota otro, se señala para revisarlo.
+   - Banco mostrado: el de la clave de la CLABE; si la ficha anota otro, se señala para revisarlo. Sin CLABE completa, el
+     nombre del catálogo contenido en el de la ficha (BANCO AZTECA → AZTECA), para contar igual a la misma institución.
    - Lee el padrón directo de la base (el padrón en pantalla puede estar parcial): el centro actual o todos los centros
      que el usuario puede ver. */
 (function(root){
@@ -28,7 +29,9 @@
  function bancoDe(w){
   const cl=clabeValida(w),ficha=normal(w.banco);
   const porClabe=cl.length===18?(typeof bankFromClabe==='function'&&bankFromClabe(cl))||(typeof BANCOS!=='undefined'&&BANCOS[cl.slice(0,3)])||`CLAVE ${cl.slice(0,3)}`:'';
-  const banco=porClabe||ficha||'SIN BANCO';
+  const catalogo=typeof BANCOS!=='undefined'?Object.values(BANCOS):[];
+  const porNombre=!porClabe&&ficha?catalogo.filter(b=>ficha===b||ficha.split(/\s+/).join(' ').includes(b)).sort((a,b)=>b.length-a.length)[0]||ficha:'';
+  const banco=porClabe||porNombre||'SIN BANCO';
   const difiere=!!(porClabe&&ficha&&!ficha.includes(normal(porClabe))&&!normal(porClabe).includes(ficha));
   return {banco,ficha:difiere?ficha:''};
  }
@@ -63,8 +66,13 @@
  const obrasVisibles=()=>typeof OBRAS!=='undefined'&&Array.isArray(OBRAS)?OBRAS:[];
  const ESTILO='#db-root .db-tabla{overflow-x:auto}#db-root table{width:100%;min-width:0}#db-root th{position:static;cursor:default}'
   +'#db-root td,#db-root th{padding:6px 8px;vertical-align:top}#db-root .db-num{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}'
-  +'#db-root .db-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}#db-root .db-chip{border:1px solid var(--line,#d8dee8);border-radius:999px;padding:2px 10px;font-size:12px}'
-  +'#db-root .db-centro td{background:var(--soft,#f3f5f9);font-weight:600}#db-root .db-nota{color:var(--amber,#b45309);font-size:11.5px}';
+  +'#db-root .db-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}#db-root .db-chip{border:1px solid var(--border,#e4e8ed);border-radius:999px;padding:2px 10px;font-size:12px}'
+  +'#db-root .db-centro td{background:var(--head-bg,#fbfcfd);font-weight:600}#db-root .db-nota{color:var(--amber,#b7791f);font-size:11.5px}'
+  /* En celular cada persona es una tarjeta: la cuenta y la CLABE quedan a la vista sin desplazar la tabla. */
+  +'@media (max-width:640px){#db-root thead{display:none}#db-root table,#db-root tbody,#db-root tr,#db-root td{display:block}'
+  +'#db-root tbody tr{border-bottom:1px solid var(--border,#e4e8ed);padding:8px 0}#db-root td{border:0;padding:2px 0}#db-root td:first-child{font-weight:600}'
+  +'#db-root td[data-k]::before{content:attr(data-k) " ";font-size:11px;color:var(--mut,#697180);text-transform:uppercase;letter-spacing:.04em;font-family:Open Sans,Segoe UI,system-ui,sans-serif}#db-root caption{display:block;width:auto}'
+  +'#db-root .db-centro td{padding:6px 8px}}';
  function abrir(){
   const obra=obraActual();if(!obra){if(typeof toast==='function')toast('Selecciona un centro de trabajo.','err');return;}
   st.alcance='CENTRO';
@@ -95,8 +103,8 @@
    :`Nadie en ${donde} se dispersa a otro banco: todas las transferencias van a BBVA.`;
   el('db-resumen').innerHTML=filas.length?`<div class="db-chips" aria-label="Personas por banco">${porBanco(filas).map(b=>`<span class="db-chip">${escH(b.banco)} · ${b.n}</span>`).join('')}</div>`:'';
   if(!filas.length){el('db-lista').innerHTML='';return;}
-  const fila=f=>`<tr><td>${escH(f.nombre)}${f.no_trab!=null?`<div class="fhint">#${escH(f.no_trab)}</div>`:''}</td><td>${escH(f.contratista)}</td>
-   <td>${escH(f.banco)}${f.banco_ficha?`<div class="db-nota">La ficha dice ${escH(f.banco_ficha)}</div>`:''}</td><td class="db-num">${escH(f.cuenta)||'—'}</td><td class="db-num">${escH(f.clabe)||'—'}</td></tr>`;
+  const fila=f=>`<tr><td>${escH(f.nombre)}${f.no_trab!=null?`<div class="fhint">#${escH(f.no_trab)}</div>`:''}</td><td data-k="Contratista">${escH(f.contratista)}</td>
+   <td data-k="Banco">${escH(f.banco)}${f.banco_ficha?`<div class="db-nota">La ficha dice ${escH(f.banco_ficha)}</div>`:''}</td><td class="db-num" data-k="Cuenta">${escH(f.cuenta)||'—'}</td><td class="db-num" data-k="CLABE">${escH(f.clabe)||'—'}</td></tr>`;
   let cuerpo='',centro=null;
   for(const f of filas){
    if(todos&&f.obra_id!==centro){centro=f.obra_id;cuerpo+=`<tr class="db-centro"><td colspan="5">${escH(f.centro||'Centro')}</td></tr>`;}
