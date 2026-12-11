@@ -697,7 +697,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261211.1">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261211.2">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -826,6 +826,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="Cálculo y proyecciones" aria-labelledby="nav-grupo-nomina-0">
   <h3 id="nav-grupo-nomina-0">Cálculo y proyecciones</h3>
   <div class="nav-tools"><button data-nav-primary="" class="sb-item" type="button" data-nav-label="Proyección de nómina" onclick="sbGo(openProyeccion,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calc" /></svg><span class="nav-action-label">Proyección de nómina</span></button>
+    <button class="sb-item" type="button" data-nav-label="Dispersión a otros bancos" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_OTROS_BANCOS.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Dispersión a otros bancos</span></button>
     <button class="sb-item" type="button" data-nav-label="ISR mensual quincenal" onclick="sbGo(openISRQuincenal,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calc" /></svg><span class="nav-action-label">ISR mensual quincenal</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Retenciones y prestaciones" aria-labelledby="nav-grupo-nomina-1">
@@ -1131,9 +1132,9 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <script src="platinum-sync.js?v=20261205.1"></script>
 <script src="platinum-workflows.js?v=20261119.3"></script>
 <script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261211.1"></script>
+<script src="platinum-pagos-sabado.js?v=20261211.2"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.0b4c39063b081bee.js" integrity="sha384-8DaV0FvsoA6yleJQPR/pU1i1TyBsulEOLGndx+Tf/eW9Jpuxu1IRIBfQtQkVPvoc" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.809228ae440cfee3.js" integrity="sha384-vkjcszSE15WtGS9O+rxoe2jXBEguyBGVf3XaWwxDlDstk5rmqzUqhYcZObhaPaNO" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js"></script>
 </body>
 </html>

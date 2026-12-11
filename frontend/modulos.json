@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "2026-12-11.1",
+  "version": "2026-12-11.2",
   "modules": [
     "frontend/modulos/00-configuracion-utilidades.js",
     "frontend/modulos/01-sesion-centros-sincronizacion.js",
@@ -103,7 +103,8 @@
     "frontend/modulos/98-periodos-noi.js",
     "frontend/modulos/99-recibos-lectura-hibrida.js",
     "frontend/modulos/100-reporte-idse.js",
-    "frontend/modulos/101-personal-semana.js"
+    "frontend/modulos/101-personal-semana.js",
+    "frontend/modulos/102-dispersion-otros-bancos.js"
   ],
   "originalSha256": "9c8d55e50d79a8c1d4dda73f83ff26f8b1c9f200e3f6e8c6b96624b12857af04"
 }

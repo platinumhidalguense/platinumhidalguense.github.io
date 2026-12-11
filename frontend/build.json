@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-11.1",
-  "entry": "assets/platinum-app.0b4c39063b081bee.js",
-  "sha256": "0b4c39063b081bee36b9a4d4277824dff039c215757518c6361204c6fc4961ae",
-  "integrity": "sha384-8DaV0FvsoA6yleJQPR/pU1i1TyBsulEOLGndx+Tf/eW9Jpuxu1IRIBfQtQkVPvoc",
+  "version": "2026-12-11.2",
+  "entry": "assets/platinum-app.809228ae440cfee3.js",
+  "sha256": "809228ae440cfee3f7b6b46a5555d4c8618cc7ad4eb94f038d398621e2178000",
+  "integrity": "sha384-vkjcszSE15WtGS9O+rxoe2jXBEguyBGVf3XaWwxDlDstk5rmqzUqhYcZObhaPaNO",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "31d7c8e3d19ba115fd6eaa763b17e2026e3a0e21072c28611cfa71eb3fcc5076"
+      "sha256": "66cbe26667ae4e97bfde76eeb148738696155f886659d88093d9c2acedbd5719"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -411,6 +411,10 @@
     {
       "path": "frontend/modulos/101-personal-semana.js",
       "sha256": "e80e24019f0dc9610b58135f4280b006fed202188e11ad0c40a55b6fafad4eee"
+    },
+    {
+      "path": "frontend/modulos/102-dispersion-otros-bancos.js",
+      "sha256": "f2193f2f92445b11520639c15739faf46783dabab3590184d795ba38d34d8c3c"
     }
   ]
 }

@@ -285,6 +285,20 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Dispersión a otros bancos",
+      "modulo": "Nómina",
+      "grupo": "Cálculo y proyecciones",
+      "destino": "sbGo(()=>PLATINUM_OTROS_BANCOS.abrir(),this)",
+      "carga": "Lectura directa del centro (sólo lectura)",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Nómina",
+      "grupoNuevo": "Cálculo y proyecciones",
+      "contextuales": [
+        "frontend/modulos/102-dispersion-otros-bancos.js"
+      ]
+    },
+    {
       "etiqueta": "ISR mensual quincenal",
       "modulo": "Nómina",
       "grupo": "Cálculo y proyecciones",
