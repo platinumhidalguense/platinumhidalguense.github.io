@@ -19,8 +19,32 @@ function renderActasView(){
     </tr>`;
   }).join('')||'<tr><td colspan="7"><div class="empty"><div class="big">📋</div>Sin actas registradas. Usa ＋ Nueva acta.</div></td></tr>';
 }
+/* Testigos de actas (2026-12-11): uno fijo y otro a elegir de una lista corta, configurados en config.actas_testigos
+   ({fijo:{id,nombre},opciones:[{id,nombre}]}): los nombres viven en la base, no en el código público. Al abrir el
+   formulario se actualizan con la ficha vigente y se quita de la lista a quien ya no esté activo. Sin configuración,
+   los testigos se escriben a mano como antes. */
+function actaTestigosCfg(){
+  const c=(typeof CFGEMP==='object'&&CFGEMP)?CFGEMP.actas_testigos:null;
+  const p=x=>x&&x.id&&String(x.nombre||'').trim()?{id:String(x.id),nombre:String(x.nombre).trim().toUpperCase()}:null;
+  const fijo=p(c?.fijo),opciones=(Array.isArray(c?.opciones)?c.opciones:[]).map(p).filter(x=>x&&x.id!==fijo?.id);
+  return fijo&&opciones.length?{fijo,opciones}:null;
+}
+async function actaTestigosRefrescar(T){
+  try{
+    const {data,error}=await sb.from('trabajadores').select('id,nombres,primer_apellido,segundo_apellido,estatus,eliminado').in('id',[T.fijo.id,...T.opciones.map(o=>o.id)]);
+    const t1=$('ac-t1'),sel=$('ac-t2');
+    if(error||!Array.isArray(data)||!t1||!sel||t1.dataset.id!==T.fijo.id)return;
+    for(const r of data){
+      const nombre=fullName(r).toUpperCase(),activo=!r.eliminado&&r.estatus==='ACTIVO';
+      if(r.id===T.fijo.id){if(nombre)t1.value=nombre;continue;}
+      const op=[...sel.querySelectorAll('option')].find(o=>o.value===r.id);if(!op)continue;
+      if(!activo&&sel.querySelectorAll('option').length>1)op.remove();else if(nombre)op.textContent=nombre;
+    }
+  }catch(e){}
+}
 function openActaForm(trabId){
   const w=trabId?WORKERS.find(x=>x.id===trabId):null;
+  const T=actaTestigosCfg();
   modal(`
     <div class="m-head"><h2>📋 Nueva acta / amonestación</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -32,25 +56,33 @@ function openActaForm(trabId){
         <div class="c2" style="grid-column:span 2"><label>Motivo (breve) *</label><input id="ac-motivo" placeholder="FALTAS INJUSTIFICADAS, ABANDONO DE ÁREA, INDISCIPLINA..."></div>
         <div class="c2" style="grid-column:span 2"><label>Descripción de los hechos</label><textarea id="ac-desc" rows="4" placeholder="Narración clara: qué pasó, dónde, cuándo, quién lo presenció..."></textarea></div>
         <div class="c2" style="grid-column:span 2"><label>Sanción aplicada (si la hay)</label><input id="ac-sancion" placeholder="AMONESTACIÓN, SUSPENSIÓN 1 DÍA SIN GOCE (ART. 423 LFT)..."></div>
-        <div><label>Testigo 1</label><input id="ac-t1"></div>
-        <div><label>Testigo 2</label><input id="ac-t2"></div>
+        ${T?`<div><label for="ac-t1">Testigo 1 (fijo)</label><input id="ac-t1" readonly data-id="${esc(T.fijo.id)}" value="${esc(T.fijo.nombre)}"></div>
+        <div><label for="ac-t2">Testigo 2</label><select id="ac-t2">${T.opciones.map(o=>`<option value="${esc(o.id)}">${esc(o.nombre)}</option>`).join('')}</select></div>`
+        :`<div><label for="ac-t1">Testigo 1</label><input id="ac-t1"></div>
+        <div><label for="ac-t2">Testigo 2</label><input id="ac-t2"></div>`}
       </div>
-      <p style="margin-top:10px;font-size:12px;color:var(--mut)">Se guarda en el expediente y se genera el documento para firmas (trabajador, empresa y 2 testigos). Si el trabajador se niega a firmar, los testigos dan fe.</p>
+      <p style="margin-top:10px;font-size:12px;color:var(--mut)">Se guarda en el expediente y se genera el documento para firmas (trabajador y 2 testigos). Si el trabajador se niega a firmar, los testigos dan fe.</p>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn dark" onclick="saveActa()">💾 Guardar y generar</button>
     </div>`,'md');
+  if(T)return actaTestigosRefrescar(T);
 }
 async function saveActa(){
   const nom=$('ac-trab').value.trim().toUpperCase();
   const w=WORKERS.find(x=>fullName(x).toUpperCase()===nom);
   if(!w){toast('Selecciona un trabajador válido de la lista.','err');return;}
   if(!$('ac-motivo').value.trim()){toast('Indica el motivo.','err');return;}
+  const t1=$('ac-t1'),t2=$('ac-t2'),lista=t2.tagName==='SELECT';
+  const op=lista?[...t2.querySelectorAll('option')].find(o=>o.value===t2.value):null;
+  const testigo1=t1.value.trim().toUpperCase(),testigo2=(lista?(op?.textContent||''):t2.value).trim().toUpperCase();
+  if(lista&&(!op||!testigo1)){toast('Elige el segundo testigo.','err');return;}
+  if(lista&&[t1.dataset.id,t2.value].includes(w.id)){toast('El trabajador no puede ser testigo de su propia acta.','err');return;}
   markWrite();
   const rec={trabajador_id:w.id,obra_id:w.obra_id,tipo:$('ac-tipo').value,fecha:$('ac-fecha').value||today(),
     motivo:$('ac-motivo').value.trim().toUpperCase(),descripcion:$('ac-desc').value.trim(),
-    sancion:$('ac-sancion').value.trim().toUpperCase(),testigo1:$('ac-t1').value.trim().toUpperCase(),testigo2:$('ac-t2').value.trim().toUpperCase(),creado_por:USER.email};
+    sancion:$('ac-sancion').value.trim().toUpperCase(),testigo1,testigo2,creado_por:USER.email};
   const {data,error}=await sb.from('actas').insert(rec).select();
   if(error){toast('Error: '+error.message,'err');return;}
   closeModal();toast('Acta guardada. Generando documento...','ok');
@@ -71,26 +103,22 @@ function generarActaDoc(actaId){
   .fecha{text-align:right;margin:18px 0}
   .firmas{display:flex;justify-content:space-between;gap:26px;margin-top:70px;text-align:center}
   .firmas div{flex:1;border-top:1px solid #111;padding-top:6px;font-size:11px}
-  .campo{min-height:56px;border:1px solid #999;border-radius:4px;padding:8px;margin:6px 0}
+  .firmas.uno{justify-content:center}.firmas.uno div{flex:0 0 46%}
   @media print{body{margin:10mm auto}}</style></head><body>
   <h1>${esc(a.tipo)}</h1>
   <div class="fecha">${esc(cc.lugar)}, a ${fmtL(a.fecha)}</div>
   <p>En las instalaciones de la obra <b>${esc(OBRA.nombre)}</b>, de la empresa <b>${esc(e.razon)}</b>, se levanta la presente <b>${esc(a.tipo)}</b> al trabajador <b>${esc(w?fullName(w):'')}</b>${w&&w.puesto?`, quien desempeña el puesto de <b>${esc(w.puesto)}</b>`:''}${w&&w.nss?`, con NSS ${esc(w.nss)}`:''}, por el siguiente motivo:</p>
   <p><b>MOTIVO:</b> ${F(a.motivo)}</p>
   <p><b>DESCRIPCIÓN DE LOS HECHOS:</b> ${a.descripcion?esc(a.descripcion):'<span style="background:#fff3b0">(describir los hechos)</span>'}</p>
-  <p><b>DECLARACIÓN DEL TRABAJADOR</b> (uso exclusivo del trabajador):</p>
-  <div class="campo">&nbsp;</div>
   ${a.sancion?`<p><b>SANCIÓN APLICADA:</b> ${esc(a.sancion)}, con fundamento en el Reglamento Interior de Trabajo y los artículos 134 y 423 fracción X de la Ley Federal del Trabajo.</p>`:'<p>La presente se levanta como constancia de los hechos, exhortando al trabajador a cumplir con las obligaciones que le imponen el artículo 134 de la Ley Federal del Trabajo y el Reglamento Interior de Trabajo.</p>'}
   <p>Se hace constar que el trabajador fue escuchado en relación con los hechos y se le entrega copia de la presente. La reincidencia podrá dar lugar a sanciones mayores, incluida la rescisión de la relación laboral sin responsabilidad para el patrón (artículo 47 LFT), según la gravedad.</p>
-  <div class="firmas">
+  <div class="firmas uno">
     <div><b>EL TRABAJADOR</b><br><br><br>${esc(w?fullName(w):'')}</div>
-    <div><b>POR LA EMPRESA</b><br><br><br>${F('')}</div>
   </div>
   <div class="firmas">
     <div><b>TESTIGO</b><br><br><br>${F(a.testigo1)}</div>
     <div><b>TESTIGO</b><br><br><br>${F(a.testigo2)}</div>
   </div>
-  <p style="font-size:10px;color:#555;margin-top:26px">Documento generado por la Base de Trabajadores PLATINUM el ${new Date().toLocaleDateString('es-MX')}. Registro interno con folio ${esc(String(a.id).slice(0,8)).toUpperCase()}.</p>
   <script>window.onload=()=>window.print()<\/script></body></html>`;
   const win=window.open('','_blank');
   if(!win){toast('Permite ventanas emergentes.','err');return;}

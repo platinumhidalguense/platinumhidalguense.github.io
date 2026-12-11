@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-11.4",
-  "entry": "assets/platinum-app.e1e20a5ae77c8fc6.js",
-  "sha256": "e1e20a5ae77c8fc6d5fae3dbf1b838c434a7bb8cf5d59a87d3b75e2d041b63b3",
-  "integrity": "sha384-Oi0OJ/+O6pajhxrdEqiaT8DBmoRz5XU6vhjRO6e3KE4wHF1KPuo+Ipw0mURWLuaW",
+  "version": "2026-12-11.5",
+  "entry": "assets/platinum-app.965d743dd6733a23.js",
+  "sha256": "965d743dd6733a2370b0ac172c71ed6e86d81cbb0cbd31c89725441d9d7341c2",
+  "integrity": "sha384-7WzdsIzpHz+XfcvE0lEpZnQWg57mVr9i/PhygVBCAMYUmr6enqdO3sRjWekj1aXG",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "95c644386af55805c7f7ef2eb9bd839155857300f3ce9eafe1a23a683560ccfd"
+      "sha256": "298babe9810b5b579ce7bb71a8877e3b11d20c52f2481f0b30c595889df899b2"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -102,7 +102,7 @@
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",
-      "sha256": "dd6cc5da68ee70d68d3e47907542e88becffab67aa32615fb59db48750240599"
+      "sha256": "49264ab5c4bcd99fd39a00f712d42ab158a8a78124bb2d334bcbaf6556297dbe"
     },
     {
       "path": "frontend/modulos/25-validaciones-cfdi.js",
