@@ -32,7 +32,7 @@
   if(porNombre.length&&porCuenta.length&&!inter.length)return{estado:'IDENTIDAD_CONTRADICTORIA',trabajador_id:null,metodo:null};
   // 11/12/2026: el banco recorta el nombre (campo de longitud fija: «VILLASEÑOR DE LOS SANT») o cambia una letra («ESCOVAR»
   // por «ESCOBAR»). Con la cuenta de la ficha única, la variante en ambos sentidos identifica a la persona (mismo criterio
-  // que el servidor, platinum_internal.banco_nombre_variante).
+  // que la validación del servidor).
   if(porCuenta.length===1&&!porNombre.length&&variante(r.titular,nomWorker(porCuenta[0]))&&variante(nomWorker(porCuenta[0]),r.titular))
    return{estado:'COINCIDE',trabajador_id:porCuenta[0].id,metodo:'NOMBRE_VARIANTE_Y_CUENTA',aviso:'El banco abrevia o escribe distinto el nombre; coincide con la cuenta de la ficha.'};
   if(porCuenta.length===1&&!porNombre.length)return{estado:'REVISAR_NOMBRE',trabajador_id:porCuenta[0].id,metodo:'CUENTA_UNICA'};

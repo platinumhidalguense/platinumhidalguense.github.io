@@ -1,8 +1,8 @@
 {
   "version": "2026-12-11.6",
-  "entry": "assets/platinum-app.68e2125c32d42453.js",
-  "sha256": "68e2125c32d4245335bf2b1830e551cdadcccafe2a95d72415ddad86441da329",
-  "integrity": "sha384-CvITDHrPeZqxElWspA7uPhpGoIXplkKYFw1xRI4TTqCTTxi3aLiFFDpHmE2jI6YQ",
+  "entry": "assets/platinum-app.9b3b090fc2addf01.js",
+  "sha256": "9b3b090fc2addf01d1003a04f16689e18dc347ae13b4e9cfc35dc6efe5c471fd",
+  "integrity": "sha384-bKCbZW/W78bDYyDC1j3xiRlW+u3veTNpPrP80WTdDGUxaKo2njFjo+HTfB6FNCUy",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -238,7 +238,7 @@
     },
     {
       "path": "frontend/modulos/58-conciliador-core.js",
-      "sha256": "f5d040529291bf1ce847948dfc6309cd820c260e8974e6e7c3ed18cd2eb3f98c"
+      "sha256": "d8134575539a7283b705b4c7a1e5fcb665238a2423e28e23a3ab33cc6286f07c"
     },
     {
       "path": "frontend/modulos/59-conciliador-persistencia.js",
