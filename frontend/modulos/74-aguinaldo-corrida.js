@@ -37,12 +37,17 @@
   $('agc').addEventListener('click',e=>{clic(e).catch(x=>toast(x.message,'err'));});
   $('agc').addEventListener('change',cambio);
   pintar();
+  const P=window.PLATINUM_PERIODOS;
+  if(OBRA&&P?.estricto?.(OBRA)&&P.cargar)P.cargar(OBRA.id).then(()=>{if(activo()&&S.paso===0)actualizarReferencia();},()=>{if(activo()&&S.paso===0)actualizarReferencia();});
  }
  const activo=t=>!!S&&!!$('agc')&&(t==null||t===S.turno)&&S.empresa===EMPRESA_ACTIVA;
  function pintar(){
   if(!activo())return;
   $('agc').querySelectorAll('[data-agc-paso]').forEach(b=>{const i=Number(b.dataset.agcPaso);b.setAttribute('aria-current',String(i===S.paso));b.disabled=i>0&&(!S.calculado||S.parametrosCambiaron);b.classList.toggle('dark',i===S.paso);});
-  const [html,pie]=[vistaParametros,vistaPersonal,vistaConciliacion,vistaProyeccion][S.paso]();
+  // Un fallo al dibujar un paso se muestra; nunca deja la ventana en blanco.
+  let html,pie;
+  try{[html,pie]=[vistaParametros,vistaPersonal,vistaConciliacion,vistaProyeccion][S.paso]();}
+  catch(e){html=`<p role="alert" style="color:var(--red)">No se pudo mostrar «${esc(PASOS[S.paso])}»: ${esc(e.message||e)}</p>`;pie=`<button class="btn" onclick="closeModal()">Cerrar</button>${S.paso?'<button class="btn" data-agc-acc="ir" data-paso="0">← Parámetros</button>':''}`;}
   $('agc-cuerpo').innerHTML=html;$('agc-pie').innerHTML=pie;
  }
  function aviso(texto,error){if(activo())$('agc-cuerpo').innerHTML=`<p class="fhint" role="${error?'alert':'status'}" style="${error?'color:var(--red)':''}">${esc(texto)}</p>`;}
@@ -62,7 +67,6 @@
   const p=S.p,sel=(id,ops,v)=>`<select id="agc-${id}">${ops.map(([k,n])=>`<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
   const centros=[['','Todos los centros de esta razón social'],...obrasEmpresa(S.empresa).map(o=>[o.id,o.nombre])];
   const cuads=p.centro&&p.centro===OBRA?.id?[['','Todas'],...(CUADS||[]).map(c=>[c.id,c.nombre])]:[['','Todas (elige el centro abierto para filtrar)']];
-  const destino=OBRA?[calendarioNominaSemanal(...semRangeCentro(OBRA,p.fecha_destino)),calendarioNominaQuincenal(...semRangeCentro(OBRA,p.fecha_destino))]:null;
   return [`<div class="fhint" style="margin-bottom:10px">La simulación no modifica nada. El rango de selección decide a quién se incluye; nunca cambia los días causados ni la fecha de pago.</div>
    <div class="sect">Razón social, centro y periodicidad</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
@@ -95,14 +99,31 @@
    </div>
    <div class="sect" style="margin-top:12px">Pago</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-    ${campo('fecha_destino','Periodo de referencia: fecha dentro del periodo',`<input id="agc-fecha_destino" type="date" value="${p.fecha_destino}">`,(destino?`En ${esc(OBRA.nombre)}: semanal ${fmtD(destino[0].desde)}–${fmtD(destino[0].hasta)}; quincenal ${fmtD(destino[1].desde)}–${fmtD(destino[1].hasta)}. Cada centro usa su propio calendario. `:'')+'Fija el ejercicio fiscal (exención) y el periodo ordinario del ISR art. 96, y confirma quién sigue activo. El pago sale en nómina extraordinaria; sus fechas se eligen en el paso 4.')}
+    ${campo('fecha_destino','Periodo de referencia: fecha dentro del periodo',`<input id="agc-fecha_destino" type="date" value="${p.fecha_destino}">`,`<span id="agc-ref-centro">${referenciaCentro(OBRA,p.fecha_destino)}</span>`+'Fija el ejercicio fiscal (exención) y el periodo ordinario del ISR art. 96, y confirma quién sigue activo. El pago sale en nómina extraordinaria; sus fechas se eligen en el paso 4.')}
     ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'El diferencial usa una base salarial habitual documentada. Comparte exención e ISR con el registrado.')}
     ${campo('metodo_isr','Retención de ISR',sel('metodo_isr',[['ART96','Art. 96 LISR: ISR incremental del periodo'],['ART174','Art. 174 RLISR: procedimiento opcional']],p.metodo_isr),'La segunda quincena con ajuste mensual exige el art. 174 o la primera quincena.')}
    </div>`,
    `<button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" data-agc-acc="continuidad" title="Traspasos administrativos JIRE ↔ PLATINUM sin terminación ni finiquito">Continuidad entre razones sociales</button><button class="btn" onclick="agAbrirSimple()" title="Consulta rápida sin faltas, conciliación ni ISR">Cálculo simple</button><button class="btn dark" data-agc-acc="calcular">🧮 Calcular simulación</button>`];
  }
- function semRangeCentro(o,fecha){
-  const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(o,{fecha});if(central){const p=central;return[p.desde,p.hasta,p.semana];}
+ /* Periodo de referencia del centro abierto (ayuda del paso 1). Nunca impide mostrar los parámetros: en centros con
+    calendario NOI (JIRE) sólo existen sus periodos documentados; ADMINISTRATIVOS JIRE, p. ej., sólo tiene quincenales,
+    y leerlo como semana lanzaba «Calendario semanal inválido» y dejaba la ventana en blanco (12/12/2026). */
+ function referenciaCentro(o,fecha){
+  if(!o||!/^\d{4}-\d\d-\d\d$/.test(String(fecha||'')))return '';
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,noi=!!P?.estricto?.(o),partes=[];
+  for(const [per,cal] of [['SEMANAL',calendarioNominaSemanal],['QUINCENAL',calendarioNominaQuincenal]]){
+   try{const r=semRangeCentro(o,fecha,noi?per:null),c=cal(r[0],r[1]);partes.push(`${per==='SEMANAL'?'semanal':'quincenal'} ${fmtD(c.desde)}–${fmtD(c.hasta)}`);}catch{}
+  }
+  if(partes.length)return `En ${esc(o.nombre)}: ${partes.join('; ')}. Cada centro usa su propio calendario. `;
+  const e=noi&&typeof P.estado==='function'?P.estado(o.id):null;
+  return noi?`En ${esc(o.nombre)}: ${e&&e.estado!=='LISTO'&&e.estado!=='ERROR'?'cargando su calendario NOI…':'sin periodo NOI documentado para esa fecha; cada persona usa el de su periodicidad al calcular.'} `:'';
+ }
+ function actualizarReferencia(){const x=$('agc-ref-centro');if(x&&S)x.innerHTML=referenciaCentro(OBRA,$('agc-fecha_destino')?.value||S.p.fecha_destino);}
+ // En centros con calendario NOI (JIRE) el periodo se busca con la periodicidad de la persona: un centro puede documentar
+ // sólo quincenales (ADMINISTRATIVOS JIRE) o ambas, y sin periodicidad la fecha sería ambigua o de otro motor.
+ function semRangeCentro(o,fecha,periodicidad=null){
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
+  const central=P?.de(o,{fecha,...(periodicidad&&P.estricto?.(o)?{periodicidad}:{})});if(central){const p=central;return[p.desde,p.hasta,p.semana];}
   const base=String(o&&(o.semana_base||o.fecha_inicio)||SEMANA1).slice(0,10),n=isoWeekDe(o,new Date(fecha+'T12:00:00'));
   const d=retSumarDias(base,(n-1)*7);return [d,retSumarDias(d,6),n];
  }
@@ -238,7 +259,7 @@
   const periodoDe=f=>{
    if(memo.has(f))return memo.get(f);let p=null;
    if(quincenal){const c=calendarioNominaQuincenal(f,f);p={desde:c.desde,hasta:c.hasta};}
-   else{const r=semRangeCentro(o,f);p={desde:r[0],hasta:r[1]};}
+   else{const r=semRangeCentro(o,f,'SEMANAL');p={desde:r[0],hasta:r[1]};}
    memo.set(f,p);return p;
   };
   return {factor_falta:factor,periodoDe,aviso};
@@ -303,7 +324,7 @@
   return window.PLATINUM_AGUINALDO_EVIDENCIAS.evidenciasDe(x,tramos,ej);
  }
  function destinoDe(w,fecha){
-  const o=OBRAS.find(o=>o.id===w.obra_id)||{fecha_inicio:SEMANA1},[d,h,semana]=semRangeCentro(o,fecha);
+  const o=OBRAS.find(o=>o.id===w.obra_id)||{fecha_inicio:SEMANA1},[d,h,semana]=semRangeCentro(o,fecha,periodoPago(w));
   const c=periodoPago(w)==='QUINCENAL'?calendarioNominaQuincenal(d,h):calendarioNominaSemanal(d,h);
   return {semana,periodicidad:periodoPago(w),obra_id:w.obra_id,desde:c.desde,hasta:c.hasta,fecha_pago:c.fecha_pago,dias:c.dias};
  }
@@ -934,6 +955,7 @@
   if(e.target.name==='agc-partes'){S.pago.partes=Number(e.target.value)===2?2:1;if(S.pago.partes===2&&!(ISO.test(S.pago.fecha2||'')&&S.pago.fecha2>S.pago.fecha1))S.pago.fecha2=sumarDias(S.pago.fecha1,7);pintar();return;}
   if(e.target.id==='agc-pago1'||e.target.id==='agc-pago2'){const k=e.target.id==='agc-pago1'?'fecha1':'fecha2',previa=S.pago.fecha1;S.pago[k]=e.target.value;
    if(k==='fecha1'&&ISO.test(previa)&&ISO.test(S.pago.fecha2||'')&&S.pago.fecha2===sumarDias(previa,7)&&ISO.test(e.target.value))S.pago.fecha2=sumarDias(e.target.value,7);pintar();return;}
+  if(S.paso===0&&e.target.id==='agc-fecha_destino')actualizarReferencia();
   if(S.paso===0&&e.target.id?.startsWith('agc-')){
    S.abortLectura?.abort();S.turno=++SECUENCIA;S.parametrosCambiaron=true;
    $('agc').querySelectorAll('[data-agc-paso]').forEach(b=>{if(Number(b.dataset.agcPaso)>0)b.disabled=true;});
