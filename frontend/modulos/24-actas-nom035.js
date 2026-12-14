@@ -91,6 +91,7 @@ async function saveActa(){
 }
 function generarActaDoc(actaId){
   const a=ACTAS.find(x=>x.id===actaId); if(!a)return;
+  if(window.PLATINUM_ACTA_FALTAS?.es(a))return void PLATINUM_ACTA_FALTAS.documento(a);
   const w=WORKERS.find(x=>x.id===a.trabajador_id);
   const cc=cartaCfg();
   const empKey=empresaDeTrabajador(w);

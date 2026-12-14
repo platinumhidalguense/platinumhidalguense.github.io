@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-14.1",
-  "entry": "assets/platinum-app.b008795871cee555.js",
-  "sha256": "b008795871cee555709d7eef66879eed2ac82e7ed65d4a6527c3d7071c400b4f",
-  "integrity": "sha384-dOgEmlrXfGLVDX46si+s9EQ+QXvSBn0DSYZ9vh9BUlIvarGwbzjFE5NnPo3m+xmN",
+  "version": "2026-12-14.2",
+  "entry": "assets/platinum-app.60e3fd9998379ad6.js",
+  "sha256": "60e3fd9998379ad6351cdd07cc4f591281d694467c89d16053f4ab5b049fa149",
+  "integrity": "sha384-dIBhuiwIM/9GWbO+GXi1ewGW4va2jdCxG7TQ9PO109nRPTCpqn8al4biINB6SOvc",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "737e85ab317d45f0d16a96fdd3386cf1a61041f3df70f8c403a2efba41867a9c"
+      "sha256": "94e21eabd4e15b0cfd963a4c920efb47469a6452dfd9fdb5404b5268529bcc52"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -102,7 +102,7 @@
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",
-      "sha256": "49264ab5c4bcd99fd39a00f712d42ab158a8a78124bb2d334bcbaf6556297dbe"
+      "sha256": "8603f03596c32e97ca56e965c7d663cd42a1d1cfc2f9a61d62e34f3fe015934d"
     },
     {
       "path": "frontend/modulos/25-validaciones-cfdi.js",
@@ -378,7 +378,7 @@
     },
     {
       "path": "frontend/modulos/93-respaldo-integral.js",
-      "sha256": "1ce3104b2d7a1f0b9543e5917182bd895011a7d7da97cf5450134b9ac52cc279"
+      "sha256": "c5685f6418088e3baa1a17f0ced80b5ba5764680c2eeb213839f4f7eabd7fe43"
     },
     {
       "path": "frontend/modulos/94-jornada-extra-core.js",
@@ -423,6 +423,10 @@
     {
       "path": "frontend/modulos/104-leyenda-interna.js",
       "sha256": "6f6c12c2a78f5f61d8000957a76118e11d235f494651ebafc45485bd80144688"
+    },
+    {
+      "path": "frontend/modulos/105-acta-faltas.js",
+      "sha256": "3e8bf4dadbbb453fa43ca36efa72660e21316dd84a6eca853730b2ec68b7de1e"
     }
   ]
 }

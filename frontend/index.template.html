@@ -697,7 +697,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261214.1">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261214.2">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 </head>
 <body>
@@ -1026,6 +1026,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
       <div class="toolbar">
         <div class="search"><input id="actas-q" placeholder="Buscar por trabajador, tipo o motivo..." oninput="renderActasView()"></div>
         <button class="btn gold" onclick="openActaForm(null)">＋ Nueva acta / amonestación</button>
+        <button class="btn" onclick="PLATINUM_ACTA_FALTAS.abrir(null)">📋 Acta por falta injustificada</button>
       </div>
       <div class="tbl-card">
         <table>
@@ -1133,7 +1134,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <script src="platinum-sync.js?v=20261205.1"></script>
 <script src="platinum-workflows.js?v=20261119.3"></script>
 <script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261214.1"></script>
+<script src="platinum-pagos-sabado.js?v=20261214.2"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
 <!-- PLATINUM_APP -->
 <script src="concentrado-contratistas.js"></script>
