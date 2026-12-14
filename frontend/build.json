@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-14.2",
-  "entry": "assets/platinum-app.60e3fd9998379ad6.js",
-  "sha256": "60e3fd9998379ad6351cdd07cc4f591281d694467c89d16053f4ab5b049fa149",
-  "integrity": "sha384-dIBhuiwIM/9GWbO+GXi1ewGW4va2jdCxG7TQ9PO109nRPTCpqn8al4biINB6SOvc",
+  "version": "2026-12-14.3",
+  "entry": "assets/platinum-app.bccf3da757b0f56c.js",
+  "sha256": "bccf3da757b0f56c1000276e4ab58c5bb2c3669eeebd1bd13113fbd956cfa797",
+  "integrity": "sha384-Wl+lRrt+BJL12Y1GZhrVy7XqV+lOwLN2BdRB8vaBHPa2YEg+IMXV+ZtaRpWHfSIm",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "94e21eabd4e15b0cfd963a4c920efb47469a6452dfd9fdb5404b5268529bcc52"
+      "sha256": "4c0a8e66bdd0ca43df179ccf20a60775d58c2bcf57d81b82a26206d7e0f468dc"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -322,7 +322,7 @@
     },
     {
       "path": "frontend/modulos/88-conciliador-aguinaldo.js",
-      "sha256": "fcd99313b2c7555b723bb9e5c5a1297245538d16bc548229eff102185b915aef"
+      "sha256": "d3f28703ef7e35d34dc1181cef52056e6e749980c6c90df9e1f9d11197d87154"
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",

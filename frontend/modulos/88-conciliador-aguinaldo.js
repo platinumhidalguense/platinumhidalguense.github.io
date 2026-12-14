@@ -59,11 +59,18 @@
   const parteDe=f=>fechas.length<2||!f?1:Math.abs(new Date(f)-new Date(fechas[0]))<=Math.abs(new Date(f)-new Date(fechas[1]))?1:2;
   // Bajas posteriores al pago fuera de la fotografía (la corrida sólo trae activos): se proponen para agregarlas «en finiquito».
   const bajas=(workers||[]).filter(w=>String(w.estatus||'').toUpperCase()==='BAJA'&&w.fecha_baja&&!ids.has(w.id)).map(w=>({...w,nombre:fullName(w)}));
+  // 14/12/2026: activos fuera de la fotografía (p. ej. altas posteriores al pago único): no se registran aquí, pero se dice quién
+  // es para que el pago no quede como «sin asociar» sin explicación (entran con la segunda parte de la corrida recalculada).
+  const fuera=(workers||[]).filter(w=>!ids.has(w.id)&&!w.eliminado&&String(w.estatus||'').toUpperCase()!=='BAJA').map(w=>({...w,nombre:fullName(w)}));
+  const altaDe=w=>String((w.fecha_reingreso&&String(w.fecha_reingreso)>String(w.fecha_alta||'')?w.fecha_reingreso:w.fecha_alta)||'').slice(0,10)||null;
   const records=lectura.records.map(r=>{const asociacion=window.PLATINUM_CONCILIADOR_CORE.asociar(r,personas),tid=asociacion.trabajador_id&&ids.has(asociacion.trabajador_id)?asociacion.trabajador_id:null;
    let baja_fuera=null;
    if(!tid&&bajas.length&&r.estado==='EXITOSO'&&r.fecha){const a=window.PLATINUM_CONCILIADOR_CORE.asociar(r,bajas),w=a.estado==='COINCIDE'&&bajas.find(x=>x.id===a.trabajador_id);
     if(w&&String(w.fecha_baja).slice(0,10)>=String(r.fecha).slice(0,10))baja_fuera={trabajador_id:w.id,numero:w.no_trab,nombre:fullName(w),fecha_baja:w.fecha_baja,asociacion:a};}
-   return {...r,asociacion,trabajador_id:tid,parte:parteDe(r.fecha),seleccionado:!!tid&&asociacion.estado==='COINCIDE'&&r.estado==='EXITOSO',...(baja_fuera?{baja_fuera}:{})};});
+   let fuera_fotografia=null;
+   if(!tid&&!baja_fuera&&fuera.length){const a=window.PLATINUM_CONCILIADOR_CORE.asociar(r,fuera),w=a.trabajador_id&&fuera.find(x=>x.id===a.trabajador_id);
+    if(w)fuera_fotografia={trabajador_id:w.id,numero:w.no_trab,nombre:fullName(w),alta:altaDe(w),estado:a.estado};}
+   return {...r,asociacion,trabajador_id:tid,parte:parteDe(r.fecha),seleccionado:!!tid&&asociacion.estado==='COINCIDE'&&r.estado==='EXITOSO',...(baja_fuera?{baja_fuera}:{}),...(fuera_fotografia?{fuera_fotografia}:{})};});
   return {tipo:lectura.tipo,folio:lectura.folio||'',esperados:lectura.esperados,totalEsperado:lectura.totalEsperado,validacion:lectura.validacion,records};
  }
  // CFDI de nómina extraordinaria: lector XML del archivo de recibos + ISR retenido y tipo de nómina del propio XML.
@@ -144,7 +151,7 @@
  function panelBanco(u){
   const d=u.d,lect=d.solo_lectura,b=u.banco;
   const filas=b?b.lectura.records.map((r,i)=>{const p=r.trabajador_id&&personaDe(u,r.trabajador_id);return `<tr><td>${r.registrado?'✔':`<input type="checkbox" data-cag-rec="${i}" ${r.seleccionado?'checked':''} ${r.trabajador_id?'':'disabled'} style="width:auto">`}</td><td>${esc(r.titular||'')}<br><small>${esc(r.mask||r.cuenta||'')}</small></td><td>${esc(r.fecha||'')}</td><td>${esc(r.estado)}</td><td>$${money(r.importe)}</td>
-   <td>${p?'#'+esc(p.numero)+' '+esc(p.nombre)+'<br><small>'+esc(r.asociacion.estado)+'</small>':'<span style="color:var(--red)">Sin asociar · '+esc(r.asociacion.estado)+'</span>'}${r.trabajador_id&&r.asociacion.estado!=='COINCIDE'&&!r.registrado?`<label style="display:block;font-weight:400"><input type="checkbox" data-cag-ident="${i}" ${r.confirmar_identidad?'checked':''} style="width:auto"> Confirmo identidad y cuenta</label>`:''}</td>
+   <td>${p?'#'+esc(p.numero)+' '+esc(p.nombre)+'<br><small>'+esc(r.asociacion.estado)+'</small>':r.fuera_fotografia?'<span style="color:var(--red)">Sin asociar · no está en la fotografía</span><br><small>#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' · alta '+fmtD(r.fuera_fotografia.alta):'')+'</small>':'<span style="color:var(--red)">Sin asociar · '+esc(r.asociacion.estado)+'</span>'}${r.trabajador_id&&r.asociacion.estado!=='COINCIDE'&&!r.registrado?`<label style="display:block;font-weight:400"><input type="checkbox" data-cag-ident="${i}" ${r.confirmar_identidad?'checked':''} style="width:auto"> Confirmo identidad y cuenta</label>`:''}</td>
    <td>${d.expediente.snapshot.partes===2?`<select data-cag-parte="${i}" ${r.registrado?'disabled':''}><option value="1" ${r.parte===1?'selected':''}>Parte 1</option><option value="2" ${r.parte===2?'selected':''}>Parte 2</option></select>`:'Pago único'}</td>
    <td>${p?$m(p.partes[(r.parte||1)-1]?.transferir):'—'}</td></tr>`;}):[];
   return `<h3>2. Pagos BBVA de la nómina extraordinaria</h3>${totalesFila(d.resumen.totales)}
@@ -154,9 +161,22 @@
    <p>Se registra la evidencia de transferencias; este apartado no envía dinero al banco. Cada operación se asigna a la parte de pago más cercana a su fecha (se puede corregir). Los rechazos quedan separados.</p>
    ${lect?'':'<label>Comprobantes BBVA · PDF individual o global</label><input type="file" id="cag-banco" accept=".pdf" multiple>'}
    ${b?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${esc(b.nombre)}</b> · ${b.lectura.tipo} · ${b.lectura.records.length} operación(es)${b.lectura.validacion.ok?'':'<br><span style="color:var(--red)">'+esc(b.lectura.validacion.errores.join(' · '))+'</span>'}</div>
+    ${avisoFueraFotografia(u)}
     ${(()=>{const xs=b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id);return xs.length?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${xs.length} pago(s) de baja(s) posteriores al pago que no están en la fotografía</b> (la corrida sólo trae activos): ${xs.map(r=>'#'+esc(r.baja_fuera.numero)+' '+esc(r.baja_fuera.nombre)+' · $'+money(r.importe)+' · baja '+fmtD(r.baja_fuera.fecha_baja)).join('; ')}.<br><span class="fhint">Se agregan «en finiquito» con lo pagado; su finiquito resta ese aguinaldo (hasta lo devengado; el excedente no se descuenta).</span>${lect?'':`<div class="cg-toolbar" style="margin-top:6px">${boton('Agregar '+xs.length+' baja(s) pagada(s) a la fotografía','agregar-bajas','',false,true)}</div>`}</div>`:'';})()}
     ${tabla(['','Titular / cuenta','Fecha','Estado','Importe','Persona','Parte','Esperado'],filas)}<div class="cg-toolbar" style="margin-top:8px">${boton('Registrar pagos seleccionados','importar-banco','',!b.lectura.validacion.ok,true)}</div>`:''}
    ${tablaPagos(u)}${panelFiniquitos(u)}`;
+ }
+ /* 14/12/2026: comprobantes de una fecha posterior al pago único (la segunda parte se pagó sin registrarla en la corrida) y personas
+    que no están en la fotografía (altas posteriores): se explica la ruta en lugar de dejar renglones «sin asociar» sin motivo. */
+ function avisoFueraFotografia(u){
+  const b=u.banco,s=u.d.expediente.snapshot,rs=b.lectura.records.filter(r=>!r.registrado);
+  const fuera=rs.filter(r=>r.fuera_fotografia&&!r.trabajador_id),lista=fuera.map(r=>'#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' (alta '+fmtD(r.fuera_fotografia.alta)+')':'')+' · $'+money(r.importe)).join('; ');
+  const posteriores=s.partes!==2?[...new Set(b.lectura.records.filter(r=>r.estado==='EXITOSO'&&r.fecha&&String(r.fecha).slice(0,10)>s.fechas[0]).map(r=>String(r.fecha).slice(0,10)))].sort():[];
+  const caja=h=>`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0">${h}</div>`;
+  if(posteriores.length)return caja(`<b>Pagos del ${posteriores.map(fmtD).join(', ')}: posteriores al pago único del ${fmtD(s.fechas[0])} de esta fotografía</b> (por la fecha, es la segunda parte del aguinaldo).`
+   +(fuera.length?`<br>${fuera.length} pago(s) de personas que no están en la fotografía: ${lista}.`:'')
+   +`<br><span class="fhint">Registra la segunda parte: Nómina → PTU / Aguinaldo → corrida recalculada con un solo pago el ${fmtD(posteriores.at(-1))} → paso 4 → «Enviar a conciliación» → revisa y confirma la segunda parte (incluye las altas nuevas con su aguinaldo). Los pagos de esa fecha ya registrados aquí como pago único pasan solos a la parte 2. Después vuelve a cargar este comprobante para registrar los pendientes.</span>`);
+  return fuera.length?caja(`<b>${fuera.length} pago(s) de personas que no están en esta fotografía</b>: ${lista}.<br><span class="fhint">Sólo se registran pagos de la fotografía. Si son altas posteriores, inclúyelas desde la corrida de aguinaldo (segunda parte o una fotografía nueva) y vuelve a cargar el comprobante.</span>`):'';
  }
  /* Bajas con aguinaldo ya pagado en esta nómina extraordinaria: el finiquito resta lo pagado (hasta lo devengado a la baja; lo
     pagado de más no se descuenta de otros conceptos). Los finiquitos registrados antes del pago se reexpiden aquí (sin pago aún). */
@@ -225,12 +245,21 @@
    const {a,buf}=await subir(u,file,2);if(!vigente(u))return;
    if(a.estado==='APLICADO'){toast(file.name+': ya registrado.','ok');continue;}
    const texto=await pdfBytesToText(new Uint8Array(buf)),ex=u.d.expediente.snapshot;
-   const lectura=leerBanco(texto,ex.items,WORKERS,ex.fechas);
+   const lectura=leerBanco(texto,ex.items,WORKERS,ex.fechas),previa=Array.isArray(a.propuesta?.records)?a.propuesta.records:[],ya=previa.filter(r=>r.registrado).length;
+   if(ya)lectura.records=conservarRegistrados(previa,lectura.records);
    const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:a.id,revision:a.revision,propuesta:lectura});
    if(!vigente(u))return;u.banco={archivo:g,nombre:file.name,lectura};pintar(u);
-   $a('msg').textContent=`${file.name}: ${lectura.records.length} operación(es). Revisa la selección y registra.`;
+   $a('msg').textContent=`${file.name}: ${lectura.records.length} operación(es)${ya?' ('+ya+' ya registradas)':''}. Revisa la selección y registra.`;
    const resto=files.slice(files.indexOf(file)+1);u.colaBanco=resto;if(resto.length){pintar(u);break;}// una lectura a la vez: se revisa y registra antes de la siguiente
   }
+ }
+ /* Un comprobante con parte de sus operaciones ya registradas se vuelve a leer (p. ej. después de agregar personas a la
+    fotografía): las registradas se conservan intactas (el servidor lo exige) y sólo las pendientes toman la lectura nueva. */
+ const claveOperacion=r=>[String(r.fecha||''),Number(r.importe||0).toFixed(2),String(r.titular||'').trim().toUpperCase(),String(r.mask||r.cuenta||'').replace(/\D/g,'').slice(-4)].join('|');
+ function conservarRegistrados(previa,nuevos){
+  if(previa.length!==nuevos.length||previa.some((r,i)=>r.registrado&&claveOperacion(r)!==claveOperacion(nuevos[i])))
+   throw Error('Este comprobante ya tiene operaciones registradas y la nueva lectura no coincide renglón por renglón; no se vuelve a leer.');
+  return nuevos.map((r,i)=>previa[i].registrado?previa[i]:r);
  }
  async function importarBanco(u){
   const b=u.banco;if(!b)return;
@@ -353,6 +382,9 @@
    modal2(`<div class="m-head"><h2>🎄 Segunda parte del aguinaldo · pago ${fmtD(fecha)}</h2><button class="x" id="cag2-x">×</button></div><div class="m-body" id="cag2">${res.map(r=>`<h3>${esc(r.x.centro)} · folio ${r.x.folio}</h3>
      <p>Primera parte del ${fmtD(r.f1)} ya pagada: se toma de los comprobantes registrados. El total de cada persona es el aguinaldo recalculado de esta corrida (faltas y bajas de la semana); NOI debe traer ese total. Las bajas reciben sólo lo pagado y su saldo se calcula en el finiquito.</p>
      <div class="stats"><div class="stat b"><div class="n">$${money(r.v.resumen.parte2)}</div><div class="l">A transferir el ${fmtD(fecha)} · ${r.v.resumen.personas} persona(s)</div></div><div class="stat g"><div class="n">$${money(r.v.resumen.pagado)}</div><div class="l">Pagado en la 1ª parte</div></div><div class="stat"><div class="n">${r.v.resumen.recalculados}</div><div class="l">Recalculados</div></div><div class="stat a"><div class="n">${r.v.resumen.bajas}</div><div class="l">Bajas al finiquito</div></div><div class="stat"><div class="n">${r.v.resumen.sin_recalculo}</div><div class="l">Sin recálculo</div></div></div>
+     ${r.v.resumen.pagos_segunda_parte?`<p class="fhint"><b>${r.v.resumen.pagos_segunda_parte} pago(s) del ${fmtD(fecha)} ya registrados</b> en este expediente como pago único pasan a la 2ª parte al confirmar (no se vuelven a registrar).</p>`:''}
+     ${(()=>{const sp=r.v.filas.filter(f=>['RECALCULADO','SIN_RECALCULO'].includes(f.estado)&&!(Number(f.pagado)>0)&&Number(f.total_antes)>0);
+      return sp.length?`<p style="color:var(--red)"><b>${sp.length} persona(s) sin pago registrado de la 1ª parte</b> (${sp.slice(0,8).map(f=>'#'+esc(f.numero??'')+' '+esc(f.nombre||'')).join(', ')}${sp.length>8?'…':''}): su 2ª parte sería el total. Si ya se les pagó el ${fmtD(r.f1)}, cancela y registra antes ese comprobante en el paso 2.</p>`:'';})()}
      ${tablaV(r)}`).join('')}
      ${errores?`<p style="color:var(--red)">${errores} persona(s) con lo pagado mayor al recalculado: revísalas en la corrida antes de registrar la segunda parte.</p>`:''}
      ${!puede&&!errores?'<p class="fhint">Registrar la segunda parte requiere administración o contabilidad.</p>':''}</div>
