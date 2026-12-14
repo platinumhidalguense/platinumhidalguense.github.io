@@ -13,7 +13,8 @@ const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const 
 const OBRAS=[{id:'OBRA-P',nombre:'CENTRO PRUEBA UNO'},{id:'OBRA-J',nombre:'CENTRO PRUEBA DOS'}];
 const persona=(id,ap,nom,datos={})=>({id,obra_id:'OBRA-P',primer_apellido:ap,segundo_apellido:'FICTICIO',nombres:nom,estatus:'ACTIVO',eliminado:false,
  no_trab:7,puesto:'AYUDANTE',nss:'00000000000',curp:'XXXX000000XXXXXX00',rfc:'XXXX000000XX0',fecha_alta:'2026-08-03',fecha_reingreso:null,periodo_pago:'SEMANAL',turno:'DIURNO',...datos});
-const WORKERS=[persona('w1','PRUEBA','ANA'),persona('w2','OTRA','BETO',{obra_id:'OBRA-J',periodo_pago:'QUINCENAL',fecha_reingreso:'2026-10-05'}),persona('t-fijo','FIJO','TESTIGO'),persona('t-b','OPCION','BETA')];
+const WORKERS=[persona('w1','PRUEBA','ANA'),persona('w2','OTRA','BETO',{obra_id:'OBRA-J',periodo_pago:'QUINCENAL',fecha_reingreso:'2026-10-05'}),persona('t-fijo','FIJO','TESTIGO'),persona('t-b','OPCION','BETA'),
+ persona('x-z','ZETA','ELENA'),persona('x-sp','ESPACIO','LUZ  MARIA'),persona('x-baja','BAJA','CARLOS',{estatus:'BAJA'}),persona('x-elim','BORRADO','DAVID',{eliminado:true})];
 const CFG={fijo:{id:'t-fijo',nombre:'FIJO FICTICIO TESTIGO'},opciones:[{id:'t-b',nombre:'OPCION FICTICIO BETA'},{id:'t-c',nombre:'OPCION GAMA'}]};
 // Faltas del calendario (ficticias): w1 el 10 y el 14 de diciembre; la del 10 no debe aparecer en el acta del 14.
 const CALENDARIO=[{empleado_id:'w1',fecha_aplicacion:'2026-12-10',clase:'AUSENCIA',id_incidencia:2,estado:'APLICADO'},
@@ -21,7 +22,7 @@ const CALENDARIO=[{empleado_id:'w1',fecha_aplicacion:'2026-12-10',clase:'AUSENCI
  {empleado_id:'w1',fecha_aplicacion:'2026-12-11',clase:'AUSENCIA',id_incidencia:2,estado:'ANULADO'},
  {empleado_id:'w2',fecha_aplicacion:'2026-12-09',clase:'AUSENCIA',id_incidencia:9,estado:'APLICADO'}];
 
-function contexto({cfg=CFG,falla=false}={}){
+function contexto({cfg=CFG,falla=false,fichas=null}={}){
  const {document,window:vista}=parseHTML('<!doctype html><html><body><div id="modals"></div></body></html>');
  // linkedom no refleja el atributo checked en la propiedad (el navegador sí).
  Object.defineProperty(vista.HTMLInputElement.prototype,'checked',{configurable:true,get(){return this._marcado??this.hasAttribute('checked');},set(v){this._marcado=!!v;}});
@@ -43,7 +44,7 @@ function contexto({cfg=CFG,falla=false}={}){
    limit(n){f.push(['limit',n]);ctx.consultas.push(f);if(falla)return Promise.resolve({data:null,error:{message:'sin permiso'}});
     const filas=CALENDARIO.filter(r=>f.filter(x=>x[0]==='eq').every(([,k,v])=>r[k]===v)&&f.filter(x=>x[0]==='in').every(([,k,v])=>v.includes(r[k])));
     return Promise.resolve({data:filas.slice(0,n).map(()=>({id:'x'})),error:null});}};return q;}
-  if(tabla==='trabajadores')return {select(){return {in(){return Promise.resolve({data:null,error:{message:'sin permiso'}});}};}};
+  if(tabla==='trabajadores')return {select(){return {in(k,ids){ctx.fichasPedidas=ids;return Promise.resolve(fichas?{data:fichas.filter(f=>ids.includes(f.id)),error:null}:{data:null,error:{message:'sin permiso'}});}};}};
   if(tabla==='actas')return {insert(rec){return {select(){const fila={id:'acta-'+(ctx.insertados.length+1),activo:true,...rec};ctx.insertados.push(rec);ctx.ACTAS.push(fila);return Promise.resolve({data:[fila],error:null});}};}};
   throw Error('tabla inesperada '+tabla);}};
  ctx.open=()=>{const w={html:'',document:{write(h){w.html+=h;},close(){}}};ctx.ventanas.push(w);return w;};
@@ -52,7 +53,8 @@ function contexto({cfg=CFG,falla=false}={}){
  return ctx;
 }
 const espera=()=>new Promise(r=>setImmediate(r));
-const elegir=(ctx,id)=>{const s=ctx.$('ac-t2');for(const o of s.querySelectorAll('option'))o.toggleAttribute('selected',o.value===id);};
+const elegir=(ctx,nombre)=>{ctx.$('ac-t2').value=nombre;};
+const opciones=ctx=>[...ctx.$('dl-testigos-af').querySelectorAll('option')].map(o=>o.getAttribute('value'));
 const llenar=(ctx,{trab='PRUEBA FICTICIO ANA',falta='2026-12-14',fecha='2026-12-14',hora='09:30'}={})=>{
  ctx.$('af-trab').value=trab;ctx.$('af-falta').value=falta;ctx.$('af-fecha').value=fecha;ctx.$('af-hora').value=hora;
 };
@@ -66,7 +68,9 @@ const firmas=html=>[...html.matchAll(/<div><b>([^<]+)<\/b>/g)].map(m=>m[1]);
  eq(A.$('af-falta').getAttribute('type'),'date','un solo día de falta');
  ok(!A.$('modals').querySelector('[id^="af-desde"],[id^="af-hasta"]'),'sin periodo ni recuento de faltas históricas');
  eq(A.$('af-horario').value,'DIURNO','horario sugerido con el turno de la ficha');
- ok(A.$('ac-t1').hasAttribute('readonly')&&A.$('ac-t2').tagName==='SELECT','mismos testigos que las demás actas (fijo y a elegir)');
+ ok(['ac-t1','ac-t2'].every(id=>A.$(id).tagName==='INPUT'&&A.$(id).getAttribute('list')==='dl-testigos-af'&&!A.$(id).hasAttribute('readonly')),'los dos testigos se eligen de la lista o se escriben a mano');
+ eq([A.$('ac-t1').value,A.$('ac-t2').value],['FIJO FICTICIO TESTIGO',''],'el testigo fijo llega propuesto (se puede cambiar) y el segundo se elige');
+ eq(opciones(A),['FIJO FICTICIO TESTIGO','OPCION FICTICIO BETA','OPCION GAMA','ESPACIO FICTICIO LUZ MARIA','PRUEBA FICTICIO ANA','ZETA FICTICIO ELENA'],'lista: testigos configurados y después cualquier activo del centro, sin bajas, eliminados ni otros centros');
 
  /* ---------- Calendario: sólo avisa ---------- */
  A.cambiar('af-falta','2026-12-14');await espera();
@@ -77,7 +81,7 @@ const firmas=html=>[...html.matchAll(/<div><b>([^<]+)<\/b>/g)].map(m=>m[1]);
  ok(/no tiene falta injustificada registrada/.test(A.$('af-cal').textContent),'una falta anulada no cuenta y se advierte');
 
  /* ---------- Guardar ---------- */
- llenar(A);elegir(A,'t-c');A.$('af-notas').value='No dio aviso.';
+ llenar(A);elegir(A,'OPCION GAMA');A.$('af-notas').value='No dio aviso.';
  await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
  eq(A.insertados.length,1,'se guarda una acta');
  const r=A.insertados[0];
@@ -115,7 +119,7 @@ const firmas=html=>[...html.matchAll(/<div><b>([^<]+)<\/b>/g)].map(m=>m[1]);
  eq([A.PLATINUM_ACTA_FALTAS.es({detalle:{}}),A.PLATINUM_ACTA_FALTAS.es(null),A.PLATINUM_ACTA_FALTAS.documento({detalle:{}})],[false,false,false],'sólo el formato de faltas se desvía');
 
  /* ---------- Validaciones ---------- */
- await A.PLATINUM_ACTA_FALTAS.abrir('w1');llenar(A);elegir(A,'t-c');await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ await A.PLATINUM_ACTA_FALTAS.abrir('w1');llenar(A);elegir(A,'OPCION GAMA');await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
  ok(A.insertados.length===1&&A.avisos.some(([m,t])=>/Ya hay un acta por la falta de ese día/.test(m)&&t==='err'),'no se repite la misma falta');
  A.cambiar('af-falta','2026-12-14');await espera();
  ok(/Ya hay un acta por la falta de ese día/.test(A.$('af-avisos').textContent),'aviso de duplicado en el formulario');
@@ -123,8 +127,19 @@ const firmas=html=>[...html.matchAll(/<div><b>([^<]+)<\/b>/g)].map(m=>m[1]);
  ok(A.insertados.length===1&&A.avisos.some(([m])=>/no puede ser posterior a la del acta/.test(m)),'no se documenta una falta futura');
  llenar(A,{trab:'NADIE'});await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
  ok(A.insertados.length===1&&A.avisos.some(([m])=>/trabajador válido/.test(m)),'trabajador de la lista');
- llenar(A,{trab:'OPCION FICTICIO BETA',falta:'2026-12-12'});elegir(A,'t-b');await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ llenar(A,{trab:'OPCION FICTICIO BETA',falta:'2026-12-12'});elegir(A,'OPCION FICTICIO BETA');await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
  ok(A.insertados.length===1&&A.avisos.some(([m])=>/no puede ser testigo de su propia acta/.test(m)),'el trabajador no es su propio testigo');
+ llenar(A,{falta:'2026-12-12'});A.$('ac-t2').value='';await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ ok(A.insertados.length===1&&A.avisos.at(-1)[0].includes('los dos testigos'),'se exigen los dos testigos');
+ A.$('ac-t2').value=' fijo  ficticio testigo ';await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ ok(A.insertados.length===1&&A.avisos.at(-1)[0].includes('personas distintas'),'no se repite el mismo testigo (sin importar mayúsculas ni espacios)');
+ A.$('ac-t2').value='prueba   ficticio ana';await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ ok(A.insertados.length===1&&A.avisos.at(-1)[0].includes('no puede ser testigo de su propia acta'),'el trabajador tampoco puede ser testigo escrito a mano');
+ llenar(A,{trab:'ESPACIO FICTICIO LUZ  MARIA',falta:'2026-12-12'});A.$('ac-t2').value='espacio ficticio luz maria';await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ ok(A.insertados.length===1&&A.avisos.at(-1)[0].includes('no puede ser testigo de su propia acta'),'se compara el nombre del trabajador normalizado (espacios dobles en la ficha)');
+ llenar(A,{falta:'2026-12-12'});A.$('ac-t1').value='ZETA FICTICIO ELENA';A.$('ac-t2').value='  maria   de prueba ';await A.PLATINUM_ACTA_FALTAS._pruebas.guardar();
+ eq([A.insertados.length,A.insertados.at(-1).testigo1,A.insertados.at(-1).testigo2],[2,'ZETA FICTICIO ELENA','MARIA DE PRUEBA'],'cualquier activo del centro en lugar del fijo y un testigo escrito a mano');
+ await A.PLATINUM_ACTA_FALTAS.abrir('w1');
  A.$('af-trab').value='PRUEBA FICTICIO ANA';A.cambiar('af-falta','2026-11-02');A.cambiar('af-fecha','2026-12-14');await espera();
  ok(/Pasó más de un mes desde la falta/.test(A.$('af-avisos').textContent),'aviso del plazo del artículo 517');
 
@@ -151,7 +166,17 @@ const firmas=html=>[...html.matchAll(/<div><b>([^<]+)<\/b>/g)].map(m=>m[1]);
  ok(!/La inasistencia está asentada/.test(hj)&&!/\(horario /.test(hj),'no afirma registro en calendario ni horario que no se capturó');
  ok(/<b>TESTIGO<\/b><br><br><br>TESTIGO UNO<\/div>/.test(hj),'testigos escritos');
 
- const M=contexto();await M.PLATINUM_ACTA_FALTAS.abrir('w1');llenar(M,{falta:'2026-12-10'});elegir(M,'t-c');M.$('af-manif').value='Tuve un problema familiar.';
+ /* ---------- Testigos configurados: ficha vigente ---------- */
+ const R=contexto({fichas:[{id:'t-fijo',nombres:'TESTIGO',primer_apellido:'FIJO',segundo_apellido:'RENOMBRADO',estatus:'ACTIVO',eliminado:false},
+  {id:'t-c',nombres:'GAMA',primer_apellido:'OPCION',segundo_apellido:null,estatus:'BAJA',eliminado:false}]});
+ await R.PLATINUM_ACTA_FALTAS.abrir('w1');
+ eq(R.fichasPedidas,['t-fijo','t-b','t-c'],'consulta sólo las fichas de los testigos configurados');
+ eq([R.$('ac-t1').value,opciones(R)],['FIJO RENOMBRADO TESTIGO',['FIJO RENOMBRADO TESTIGO','OPCION FICTICIO BETA','ESPACIO FICTICIO LUZ MARIA','PRUEBA FICTICIO ANA','ZETA FICTICIO ELENA']],'nombre vigente del fijo y fuera el configurado que ya no está activo');
+ const R2=contexto({fichas:[{id:'t-fijo',nombres:'TESTIGO',primer_apellido:'FIJO',segundo_apellido:'FICTICIO',estatus:'BAJA',eliminado:false}]});
+ await R2.PLATINUM_ACTA_FALTAS.abrir('w1');
+ eq([R2.$('ac-t1').value,opciones(R2).includes('FIJO FICTICIO TESTIGO')],['',false],'si el fijo ya no está activo no se propone');
+
+ const M=contexto();await M.PLATINUM_ACTA_FALTAS.abrir('w1');llenar(M,{falta:'2026-12-10'});elegir(M,'OPCION GAMA');M.$('af-manif').value='Tuve un problema familiar.';
  await M.PLATINUM_ACTA_FALTAS._pruebas.guardar();
  ok(/<p class="manif">«Tuve un problema familiar\.»<\/p>/.test(M.ventanas[0].html)&&!/class="renglon"/.test(M.ventanas[0].html),'manifestación capturada sin renglones');
 

@@ -25,6 +25,33 @@
  const es=a=>!!(a&&a.detalle&&typeof a.detalle==='object'&&a.detalle.formato===FORMATO);
  const lista=()=>Array.isArray(WORKERS)?WORKERS:[];
  const buscar=nom=>{const n=String(nom||'').trim().toUpperCase();return n?lista().find(x=>fullName(x).toUpperCase()===n)||null:null;};
+ /* Testigos (14/12/2026): cualquier trabajador activo del centro, elegido de la lista, o un nombre escrito a mano. Si hay
+    testigos configurados para las actas (config.actas_testigos), el fijo llega propuesto en el primero y los configurados
+    encabezan la lista; todo se puede cambiar. Los configurados se actualizan con su ficha vigente y salen si ya no están activos. */
+ const nombreTestigo=v=>String(v||'').replace(/\s+/g,' ').trim().toUpperCase();
+ const activo=x=>!x.eliminado&&String(x.estatus||'').toUpperCase()==='ACTIVO';
+ function testigosLista(T){
+  const obra=typeof OBRA==='object'&&OBRA?OBRA.id:null,vistos=new Set(),r=[];
+  const poner=(id,nombre)=>{const n=nombreTestigo(nombre);if(!n||vistos.has(id||n)||r.some(o=>o.nombre===n))return;vistos.add(id||n);r.push({id:id||'',nombre:n});};
+  if(T)for(const o of [T.fijo,...T.opciones])poner(o.id,o.nombre);
+  lista().filter(x=>activo(x)&&(!obra||!x.obra_id||x.obra_id===obra)).map(x=>({id:x.id,nombre:fullName(x)})).sort((a,b)=>nombreTestigo(a.nombre).localeCompare(nombreTestigo(b.nombre),'es')).forEach(o=>poner(o.id,o.nombre));
+  return r;
+ }
+ async function refrescarTestigos(T){
+  if(!T)return;
+  try{
+   const ids=[T.fijo.id,...T.opciones.map(o=>o.id)];
+   const {data,error}=await sb.from('trabajadores').select('id,nombres,primer_apellido,segundo_apellido,estatus,eliminado').in('id',ids);
+   const dl=g('dl-testigos-af'),t1=g('ac-t1');
+   if(error||!Array.isArray(data)||!dl||!t1)return;
+   for(const r of data){
+    const op=[...dl.querySelectorAll('option')].find(o=>o.dataset.id===r.id);if(!op)continue;
+    const antes=op.getAttribute('value'),nombre=nombreTestigo(fullName(r));
+    if(!activo(r)){op.remove();if(r.id===T.fijo.id&&nombreTestigo(t1.value)===antes)t1.value='';continue;}
+    if(nombre&&nombre!==antes){op.setAttribute('value',nombre);if(r.id===T.fijo.id&&nombreTestigo(t1.value)===antes)t1.value=nombre;}
+   }
+  }catch(x){}
+ }
  const duplicada=(trabId,falta)=>(Array.isArray(ACTAS)?ACTAS:[]).some(a=>a.activo!==false&&a.trabajador_id===trabId&&es(a)&&a.detalle.falta?.fecha===falta);
 
  /* ---------- Formulario ---------- */
@@ -77,10 +104,10 @@
         <div style="grid-column:span 2"><label for="af-notas">Hechos adicionales (opcional)</label><textarea id="af-notas" rows="2" maxlength="800" placeholder="Ej.: no dio aviso; se le llamó por teléfono sin respuesta..."></textarea></div>
         <div style="grid-column:span 2"><label><input type="checkbox" id="af-audiencia" checked> Incluir la audiencia del trabajador (lo que manifieste sobre su falta)</label></div>
         <div style="grid-column:span 2"><label for="af-manif">Manifestación del trabajador (opcional; si se deja vacía salen líneas para escribirla a mano)</label><textarea id="af-manif" rows="2" maxlength="800"></textarea></div>
-        ${T?`<div><label for="ac-t1">Testigo 1 (fijo)</label><input id="ac-t1" readonly data-id="${e(T.fijo.id)}" value="${e(T.fijo.nombre)}"></div>
-        <div><label for="ac-t2">Testigo 2</label><select id="ac-t2">${T.opciones.map(o=>`<option value="${e(o.id)}">${e(o.nombre)}</option>`).join('')}</select></div>`
-        :`<div><label for="ac-t1">Testigo 1</label><input id="ac-t1"></div>
-        <div><label for="ac-t2">Testigo 2</label><input id="ac-t2"></div>`}
+        <div><label for="ac-t1">Testigo 1 *</label><input id="ac-t1" list="dl-testigos-af" maxlength="120" autocomplete="off" placeholder="Elige de la lista o escribe el nombre" value="${e(T?T.fijo.nombre:'')}"></div>
+        <div><label for="ac-t2">Testigo 2 *</label><input id="ac-t2" list="dl-testigos-af" maxlength="120" autocomplete="off" placeholder="Elige de la lista o escribe el nombre"></div>
+        <datalist id="dl-testigos-af">${testigosLista(T).map(o=>`<option value="${e(o.nombre)}" data-id="${e(o.id)}"></option>`).join('')}</datalist>
+        <div style="grid-column:span 2;font-size:12px;color:var(--mut)">Testigos: cualquier trabajador activo del centro (lista) o una persona escrita a mano.</div>
         <div style="grid-column:span 2;font-size:12.5px" id="af-avisos"></div>
       </div>
       <p style="margin-top:10px;font-size:12px;color:var(--mut)">Documenta la falta de un solo día. Sale membretada con la razón social del centro del trabajador y se firma por el trabajador y 2 testigos; si se niega a firmar, los testigos lo hacen constar.</p>
@@ -96,7 +123,7 @@
   g('af-fecha')?.addEventListener('change',avisos);
   g('af-guardar')?.addEventListener('click',()=>guardar());
   const espera=[revisar()];
-  if(T&&typeof actaTestigosRefrescar==='function')espera.push(actaTestigosRefrescar(T));
+  if(T)espera.push(refrescarTestigos(T));
   return Promise.all(espera).then(()=>undefined);
  }
  async function guardar(){
@@ -108,12 +135,10 @@
   if(!valida(fecha)){toast('La fecha del acta no es válida.','err');return;}
   if(falta>fecha){toast('La fecha de la falta no puede ser posterior a la del acta.','err');return;}
   if(duplicada(w.id,falta)){toast('Ya hay un acta por la falta de ese día para este trabajador; reimprímela desde la lista.','err');return;}
-  const t1=g('ac-t1'),t2=g('ac-t2'),sel=t2.tagName==='SELECT';
-  const op=sel?[...t2.querySelectorAll('option')].find(o=>o.value===t2.value):null;
-  const testigo1=t1.value.trim().toUpperCase(),testigo2=(sel?(op?.textContent||''):t2.value).trim().toUpperCase();
-  if(sel&&(!op||!testigo1)){toast('Elige el segundo testigo.','err');return;}
-  if(sel&&[t1.dataset.id,t2.value].includes(w.id)){toast('El trabajador no puede ser testigo de su propia acta.','err');return;}
-  if(!sel&&[testigo1,testigo2].includes(fullName(w).toUpperCase())){toast('El trabajador no puede ser testigo de su propia acta.','err');return;}
+  const testigo1=nombreTestigo(g('ac-t1')?.value),testigo2=nombreTestigo(g('ac-t2')?.value);
+  if(!testigo1||!testigo2){toast('Elige de la lista o escribe el nombre de los dos testigos.','err');return;}
+  if(testigo1===testigo2){toast('Los dos testigos deben ser personas distintas.','err');return;}
+  if([testigo1,testigo2].includes(nombreTestigo(fullName(w)))){toast('El trabajador no puede ser testigo de su propia acta.','err');return;}
   const hora=g('af-hora').value||'',horario=g('af-horario').value.trim().toUpperCase(),notas=g('af-notas').value.trim();
   const audiencia=!!g('af-audiencia').checked,manifestacion=audiencia?g('af-manif').value.trim():'';
   guardando=true;

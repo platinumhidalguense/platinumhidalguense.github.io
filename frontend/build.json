@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-14.3",
-  "entry": "assets/platinum-app.bccf3da757b0f56c.js",
-  "sha256": "bccf3da757b0f56c1000276e4ab58c5bb2c3669eeebd1bd13113fbd956cfa797",
-  "integrity": "sha384-Wl+lRrt+BJL12Y1GZhrVy7XqV+lOwLN2BdRB8vaBHPa2YEg+IMXV+ZtaRpWHfSIm",
+  "version": "2026-12-14.4",
+  "entry": "assets/platinum-app.ece79f1b3b5deb21.js",
+  "sha256": "ece79f1b3b5deb210e5f55d34161b420e4c9ada3f1ce893173939e71fd2ed156",
+  "integrity": "sha384-p/0Hz6s4AlHTE28/IIez3hr7iiB2/3NnbYFYcSGbPhz03DgiVGV7LhX1M955VoQf",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "4c0a8e66bdd0ca43df179ccf20a60775d58c2bcf57d81b82a26206d7e0f468dc"
+      "sha256": "b1be0e8b6768bd89e5b6393813d20065f3057f540be38175f6afc9b14648d550"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -426,7 +426,7 @@
     },
     {
       "path": "frontend/modulos/105-acta-faltas.js",
-      "sha256": "3e8bf4dadbbb453fa43ca36efa72660e21316dd84a6eca853730b2ec68b7de1e"
+      "sha256": "3d409d900fa5afe397175f7f4b58ecd84dff4cae9b9a06ed1b02356e1cef5e3c"
     }
   ]
 }
