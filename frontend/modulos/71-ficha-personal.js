@@ -36,6 +36,8 @@
   if(!visible(s)||!secciones[seccion])return;
   const turno=++s.turno;s.seccion=seccion;
   const vigente=()=>visible(s)&&turno===s.turno;
+  // Leyenda de control interno: sólo VIP y sólo en el Resumen; se vuelve a colocar tras cada pintado.
+  const leyenda=w=>{if(seccion==='resumen')window.PLATINUM_LEYENDA_INTERNA?.montar(cuerpo,w,vigente);};
   const met=api().medir('ficha-'+seccion,s.confirmado?'sesion':'primera');
   const encabezado=$('ficha-panel-titulo'),cuerpo=$('ficha-panel-cuerpo');
   encabezado.textContent=secciones[seccion];
@@ -44,7 +46,7 @@
   $('ficha-seccion-select').value=seccion;
   cuerpo.parentElement.scrollTop=0;
   if(enfocar)encabezado.focus({preventScroll:true});
-  if(seccion==='resumen')cuerpo.innerHTML=fichaResumenHTML(s.w,!!s.confirmado);
+  if(seccion==='resumen'){cuerpo.innerHTML=fichaResumenHTML(s.w,!!s.confirmado);leyenda(s.w);}
   else estadoBloque(cuerpo,'Consultando '+secciones[seccion].toLowerCase()+'…',false);
   met.marca('navegable');
   try{
@@ -72,7 +74,7 @@
    if(depende.length&&seccion==='incidencias')estadoBloque(destino,'Consultando descuentos y prestaciones…',false);
    if(seccion==='contratacion'||seccion==='resumen'){
     // La asignación se muestra tan pronto se confirme el catálogo de este centro.
-    api().cuadrillas(s.c,met).then(()=>{if(vigente()&&seccion==='resumen')cuerpo.innerHTML=fichaResumenHTML(w,true);})
+    api().cuadrillas(s.c,met).then(()=>{if(vigente()&&seccion==='resumen'){cuerpo.innerHTML=fichaResumenHTML(w,true);leyenda(w);}})
      .catch(()=>{if(vigente()&&seccion==='resumen')cuerpo.insertAdjacentHTML('beforeend','<p class="fhint">Cuadrilla pendiente de verificación. Consulta Contratación y adscripción.</p>');});
     if(seccion==='contratacion')await api().cuadrillas(s.c,met);
    }
@@ -86,6 +88,7 @@
    met.marca('utilizable');
    s.meta?.marca('utilizable');
    podar(destino);
+   leyenda(w);
    if(seccion==='expediente')conectarExpediente(s);
    if(seccion==='historial'&&$('ficha-historial'))await openHistorial(w.id,$('ficha-historial'));
    met.marca('secundarios');met.fin();

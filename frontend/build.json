@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-12.1",
-  "entry": "assets/platinum-app.8e4e327688a15b05.js",
-  "sha256": "8e4e327688a15b054b520a2ce63c30017d23e3d3aeb51ae553d2ff4edf40beea",
-  "integrity": "sha384-NcBSmVcP1zyRDq/O5qFBmkuf6l40C7FjbCgIAF3NASBd8rC086Uq0N+/cphdqnu/",
+  "version": "2026-12-14.1",
+  "entry": "assets/platinum-app.b008795871cee555.js",
+  "sha256": "b008795871cee555709d7eef66879eed2ac82e7ed65d4a6527c3d7071c400b4f",
+  "integrity": "sha384-dOgEmlrXfGLVDX46si+s9EQ+QXvSBn0DSYZ9vh9BUlIvarGwbzjFE5NnPo3m+xmN",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "2524a0fb601bbbe7a6aaaf23e94c7918c8550af8ec8eb94ff4f1b31aaaa4c42e"
+      "sha256": "737e85ab317d45f0d16a96fdd3386cf1a61041f3df70f8c403a2efba41867a9c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -290,7 +290,7 @@
     },
     {
       "path": "frontend/modulos/71-ficha-personal.js",
-      "sha256": "a679139de9bf49cf1b1ea884dab4657ae946b05d3435138997217f219b3361e5"
+      "sha256": "f0ba22ac2716e8782f79867a21c8e30625782ffaf16cb9beb2f7b81b5c81bb38"
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
@@ -419,6 +419,10 @@
     {
       "path": "frontend/modulos/103-faltan-comprobantes-bancarios.js",
       "sha256": "ff9fc5a74b2fc3a228f55e12149d25729c8d937e108bbf4bb107014a08e0c31d"
+    },
+    {
+      "path": "frontend/modulos/104-leyenda-interna.js",
+      "sha256": "6f6c12c2a78f5f61d8000957a76118e11d235f494651ebafc45485bd80144688"
     }
   ]
 }
