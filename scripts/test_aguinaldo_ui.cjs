@@ -460,7 +460,10 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
 
  click(document.querySelector('[data-agc-paso="3"]'));await tick();
  ok(document.querySelector('#agc').textContent.includes('Registrado y diferencial · depósito íntegro.'),'la proyección explica el depósito íntegro');
+ {const t=document.querySelector('#agc').textContent,k=UI._pruebas.filasProyeccion().filas[0].comparativo_isr;
+  ok(t.includes('Comparativo de ISR · causado sin elevar vs bruto NOI elevado')&&t.includes('$'+vm.runInContext('money',box)(k.isr_sin))&&t.includes('$'+vm.runInContext('money',box)(k.diferencia))&&k.diferencia===c2(k.isr-k.isr_sin)&&k.diferencia>0,'pantalla: ISR sin elevar, elevado y diferencia');}
  click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(30);
+ eq(descargas.at(-1).wb.SheetNames.slice(1),['COMPARATIVO ISR','REFERENCIA FISCAL'],'la proyección del íntegro incluye el comparativo de ISR');
  {const hp=descargas.at(-1).wb.Sheets[descargas.at(-1).wb.SheetNames[0]],r=hp._rows,v=r.find(x=>x[0]===991),k=r.indexOf(v)+1;
   eq(r[2].slice(6,13),['BRUTO NOI\n(ELEVADO)','BASE INTERNA\n30 UMA','EXCEDENTE\nINTERNO','ISR ESTIMADO\nINTERNO','AGUINALDO\nCAUSADO IMSS','DIFERENCIAL\n(REAL − IMSS)','A DISPERSAR\nPOR IMSS'],'proyección: a dispersar por IMSS y diferencial');
   eq([c2(v[6]-v[9]),v[10],v[11],v[12]],[8571.43,7500,1071.43,8571.43],'proyección interna: bruto elevado − ISR = causado; IMSS + diferencial = a dispersar');
