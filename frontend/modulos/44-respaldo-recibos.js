@@ -3,18 +3,35 @@
  'use strict';
  const meses={ENE:1,FEB:2,MAR:3,ABR:4,MAY:5,JUN:6,JUL:7,AGO:8,SEP:9,OCT:10,NOV:11,DIC:12};
  const normalizar=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
- function clasificarPercepciones(percepciones){
+ // Fecha de la regla vigente de concepto. Un original que quedó «Concepto pendiente de lectura» con una regla anterior se
+ // relee una vez del original archivado al abrir su periodo (servicio de archivo por periodo).
+ const REGLA_CONCEPTO='2026-12-15';
+ function clasificarPercepciones(percepciones,tipoNomina=null){
   const ps=(percepciones||[]).filter(p=>Number(p.gravado||0)+Number(p.exento||0)>0),conceptos=ps.map(p=>normalizar(p.concepto));
   const aguinaldo=ps.some(p=>p.sat==='002'||/\bAGUINALDO\b/.test(normalizar(p.concepto)));
   const vacaciones=conceptos.some(t=>/\bVACACIONES\b/.test(t));
   const prima=ps.some(p=>p.sat==='021'||/PRIMA\s+VACACIONAL/.test(normalizar(p.concepto)));
   const separacion=ps.some(p=>['022','023','025'].includes(p.sat)||/\b(?:FINIQUITO|INDEMNIZACION|LIQUIDACION|PRIMA DE ANTIGUEDAD)\b/.test(normalizar(p.concepto)));
   const sueldo=ps.some(p=>p.sat==='001'&&!/\bVACACIONES\b/.test(normalizar(p.concepto)));
-  const fin=separacion||(aguinaldo&&vacaciones&&prima);
-  return {tipo:fin&&!sueldo?'FINIQUITO':!fin&&sueldo?'NOMINA':null,estado:fin&&sueldo?'MIXTO':fin?'FINIQUITO':sueldo?'NOMINA':'POR_CLASIFICAR',version:'CONCEPTOS_v1',percepciones:ps};
+  // 15/12/2026: en diciembre el aguinaldo ya pagado en su fecha no vuelve en el finiquito (queda en $0), y el CFDI de la baja
+  // trae sólo vacaciones y prima vacacional. Pagadas en nómina extraordinaria (TipoNomina E), las vacaciones son la
+  // remuneración que sólo procede al terminar la relación (art. 79 LFT): eso es finiquito. En nómina ordinaria siguen siendo
+  // vacaciones disfrutadas y no prueban baja.
+  const retiro=tipoNomina==='E'&&vacaciones&&prima&&!separacion&&!aguinaldo;
+  const fin=separacion||(aguinaldo&&vacaciones&&prima)||retiro;
+  return {tipo:fin&&!sueldo?'FINIQUITO':!fin&&sueldo?'NOMINA':null,estado:fin&&sueldo?'MIXTO':fin?'FINIQUITO':sueldo?'NOMINA':'POR_CLASIFICAR',version:'CONCEPTOS_v1',percepciones:ps,
+   ...(retiro?{fundamento:'TipoNomina E (extraordinaria) con vacaciones y prima vacacional pagadas: finiquito (art. 79 LFT)'}:{})};
+ }
+ // Diagnóstico legible del concepto no clasificado: tipo de nómina y percepciones con importe del propio XML.
+ function detalleConcepto(tipoNomina,percepciones){
+  const ps=(percepciones||[]).filter(p=>Number(p.gravado||0)+Number(p.exento||0)>0);
+  return 'TipoNomina '+(tipoNomina||'sin dato')+' · '+(ps.length?ps.map(p=>(p.sat||'¿?')+' '+String(p.concepto||'').trim()+' '+(Number(p.gravado||0)+Number(p.exento||0)).toFixed(2)).join(' · '):'sin percepciones con importe');
  }
  function clasificarTexto(text){
-  const t=normalizar(text),fin=/\b(?:FINIQUITO|LIQUIDACION)\b/.test(t)||(/\bAGUINALDO\b/.test(t)&&/\bVACACIONES\b/.test(t)&&/PRIMA\s+VACACIONAL/.test(t));
+  const t=normalizar(text);
+  // Misma regla del XML: vacaciones y prima vacacional en una nómina que el propio PDF declara extraordinaria.
+  const extraordinaria=/\bNOMINA\s+EXTRAORDINARIA\b|\bTIPO\s+(?:DE\s+)?NOMINA\s*:?\s*(?:E\b|EXTRAORDINARIA\b)/.test(t);
+  const fin=/\b(?:FINIQUITO|LIQUIDACION)\b/.test(t)||(/\bVACACIONES\b/.test(t)&&/PRIMA\s+VACACIONAL/.test(t)&&(/\bAGUINALDO\b/.test(t)||extraordinaria));
   // «Sueldo diario» es un dato de la ficha, no una percepción de sueldo.
   const detalle=t.match(/\bPERCEPCIONES\b([\s\S]*?)\bDEDUCCIONES\b/)?.[1]||'';
   // En otro diseño NOI la fila sale concepto, importe, clave NOI y clave SAT.
@@ -44,12 +61,16 @@
   if(stamp&&(!/^[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/.test(uuid)||!sello||sello.length<40))throw Error('Faltan UUID o sello SAT del XML');
   const ps=all.filter(e=>local(e)==='Percepcion').map(e=>({sat:att(e,'TipoPercepcion'),concepto:att(e,'Concepto'),gravado:att(e,'ImporteGravado'),exento:att(e,'ImporteExento')}));
   const rfc=String(att(rec,'Rfc')||'').toUpperCase(),curp=String(att(nr,'Curp')||'').toUpperCase(),nss=att(nr,'NumSeguridadSocial'),rfc_emisor=String(att(emp,'Rfc')||'').toUpperCase();
-  let concepto=clasificarPercepciones(ps);
+  const tipoNomina=att(nom,'TipoNomina');
+  let concepto=clasificarPercepciones(ps,tipoNomina);
   // Neto 0 sin importes de percepción: el tipo de nómina ordinaria del propio XML define el concepto. Aplica con o sin
   // timbre (09/12/2026, simulación semanal R-10): un CFDI timbrado legítimo en cero —p. ej. incapacidad EG toda la semana,
   // sin salario patronal— quedaba «Concepto pendiente de lectura» y no había ruta para registrarlo. Sólo neto exactamente 0.
-  if(neto===0&&concepto.estado==='POR_CLASIFICAR'&&att(nom,'TipoNomina')==='O')concepto={...concepto,tipo:'NOMINA',estado:'NOMINA',fundamento:'TipoNomina O (ordinaria) con neto 0'};
-  return {recibos:1,rfc,curp,nss,rfc_emisor,identificadores:[rfc,curp,nss,rfc_emisor].filter(Boolean),cfdi_uuid:uuid,neto,percepciones,deducciones,otros_pagos:otros,
+  if(neto===0&&concepto.estado==='POR_CLASIFICAR'&&tipoNomina==='O')concepto={...concepto,tipo:'NOMINA',estado:'NOMINA',fundamento:'TipoNomina O (ordinaria) con neto 0'};
+  // Sin concepto, el XML conserva su diagnóstico (tipo de nómina y percepciones) para explicarlo y para resolverlo con
+  // otro original del mismo periodo (p. ej. la constancia en cero que NOI emite junto a un finiquito timbrado).
+  if(concepto.estado==='POR_CLASIFICAR')concepto={...concepto,detalle:detalleConcepto(tipoNomina,ps)};
+  return {recibos:1,rfc,curp,nss,rfc_emisor,identificadores:[rfc,curp,nss,rfc_emisor].filter(Boolean),cfdi_uuid:uuid,neto,percepciones,deducciones,otros_pagos:otros,tipo_nomina:tipoNomina,
    fecha_inicio_rel_laboral:att(nr,'FechaInicioRelLaboral'),numero_empleado_documento:att(nr,'NumEmpleado'),folio_interno:[att(comp,'Serie'),att(comp,'Folio')].filter(Boolean).join(' '),
    periodo_inicio:att(nom,'FechaInicialPago'),periodo_fin:att(nom,'FechaFinalPago'),fecha_pago:att(nom,'FechaPago'),concepto,evidencia_neto:'Total XML: '+neto.toFixed(2),
    ...(stamp?{evidencia_timbrado:'Folio fiscal: '+uuid+' | Sello Digital del SAT: '+sello}:{sin_timbre:true,evidencia_sin_timbre:'XML sin TimbreFiscalDigital · Total 0.00: constancia de periodo sin pago; no acredita pagos ni exenciones'})};
@@ -97,5 +118,5 @@
   return {neto,tipo,errores,datos:{recibos:netos.length,nombre:null,numero:null,rfc:null,curp:null,nss:null,rfc_emisor:emisor,identificadores:ids,periodo_inicio:desde,periodo_fin:hasta,percepciones,deducciones,otros_pagos:otros??(/Total\s+(?:de\s+)?otros\s+pagos/i.test(t)?null:0),neto,evidencia_neto:netos[0]?.[0]||'',
     concepto,cfdi_uuid:uuid&&sello?uuid:null,evidencia_timbrado:uuid&&sello?(folio?.[0]||'Folio fiscal: '+uuid)+' | '+sello:null}};
  }
- root.PLATINUM_RESPALDO_RECIBO=Object.freeze({parsear,clasificarPercepciones,clasificarTexto,extraerXML});
+ root.PLATINUM_RESPALDO_RECIBO=Object.freeze({parsear,clasificarPercepciones,clasificarTexto,extraerXML,REGLA_CONCEPTO});
 })(window);

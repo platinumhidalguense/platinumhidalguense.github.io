@@ -21,6 +21,30 @@
    const r=await rpc('CONTEXTO');if(!valido(g))return;
    Object.assign(estado,r);emitir();return estado;
   }
+  // 15/12/2026: concepto respaldado por otro original del mismo periodo, nunca inventado.
+  // · PDF sin concepto legible: el del XML timbrado con el mismo UUID (válido o registrado) y la misma identidad, periodo y neto.
+  // · XML sin timbre en cero de nómina extraordinaria sin percepciones: NOI lo emite junto al finiquito timbrado de la misma
+  //   persona y periodo; con ese finiquito a la vista se archiva como constancia de periodo sin pago (sin efecto fiscal).
+  //   Aislado sigue «Concepto pendiente de lectura».
+  const CONCEPTOS=['NOMINA','FINIQUITO','MIXTO'],formatoDe=x=>x?.datos?.formato||x?.formato;
+  const firme=x=>!!x.documento_id||x.estado==='VALIDO'||x.datos?.resultado?.estado==='VALIDO';
+  const mismo=(a,b,k,estricto)=>{const x=String(a?.[k]??'').toUpperCase(),y=String(b?.[k]??'').toUpperCase();return estricto?!!x&&x===y:!x||!y||x===y;};
+  function conceptoContexto(f){
+   const d=f?.datos||{};if(CONCEPTOS.includes(d.concepto))return null;
+   const xml=(estado?.archivos||[]).filter(x=>x!==f&&(!f.id||x.id!==f.id)&&formatoDe(x)==='XML'&&x.datos);
+   if(formatoDe(f)==='PDF'&&d.uuid){
+    const xs=xml.filter(x=>mismo(d,x.datos,'uuid',true)&&CONCEPTOS.includes(x.datos.concepto)&&firme(x)&&['rfc','emisor','desde','hasta'].every(k=>mismo(d,x.datos,k))
+     &&(d.neto==null||x.datos.neto==null||Number(d.neto)===Number(x.datos.neto)));
+    if(new Set(xs.map(x=>x.datos.concepto)).size===1)return {concepto:xs[0].datos.concepto,concepto_fundamento:'Concepto del XML timbrado con el mismo UUID',
+     concepto_fuente:{metodo:'XML_RESPALDO',archivo_id:xs[0].id||null,uuid:String(d.uuid).toUpperCase()}};
+   }
+   if(formatoDe(f)==='XML'&&d.sin_timbre===true&&d.neto!=null&&Number(d.neto)===0&&d.tipo_nomina==='E'&&d.sin_percepciones===true){
+    const fin=xml.find(x=>x.datos.uuid&&!x.datos.sin_timbre&&['FINIQUITO','MIXTO'].includes(x.datos.concepto)&&['rfc','emisor','desde','hasta'].every(k=>mismo(d,x.datos,k,true)));
+    if(fin)return {concepto:'NOMINA',concepto_fundamento:'XML sin timbre en cero (nómina extraordinaria sin percepciones) que NOI emite junto al finiquito timbrado de la misma persona y periodo: constancia de periodo sin pago, sin efecto fiscal',
+     concepto_fuente:{metodo:'ACOMPANA_FINIQUITO',archivo_id:fin.id||null,uuid:String(fin.datos.uuid).toUpperCase(),folio_interno:fin.datos.folio_interno||null}};
+   }
+   return null;
+  }
   async function lecturaGuardar(f,g){
     if(!valido(g))return;
     // 08/12/2026: NSS y CURP son identificadores de apoyo. Con el RFC leído del propio original (capa de texto del PDF, XML
@@ -41,6 +65,7 @@
     if(f.lectura?.datos?.recibos!==1)errores.push('No se identificó un recibo individual');
     const d=f.lectura?.datos;
     if(d?.percepciones!=null&&d?.deducciones!=null&&Math.round((d.percepciones+(d.otros_pagos||0)-d.deducciones)*100)!==Math.round(d.neto*100))errores.push('La suma de conceptos no coincide con el neto');
+    const respaldo=conceptoContexto(f);if(respaldo)f.datos={...f.datos,...respaldo};
     const propuesta={...f.datos,transcripciones:f.transcripciones||[],evidencia_hibrida:f.lectura?.evidencia_hibrida||[],avisos_hibridos:f.lectura?.avisos_hibridos||[],...(avisosLectura.length?{avisos_lectura:avisosLectura}:{}),...(errores.length?{neto:null,errores}:{})};
     Object.assign(f,await rpc('LECTURA',{archivo_id:f.id,lectura:propuesta,...(f.contexto?{contexto:f.contexto}:{})}));f.lectura_interrumpida=false;
     if(avisosLectura.length&&!f.datos?.avisos_lectura)f.datos={...(f.datos||{}),avisos_lectura:avisosLectura};
@@ -78,8 +103,9 @@
     }catch(e){f.estado='FALLO';f.motivo=e.message;}
     emitir();
    }
+   await resolverDependientes(g);
   });}
-  async function reanudar(id){return ejecutar(()=>releer(id,generacion));}
+  async function reanudar(id){return ejecutar(async()=>{const g=generacion;await releer(id,g);await resolverDependientes(g);});}
   async function releer(id,g){
    const f=estado.archivos.find(x=>x.id===id);if(!f)throw Error('Selecciona un archivo del periodo.');
    const a=await rpc('ABRIR',{archivo_id:id,...(f.contexto?{contexto:f.contexto}:{})});if(!valido(g))return;
@@ -101,9 +127,35 @@
   const nssIncompleto=f=>!f.documento_id&&f.id&&/Identificadores contradictorios/.test(f.datos?.resultado?.motivo||'')&&/^\d{1,10}$|^\d{12,}$/.test(String(f.datos?.nss||'').replace(/\D/g,''));
   const lecturaInterrumpida=f=>!f.documento_id&&f.id&&(f.lectura_interrumpida||(!f.datos?.desde&&transitorio({message:f.datos?.error||f.datos?.resultado?.motivo||''}))
    ||(f.estado==='CONFLICTO'&&!f.datos?.resultado&&!f.datos?.desde&&!f.datos?.error));
+  // 15/12/2026: originales detenidos sólo por el concepto. Leídos con una regla anterior se releen una vez del original
+  // (XML timbrados primero, luego constancias sin timbre y al final PDF, para que cada uno vea el respaldo del anterior);
+  // leídos con la vigente y ya respaldados por otro original del periodo se revalidan sin descargar.
+  const reglaConcepto=()=>root.PLATINUM_RESPALDO_RECIBO?.REGLA_CONCEPTO||null;
+  const conceptoSinLeer=f=>!f.documento_id&&!!f.id&&/Concepto pendiente de lectura/.test(f.datos?.resultado?.motivo||f.motivo||'');
+  const conceptoPrevio=f=>conceptoSinLeer(f)&&!!reglaConcepto()&&f.datos?.concepto_regla!==reglaConcepto();
+  const conceptoRespaldado=f=>conceptoSinLeer(f)&&!conceptoPrevio(f)&&!!conceptoContexto(f);
+  const ordenLectura=f=>formatoDe(f)==='XML'?(f.datos?.uuid?0:1):2;
   function pendientesRecuperacion(){
    const a=estado?.archivos||[];
-   return{fiscal:a.filter(f=>f.fiscal_pendiente&&f.documento_id&&!f.recuperado),relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f)||soloApoyo(f))&&!f.recuperado),revalidar:a.filter(f=>!f.documento_id&&f.id&&(evidenciaPendiente(f.datos?.resultado)||nssIncompleto(f))&&!f.recuperado)};
+   return{fiscal:a.filter(f=>f.fiscal_pendiente&&f.documento_id&&!f.recuperado),
+    relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f)||soloApoyo(f)||conceptoPrevio(f))&&!f.recuperado).sort((x,y)=>ordenLectura(x)-ordenLectura(y)),
+    revalidar:a.filter(f=>!f.documento_id&&f.id&&(evidenciaPendiente(f.datos?.resultado)||nssIncompleto(f)||conceptoRespaldado(f))&&!f.recuperado)};
+  }
+  // Revalida con su lectura guardada (sin descargar el original); si otro original del periodo ya respalda su concepto, lo incorpora.
+  async function revalidar(f,g){
+   const {resultado,...lectura}=f.datos||{},respaldo=conceptoSinLeer(f)?conceptoContexto(f):null;
+   const v=await conReintento(()=>rpc('LECTURA',{archivo_id:f.id,lectura:{...lectura,...(respaldo||{})},...(f.contexto?{contexto:f.contexto}:{})}),g);
+   f.datos={...f.datos,...(respaldo||{}),resultado:v};if(v?.trabajador_id)f.trabajador_id=v.trabajador_id;
+   if(f.estado==='REVISAR'&&v?.estado){f.estado=v.estado;f.motivo=v.motivo||'';}
+   return v;
+  }
+  // Tras leer o releer: originales del periodo cuyo concepto dependía de éste (PDF del mismo UUID, constancia del finiquito).
+  async function resolverDependientes(g){
+   for(const f of (estado?.archivos||[]).filter(conceptoRespaldado)){
+    if(!valido(g))return;
+    try{await revalidar(f,g);}catch(e){if(!valido(g))return;f.motivo=e.message;}
+    emitir();
+   }
   }
   async function recuperar(g){
    const p=pendientesRecuperacion(),total=p.fiscal.length+p.relectura.length+p.revalidar.length;
@@ -120,12 +172,12 @@
     }};
     await Promise.all(Array.from({length:Math.min(CONCURRENCIA,cola.length)},trabajador));
     for(const f of p.relectura){if(!valido(g))break;f.recuperado=true;try{await conReintento(()=>releer(f.id,g),g);if(f.estado==='VALIDO')r.releidos++;else anotar(f,f.motivo||'Relectura pendiente de revisión');}catch(e){anotar(f,e.message);}r.procesados++;emitir();}
-    for(const f of p.revalidar){
+    // Originales que quedaron respaldados por lo que se acaba de releer (p. ej. el PDF tras su XML).
+    const extra=(estado.archivos||[]).filter(f=>conceptoRespaldado(f)&&!f.recuperado&&!p.revalidar.includes(f));r.total+=extra.length;
+    for(const f of [...p.revalidar,...extra]){
      if(!valido(g))break;f.recuperado=true;
      try{
-      const {resultado,...lectura}=f.datos||{};
-      const v=await rpc('LECTURA',{archivo_id:f.id,lectura,...(f.contexto?{contexto:f.contexto}:{})});
-      f.datos={...f.datos,resultado:v};if(v?.trabajador_id)f.trabajador_id=v.trabajador_id;
+      const v=await revalidar(f,g);
       if(v?.estado==='VALIDO')r.revalidados++;else anotar(f,v?.motivo||'Revisión pendiente');
      }catch(e){anotar(f,e.message);}
      r.procesados++;emitir();

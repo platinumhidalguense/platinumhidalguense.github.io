@@ -46,7 +46,16 @@
   f.datos={nombre:f.file.name,tamano:f.file.size,formato:f.file.name.split('.').pop().toUpperCase(),huella:f.huella,uuid:d.cfdi_uuid,
    ciclo_inicio_documento:d.fecha_inicio_rel_laboral||null,numero_empleado_documento:d.numero_empleado_documento||null,numero_nomina_impreso:d.numero_nomina_impreso||null,folio_interno:d.folio_interno||null,
    emisor:d.rfc_emisor,rfc:d.rfc,curp:d.curp,nss:d.nss,desde:d.periodo_inicio,hasta:d.periodo_fin,pago:d.fecha_pago||null,
-   neto:neto?.toFixed(2)??null,concepto:d.concepto?.estado||null,...(d.sin_timbre?{sin_timbre:true}:{})};
+   neto:neto?.toFixed(2)??null,concepto:d.concepto?.estado||null,...(d.sin_timbre?{sin_timbre:true}:{}),
+   ...(d.concepto?.fundamento?{concepto_fundamento:d.concepto.fundamento}:{}),...conceptoPendiente(d)};
+ }
+ // 15/12/2026: un concepto sin clasificar guarda la regla con que se leyó (para releerlo una vez cuando cambie) y su
+ // diagnóstico; el XML, además, su tipo de nómina y si no trae percepciones con importe.
+ function conceptoPendiente(d){
+  if(['NOMINA','FINIQUITO','MIXTO'].includes(d.concepto?.estado))return {};
+  const regla=root.PLATINUM_RESPALDO_RECIBO?.REGLA_CONCEPTO;
+  return {...(regla?{concepto_regla:regla}:{}),...(d.tipo_nomina?{tipo_nomina:d.tipo_nomina}:{}),...(d.concepto?.detalle?{concepto_detalle:d.concepto.detalle}:{}),
+   ...(Array.isArray(d.concepto?.percepciones)&&!d.concepto.percepciones.length?{sin_percepciones:true}:{})};
  }
  function candidata(f){
   if(!f.lectura)return false;
