@@ -11,7 +11,8 @@ for(const p of mods){const s=fs.readFileSync(p,'utf8');
 const obras=[{id:'O-S',nombre:'OBRA SEMANAL',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true},
  {id:'O-Q',nombre:'QUINCENAL CON PERFIL',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true},
  {id:'O-Q1',nombre:'QUINCENAL FACTOR 1',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true},
- {id:'O-QX',nombre:'QUINCENAL SIN PERFIL',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true}];
+ {id:'O-QX',nombre:'QUINCENAL SIN PERFIL',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true},
+ {id:'O-OF',nombre:'ADMINISTRATIVOS FICTICIOS',tipo:'OFICINA',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true}];
 const perfil=f=>({codigo:'FICTICIO',dias_fiscales:15.21,divisor_isr:365/12,factor_falta:f,criterio_limite_inferior:'NOI_SUPERIOR_ANTERIOR'});
 const box={ES_VIP:false,APP_USER:{rol:'CONSULTA'},window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,
  OBRA:obras[0],OBRAS:obras,WORKERS:[],EMPRESA_ACTIVA:'PLATINUM',EMPRESAS:{PLATINUM:{nombre:'PLATINUM',corto:'PLATINUM'}},
@@ -168,6 +169,27 @@ eq(A.naturalezaCatalogo(99,null,'AUSENTISMO'),'SIN_CLASIFICAR','clave fuera del 
  const xa=ciclo([{...anual,rango_desde:'2026-01-01',fecha_corte:'2026-06-29'}]);delete xa.ciclo.continuidad;delete xa.ciclo.incorporacion;
  g=P.calcularPersona(wr,xa,p);
  eq([g.fila.observaciones.some(z=>z.bloquea),g.fila.derecho.faltas_afectan],[false,0],'corregido al ciclo anterior: no afecta el ciclo vigente');}
+
+// 8b) Centro administrativo (tipo OFICINA): las faltas y ausencias sólo afectan el salario; el aguinaldo se causa con los
+//     días completos (política de la empresa, 15/12/2026). Una obra con las mismas capturas sí las descuenta.
+{const fx=JSON.parse(fs.readFileSync('scripts/fixtures/aguinaldo-continuidad.json','utf8')).contexto;
+ const x={...JSON.parse(JSON.stringify(fx)),ciclo:{...fx.ciclo,inicio:'2026-01-01',desde:'2026-01-01'},faltas_semana:[rango('2026-10-26','2026-11-01',2),{id:'sin',tipo:'FALTA',motivo:'NOTA SIN CANTIDAD',calculo:null,periodo:{desde:'2026-11-16',hasta:'2026-11-22'}}],
+  calendario:[cal('2026-03-03')],incapacidades:[inc('2026-10-19')],
+  historicas:[{id:'ho',modo:'TOTAL_AL_CORTE',estado:'VIGENTE',naturaleza:'FALTA_INJUSTIFICADA',rango_desde:'2026-01-01',fecha_corte:'2026-10-31',total_acreditado:'5.00'}]};
+ delete x.ciclo.continuidad;delete x.ciclo.incorporacion;
+ const p={ejercicio:2026,modo:'VINCULO',desde:'2026-01-01',hasta:'2026-12-31',estatus:'ACTIVOS_HOY',fecha_estatus:'2026-12-04',corte:'2026-12-31',dias_pactados:15,respaldo_pactado:'',
+  eg_computa:false,baja_inclusiva:true,exigir_cobertura:true,fecha_destino:'2026-12-07',metodo_isr:'ART174',periodicidad:'TODOS'};
+ const wo=W({id:fx.trabajador_id,obra_id:'O-OF',periodo_pago:'QUINCENAL',fecha_alta:'2025-01-01',sd:316});
+ const f=P.calcularPersona(wo,x,p,{cobertura:{desde:'2026-11-01'}});
+ eq([f.fila.derecho.dias_vinculo,f.fila.derecho.faltas_afectan,f.fila.derecho.dias_computables,f.fila.bruto_causado,f.fila.estado],[365,0,365,4740,'LISTA'],'administrativo: 0 faltas, 15 días completos y fila lista');
+ const of=f.fila.observaciones.find(o=>o.codigo==='OFICINA_SIN_FALTAS');
+ ok(of&&!of.bloquea&&/sólo afectan el salario/.test(of.texto),'la fila explica que en el centro administrativo las faltas no descuentan aguinaldo');
+ ok(!f.fila.observaciones.some(o=>['SIN_COBERTURA_FALTAS','FALTA_SIN_CANTIDAD','AUSENCIA_SIN_CLASIFICAR','DISCREPANCIA_FALTAS'].includes(o.codigo)),'sin bloqueos ni avisos de faltas: ni cobertura, ni notas sin cantidad');
+ eq(F.ausenciasDe(x,wo).digitales.length+F.ausenciasDe(x,wo).rangos.length+F.ausenciasDe(x,wo).historicas.length,0,'el lector de ausencias no entrega nada para un administrativo');
+ const ws=W({id:fx.trabajador_id,obra_id:'O-S',fecha_alta:'2025-01-01',sd:316});
+ const xs={...x,faltas_semana:[rango('2026-10-26','2026-11-01',2)],historicas:[{...x.historicas[0],total_acreditado:5}]};
+ const g=P.calcularPersona(ws,xs,{...p,exigir_cobertura:false});
+ ok(g.fila.derecho.faltas_afectan>5&&g.fila.derecho.dias_computables<365&&!g.fila.observaciones.some(o=>o.codigo==='OFICINA_SIN_FALTAS'),'obra con las mismas capturas: sí descuenta faltas');}
 
 // 9) Servidor: migración privada, fuera del repositorio público.
 {const ign=fs.readFileSync('.gitignore','utf8');ok(ign.includes('supabase/migrations/*_aguinaldo_incidencias_noi.sql'),'la migración de incidencias es privada');

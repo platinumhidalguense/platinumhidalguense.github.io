@@ -100,7 +100,7 @@
    <div class="sect" style="margin-top:12px">Pago</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
     ${campo('fecha_destino','Periodo de referencia: fecha dentro del periodo',`<input id="agc-fecha_destino" type="date" value="${p.fecha_destino}">`,`<span id="agc-ref-centro">${referenciaCentro(OBRA,p.fecha_destino)}</span>`+'Fija el ejercicio fiscal (exención) y el periodo ordinario del ISR art. 96, y confirma quién sigue activo. El pago sale en nómina extraordinaria; sus fechas se eligen en el paso 4.')}
-    ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'Diferencial: base habitual documentada; comparte exención e ISR con el registrado. Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real) depositado completo por IMSS; el bruto NOI se eleva para que, menos el ISR a cargo de la empresa, quede exacto el causado.')}
+    ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'Diferencial: base habitual documentada; comparte exención e ISR con el registrado. Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real diario: semana ÷ 7, quincena ÷ 15) depositado completo por IMSS; el bruto NOI se eleva para que, menos el ISR a cargo de la empresa, quede exacto el causado.')}
     ${campo('metodo_isr','Retención de ISR',sel('metodo_isr',[['ART96','Art. 96 LISR: ISR incremental del periodo'],['ART174','Art. 174 RLISR: procedimiento opcional']],p.metodo_isr),'La segunda quincena con ajuste mensual exige el art. 174 o la primera quincena.')}
    </div>`,
    `<button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" data-agc-acc="continuidad" title="Traspasos administrativos JIRE ↔ PLATINUM sin terminación ni finiquito">Continuidad entre razones sociales</button><button class="btn" onclick="agAbrirSimple()" title="Consulta rápida sin faltas, conciliación ni ISR">Cálculo simple</button><button class="btn dark" data-agc-acc="calcular">🧮 Calcular simulación</button>`];
@@ -264,7 +264,13 @@
   };
   return {factor_falta:factor,periodoDe,aviso};
  }
+ /* Centro administrativo (tipo OFICINA): por política de la empresa las faltas y ausencias sólo afectan el salario; el
+    aguinaldo se causa con los días completos del vínculo (0 faltas). El servidor valida con el mismo criterio. */
+ const esOficina=w=>(OBRAS.find(o=>o.id===w?.obra_id)||{}).tipo==='OFICINA';
+ const AUSENCIAS_OFICINA=Object.freeze({digitales:[],rangos:[],historicas:[],factor_falta:1,periodoDe:null,
+  avisos:[{codigo:'OFICINA_SIN_FALTAS',bloquea:false,texto:'Centro administrativo: las faltas sólo afectan el salario; el aguinaldo se calcula con los días completos (0 faltas).'}]});
  function ausenciasDe(x,w){
+  if(esOficina(w))return AUSENCIAS_OFICINA;
   const regla=reglaFaltas(w),avisos=regla.aviso?[regla.aviso]:[],iso=/^\d{4}-\d\d-\d\d$/;
   const periodo=p=>p&&iso.test(String(p.desde||'').slice(0,10))&&iso.test(String(p.hasta||'').slice(0,10))?{desde:String(p.desde).slice(0,10),hasta:String(p.hasta).slice(0,10)}:null;
   const digitales=(x.calendario||[]).map(e=>({id:e.id,fecha:String(e.fecha).slice(0,10),fuente:'CALENDARIO',
@@ -359,7 +365,7 @@
   const evidencias=evidenciasDe({...x,aplicaciones:(x.aplicaciones||[]).filter(a=>(a.componente||'REGISTRADO')==='REGISTRADO')},tramos,p.ejercicio);
   const fila=A().calcularComponentes({ejercicio:p.ejercicio,salario_base:Number(w.sd),dias_pactados:p.dias_pactados,respaldo_pactado:p.respaldo_pactado,
    corte:p.corte,hoy:o.hoy||today(),tramos,avisos:av,opciones:{bajaInclusiva:p.baja_inclusiva},politica:{computa:{ENFERMEDAD_GENERAL:p.eg_computa}},
-   ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas,factor_falta:aus.factor_falta,periodoDe:aus.periodoDe},cobertura:o.cobertura||null,exigir_cobertura:p.exigir_cobertura,
+   ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas,factor_falta:aus.factor_falta,periodoDe:aus.periodoDe},cobertura:esOficina(w)?null:o.cobertura||null,exigir_cobertura:p.exigir_cobertura,
    fiscal_anual:x.contrato_version==='AG_CICLO_V1'?x.fiscal_anual:null,evidencias,fecha_pago:dest.fecha_pago,
    metodo_isr:p.metodo_isr,ingreso_mensual_ordinario:r2(Number(w.sd)*30.4),tarifa_mensual:ISR_M,calcularIsr96:isr96De(w,dest)},x.fuente_diferencial,p.componentes||'REGISTRADO',x.aplicaciones);
   const aplicadas=(x.aplicaciones||[]).filter(a=>a.estado==='APLICADO');
