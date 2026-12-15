@@ -246,7 +246,7 @@ function openChequeForm(id){
         <div style="display:flex;align-items:end"><button type="button" class="btn" style="width:100%;padding:8px;font-size:12px" onclick="chqTraerRecibo()" title="Compara con NOI o recibo de la misma semana y concepto">🧾 Verificar neto</button></div>
         <div class="c3" id="c-neto-fuente" style="font-size:12px;color:var(--amber)">Importe guardado: $${money(c.importe)}. Verificar neto sólo compara; no cambia el importe.</div>
         ${puedeEliminarCheque()&&c.estatus==='PENDIENTE'&&!c.num_cheque&&!c.consecutivo?`<div class="c3"><button type="button" class="btn" onclick="openCorregirImporteCheque('${cid}')">✎ Corregir importe manualmente</button></div>`:''}
-        ${fld('c-num','Número de cheque',c.num_cheque||'',{hint:'Capturar folios no cambia el estatus: el cheque sigue '+c.estatus+'. Expedir es una acción aparte.',extra:'maxlength="80" disabled'})}
+        ${fld('c-num','Número de cheque',c.num_cheque||'',{hint:c.estatus==='PENDIENTE'?'Al guardar número y consecutivo el cheque pasa a EXPEDIDO automáticamente: el servidor valida el importe contra NOI o recibo y que la obligación no esté pagada; si no procede, no se guarda nada.':'Corregir folios no cambia el estatus: el cheque sigue '+c.estatus+'.',extra:'maxlength="80" disabled'})}
         ${fld('c-consec','No. consecutivo',c.consecutivo||'',{extra:'maxlength="80" disabled'})}
         <div class="c3"><label>Observaciones</label><div id="c-obs" style="white-space:pre-wrap;font-size:12px">${esc(c.observaciones||'—')}</div></div>
         <div class="c3" id="c-permisos" role="status" style="font-size:12px">Comprobando las acciones permitidas…</div>
@@ -259,7 +259,7 @@ function openChequeForm(id){
       <button class="btn" onclick="closeModal()">Volver</button>
       <button class="btn" id="c-expedir" hidden disabled onclick="chqExpedir('${cid}')">Expedir</button>
       <button class="btn" id="c-entregar" hidden disabled onclick="chqEntregar('${cid}')">Marcar entregado</button>
-      <button class="btn dark" id="c-save" data-cheque-id="${cid}" disabled onclick="saveCheque('${cid}')">💾 Guardar folios</button>
+      <button class="btn dark" id="c-save" data-cheque-id="${cid}" disabled onclick="saveCheque('${cid}')">${c.estatus==='PENDIENTE'?'💾 Guardar y expedir':'💾 Guardar folios'}</button>
     </div>`,'md');
   for(const k of ['c-nombre','f-c-no_trab','f-c-curp','f-c-contratista','f-c-puesto','f-c-semana','f-c-periodo','f-c-importe'])if($(k))$(k).readOnly=true;
   if($('c-tipo'))$('c-tipo').disabled=true;
@@ -284,7 +284,9 @@ async function chqCargarPermisos(estado){
     (cancelado&&p.puede.reponer?'<p>Cheque cancelado sin reposición: <b>Reponer</b> crea su reposición PENDIENTE por el neto respaldado (NOI, recibo o CFDI timbrado) para capturar el nuevo número y consecutivo.</p>':
      !p.puede.eliminar&&folios&&(p.puede.cancelar||p.puede.reponer)?'<p>Tiene número o consecutivo: no se elimina. Usa <b>Cancelar sin reponer</b> o <b>Cancelar y reponer</b>.</p>':'')+(!escribe?'<p>Tu cuenta es de consulta.</p>':'');
 }
-/* Guardar = sólo folios físicos (CAPTURAR_FOLIOS con versión). No expide, no entrega ni modifica nómina o importe. */
+/* Guardar = folios físicos (CAPTURAR_FOLIOS con versión). 15/12/2026: con número y consecutivo un cheque PENDIENTE queda
+   EXPEDIDO en la misma operación del servidor (o no se guarda nada); corregir folios de un EXPEDIDO conserva su estatus.
+   No entrega ni modifica nómina o importe. */
 async function saveCheque(id){
   if(!id)return openChequeForm(null);
   const e=window._CHQ_FORM,btn=$('c-save');
@@ -298,9 +300,9 @@ async function saveCheque(id){
   e.ocupado=true;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';markWrite();
   try{
     const out=await window.PLATINUM_GESTION_CHEQUES.guardarFolios(id,numero,consecutivo,e.version);
-    if(window._CHQ_FORM===e&&$('c-save')===btn&&OBRA?.id===e.obra){closeModal();toast('Folios guardados. El cheque sigue '+out.estatus+': expídelo por separado.','ok');window.PLATINUM_GESTION_CHEQUES.refrescar();}
+    if(window._CHQ_FORM===e&&$('c-save')===btn&&OBRA?.id===e.obra){closeModal();const m=out.expedido?chqMensajeExpedido(out):{tipo:'ok',texto:'Folios corregidos. El cheque sigue '+out.estatus+'.'};toast(m.texto+(out.expedido?' Marca la entrega por separado cuando ocurra.':''),m.tipo);window.PLATINUM_GESTION_CHEQUES.refrescar();}
   }catch(err){if(window._CHQ_FORM===e)toast('No se guardaron los folios: '+err.message,'err');}
-  finally{e.ocupado=false;if($('c-save')===btn){btn.disabled=!e.permisos?.puede?.capturar;btn.textContent='💾 Guardar folios';}}
+  finally{e.ocupado=false;if($('c-save')===btn){btn.disabled=!e.permisos?.puede?.capturar;btn.textContent=c.estatus==='PENDIENTE'?'💾 Guardar y expedir':'💾 Guardar folios';}}
 }
 /* 09/12/2026 (R-11): el aviso de expedición depende de la aplicación que devolvió el servidor. Un cheque existente cuya
    persona tiene diferencias de respaldo (p. ej. CFDI sin verificación fiscal) o sin versión autorizada queda EXPEDIDO con la

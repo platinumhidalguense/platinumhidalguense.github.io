@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-15.6",
-  "entry": "assets/platinum-app.5eef5c9c099966c8.js",
-  "sha256": "5eef5c9c099966c8d2f522df1f5680800acd2ab9d9fee185a7f5ed45f353fbec",
-  "integrity": "sha384-Qd9PIib1CEW2I5IJvTiD+1V7p5WYOjf/7Xluwwi8+8yrzlSkVjDIjP2Dqf/oWJ1G",
+  "version": "2026-12-15.7",
+  "entry": "assets/platinum-app.1fe2ab13a7937194.js",
+  "sha256": "1fe2ab13a79371949c032a40e999dc6a8a6ea8a8decb3e66f03c7fbd75180a15",
+  "integrity": "sha384-rc2sThhwgRaUWu3dEoOCLlz+OonUNfB3bNlxET0cflU/daQUSB9JoElnn6plJoxc",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "0561bca62a95666a8886f6e217b3e3743822eb1c8ad9cc18a418ca990532bf0e"
+      "sha256": "b7d1ff4b7a12d872f6379ffe13992141bc7db172fc35074dd5666214bb113306"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -54,7 +54,7 @@
     },
     {
       "path": "frontend/modulos/12-bloques-entregas.js",
-      "sha256": "42af3355f25fde0a7d5e110cdc759b139b60f238c79bf41477aab622f99ff160"
+      "sha256": "21a82c2f79c6246f8ac4aaf0b4cb9d84cd5eed9bb45043f3b0bf88f3168bf68d"
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": "frontend/modulos/19-cheques.js",
-      "sha256": "95b27144dbf4148baa80a186179fc6fa915aa89906aac60fd149537ea4f05983"
+      "sha256": "57a101bbbc81fc19c749fc72819508e7f2ccef9a31ac0512683e9c709b5cca37"
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
@@ -258,7 +258,7 @@
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
-      "sha256": "15a55ea94759f14976dd6acc473783f02ff42ee3c515495462c869b254ff5bec"
+      "sha256": "7ff7449231e9d0fc5f5cfed1939296d1603b97fc6d1b684a6f7c9688d062c8fb"
     },
     {
       "path": "frontend/modulos/64-datos-centro-en-vivo.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "frontend/modulos/89-cheques-preregistro.js",
-      "sha256": "cecc9938d74890c1a43bcb35cd0e2618532a79c2407bba9bf3c277ec10223dc4"
+      "sha256": "a351f505c67fdc05531555c98c74a799fbc6834faffd8100fa4808445eb31a0e"
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",
