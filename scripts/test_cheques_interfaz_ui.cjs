@@ -54,6 +54,9 @@ function listar(d){
   &&(!d.origen||c.origen===d.origen)&&(!d.respaldo||(d.respaldo==='CON_PAGO')===(c.respaldo.pagos_exitosos>0))&&(!d.sin_folio||!c.num_cheque&&!c.consecutivo)
   &&(!q||sinAcentos([c.no_trab,c.nombre,c.curp,c.num_cheque,c.consecutivo,c.contratista].join(' ')).includes(q)));
  rs.sort((a,b)=>a.obra_id.localeCompare(b.obra_id)||Number(a.semana.replace(/\D/g,''))-Number(b.semana.replace(/\D/g,''))||String(a.trabajador_id).localeCompare(String(b.trabajador_id))||a.id.localeCompare(b.id));
+ // Orden del contrato (15/12/2026): {columna,direccion}; vacíos al final y desempate por el orden predeterminado.
+ const llave={importe:c=>c.importe,estado:c=>c.consecutivo?Number(c.consecutivo):null,trabajador:c=>sinAcentos(c.nombre)}[d.orden?.columna];
+ if(llave){const s=d.orden.direccion==='desc'?-1:1;rs=rs.map((c,i)=>[c,llave(c),i]).sort((x,y)=>x[1]==null?(y[1]==null?x[2]-y[2]:1):y[1]==null?-1:s*(x[1]<y[1]?-1:x[1]>y[1]?1:0)||x[2]-y[2]).map(x=>x[0]);}
  const por=Math.min(200,d.por_pagina||100),conteos={};for(const c of rs){const k=c.eliminado?'PAPELERA':c.estatus;conteos[k]=(conteos[k]||0)+1;}
  return {filas:rs.slice(d.pagina*por,(d.pagina+1)*por).map(fila),total:rs.length,conteos,pagina:d.pagina,por_pagina:por};
 }
@@ -175,6 +178,38 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  ok(document.querySelector('[data-cheque="q6"]').textContent.includes('CENTRO SUR')&&document.querySelector('[data-cheque="q6"] [data-gq="captura"]').disabled,'Otro centro visible pero no operable');
  await clic('[data-gq="fila-menu"][data-id="q6"]');ok([...document.querySelectorAll('#gq-menu [data-gq="cancelar"]')][0].disabled&&$('gq-menu').textContent.includes('Abre el centro'),'Motivo por centro distinto');document.body.click();api.ocultar();
  filtro('centro','');await settle();
+ // 3b. Orden por columna: el servidor ordena todas las páginas; cada clic asc → desc → predeterminado; Recibo ordena la página.
+ filtro('semana','');await settle();
+ const th=k=>document.querySelector(`.gq-tabla th[data-orden="${k}"]`),orden=()=>ultimo('control_cheques_listar').p_datos.orden;
+ const consec=()=>filasVisibles().map(id=>S.cheques.get(id).consecutivo);
+ eq([...document.querySelectorAll('.gq-tabla th[data-orden]')].map(x=>x.dataset.orden),['trabajador','contratista','centro','semana','concepto','importe','origen','respaldo','estado','recibo'],'Todas las columnas de datos ordenan');
+ ok(!document.querySelector('.gq-tabla th.gq-accion-fija [data-gq="ordenar"]')&&[...document.querySelectorAll('.gq-tabla th')].map(x=>x.textContent).includes('Estado físico'),'Acciones sin orden; el texto del encabezado no cambia');
+ ok([...document.querySelectorAll('.gq-tabla th[data-orden]')].every(x=>x.getAttribute('aria-sort')==='none'),'Sin orden elegido: aria-sort none');eq(orden(),undefined,'Sin orden no se envía');
+ await clic('[data-gq="pagina"][data-paso="1"]');eq(ultimo('control_cheques_listar').p_datos.pagina,1);
+ await clic('[data-gq="ordenar"][data-col="estado"]');p=ultimo('control_cheques_listar').p_datos;eq([p.orden,p.pagina],[{columna:'estado',direccion:'asc'},0],'Estado físico: ascendente y vuelve a la página 1');
+ eq([th('estado').getAttribute('aria-sort'),th('importe').getAttribute('aria-sort')],['ascending','none'],'aria-sort de la columna elegida');
+ const oc1=consec().filter(Boolean).map(Number);ok(oc1.length>50&&oc1.every((v,i)=>!i||oc1[i-1]<=v),'Consecutivos de menor a mayor en la página');
+ await clic('[data-gq="pagina"][data-paso="1"]');p=ultimo('control_cheques_listar').p_datos;eq([p.orden,p.pagina],[{columna:'estado',direccion:'asc'},1],'La página siguiente conserva el orden');
+ const oc2=consec().filter(Boolean).map(Number);ok(oc2[0]>=oc1.at(-1),'La página 2 sigue donde terminó la 1');
+ await clic('[data-gq="ordenar"][data-col="estado"]');eq([orden(),ultimo('control_cheques_listar').p_datos.pagina,th('estado').getAttribute('aria-sort')],[{columna:'estado',direccion:'desc'},0,'descending'],'Segundo clic: descendente');
+ const oc3=consec().filter(Boolean).map(Number);ok(oc3.every((v,i)=>!i||oc3[i-1]>=v)&&oc3[0]===Math.max(...[...S.cheques.values()].filter(q=>q.obra_id==='o1'&&!q.eliminado&&q.consecutivo).map(q=>Number(q.consecutivo))),'Mayor consecutivo de todas las páginas primero');
+ await clic('[data-gq="ordenar"][data-col="estado"]');eq([orden(),th('estado').getAttribute('aria-sort')],[undefined,'none'],'Tercer clic: orden predeterminado');
+ await clic('[data-gq="ordenar"][data-col="importe"]');await clic('[data-gq="ordenar"][data-col="importe"]');eq(orden(),{columna:'importe',direccion:'desc'},'Importe descendente');
+ const imp=filasVisibles().map(id=>S.cheques.get(id).importe);ok(imp.every((v,i)=>!i||imp[i-1]>=v),'Importes de mayor a menor');
+ filtro('concepto','FINIQUITO');await settle();p=ultimo('control_cheques_listar').p_datos;eq([p.concepto,p.orden],['FINIQUITO',{columna:'importe',direccion:'desc'}],'Filtro y orden juntos');
+ eq(JSON.parse(JSON.stringify(api.parametros().orden)),{columna:'importe',direccion:'desc'},'Exportación y revisión usan el mismo orden');
+ await clic('[data-gq="ordenar"][data-col="trabajador"]');eq([orden(),th('trabajador').getAttribute('aria-sort'),th('importe').getAttribute('aria-sort')],[{columna:'trabajador',direccion:'asc'},'ascending','none'],'Otra columna empieza ascendente');
+ filtro('concepto','');await settle();await clic('[data-gq="ordenar"][data-col="trabajador"]');await clic('[data-gq="ordenar"][data-col="trabajador"]');
+ eq(orden(),undefined,'Tercer clic en Trabajador: predeterminado');const antesRecibo=filasVisibles();
+ await clic('[data-gq="ordenar"][data-col="recibo"]');eq([orden(),th('recibo').getAttribute('aria-sort')],[undefined,'ascending'],'Recibo: no se pide al servidor (se verifica en esta consulta)');
+ eq(filasVisibles(),antesRecibo,'Recibo sin verificar: misma página y mismo orden');
+ const vid=antesRecibo[50];await api.verificar(api.filas().filter(q=>q.id===vid));await settle();
+ const est=document.querySelector(`[data-cheque="${vid}"] [data-recibo] [data-fiscal]`).dataset.fiscal;ok(est!=='SIN_VERIFICAR','Cheque verificado en la prueba: '+est);
+ eq(filasVisibles()[0],vid,'Recibo ascendente: lo que requiere revisión arriba, en la página visible');eq(filasVisibles().length,100);
+ await clic('[data-gq="ordenar"][data-col="recibo"]');ok(filasVisibles().at(-1)===vid&&th('recibo').getAttribute('aria-sort')==='descending','Recibo descendente: al final');
+ await clic('[data-gq="ordenar"][data-col="recibo"]');eq([th('recibo').getAttribute('aria-sort'),filasVisibles()],['none',antesRecibo],'Recibo vuelve al predeterminado');
+ await clic('[data-gq="ordenar"][data-col="semana"]');eq(orden(),{columna:'semana',direccion:'asc'});
+ await clic('[data-gq="limpiar"]');ok(orden()===undefined&&[...document.querySelectorAll('.gq-tabla th[data-orden]')].every(x=>x.getAttribute('aria-sort')==='none'),'Limpiar filtros también vuelve al orden predeterminado');
  // 4. Menú según banderas `puede` con su motivo.
  await clic('[data-gq="fila-menu"][data-id="q1"]');let menu=$('gq-menu');
  const estado=a=>{const x=menu.querySelector(`[data-gq="${a}"]`);return x&&(x.disabled?'NO:'+x.querySelector('.gq-motivo')?.textContent:'SI');};

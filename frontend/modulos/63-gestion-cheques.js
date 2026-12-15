@@ -7,7 +7,7 @@
  const ACCIONES={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
  const base=()=>({q:'',ejercicio:'',semana:'',centro:'',contratista:'',trabajador:'',estatus:'',concepto:'',origen:'',respaldo:'',sin_folio:false,papelera:false});
  let ctx=null,root=null,filtros=base(),pag=0,datos=null,fallo=null,revision=new Map(),token=0,ocupado=false,consulta=0,enVuelo=null,repetir=false,espera=null;
- let menu=null, accesos={};
+ let menu=null, accesos={}, orden={col:'',dir:'asc'};
  const cents=v=>Number.isFinite(Number(v))?Math.round(Number(v)*100):null;
  const escape=val=>esc(String(val??'')),permiso=()=>puedeEditarTrabajador();
  const sinAcentos=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -31,7 +31,27 @@
   return `<span class="gq-fiscal-tag${movil?' gq-fiscal-movil':''}" data-fiscal="${estado}" title="${escape(texto)}">${etiquetasFiscal[estado]}</span>`;
  }
  const folio=(v,faltante)=>v?escape(v):`<span aria-hidden="true">—</span><span class="gq-sr">${faltante}</span>`;
- const cabeceras=[['Trabajador','gq-nombre'],['Contratista','gq-sec gq-contratista'],['Centro','gq-sec'],['Semana / periodo','gq-sec gq-periodo'],['Concepto','gq-sec gq-tipo'],['Importe','gq-importe'],['Origen de la obligación','gq-sec'],['Respaldo bancario','gq-sec'],['Estado físico','gq-estatus'],['Recibo','gq-sec gq-recibo'],['Acciones','gq-accion-fija']];
+ // [encabezado, clases, llave de orden]. El servidor ordena todas las páginas; «Recibo» se verifica en esta consulta y
+ // por eso ordena la página visible.
+ const cabeceras=[['Trabajador','gq-nombre','trabajador'],['Contratista','gq-sec gq-contratista','contratista'],['Centro','gq-sec','centro'],['Semana / periodo','gq-sec gq-periodo','semana'],['Concepto','gq-sec gq-tipo','concepto'],['Importe','gq-importe','importe'],['Origen de la obligación','gq-sec','origen'],['Respaldo bancario','gq-sec','respaldo'],['Estado físico','gq-estatus','estado'],['Recibo','gq-sec gq-recibo','recibo'],['Acciones','gq-accion-fija','']];
+ const AYUDA_ORDEN={trabajador:'nombre',contratista:'contratista',centro:'centro',semana:'ejercicio y semana',concepto:'concepto',importe:'importe',origen:'origen de la obligación',
+  respaldo:'pagos bancarios exitosos y monto aplicado',estado:'consecutivo y número de cheque',recibo:'resultado de la verificación (sólo esta página)'};
+ const RANGO_RECIBO={DIFERENCIA:0,REVISAR:1,SIN_VERIFICAR:2,COINCIDE:3};
+ function cabecera([h,k,s]){
+  if(!s)return `<th class="${k}" scope="col">${h}</th>`;
+  return `<th class="${k}" scope="col" data-orden="${s}" aria-sort="none"><button type="button" class="gq-orden" data-gq="ordenar" data-col="${s}" title="${h} · ordenar por ${escape(AYUDA_ORDEN[s])}"><span class="gq-orden-texto">${h}</span></button></th>`;
+ }
+ function pintarOrden(){if(root)for(const th of root.querySelectorAll('.gq-tabla th[data-orden]'))th.setAttribute('aria-sort',orden.col===th.dataset.orden?(orden.dir==='desc'?'descending':'ascending'):'none');}
+ // Cada clic en el encabezado: ascendente, descendente y de vuelta al orden predeterminado. Vuelve a la página 1.
+ function ordenar(col){
+  if(!col||!cabeceras.some(c=>c[2]===col))return;
+  orden=orden.col!==col?{col,dir:'asc'}:orden.dir==='asc'?{col,dir:'desc'}:{col:'',dir:'asc'};
+  pag=0;const sc=$('gq-lista');if(sc)sc.scrollTop=0;pintarOrden();return cargar();
+ }
+ function ordenLocal(rs){
+  if(orden.col!=='recibo')return rs;const s=orden.dir==='desc'?-1:1;
+  return rs.map((q,i)=>[q,RANGO_RECIBO[evidencia(q).estado]??RANGO_RECIBO.SIN_VERIFICAR,i]).sort((a,b)=>s*(a[1]-b[1])||a[2]-b[2]).map(x=>x[0]);
+ }
  function filas(){return fuente();}
  function alcance(){const t=centros();if(filtros.centro==='TODOS')return t.length?t.map(o=>o.id):[OBRA.id];if(filtros.centro&&t.some(o=>o.id===filtros.centro))return [filtros.centro];return [OBRA.id];}
  function parametros(p,por=POR_PAGINA){
@@ -39,6 +59,7 @@
   if(f.ejercicio)d.ejercicio=Number(f.ejercicio);if(Number(f.semana)>0)d.semana=Number(f.semana);if(f.contratista)d.contratista=f.contratista;
   if(f.estatus)d.estatus=[f.estatus];if(f.trabajador)d.trabajador_id=f.trabajador;if(q)d.q=q;if(f.concepto)d.concepto=f.concepto;
   if(f.origen)d.origen=f.origen;if(f.respaldo)d.respaldo=f.respaldo;if(f.sin_folio)d.sin_folio=true;if(f.papelera&&typeof esAdmin==='function'&&esAdmin())d.incluir_papelera=true;
+  if(orden.col&&orden.col!=='recibo')d.orden={columna:orden.col,direccion:orden.dir};
   return d;
  }
  async function consultar(){
@@ -68,7 +89,7 @@
    .map(w=>op(w.id,`#${w.no_trab??'—'} ${fullName(w)}${curp(w.curp)?' · '+curp(w.curp):''}`,filtros.trabajador)).join('');
  }
  function opcionesDinamicas(){const s=$('gq-contratista');if(s&&document.activeElement!==s)s.innerHTML=opcionesContratista();}
- function montar(host,herramientas={}){const c={obra:OBRA?.id,user:USER?.id};if(!c.obra||!c.user)return;if(ctx?.obra!==c.obra||ctx?.user!==c.user){salir();ctx=c;filtros=base();pag=0;datos=null;fallo=null;revision.clear();}cerrarMenu(false);root=$(host);if(!root)return;
+ function montar(host,herramientas={}){const c={obra:OBRA?.id,user:USER?.id};if(!c.obra||!c.user)return;if(ctx?.obra!==c.obra||ctx?.user!==c.user){salir();ctx=c;filtros=base();orden={col:'',dir:'asc'};pag=0;datos=null;fallo=null;revision.clear();}cerrarMenu(false);root=$(host);if(!root)return;
   accesos=herramientas;const anio=new Date().getFullYear(),varios=centros().length>1,admin=typeof esAdmin==='function'&&esAdmin();
   root.innerHTML=`<div class="gq-superior"><div class="gq-acciones" aria-label="Acciones de cheques">${button('＋ Nuevo cheque','nuevo')}${button('Pendientes y prerregistro','pendientes')}${button('Verificar recibos de la lista','verificar')}${button('Revisar fuentes','fuentes-lista')}${button('Detener','detener')}
    <button type="button" class="btn" data-gq="herramientas" aria-haspopup="menu" aria-expanded="false" aria-controls="gq-menu">Herramientas <span aria-hidden="true">▾</span></button>
@@ -87,7 +108,7 @@
    <label><input type="checkbox" id="gq-sin_folio" style="width:auto" ${filtros.sin_folio?'checked':''}> Sin folio</label>
    ${admin?`<label><input type="checkbox" id="gq-papelera" style="width:auto" ${filtros.papelera?'checked':''}> Incluir papelera</label>`:''}
    ${button('Limpiar filtros','limpiar')}</div>
-   <div id="gq-lista" class="gq-lista" tabindex="0" role="region" aria-label="Lista desplazable de cheques"><table class="gq-tabla"><thead><tr>${cabeceras.map(([h,k])=>`<th class="${k}" scope="col">${h}</th>`).join('')}</tr></thead><tbody id="gq-tbody"></tbody></table></div>
+   <div id="gq-lista" class="gq-lista" tabindex="0" role="region" aria-label="Lista desplazable de cheques"><table class="gq-tabla"><thead><tr>${cabeceras.map(cabecera).join('')}</tr></thead><tbody id="gq-tbody"></tbody></table></div>
    <footer class="gq-pie"><span id="gq-resultados"></span><span id="gq-progreso" role="status" aria-live="polite"></span><div id="gq-pagina" class="lista-pagina" aria-label="Páginas de cheques" hidden></div></footer>`;
   root.onclick=e=>{const b=e.target.closest('[data-gq]');if(b)despachar(b);};
   root.onkeydown=e=>{
@@ -151,7 +172,8 @@
   const indice=activo&&p.contains(activo)?Array.from(p.querySelectorAll('button')).indexOf(activo):-1;
   const top=sc.scrollTop,left=sc.scrollLeft;
   if(menu&&origen!==root.querySelector('[data-gq="herramientas"]'))cerrarMenu(false);
-  const rs=fuente(),vacio=texto=>`<tr class="gq-vacio"><td colspan="${cabeceras.length}">${texto}</td></tr>`;
+  pintarOrden();
+  const rs=ordenLocal(fuente()),vacio=texto=>`<tr class="gq-vacio"><td colspan="${cabeceras.length}">${texto}</td></tr>`;
   body.innerHTML=fallo&&!datos?vacio(`${escape(fallo)} <button type="button" class="btn" data-gq="actualizar-lista">Reintentar</button>`):!datos?vacio('Consultando cheques…'):rs.length?rs.map(fila).join(''):vacio('No hay cheques con estos filtros.');
   const total=datos?.total||0,por=datos?.por_pagina||POR_PAGINA,paginas=Math.max(1,Math.ceil(total/por));
   $('gq-resultados').textContent=datos?`${total} resultado${total===1?'':'s'}${paginas>1?` · página ${pag+1} de ${paginas}`:''}${fallo?' · no se pudo actualizar: '+fallo:''}`:'';
@@ -278,7 +300,9 @@
    const fila=[...$('gq-tbody').querySelectorAll('[data-cheque]')].find(x=>x.dataset.cheque===q.id);
    const actual=fila&&fuente().find(x=>x.id===q.id&&!x.eliminado);
    if(fila&&actual){fila.querySelector('[data-recibo]').innerHTML=fiscal(actual);fila.querySelector('[data-recibo-movil]').innerHTML=fiscal(actual,true);}
-  }}finally{if(t===token)ocupado=false;if(t===token&&vigente(c)&&$('gq-progreso')){const p=$('gq-progreso');p.textContent=`Verificados: ${n}`;p.title='Los importes y folios se conservan.';actualizarControles();}}
+  }}finally{if(t===token)ocupado=false;if(t===token&&vigente(c)&&$('gq-progreso')){const p=$('gq-progreso');p.textContent=`Verificados: ${n}`;p.title='Los importes y folios se conservan.';actualizarControles();}
+   // Ordenada por Recibo: se reacomoda una vez al terminar, no fila por fila durante la verificación.
+   if(t===token&&vigente(c)&&orden.col==='recibo')pintar();}
  }
  function buscar(id){const q=fuente().find(x=>x.id===id);if(!q)throw Error('El cheque ya no está disponible en esta lista');return q;}
  function operable(id){const q=buscar(id),m=motivoOperar(q);if(m)throw Error(m);return q;}
@@ -365,12 +389,12 @@
    if($('gf-guardar')===form)closeModal();toast('Folios guardados; el estatus no cambió.','ok');if(vigente(c)){pintar();cargar();}
   }catch(e){if($('gf-guardar')===form)$('gf-error').textContent=e.message;}finally{if($('gf-guardar')===form)form.disabled=false;}};
  }
- function limpiar(){filtros=base();pag=0;if(root)montar(root.id,accesos);}
+ function limpiar(){filtros=base();orden={col:'',dir:'asc'};pag=0;if(root)montar(root.id,accesos);}
  function irPagina(paso){const por=datos?.por_pagina||POR_PAGINA,max=Math.max(0,Math.ceil((datos?.total||0)/por)-1),n=Math.min(max,Math.max(0,pag+paso));if(n===pag)return;pag=n;const sc=$('gq-lista');if(sc)sc.scrollTop=0;return cargar();}
  async function accion(b,preparada=false){if(!vigente(ctx))return;const a=b.dataset.gq;
   // Consulta, folios, ciclo de vida y alta usan RPC dirigidas; los lectores y
   // generaciones que dependen del expediente esperan la carga verificada.
-  const directas=['herramientas','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','entregar','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina'];
+  const directas=['herramientas','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','entregar','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina','ordenar'];
   if(!preparada&&!directas.includes(a)&&typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
    const c=ctx;return conCentroCompleto(()=>vigente(c)?accion(b,true):undefined);
   }
@@ -379,7 +403,7 @@
   if(a==='centro')return detalle(OBRA.nombre,[['Empresa',typeof razonSocialEmpresa==='function'?razonSocialEmpresa():null],['Centro',OBRA.nombre],['Tipo',OBRA.tipo],['Registro patronal',OBRA.registro_patronal],['SIROC',OBRA.tipo==='OFICINA'?'No aplica':OBRA.registro_siroc],['Ubicación',OBRA.ubicacion]]);
   if(a==='asistente')return typeof sbGo==='function'?sbGo(iaAbrir):iaAbrir();
   if(a==='importar'||a==='actualizar'||a==='preparacion')return accesos[a]?.();
-  if(a==='actualizar-lista')return cargar();if(a==='limpiar')return limpiar();if(a==='pagina')return irPagina(Number(b.dataset.paso)||0);
+  if(a==='actualizar-lista')return cargar();if(a==='limpiar')return limpiar();if(a==='pagina')return irPagina(Number(b.dataset.paso)||0);if(a==='ordenar')return ordenar(b.dataset.col);
   if(a==='exportar')return exportar();if(a==='chequeras')return openChequerasFisicas();if(!permiso())throw Error('Tu cuenta es de consulta');if(a==='detener')return detener();
   if(a==='cancelar'||a==='cancelar-reponer'){const q=operable(b.dataset.id);return window.PLATINUM_CHEQUES_REPOSICION.cancelar(q.id,{modo:a==='cancelar'?'SIN_REPOSICION':'REPOSICION',ejercicio:q.ejercicio});}
   if(a==='editar')return editar(operable(b.dataset.id).id);if(a==='expedir')return chqExpedir(operable(b.dataset.id).id);if(a==='entregar')return chqEntregar(operable(b.dataset.id).id);if(a==='eliminar')return eliminarChequeErroneo(operable(b.dataset.id).id);
