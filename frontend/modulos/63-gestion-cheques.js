@@ -171,7 +171,9 @@
     ['Leer PDF archivados','tradicional',!permiso()],['Control de folios','folios',!permiso()],['Reuniones de entrega','reuniones',!permiso()]];
   }
   const q=buscar(b.dataset.id),bloqueo=motivoOperar(q),otro=q.obra_id!==OBRA?.id;
-  const accionDe=(flag,a)=>{const motivo=bloqueo||(q.puede?.[flag]?'':q.motivo?.[flag]||'No permitido por el servidor.');return [ACCIONES[flag],a,!!motivo,motivo];};
+  // Un cheque ya cancelado sin reposición sólo se repone; no se vuelve a cancelar.
+  const etiqueta=flag=>flag==='reponer'&&q.estatus==='CANCELADO'?'Reponer':ACCIONES[flag];
+  const accionDe=(flag,a)=>{const motivo=bloqueo||(q.puede?.[flag]?'':q.motivo?.[flag]||'No permitido por el servidor.');return [etiqueta(flag),a,!!motivo,motivo];};
   return [['Ver detalle','detalle'],accionDe('capturar','editar'),accionDe('expedir','expedir'),accionDe('entregar','entregar'),accionDe('cancelar','cancelar'),accionDe('reponer','cancelar-reponer'),accionDe('eliminar','eliminar'),
    ...(window.PLATINUM_ARCHIVO_RECIBOS?[['Revisar fuentes','fuentes',!permiso()||ocupado||otro]]:[]),
    ['Verificar neto','uno',!permiso()||ocupado||otro]];
@@ -249,7 +251,7 @@
  function detalleCheque(q){
   const r=evidencia(q),local=CHEQUES.find(x=>x.id===q.id)||{},h={...local,...q},o=q.obligacion||{},repo=q.reposicion||{},rs=q.respaldo||{};
   const otro=id=>{const x=fuente().find(c=>c.id===id)||CHEQUES.find(c=>c.id===id);return x?`${x.num_cheque||'sin número'} · consecutivo ${x.consecutivo||'—'} · ${x.estatus}`:String(id).slice(0,8);};
-  const motivos=Object.entries(ACCIONES).filter(([k])=>q.puede&&!q.puede[k]&&q.motivo?.[k]).map(([k,n])=>`<li><b>${escape(n)}:</b> ${escape(q.motivo[k])}</li>`).join('');
+  const motivos=Object.entries(ACCIONES).filter(([k])=>q.puede&&!q.puede[k]&&q.motivo?.[k]).map(([k,n])=>`<li><b>${escape(k==='reponer'&&q.estatus==='CANCELADO'?'Reponer':n)}:</b> ${escape(q.motivo[k])}</li>`).join('');
   const historial=Array.isArray(q.historial)&&q.historial.length?q.historial.map(e=>`<li>${escape([fechaCorta(e.fecha||e.en),e.accion||e.evento,e.motivo,e.por||e.usuario].filter(Boolean).join(' · '))}</li>`).join(''):
    [h.created_at?`<li>Creado ${escape(fechaCorta(h.created_at))}${h.creado_por?' por '+escape(h.creado_por):''}</li>`:'',h.updated_at?`<li>Última actualización ${escape(fechaCorta(h.updated_at))}${h.actualizado_por?' por '+escape(h.actualizado_por):''}</li>`:'',
     h.observaciones?`<li>Observaciones: ${escape(h.observaciones)}</li>`:'',h.eliminado?`<li>Retirado ${escape(fechaCorta(h.eliminado_en))}${h.eliminado_por?' por '+escape(h.eliminado_por):''}: ${escape(h.motivo_eliminado||'sin motivo')}</li>`:''].join('');
