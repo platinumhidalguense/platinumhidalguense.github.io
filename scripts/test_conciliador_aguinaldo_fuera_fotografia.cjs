@@ -127,6 +127,11 @@ const abrirCon=async snapshot=>{expediente={id:'exp1',folio:1,ejercicio:2026,rev
  const t3=$('cag2').textContent;
  ok(t3.includes('1 persona(s) sin pago registrado de la 1ª parte')&&t3.includes('#4 DIAZ RITA')&&!t3.includes('#7 RUIZ LUIS):')&&!t3.includes('DIAZ RITA, #5')&&t3.includes('pagó el 04/12/2026'),'avisa (sin bloquear) a quien no tiene registrado el pago de la 1ª parte; las altas nuevas y las bajas sin 1ª parte (ya señaladas) no cuentan');
  ok(!!$('cag2-ok'),'el aviso no bloquea la confirmación');
+ ok(!t3.includes('conservan su total anterior'),'sin corrida íntegra no aparece el aviso de totales conservados');
+ click($('cag2-cancelar'));await p;
+ // Corrida «Registrado y diferencial» (íntegro): el servidor conserva el total de quien ya cobró; la vista previa lo explica.
+ const v4=vista(0);v4.resumen.conservados_integro=3;respuestas={conflictos,vista:v4};p=CA.enviar(pr);await tick(20);
+ ok($('cag2').textContent.includes('3 persona(s) con pagos registrados conservan su total anterior')&&$('cag2').textContent.includes('aplica sólo a quien no ha cobrado'),'vista previa: quien ya cobró conserva su total; el íntegro sólo para pendientes');
  click($('cag2-cancelar'));await p;
  console.log(`PASS conciliador de aguinaldo · pagos fuera de la fotografía: ${n} comprobaciones; altas posteriores explicadas, aviso de segunda parte no registrada, relectura que conserva lo registrado y aviso en la vista previa.`);
 })().catch(e=>{console.error(e);process.exit(1);});

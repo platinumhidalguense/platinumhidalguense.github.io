@@ -26,7 +26,7 @@ const llamadas=[];let retenerCalendario=null;
 const sb={from(tabla){const cond=[];const q={select(){return q;},eq(k,v){cond.push(r=>r[k]===v);return q;},in(k,vs){cond.push(r=>vs.includes(r[k]));return q;},order(){return q;},
   range(a,b){return Promise.resolve({data:(bdd[tabla]||[]).filter(r=>cond.every(f=>f(r))).slice(a,b+1),error:null});}};return q;},
  rpc:async(fn,args)=>{llamadas.push({fn,accion:args.p_accion});return servidor(fn,args);}};
-const fuente={estado:'DETERMINADO',fuente:'SUELDO_INTERNO',monto:3042,divisor:15.21,periodicidad:'QUINCENAL',huella:'F',vigente_desde:'2026-01-01'};
+const fuente={estado:'DETERMINADO',fuente:'SUELDO_INTERNO',monto:3042,divisor:15.21,periodicidad:'QUINCENAL',huella:'F',vigente_desde:'2026-01-01',sueldo_real:16731,sueldo_imss:13689};
 async function servidor(fn,a){
  const d=a.p_datos||{};
  if(fn==='control_periodos_nomina'&&a.p_accion==='LISTAR'){if(retenerCalendario)await retenerCalendario;return {data:{obra_id:d.obra_id,empresa_codigo:'JIRE',estricto:true,periodos:d.obra_id==='J'?quincenas:semanas},error:null};}
@@ -34,7 +34,7 @@ async function servidor(fn,a){
   contrato_version:'AG_CICLO_V1',ciclo:{inicio:w.fecha_alta,activo:true},fiscal_anual:{exento_usado:0,pendientes:[]},evidencias_ciclo:[]}))},error:null};
  if(fn==='control_aguinaldo'&&a.p_accion==='DIFERENCIALES')return {data:{personas:d.trabajadores.map(id=>id==='q2'
   ?{trabajador_id:id,fuente:{estado:'NO_DETERMINADO',motivo:'Diferencial no determinado: falta control salarial interno completo'},opciones:[]}
-  :{trabajador_id:id,fuente:id==='s1'?{...fuente,monto:700,divisor:7,periodicidad:'SEMANAL'}:fuente,opciones:[{fuente:'SUELDO_INTERNO',fuente_id:id,monto:3042,huella:'F'}]})},error:null};
+  :{trabajador_id:id,fuente:id==='s1'?{...fuente,monto:700,divisor:7,periodicidad:'SEMANAL',sueldo_real:3500,sueldo_imss:2800}:fuente,opciones:[{fuente:'SUELDO_INTERNO',fuente_id:id,monto:3042,huella:'F'}]})},error:null};
  throw Error('RPC no esperada '+fn+' '+a.p_accion);
 }
 const perfil={dias_fiscales:15.21,divisor_isr:30.4,factor_falta:1,criterio_limite_inferior:'TARIFA_SAT'};
@@ -89,9 +89,10 @@ const cuerpo=()=>$('agc-cuerpo')?.innerHTML||'';
  eq(S.filas.map(f=>[f.w.id,f.fila.estado,f.puede_aplicar]),[['q1','LISTA',true],['q2','LISTA',true],['q3','LISTA',true]],'los 3 quincenales listos para pagar');
  eq(S.filas.map(f=>[f.dest.periodicidad,f.dest.desde,f.dest.hasta,f.dest.semana]),Array(3).fill(['QUINCENAL','2026-12-01','2026-12-15',24]),'destino: la quincena NOI documentada del centro');
  const [f1,f2,f3]=S.filas;
- ok(f1.fila.componentes.DIFERENCIAL.bruto_a_pagar>0&&f1.fila.bruto_a_pagar===Math.round((f1.fila.componentes.REGISTRADO.bruto_a_pagar+f1.fila.componentes.DIFERENCIAL.bruto_a_pagar)*100)/100,'con diferencial: registrado + diferencial (divisor quincenal 15.21)');
- eq([f2.fila.sin_diferencial,Object.keys(f2.fila.componentes)],[true,['REGISTRADO']],'sin diferencial: sólo su registrado, completo');
- ok(f3.fila.componentes.DIFERENCIAL.derecho.dias_computables===f3.fila.componentes.REGISTRADO.derecho.dias_computables&&f3.fila.componentes.DIFERENCIAL.derecho.dias_computables<365,'ingreso en el año: ambos componentes con los mismos días');
+ eq([f1.fila.integro.origen,Math.round(f1.fila.integro.base*100)/100,f1.fila.integro.divisor],['SUELDO_REAL',1100,15.21],'con diferencial: base sueldo real quincenal 16,731 ÷ 15.21');
+ ok(f1.fila.integro.diferencial>0&&Math.abs(f1.fila.integro.causado_imss+f1.fila.integro.diferencial-f1.fila.fiscal.neto)<0.005,'causado IMSS + diferencial = depósito íntegro');
+ eq([f2.fila.sin_diferencial,f2.fila.componentes,f2.fila.integro.origen,f2.fila.integro.diferencial],[true,undefined,'REGISTRADO',0],'sin diferencial: su SD IMSS, íntegro');
+ ok(f3.fila.derecho.dias_computables<365&&f3.fila.integro.causado_imss<f3.fila.integro.causado,'ingreso en el año: mismos días para IMSS y real');
  ok(S.filas.every(f=>f.fila.fiscal&&f.fila.fiscal.isr>=0&&Math.abs(f.fila.bruto_a_pagar-f.fila.fiscal.exento-f.fila.fiscal.gravado)<0.005&&Math.abs(f.fila.bruto_a_pagar-f.fila.fiscal.isr-f.fila.fiscal.neto)<0.005),'ISR quincenal art. 96 calculado para todos (bruto = exento + gravado; neto = bruto − ISR)');
  ok(S.sel.size===3,'las 3 personas quedan seleccionadas');
 
@@ -99,8 +100,8 @@ const cuerpo=()=>$('agc-cuerpo')?.innerHTML||'';
  click(document.querySelector('#agc-pie [data-agc-acc="excel"]'));await tick();
  const rows=descargas.at(-1).wb.Sheets[descargas.at(-1).wb.SheetNames[0]]._rows,personas=rows.slice(3,6);
  eq(personas.map(r=>r[0]),[1,2,3],'Excel: las 3 personas');
- eq([typeof personas[0][26],personas[1][26],typeof personas[1][27]],['number','','number'],'con diferencial: entrega del diferencial; sin diferencial: vacío y su total');
- ok(typeof rows[6][27]==='number'&&Math.abs(rows[6][27]-personas.reduce((s,r)=>s+r[27],0))<0.01,'total de entrega con todos');
+ eq([typeof personas[0][15],personas[1][15],personas[1][11],typeof personas[1][20]],['number',0,'Sin diferencial registrado','number'],'con diferencial: diferencial (real − IMSS); sin diferencial: 0 y su total');
+ ok(personas[0][15]>0&&typeof rows[6][20]==='number'&&Math.abs(rows[6][20]-personas.reduce((s,r)=>s+r[20],0))<0.01,'total a dispersar con todos');
 
  /* ---------- 5) Todos los centros de la razón social (quincenal + semanal) ---------- */
  box.closeModal();UI.abrir();valor('agc-centro','');valor('agc-componentes','AMBOS');valor('agc-hasta','2026-12-12');valor('agc-fecha_destino','2026-12-12');

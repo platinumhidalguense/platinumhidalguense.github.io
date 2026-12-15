@@ -431,30 +431,45 @@ function coalesceInicio(id){const w=bdd.trabajadores.find(w=>w.id===id);return w
  // Componentes en la interfaz real (DOM sintético), desde fuente a aplicación y Excel.
  box.closeModal();box.esVip=()=>true;editar=true;box.PLATINUM_FLOWS={obtenerVersiones:async()=>({cierres:[]})};
  const wc=W('dual',991,{fecha_alta:'2026-01-01'});bdd.trabajadores=[wc];box.WORKERS=[wc];ctx={dual:persona(wc)};
- const sf={estado:'DETERMINADO',fuente:'SUELDO_INTERNO',fuente_id:'dual',monto:500,divisor:7,periodicidad:'SEMANAL',huella:'FUENTE',vigente_desde:'2026-01-01'};
+ // «Registrado y diferencial» (15/12/2026): causado con la base mayor (SD 500 vs sueldo real 4,000 ÷ 7), depósito íntegro por IMSS.
+ const sf={estado:'DETERMINADO',fuente:'SUELDO_INTERNO',fuente_id:'dual',monto:500,divisor:7,periodicidad:'SEMANAL',huella:'FUENTE',vigente_desde:'2026-01-01',sueldo_real:4000,sueldo_imss:3500};
  let dualPayload=null;
  rpc=(fn,a)=>a.p_accion==='DIFERENCIALES'?{data:{personas:[{trabajador_id:'dual',fuente:sf,opciones:[{fuente:'SUELDO_INTERNO',fuente_id:'dual',monto:500,huella:'FUENTE'}]}]}}:servidor(fn,a);
  UI.abrir();valor('agc-centro','O');valor('agc-componentes','AMBOS');valor('agc-fecha_destino','2026-12-09');valor('agc-hasta','2026-12-31');
  click(document.querySelector('[data-agc-acc="calcular"]'));await tick(30);
- const ds=UI._pruebas.estado(),df=ds.filas[0];eq(df.fila.componentes.DIFERENCIAL.bruto_causado,1071.43,'pantalla usa base sólo diferencial');
- eq(df.fila.componentes.REGISTRADO.bruto_causado,7500,'pantalla conserva registrado');
+ const ds=UI._pruebas.estado(),df=ds.filas[0],gi=df.fila.integro,c2=v=>Math.round(v*100)/100;
+ eq([df.fila.estado,gi.origen,c2(gi.base)],['LISTA','SUELDO_REAL',571.43],'base mayor: sueldo real 4,000 ÷ 7 sobre SD 500');
+ eq([gi.causado_imss,gi.causado,gi.diferencial],[7500,8571.43,1071.43],'causado IMSS, causado real y diferencial (real − IMSS)');
+ eq([df.fila.fiscal.neto,c2(df.fila.bruto_a_pagar-df.fila.fiscal.isr),c2(df.fila.fiscal.exento+df.fila.fiscal.gravado)],[8571.43,8571.43,df.fila.bruto_a_pagar],'bruto NOI elevado − ISR = causado exacto');
+ ok(df.fila.fiscal.isr>0&&df.fila.bruto_a_pagar>8571.43&&gi.isr_empresa===df.fila.fiscal.isr,'el ISR lo absorbe la empresa (bruto mayor al causado)');
+ ok(!df.fila.componentes,'sin componentes separados: un solo depósito');
  ok(document.querySelector('[data-agc-acc="base-diferencial"]'),'fuente accesible desde la misma fila');
- click(document.querySelector('[data-agc-acc="desglose"]'));await tick();ok(document.body.textContent.includes('Aguinaldo diferencial')&&document.body.textContent.includes('Aguinaldo registrado'),'desglose presenta ambos');box.closeModal2();
- click(document.querySelector('[data-agc-acc="analisis"]'));await tick();ok(descargas.at(-1).wb.Sheets.COMPONENTES,'Excel incluye desglose separado');
-
+ ok(document.querySelector('#agc').textContent.includes('Base: sueldo real $571.43 / día ($4,000.00 ÷ 7)'),'la tabla muestra la base usada');
+ click(document.querySelector('[data-agc-acc="desglose"]'));await tick();ok(document.body.textContent.includes('depósito íntegro')&&document.body.textContent.includes('Diferencial (real − IMSS, informativo)'),'desglose presenta el íntegro');box.closeModal2();
+ click(document.querySelector('[data-agc-acc="analisis"]'));await tick();ok(!descargas.at(-1).wb.Sheets.COMPONENTES,'el íntegro no anexa componentes separados');
  ok(descargas.at(-1).wb.Sheets['REFERENCIA FISCAL'],'análisis conserva todas las columnas y referencias fiscales anteriores');
  const axAnalisis=descargas.at(-1).wb.Sheets['ANÁLISIS']._rows;
- eq(axAnalisis[2][26],'DIFERENCIAL: ENTREGA ÍNTEGRA','análisis principal identifica el complemento en columnas');eq(axAnalisis[3][26],1071.43,'análisis no descuenta ISR del diferencial entregable');
+ eq([axAnalisis[2][13],axAnalisis[2][15],axAnalisis[2][20]],['AGUINALDO CAUSADO IMSS','DIFERENCIAL (REAL − IMSS)','A DISPERSAR POR IMSS'],'análisis con columnas del íntegro');
+ eq([axAnalisis[3][13],axAnalisis[3][14],axAnalisis[3][15],axAnalisis[3][16],axAnalisis[3][19],axAnalisis[3][20]],[7500,8571.43,1071.43,df.fila.bruto_a_pagar,df.fila.fiscal.isr,8571.43],'análisis: causado IMSS + diferencial = a dispersar; bruto NOI elevado');
  const antesExportar=llamadas.filter(c=>c.args.p_accion==='APLICAR').length;
  click(document.querySelector('#agc-pie [data-agc-acc="excel"]'));await tick();
- const axPrincipal=descargas.at(-1).wb.Sheets['AGUINALDO 2026']._rows;
- eq(axPrincipal[2][10],'REGISTRADO: AGUINALDO CAUSADO','botón para firmas también exporta separado');eq(axPrincipal[3][21],1071.43,'desglose bruto diferencial');eq(axPrincipal[3][27],Math.round((df.fila.componentes.REGISTRADO.fiscal.neto+1071.43)*100)/100,'total de entrega incluye ambos una vez');
+ const hx=descargas.at(-1).wb.Sheets['AGUINALDO 2026'],axPrincipal=hx._rows;
+ eq([axPrincipal[2][16],axPrincipal[2][22]],['BRUTO NOI (ELEVADO)','FIRMA DE RECIBIDO'],'Excel para firmas del íntegro');eq(axPrincipal[3][20],8571.43,'firma por lo dispersado por IMSS');
+ eq([hx.P4?.f,hx.Q4?.f,hx.U4?.f,hx.U5?.f],['O4-N4','R4+S4','Q4-T4','SUM(U4:U4)'],'fórmulas: diferencial = real − IMSS; bruto = exento + gravado; a dispersar = bruto − ISR; totales');
  eq(llamadas.filter(c=>c.args.p_accion==='APLICAR').length,antesExportar,'exportar no aplica ni ajusta la nómina');
 
- click(document.querySelector('[data-agc-paso="3"]'));await tick();click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(30);
- {const r=descargas.at(-1).wb.Sheets[descargas.at(-1).wb.SheetNames[0]]._rows,v=r.find(x=>x[0]===991),reg=df.fila.componentes.REGISTRADO;
-  eq(r[2].slice(6,12),['AGUINALDO\nCAUSADO','BASE INTERNA\n30 UMA','EXCEDENTE\nINTERNO','ISR ESTIMADO\nINTERNO','AGUINALDO\nDIFERENCIAL','NETO DE\nPROYECCIÓN'],'diferencial íntegro en la proyección interna');
-  eq(v.slice(6,12),[reg.bruto_a_pagar,reg.fiscal.exento,reg.fiscal.gravado,reg.fiscal.isr,1071.43,Math.round((reg.fiscal.neto+1071.43)*100)/100],'registrado con su ISR; diferencial íntegro sumado al neto a transferir');}
+ click(document.querySelector('[data-agc-paso="3"]'));await tick();
+ ok(document.querySelector('#agc').textContent.includes('Registrado y diferencial · depósito íntegro.'),'la proyección explica el depósito íntegro');
+ click(document.querySelector('[data-agc-acc="proyeccion"]'));await tick(30);
+ {const hp=descargas.at(-1).wb.Sheets[descargas.at(-1).wb.SheetNames[0]],r=hp._rows,v=r.find(x=>x[0]===991),k=r.indexOf(v)+1;
+  eq(r[2].slice(6,13),['BRUTO NOI\n(ELEVADO)','BASE INTERNA\n30 UMA','EXCEDENTE\nINTERNO','ISR ESTIMADO\nINTERNO','AGUINALDO\nCAUSADO IMSS','DIFERENCIAL\n(REAL − IMSS)','A DISPERSAR\nPOR IMSS'],'proyección: a dispersar por IMSS y diferencial');
+  eq([c2(v[6]-v[9]),v[10],v[11],v[12]],[8571.43,7500,1071.43,8571.43],'proyección interna: bruto elevado − ISR = causado; IMSS + diferencial = a dispersar');
+  eq([hp['L'+k]?.f,hp['M'+k]?.f],['M'+k+'-K'+k,'G'+k+'-J'+k],'fórmulas de la proyección (diferencial = a dispersar − IMSS)');
+  ok(r.some(x=>String(x[0]).startsWith('Cálculo interno')),'nota de la proyección interna');}
+ {const pr=UI._pruebas.armarProyeccion([df],{p:ds.p,empresa:'PLATINUM',pago:{partes:2,fecha1:'2026-12-09',fecha2:'2026-12-16'},interna:false}),x=pr.filas[0];
+  eq([pr.integro,pr.diferencial,x.total.dif,x.total.transferir,x.total.imss,x.total.dif_real],[true,false,0,8571.43,7500,1071.43],'proyección fiscal: sin entrega aparte; dif = 0 para el conciliador');
+  eq(x.partes.map(q=>c2(q.imss+q.dif_real-q.transferir)),[0,0],'cada parte: IMSS + diferencial = a dispersar');
+  eq([c2(x.partes[0].transferir+x.partes[1].transferir),c2(x.partes[0].dif_real+x.partes[1].dif_real),c2(x.partes[0].imss+x.partes[1].imss)],[8571.43,1071.43,7500],'las dos partes suman el total');}
  eq(llamadas.filter(c=>c.args.p_accion==='APLICAR').length,0,'ninguna aplicación a nómina');
  box.closeModal();box.esVip=()=>false;UI.abrir();ok(![...document.querySelectorAll('#agc-componentes option')].some(o=>o.value==='AMBOS'),'consulta sin VIP no ofrece bases internas');
  // ---------- SIROC: centro dividido en construcción y urbanización (como JARDINES) ----------

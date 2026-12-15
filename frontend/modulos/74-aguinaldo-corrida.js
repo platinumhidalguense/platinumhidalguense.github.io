@@ -100,7 +100,7 @@
    <div class="sect" style="margin-top:12px">Pago</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
     ${campo('fecha_destino','Periodo de referencia: fecha dentro del periodo',`<input id="agc-fecha_destino" type="date" value="${p.fecha_destino}">`,`<span id="agc-ref-centro">${referenciaCentro(OBRA,p.fecha_destino)}</span>`+'Fija el ejercicio fiscal (exención) y el periodo ordinario del ISR art. 96, y confirma quién sigue activo. El pago sale en nómina extraordinaria; sus fechas se eligen en el paso 4.')}
-    ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'El diferencial usa una base salarial habitual documentada. Comparte exención e ISR con el registrado.')}
+    ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'Diferencial: base habitual documentada; comparte exención e ISR con el registrado. Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real) depositado completo por IMSS; el bruto NOI se eleva para que, menos el ISR a cargo de la empresa, quede exacto el causado.')}
     ${campo('metodo_isr','Retención de ISR',sel('metodo_isr',[['ART96','Art. 96 LISR: ISR incremental del periodo'],['ART174','Art. 174 RLISR: procedimiento opcional']],p.metodo_isr),'La segunda quincena con ajuste mensual exige el art. 174 o la primera quincena.')}
    </div>`,
    `<button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" data-agc-acc="continuidad" title="Traspasos administrativos JIRE ↔ PLATINUM sin terminación ni finiquito">Continuidad entre razones sociales</button><button class="btn" onclick="agAbrirSimple()" title="Consulta rápida sin faltas, conciliación ni ISR">Cálculo simple</button><button class="btn dark" data-agc-acc="calcular">🧮 Calcular simulación</button>`];
@@ -493,10 +493,10 @@
     <td>#${esc(f.w.no_trab??'—')} <b>${esc(fullName(f.w))}</b><div class="fhint">${esc(periodoPago(f.w))}${f.sel.programado?' · programado':''}</div></td>
     <td>${esc(obra(f.w.obra_id))}${sirocNombre(f.w)?`<div class="fhint">${esc(sirocNombre(f.w))}</div>`:''}</td><td>${fmtD(inicio)}${d.tramos?.length>1?`<div class="fhint">${d.tramos.length} tramos</div>`:''}${C().resumen(f.x?.ciclo).aplica?`<div class="fhint">Reconocida desde ${fmtD(C().resumen(f.x.ciclo).inicio)} · incorporación ${fmtD(C().resumen(f.x.ciclo).incorporacion)} · origen ${esc(C().resumen(f.x.ciclo).origen_empresa)}, traspaso ${fmtD(C().resumen(f.x.ciclo).fecha_traspaso)}</div>`:''}</td><td>${antiguedad(f.w,f.x?.ciclo)}</td>
     <td>${d.dias_vinculo??'—'}${d.dias_proyectados?`<div class="fhint">${d.dias_proyectados} proyectados</div>`:''}</td><td>${dd(d.faltas_afectan)}</td><td>${dd(d.dias_computables)}</td>
-    <td>$${money(f.w.sd)} / día${f.fila.componentes?.DIFERENCIAL?'<div class="fhint">Diferencial: '+(f.x.fuente_diferencial?.estado==='DETERMINADO'?'$'+money(f.x.fuente_diferencial.monto)+' '+esc(f.x.fuente_diferencial.periodicidad)+' ÷ '+f.x.fuente_diferencial.divisor:f.x.fuente_diferencial?.estado==='SIN_DIFERENCIAL'?'Sin diferencial registrado':'Diferencial no determinado')+'</div>':f.fila.sin_diferencial?'<div class="fhint">Sin diferencial: sólo registrado</div>':''}</td><td>${S.p.dias_pactados}</td><td>${f.fila.bruto_causado!=null?'$'+money(f.fila.bruto_causado):'Por calcular'}</td><td>${c.pendiente?.length?'Por confirmar':'$'+money(r2((c.acreditado||0)+(c.reservado||0)))}</td><td><b>${f.fila.bruto_a_pagar!=null?'$'+money(f.fila.bruto_a_pagar):'Por calcular'}</b></td>
-    <td>${importeFila(f,x.exento)}</td><td>${importeFila(f,x.gravado)}</td><td>${importeFila(f,x.isr)}</td><td><b>${importeFila(f,x.neto)}</b></td>
+    <td>$${money(f.w.sd)} / día${f.fila.integro?baseIntegroTexto(f):f.fila.componentes?.DIFERENCIAL?'<div class="fhint">Diferencial: '+(f.x.fuente_diferencial?.estado==='DETERMINADO'?'$'+money(f.x.fuente_diferencial.monto)+' '+esc(f.x.fuente_diferencial.periodicidad)+' ÷ '+f.x.fuente_diferencial.divisor:f.x.fuente_diferencial?.estado==='SIN_DIFERENCIAL'?'Sin diferencial registrado':'Diferencial no determinado')+'</div>':f.fila.sin_diferencial?'<div class="fhint">Sin diferencial: sólo registrado</div>':''}</td><td>${S.p.dias_pactados}</td><td>${f.fila.bruto_causado!=null?'$'+money(f.fila.bruto_causado):'Por calcular'}</td><td>${c.pendiente?.length?'Por confirmar':'$'+money(r2((c.acreditado||0)+(c.reservado||0)))}</td><td><b>${f.fila.bruto_a_pagar!=null?'$'+money(f.fila.bruto_a_pagar):'Por calcular'}</b></td>
+    <td>${importeFila(f,x.exento)}</td><td>${importeFila(f,x.gravado)}</td><td>${importeFila(f,x.isr)}</td><td><b>${importeFila(f,x.neto)}</b>${f.fila.integro&&f.fila.estado==='LISTA'?`<div class="fhint">A dispersar por IMSS · diferencial $${money(f.fila.integro.diferencial||0)}</div>`:''}</td>
     <td><strong>${esc(REVISION[f.estado_revision])}</strong>${motivosDe(f).map(txt=>`<div style="color:var(--red);font-size:11px">${esc(txt)}</div>`).join('')}${av.map(o=>`<div style="color:var(--amber);font-size:11px">⚠ ${esc(o.texto)}</div>`).join('')}</td>
-    <td>${f.fila.componentes?.DIFERENCIAL?`<button type="button" class="btn" data-agc-acc="base-diferencial" data-i="${i}">Fuente diferencial</button>`:''}<button type="button" class="btn" data-agc-acc="desglose" data-i="${i}">Desglose</button>${accionEvidencia(f,i)}
+    <td>${f.fila.componentes?.DIFERENCIAL||f.fila.integro&&f.x?.opciones_diferencial?.length?`<button type="button" class="btn" data-agc-acc="base-diferencial" data-i="${i}">Fuente diferencial</button>`:''}<button type="button" class="btn" data-agc-acc="desglose" data-i="${i}">Desglose</button>${accionEvidencia(f,i)}
       ${f.estado_revision==='DATOS_PENDIENTES'&&f.w.obra_id===OBRA?.id?'<button type="button" class="btn" data-agc-acc="ficha" data-i="'+i+'">Revisar ficha</button>':''}
       <button type="button" class="btn" data-agc-acc="recalcular-fila" data-i="${i}">Recalcular persona</button></td></tr>`;
   });
@@ -526,7 +526,7 @@
   const isr=x?.isr_detalle,dx=x?A().desgloseExencion(f.fila,f.x?.fiscal_anual,f.x?.aplicaciones):null;
   modal2(`<div class="m-head"><h2>Desglose · #${esc(f.w.no_trab??'—')} ${esc(fullName(f.w))}</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body" style="font-size:12.5px;line-height:1.6">
    ${C().resumen(f.x?.ciclo).aplica?vistaContinuidad(f):''}
-   ${vistaComponentes(f)}
+   ${vistaComponentes(f)}${vistaIntegro(f)}
    ${d?`<div class="sect">Derecho (art. 87 LFT)</div>
    <p><b>Bruto = salario base × días pactados × días computables ÷ días del ejercicio</b><br>$${money(d.salario_base)} × ${d.dias_pactados} × ${dd(d.dias_computables)} ÷ ${d.denominador} = <b>$${money(d.bruto)}</b>
    ${d.dias_proyectados?`<br>Confirmados al día de hoy: ${d.dias_confirmados} · proyectados hasta el corte: ${d.dias_proyectados}`:''}<br>Al cierre del ejercicio (si no hay más faltas): $${money(d.bruto_cierre_proyectado)}</p>
@@ -610,6 +610,7 @@
   const [e1,e2]=mitades(t.exento),[g1,g2]=mitades(t.gravado),[i1,i2]=mitades(t.isr),[d1,d2]=mitades(t.dif);
   const p1={exento:e1,gravado:g1,isr:i1,dif:d1,bruto:r2(e1+g1)};p1.neto=r2(p1.bruto-i1);p1.transferir=r2(p1.neto+d1);
   const p2={exento:e2,gravado:g2,isr:i2,dif:d2,bruto:r2(t.bruto-p1.bruto)};p2.neto=r2(t.neto-p1.neto);p2.transferir=r2(t.transferir-p1.transferir);
+  if(t.dif_real!=null){const [r1,r2_]=mitades(t.dif_real);Object.assign(p1,{dif_real:r1,imss:r2(p1.transferir-r1)});Object.assign(p2,{dif_real:r2_,imss:r2(t.imss-p1.imss)});}
   return [p1,p2];
  }
  function formaPagoDe(w){
@@ -629,6 +630,7 @@
  }
  // Importes a pagar de una persona: el registrado (timbrado en NOI) y, si se eligió, el diferencial íntegro.
  function importesDe(f,modo=S?.p?.componentes||'REGISTRADO'){
+  if(modo==='AMBOS')return importesIntegroDe(f);
   // Sólo registrado: el modelo de la pantalla. Con diferencial: el registrado con su propio fiscal + el diferencial íntegro.
   const cs=f.fila.componentes||{},reg=modo==='REGISTRADO'?f.fila:cs.REGISTRADO||f.fila,x=reg.fiscal||{};
   const pagaReg=modo!=='DIFERENCIAL'&&Number(reg.bruto_a_pagar)>0;
@@ -638,12 +640,30 @@
    throw Error(`El cálculo de #${f.w.no_trab} no cuadra (bruto = exento + gravado; neto = bruto − ISR). Recalcula esa persona antes de generar la proyección.`);
   return t;
  }
+ // «Registrado y diferencial»: bruto NOI elevado, neto = causado real = a dispersar por IMSS (sin entrega aparte).
+ // causado IMSS + diferencial (real − IMSS) = a dispersar; ambos son informativos (no se suman otra vez).
+ function importesIntegroDe(f){
+  const g=f.fila.integro,x=f.fila.fiscal||{};
+  if(!g)throw Error(`#${f.w.no_trab} no tiene el cálculo «Registrado y diferencial» vigente: recalcula esa persona antes de generar la proyección.`);
+  const t={bruto:r2(f.fila.bruto_a_pagar),exento:r2(x.exento),gravado:r2(x.gravado),isr:r2(x.isr),neto:r2(x.neto),dif:0};t.transferir=t.neto;
+  t.imss=r2(g.causado_imss);t.dif_real=r2(g.diferencial);
+  if(Object.values(t).some(v=>!Number.isFinite(v)||v<0)||!f.fila.fiscal||Math.abs(t.exento+t.gravado-t.bruto)>0.005||Math.abs(t.bruto-t.isr-t.neto)>0.005
+   ||Math.abs(t.neto-Number(g.causado))>0.005||Math.abs(t.imss+t.dif_real-t.transferir)>0.005)
+   throw Error(`El cálculo de #${f.w.no_trab} no cuadra (bruto = exento + gravado; bruto − ISR = causado; causado IMSS + diferencial = a dispersar). Recalcula esa persona antes de generar la proyección.`);
+  return t;
+ }
  /* Escenario de presupuesto interno: aplica el tope completo a la proyección,
     sin escribir exención, ISR, aplicaciones o fotografías fiscales. */
  function importesInternosDe(f,p){
   if(f.w.estatus&&f.w.estatus!=='ACTIVO')throw Error('La proyección interna corresponde sólo a trabajadores activos.');
   const referencia=importesDe(f,p.componentes||'REGISTRADO'),t={...referencia};
   const fecha=f.dest.fecha_pago,x=A().exencion(t.bruto,fecha,0);
+  if((p.componentes||'REGISTRADO')==='AMBOS'&&t.bruto>0){
+   const isrDe=v=>{const e=A().exencion(v,fecha,0),d=p.metodo_isr==='ART174'?A().isrArt174({gravado:e.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(e.gravado);return {x:e,detalle:d,isr:r2(d.isr)};};
+   const g=A().brutoIntegro(referencia.neto,isrDe);
+   Object.assign(t,{bruto:g.bruto,exento:g.x.exento,gravado:g.x.gravado,isr:g.isr});
+   return {total:t,referencia,criterio_interno:{clave:'30_UMA_COMPLETAS_INTERNO_V1',fecha_referencia:fecha,uma:g.x.uma,tope:g.x.tope,exento_anual_usado_referencia:Number(f.x?.fiscal_anual?.exento_usado??f.fila.fiscal?.exento_usado??0),diferencia_neto:r2(t.neto-referencia.neto)}};
+  }
   if(t.bruto>0){
    const detalle=p.metodo_isr==='ART174'?A().isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(x.gravado);
    const isr=r2(detalle.isr);
@@ -671,14 +691,21 @@
    return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),sin_diferencial:modo!=='REGISTRADO'&&!!f.fila.sin_diferencial,total:t,partes:partesDe(t,op.partes),...(interna?{referencia_fiscal:escenario.referencia,criterio_interno:escenario.criterio_interno}:{}),...formaPagoDe(f.w)};
   });
   filas.sort((a,b)=>a.centro.localeCompare(b.centro,'es')||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9));
-  return {...op,filas,diferencial:modo!=='REGISTRADO',p,empresa,interna,criterio:interna?'30_UMA_COMPLETAS_INTERNO_V1':'FISCAL_ANUAL'};
+  return {...op,filas,diferencial:modo==='DIFERENCIAL',integro:modo==='AMBOS',p,empresa,interna,criterio:interna?'30_UMA_COMPLETAS_INTERNO_V1':'FISCAL_ANUAL'};
  }
  const SECCIONES=[['AGUINALDO POR TRANSFERENCIA','TRANSFERENCIA','D8E4BC'],['AGUINALDO POR CHEQUE','CHEQUE','FFF3D6'],['SIN CUENTA · POR DEFINIR','POR DEFINIR','CCC0DA']];
  const sumaRangos=(col,rs)=>{if(!rs.length)return '0';const b=[];let a=rs[0],z=a;for(const r of rs.slice(1)){if(r===z+1)z=r;else{b.push(`${col}${a}:${col}${z}`);a=z=r;}}b.push(`${col}${a}:${col}${z}`);return `SUM(${b.join(',')})`;};
  const sumaParte=(xs,k,c)=>r2(xs.reduce((s,x)=>s+x.partes[k][c],0));
+ // Columnas de importes de la proyección. Íntegro: causado IMSS y diferencial (real − IMSS) informativos antes de lo que se dispersa.
+ function clavesProyeccion(pr){return pr.integro?['bruto','exento','gravado','isr','imss','dif_real','transferir']:CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial);}
+ function nombresProyeccion(pr){
+  return {bruto:pr.integro?'BRUTO NOI\n(ELEVADO)':'AGUINALDO\nCAUSADO',exento:pr.interna?'BASE INTERNA\n30 UMA':'EXENTO',gravado:pr.interna?'EXCEDENTE\nINTERNO':'GRAVADO',
+   isr:pr.interna?'ISR ESTIMADO\nINTERNO':pr.integro?'ISR A CARGO\nDE LA EMPRESA':'RETENCIÓN\nISR',dif:'AGUINALDO\nDIFERENCIAL',imss:'AGUINALDO\nCAUSADO IMSS',dif_real:'DIFERENCIAL\n(REAL − IMSS)',
+   transferir:pr.integro?'A DISPERSAR\nPOR IMSS':pr.interna?'NETO DE\nPROYECCIÓN':'NETO A\nTRANSFERIR'};
+ }
  function hojaParte(pr,k){
-  const p=pr.p,fecha=pr.fechas[k],dos=pr.partes===2,claves=CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial);
-  const nombres={bruto:'AGUINALDO\nCAUSADO',exento:pr.interna?'BASE INTERNA\n30 UMA':'EXENTO',gravado:pr.interna?'EXCEDENTE\nINTERNO':'GRAVADO',isr:pr.interna?'ISR ESTIMADO\nINTERNO':'RETENCIÓN\nISR',dif:'AGUINALDO\nDIFERENCIAL',transferir:pr.interna?'NETO DE\nPROYECCIÓN':'NETO A\nTRANSFERIR'};
+  const p=pr.p,fecha=pr.fechas[k],dos=pr.partes===2,claves=clavesProyeccion(pr);
+  const nombres=nombresProyeccion(pr);
   const cols=['NO.','NOMBRE COMPLETO','CENTRO','CUENTA','CLABE','BANCO',...claves.map(c=>nombres[c]),'FORMA DE PAGO'],fin=cols.length-1;
   const din=claves.map((_,i)=>6+i),col=c=>XLSX.utils.encode_col(6+claves.indexOf(c));
   const rows=[[`PROYECCIÓN ${pr.interna?'INTERNA DE':'DE'} AGUINALDO ${p.ejercicio} · ${pr.interna?'CÁLCULO INTERNO':'NÓMINA EXTRAORDINARIA'}${pr.siroc?' · '+pr.siroc.nombre+(pr.siroc.registro?' · SIROC '+pr.siroc.registro:''):''}${dos?` · PARTE ${k+1} DE 2`:''} · PAGO ${fmtD(fecha)}`],
@@ -695,6 +722,7 @@
     const r=rows.length;rs.push(r);datos.push(r);hs.push({hpt:24});
     styles.push(cols.map((_,i)=>{const st=din.includes(i)?ST.money:i===0?ST.cellC:ST.cell;return otroBanco?{...st,fill:{patternType:'solid',fgColor:{rgb:'FFFF00'}}}:st;}));
     formulas.push([col('bruto')+r,`${col('exento')}${r}+${col('gravado')}${r}`],[col('transferir')+r,`${col('bruto')}${r}-${col('isr')}${r}${pr.diferencial&&!x.sin_diferencial?'+'+col('dif')+r:''}`]);
+    if(pr.integro)formulas.push([col('dif_real')+r,`${col('transferir')}${r}-${col('imss')}${r}`]);
    }
    rows.push(['SUBTOTAL '+nombre,'','','','','',...claves.map(c=>sumaParte(grupo,k,c)),'']);
    styles.push(cols.map((_,i)=>din.includes(i)?ST.totalMoney:ST.total));hs.push({hpt:24});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:5}});
@@ -703,7 +731,7 @@
   rows.push([`TOTAL · ${pr.filas.length} TRABAJADORES`,'','','','','',...claves.map(c=>sumaParte(pr.filas,k,c)),'']);
   styles.push(cols.map((_,i)=>din.includes(i)?ST.totalMoney:ST.total));hs.push({hpt:26});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:5}});
   for(const c of claves)formulas.push([col(c)+rows.length,sumaRangos(col(c),datos)]);
-  rows.push([pr.interna?'Cálculo interno: 30 UMA completas por persona en esta proyección, sin restar la exención usada en finiquitos anteriores. No modifica la exención fiscal anual ni sustituye el CFDI/NOI. La referencia fiscal real se conserva en la hoja REFERENCIA FISCAL.':`Nómina extraordinaria de aguinaldo (art. 87 LFT), timbrado aparte en NOI. Sin descuentos por incidencias ni créditos. Exento: 30 UMA por patrón y año de pago (LISR 93-XIV). ISR calculado sobre el aguinaldo completo${dos?' y retenido en dos partes iguales; cada parte lleva la mitad del exento y del gravado':''}. Neto a transferir = aguinaldo causado − ISR${pr.diferencial?' + aguinaldo diferencial (entrega íntegra, fuera del timbrado)':''}. Amarillo: transferencia a otro banco.`]);
+  rows.push([pr.interna?'Cálculo interno: 30 UMA completas por persona en esta proyección, sin restar la exención usada en finiquitos anteriores. No modifica la exención fiscal anual ni sustituye el CFDI/NOI. La referencia fiscal real se conserva en la hoja REFERENCIA FISCAL.':`Nómina extraordinaria de aguinaldo (art. 87 LFT), timbrado aparte en NOI. Sin descuentos por incidencias ni créditos. Exento: 30 UMA por patrón y año de pago (LISR 93-XIV). ISR calculado sobre el aguinaldo completo${dos?' y retenido en dos partes iguales; cada parte lleva la mitad del exento y del gravado':''}. ${pr.integro?'Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real); se dispersa completo por IMSS. El bruto NOI se eleva para que bruto − ISR = causado exacto (ISR a cargo de la empresa). Causado IMSS + diferencial (real − IMSS) = a dispersar; el diferencial ya va incluido':'Neto a transferir = aguinaldo causado − ISR'+(pr.diferencial?' + aguinaldo diferencial (entrega íntegra, fuera del timbrado)':'')}. Amarillo: transferencia a otro banco.`]);
   styles.push(ST.sub);hs.push({hpt:44});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:fin}});
   const ws=buildSheet(rows,styles,[8,36,24,16,22,14,...claves.map(()=>15),16],merges,hs);
   for(const r of datos)for(const c of ['D','E'])if(ws[c+r]){ws[c+r].t='s';ws[c+r].v=String(ws[c+r].v??'');ws[c+r].z='@';}
@@ -712,8 +740,8 @@
   return ws;
  }
  function hojaConcentrado(pr){
-  const claves=CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial),nombres={bruto:'AGUINALDO CAUSADO',exento:pr.interna?'BASE INTERNA 30 UMA':'EXENTO',gravado:pr.interna?'EXCEDENTE INTERNO':'GRAVADO',isr:pr.interna?'ISR ESTIMADO INTERNO':'RETENCIÓN ISR',dif:'AGUINALDO DIFERENCIAL',transferir:pr.interna?'NETO DE PROYECCIÓN':'NETO A TRANSFERIR'};
-  const cols=['NO.','NOMBRE COMPLETO','CENTRO','FORMA DE PAGO',...claves.map(c=>nombres[c]),...pr.fechas.map((d,k)=>`PARTE ${k+1} · ${fmtD(d)}\nA TRANSFERIR`)],fin=cols.length-1;
+  const claves=clavesProyeccion(pr),nombres=Object.fromEntries(Object.entries(nombresProyeccion(pr)).map(([k,v])=>[k,v.replace(/\n/g,' ')]));
+  const cols=['NO.','NOMBRE COMPLETO','CENTRO','FORMA DE PAGO',...claves.map(c=>nombres[c]),...pr.fechas.map((d,k)=>`PARTE ${k+1} · ${fmtD(d)}\n${pr.integro?'A DISPERSAR':'A TRANSFERIR'}`)],fin=cols.length-1;
   const rows=[[`AGUINALDO ${pr.p.ejercicio} · ${pr.interna?'PROYECCIÓN INTERNA · ':''}CONCENTRADO DEL PAGO EN DOS PARTES${pr.siroc?' · '+pr.siroc.nombre:''}`],[razonSocialEmpresa()+' · simulación '+fmtD(today())],cols];
   const styles=[ST.title,ST.sub,ST.head];
   for(const x of pr.filas){rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),x.pago,...claves.map(c=>c==='dif'&&x.sin_diferencial?'':x.total[c]),...x.partes.map(v=>v.transferir)]);styles.push(cols.map((_,i)=>i>=4?ST.money:i===0?ST.cellC:ST.cell));}
@@ -723,10 +751,11 @@
   return ws;
  }
  function hojaReferenciaFiscal(pr){
-  const cols=['NO.','NOMBRE COMPLETO','CENTRO','BRUTO REGISTRADO','EXENTO FISCAL CALCULADO','GRAVADO FISCAL','ISR FISCAL DE REFERENCIA','NETO FISCAL REGISTRADO','AGUINALDO DIFERENCIAL','NETO FISCAL + DIFERENCIAL','BASE INTERNA 30 UMA','ISR ESTIMADO INTERNO','NETO DE PROYECCIÓN','DIFERENCIA INTERNA'];
+  const cols=pr.integro?['NO.','NOMBRE COMPLETO','CENTRO','BRUTO NOI ELEVADO','EXENTO FISCAL CALCULADO','GRAVADO FISCAL','ISR FISCAL (A CARGO DE LA EMPRESA)','NETO = CAUSADO ÍNTEGRO','DIFERENCIAL (REAL − IMSS, INFORMATIVO)','A DISPERSAR POR IMSS','BASE INTERNA 30 UMA','ISR ESTIMADO INTERNO','A DISPERSAR (PROYECCIÓN)','DIFERENCIA INTERNA']
+   :['NO.','NOMBRE COMPLETO','CENTRO','BRUTO REGISTRADO','EXENTO FISCAL CALCULADO','GRAVADO FISCAL','ISR FISCAL DE REFERENCIA','NETO FISCAL REGISTRADO','AGUINALDO DIFERENCIAL','NETO FISCAL + DIFERENCIAL','BASE INTERNA 30 UMA','ISR ESTIMADO INTERNO','NETO DE PROYECCIÓN','DIFERENCIA INTERNA'];
   const rows=[['REFERENCIA FISCAL ANUAL Y PROYECCIÓN INTERNA'],['La referencia conserva lo usado en el año. La proyección interna no se aplica a nómina ni timbrado.'],cols];
   const styles=[ST.title,ST.sub,ST.head];
-  for(const x of pr.filas){const r=x.referencia_fiscal,t=x.total;rows.push([x.w.no_trab??'',fullName(x.w),x.centro,r.bruto,r.exento,r.gravado,r.isr,r.neto,x.sin_diferencial?'':r.dif,r.transferir,t.exento,t.isr,t.transferir,x.criterio_interno.diferencia_neto]);styles.push(cols.map((_,i)=>i>=3?ST.money:i===0?ST.cellC:ST.cell));}
+  for(const x of pr.filas){const r=x.referencia_fiscal,t=x.total;rows.push([x.w.no_trab??'',fullName(x.w),x.centro,r.bruto,r.exento,r.gravado,r.isr,r.neto,pr.integro?r.dif_real:x.sin_diferencial?'':r.dif,r.transferir,t.exento,t.isr,t.transferir,x.criterio_interno.diferencia_neto]);styles.push(cols.map((_,i)=>i>=3?ST.money:i===0?ST.cellC:ST.cell));}
   const last=rows.length;rows.push(['TOTAL','','',...cols.slice(3).map((_,j)=>r2(rows.slice(3).reduce((s,r)=>s+Number(r[j+3]),0)))]);styles.push(cols.map((_,i)=>i>=3?ST.totalMoney:ST.total));
   const ws=buildSheet(rows,styles,[8,36,24,...cols.slice(3).map(()=>19)],[{s:{r:0,c:0},e:{r:0,c:13}},{s:{r:1,c:0},e:{r:1,c:13}},{s:{r:last,c:0},e:{r:last,c:2}}],[{hpt:30},{hpt:30},{hpt:45}]);
   for(let i=3;i<cols.length;i++){const c=XLSX.utils.encode_col(i);if(ws[c+(last+1)])ws[c+(last+1)].f=`SUM(${c}4:${c}${last})`;}
@@ -760,12 +789,13 @@
  function vistaProyeccion(){
   const revisadas=seleccionadas(),listas=listasSeleccionadas(),fuera=revisadas.filter(f=>!f.puede_aplicar),porResolver=pendientesSeleccionadas(),o=S.pago,dos=Number(o.partes)===2;
   let pr=null,error='';try{pr=filasProyeccion();}catch(e){error=e.message;}
-  const claves=pr?CONCEPTOS.filter(c=>c!=='dif'||pr.diferencial):[],nombres={bruto:'Aguinaldo causado',exento:pr?.interna?'Base interna 30 UMA':'Exento',gravado:pr?.interna?'Excedente interno':'Gravado',isr:pr?.interna?'ISR estimado interno':'Retención ISR',dif:'Aguinaldo diferencial',transferir:pr?.interna?'Neto de proyección':'Neto a transferir'};
+  const claves=pr?clavesProyeccion(pr):[],integro=!!pr?.integro,nombres={bruto:integro?'Bruto NOI (elevado)':'Aguinaldo causado',exento:pr?.interna?'Base interna 30 UMA':'Exento',gravado:pr?.interna?'Excedente interno':'Gravado',isr:pr?.interna?'ISR estimado interno':integro?'ISR a cargo de la empresa':'Retención ISR',dif:'Aguinaldo diferencial',imss:'Aguinaldo causado IMSS',dif_real:'Diferencial (real − IMSS)',transferir:integro?'A dispersar por IMSS':pr?.interna?'Neto de proyección':'Neto a transferir'},etiquetaT=integro?'A dispersar por IMSS':'Neto a transferir';
   const resumen=pr?pr.fechas.map((d,k)=>`<tr><td>${dos?'Parte '+(k+1):'Pago único'}</td><td>${fmtD(d)}</td><td>${pr.filas.length}</td>${claves.map(c=>`<td>$${money(sumaParte(pr.filas,k,c))}</td>`).join('')}</tr>`):[];
   const formas=pr?SECCIONES.map(([n,clave])=>[n,pr.filas.filter(x=>x.pago===clave)]).filter(([,xs])=>xs.length).map(([n,xs])=>`<tr><td>${esc(n)}</td><td>${xs.length}</td>${pr.fechas.map((_,k)=>`<td>$${money(sumaParte(xs,k,'transferir'))}</td>`).join('')}</tr>`):[];
   return [`${pr?.interna?'<div class="fhint" role="status"><b>Proyección interna: 30 UMA completas por persona.</b> Se usa el proporcional del ciclo vigente sin restar el exento de finiquitos anteriores. El cálculo fiscal y su historial permanecen separados.</div>':''}<p><b>${listas.length} persona(s) listas para pagar</b> de ${revisadas.length} seleccionadas · ${porResolver.length} pendiente(s) · ${fuera.length-porResolver.length} sin saldo por pagar.</p>
    ${fuera.length?`<details><summary>Personas fuera de la proyección</summary><ul>${fuera.map(f=>`<li>#${esc(f.w.no_trab)} ${esc(fullName(f.w))} · ${esc(REVISION[f.estado_revision])} · ${esc(motivosDe(f).join(' '))}</li>`).join('')}</ul></details>`:''}
    <p class="fhint">El aguinaldo se paga en una nómina extraordinaria de NOI, con timbrado aparte: no se agrega a la nómina ordinaria ni lleva descuentos por incidencias o créditos. El ISR se calcula sobre el aguinaldo completo; al dividir el pago, cada parte lleva la mitad de cada concepto y ambas suman exactamente el total.</p>
+   ${integro?'<p class="fhint" role="status"><b>Registrado y diferencial · depósito íntegro.</b> Cada persona recibe por IMSS su aguinaldo causado completo (calculado con la base mayor entre SD IMSS y sueldo real). En NOI se timbra el bruto elevado: bruto − ISR = causado exacto, y el ISR lo absorbe la empresa. Aguinaldo causado IMSS + diferencial (real − IMSS) = a dispersar por IMSS.</p>':''}
    <div class="sect">Forma de pago</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
     <div><label>Exhibiciones</label>
@@ -775,11 +805,11 @@
     ${dos?campo('pago2','Fecha de pago · parte 2',`<input id="agc-pago2" type="date" value="${esc(o.fecha2)}">`,'Por omisión, el viernes siguiente.'):''}
    </div>
    ${(g=>!g.length?'':`<div class="sect" style="margin-top:12px">Nóminas a generar</div><div id="agc-sirocs" style="display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center">${g.filter(x=>x.clave).map(x=>`<label style="font-weight:400"><input type="checkbox" name="agc-siroc-proy" value="${esc(x.clave)}" style="width:auto" ${(S.pago.sirocs||['GLOBAL']).includes(x.clave)?'checked':''}> ${esc(x.nombre)}${x.registro?' · SIROC '+esc(x.registro):''}</label>`).join('')}<label style="font-weight:400"><input type="checkbox" name="agc-siroc-proy" value="GLOBAL" style="width:auto" ${(S.pago.sirocs||['GLOBAL']).includes('GLOBAL')?'checked':''}> Global (todo el centro)</label><button type="button" class="btn" data-agc-acc="sirocs-todas">Las ${g.filter(x=>x.clave).length+1} juntas</button></div>
-   ${ctrlTabla(['Nómina','SIROC','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):'Neto a transferir')+' · '+fmtD(d)),''],[...g.map(x=>`<tr><td>${esc(x.nombre)}</td><td>${esc(x.registro)}</td><td>${x.filas.length}</td>${pr.fechas.map((_,k)=>`<td>$${money(sumaParte(x.filas,k,'transferir'))}</td>`).join('')}<td>${(S.pago.sirocs||['GLOBAL']).includes(x.clave)?'✔ se genera':''}</td></tr>`),`<tr><td><b>GLOBAL</b></td><td></td><td>${pr.filas.length}</td>${pr.fechas.map((_,k)=>`<td><b>$${money(sumaParte(pr.filas,k,'transferir'))}</b></td>`).join('')}<td>${(S.pago.sirocs||['GLOBAL']).includes('GLOBAL')?'✔ se genera':''}</td></tr>`],'')}
+   ${ctrlTabla(['Nómina','SIROC','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):etiquetaT)+' · '+fmtD(d)),''],[...g.map(x=>`<tr><td>${esc(x.nombre)}</td><td>${esc(x.registro)}</td><td>${x.filas.length}</td>${pr.fechas.map((_,k)=>`<td>$${money(sumaParte(x.filas,k,'transferir'))}</td>`).join('')}<td>${(S.pago.sirocs||['GLOBAL']).includes(x.clave)?'✔ se genera':''}</td></tr>`),`<tr><td><b>GLOBAL</b></td><td></td><td>${pr.filas.length}</td>${pr.fechas.map((_,k)=>`<td><b>$${money(sumaParte(pr.filas,k,'transferir'))}</b></td>`).join('')}<td>${(S.pago.sirocs||['GLOBAL']).includes('GLOBAL')?'✔ se genera':''}</td></tr>`],'')}
    ${g.some(x=>!x.clave)?`<p class="fhint" style="color:var(--amber)">Quien no tiene SIROC asignado sólo aparece en la global.</p>`:''}`)(pr?porSiroc(pr.filas):[])}
    ${error?`<p role="alert" style="color:var(--red);margin-top:10px">${esc(error)}</p>`:`
    ${ctrlTabla(['Exhibición','Fecha de pago','Personas',...claves.map(c=>nombres[c])],resumen,'')}
-   ${ctrlTabla(['Forma de pago','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):'Neto a transferir')+' · '+fmtD(d))],formas,'')}
+   ${ctrlTabla(['Forma de pago','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):etiquetaT)+' · '+fmtD(d))],formas,'')}
    ${pr.interna?'<details><summary>Referencia fiscal anual y diferencia de la proyección</summary>'+ctrlTabla(['Trabajador','Neto fiscal + diferencial','Neto de proyección','Diferencia interna'],pr.filas.map(x=>'<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(x.referencia_fiscal.transferir)+'</td><td>$'+money(x.total.transferir)+'</td><td>$'+money(x.criterio_interno.diferencia_neto)+'</td></tr>'),'')+'</details>':''}`}`,
    `<button class="btn" data-agc-acc="ir" data-paso="2">← Conciliación</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button>
     ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Usa los importes fiscales anuales del cálculo; la proyección interna de 30 UMA se conserva como referencia separada">⚖️ Enviar cálculo fiscal a conciliación</button>`:''}
@@ -791,6 +821,7 @@
   if(!S.calculado)throw Error('Completa las lecturas pendientes antes de exportar para firmas.');
   if(S.parametrosCambiaron)throw Error('Recalcula con los parámetros actuales antes de exportar para firmas.');
   const fs=listasSeleccionadas();if(!fs.length)throw Error('Selecciona personas listas para exportar.');
+  if(S.p.componentes==='AMBOS')return exportarIntegro(fs,false);
   if(S.p.componentes&&S.p.componentes!=='REGISTRADO')return exportarComponentesColumnas(fs,false);
   const p=S.p,rows=[[`AGUINALDO ${p.ejercicio} — ART. 87 LFT — ${p.dias_pactados} DÍAS — CORTE ${fmtD(p.corte)} — PAGO ANTES DEL 20 DE DICIEMBRE`],[`${razonSocialEmpresa()} · ${p.centro?OBRAS.find(o=>o.id===p.centro)?.nombre:'Todos los centros'} · simulación ${fmtD(today())}`],
    ['NO.','TRABAJADOR','NSS','CENTRO','SALARIO BASE','DÍAS VÍNCULO','FALTAS QUE AFECTAN','DÍAS COMPUTABLES','BRUTO CAUSADO','ACREDITADO','BRUTO A PAGAR','EXENTO','GRAVADO','ISR','NETO','FIRMA DE RECIBIDO']];
@@ -831,14 +862,38 @@
    [{s:{r:0,c:0},e:{r:0,c:32}},{s:{r:1,c:0},e:{r:1,c:32}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:32}}],
    [{hpt:28},{hpt:20},{hpt:38},...fs.map(()=>({hpt:46})),{hpt:32}]);
   const wb=XLSX.utils.book_new();
-  if(p.componentes&&p.componentes!=='REGISTRADO'){XLSX.utils.book_append_sheet(wb,hojaComponentesColumnas(fs,p,true),'ANÁLISIS');XLSX.utils.book_append_sheet(wb,ws,'REFERENCIA FISCAL');}
+  if(p.componentes&&p.componentes!=='REGISTRADO'){XLSX.utils.book_append_sheet(wb,p.componentes==='AMBOS'?hojaIntegro(fs,p,true):hojaComponentesColumnas(fs,p,true),'ANÁLISIS');XLSX.utils.book_append_sheet(wb,ws,'REFERENCIA FISCAL');}
   else XLSX.utils.book_append_sheet(wb,ws,'ANÁLISIS');
-  if(S.p.componentes&&S.p.componentes!=='REGISTRADO')anexarComponentesExcel(wb,fs);
+  if(S.p.componentes==='DIFERENCIAL')anexarComponentesExcel(wb,fs);
   wb.__empresaPorHoja={'ANÁLISIS':S.empresa,'REFERENCIA FISCAL':S.empresa,COMPONENTES:S.empresa};
   return dl(wb,`AGUINALDO_ANALISIS_${p.ejercicio}_${S.empresa}_${today()}.xlsx`);
  }
 
 
+ /* «Registrado y diferencial» (15/12/2026): aguinaldo causado con la base mayor entre SD IMSS y sueldo real, depositado
+    completo por IMSS; el bruto NOI se eleva (ISR a cargo de la empresa). El diferencial (real − IMSS) es informativo. */
+ function baseIntegroTexto(f){
+  const g=f.fila.integro||{},fu=f.x?.fuente_diferencial;
+  if(g.origen==='SUELDO_REAL')return `<div class="fhint">Base: sueldo real $${money(g.real_diario)} / día${g.sueldo_real!=null?` ($${money(g.sueldo_real)} ÷ ${dd(g.divisor)})`:` (SD + diferencial $${money(fu?.monto)} ÷ ${dd(g.divisor)})`}</div>`;
+  if(g.origen==='REGISTRADO')return `<div class="fhint">Base: SD IMSS${g.real_diario!=null?` (sueldo real $${money(g.real_diario)} / día, menor)`:f.fila.sin_diferencial?' · sin diferencial':''}</div>`;
+  return '<div class="fhint">Sueldo real no determinado</div>';
+ }
+ function vistaIntegro(f){
+  const g=f.fila.integro;if(!g)return '';
+  const imp=v=>v==null||!Number.isFinite(Number(v))?'Por determinar':'$'+money(v),x=f.fila.fiscal;
+  return '<section class="bf-papel"><h3>Registrado y diferencial · depósito íntegro</h3>'+ctrlTabla(['Concepto','Importe'],[
+   ['SD IMSS (registrado)',imp(g.sd_registrado)+' / día'],
+   ['Sueldo real diario',g.real_diario==null?(f.fila.sin_diferencial?'Sin diferencial registrado':'Por determinar'):imp(g.real_diario)+' / día'+(g.sueldo_real!=null?' ('+imp(g.sueldo_real)+' ÷ '+dd(g.divisor)+')':'')],
+   ['Base usada (la mayor)',g.base==null?'Por determinar':imp(g.base)+' / día · '+(g.origen==='SUELDO_REAL'?'sueldo real':'SD IMSS')],
+   ['Aguinaldo causado IMSS (sobre SD)',imp(g.causado_imss)],
+   ['Aguinaldo causado real (base mayor)',imp(g.causado)],
+   ['Diferencial (real − IMSS, informativo)',imp(g.diferencial)],
+   ['Bruto NOI elevado',imp(g.bruto_noi)],
+   ['Exento · gravado',x&&g.bruto_noi!=null?imp(x.exento)+' · '+imp(x.gravado):'Por determinar'],
+   ['ISR a cargo de la empresa',imp(g.isr_empresa)],
+   ['A dispersar por IMSS (= causado real)',imp(g.dispersar_imss)]].map(([a,b])=>'<tr><td>'+esc(a)+'</td><td><b>'+b+'</b></td></tr>'),'')
+   +'<p class="fhint">El trabajador recibe el aguinaldo causado completo por IMSS. En NOI se timbra el bruto elevado: bruto − ISR = causado exacto; el ISR lo absorbe la empresa. El diferencial ya va dentro del depósito.</p></section>';
+ }
  function vistaComponentes(f){
   const cs=f.fila.componentes;if(!cs)return '';
   return '<section class="bf-papel"><h3>Aguinaldo por componente</h3>'+ctrlTabla(['Componente','Base diaria','Bruto causado','Pendiente bruto','Exento','Gravado','ISR atribuible','Neto'],Object.entries(cs).map(([k,c])=>{
@@ -890,6 +945,43 @@
   for(const[a,formula]of formulas)if(ws[a]){ws[a].t='n';ws[a].f=formula;}
   ws['!autofilter']={ref:'A3:'+XLSX.utils.encode_col(fin)+ultima};
   return ws;
+ }
+ /* «Registrado y diferencial» para firmas o análisis: base mayor, causado IMSS y real, diferencial informativo,
+    bruto NOI elevado, ISR a cargo de la empresa y lo que se dispersa por IMSS (= causado real). */
+ function hojaIntegro(fs,p,analisis){
+  const n=v=>v==null||v===''||!Number.isFinite(Number(v))?'':r2(Number(v));
+  const encabezados=['NO.','TRABAJADOR','NSS','CENTRO','PERIODICIDAD','DÍAS VÍNCULO','FALTAS QUE AFECTAN','DÍAS COMPUTABLES','DÍAS PACTADOS',
+   'SD IMSS','SUELDO REAL DIARIO','FUENTE DEL SUELDO REAL','BASE USADA (LA MAYOR)','AGUINALDO CAUSADO IMSS','AGUINALDO CAUSADO REAL','DIFERENCIAL (REAL − IMSS)',
+   'BRUTO NOI (ELEVADO)','EXENTO','GRAVADO','ISR A CARGO DE LA EMPRESA','A DISPERSAR POR IMSS','ESTADO',analisis?'MOTIVO / DATO PENDIENTE':'FIRMA DE RECIBIDO'];
+  const rows=[[(analisis?'ANÁLISIS':'AGUINALDO')+' '+p.ejercicio+' · REGISTRADO Y DIFERENCIAL · DEPÓSITO ÍNTEGRO POR IMSS'],[razonSocialEmpresa()+' · corte '+fmtD(p.corte)+' · simulación '+fmtD(today())],encabezados];
+  const styles=[ST.title,ST.sub,ST.head],moneda=new Set([9,10,12,13,14,15,16,17,18,19,20]),sumables=[13,14,15,16,17,18,19,20],formulas=[];
+  for(const f of fs){
+   const g=f.fila.integro||{},d=f.fila.derecho,x=f.fila.fiscal,lista=f.fila.estado==='LISTA'&&!!x,fu=f.fila.fuente_salarial||f.x?.fuente_diferencial;
+   const fuente=g.sueldo_real!=null?`${fu?.fuente||'SUELDO_INTERNO'} · $${money(g.sueldo_real)} ${fu?.periodicidad||''} ÷ ${dd(g.divisor)}`:g.real_diario!=null?`${fu?.fuente||'DIFERENCIAL'} · SD + $${money(fu?.monto)} ÷ ${dd(g.divisor)}`:f.fila.sin_diferencial?'Sin diferencial registrado':'Por determinar';
+   rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',(OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'')+(sirocNombre(f.w)?' · '+sirocNombre(f.w):''),periodoPago(f.w),d?.dias_vinculo??'',d4(d?.faltas_afectan),d4(d?.dias_computables),p.dias_pactados,
+    n(g.sd_registrado??f.w.sd),n(g.real_diario),fuente,n(g.base),n(g.causado_imss),lista?n(g.causado):'',lista?n(g.diferencial):'',
+    lista?n(f.fila.bruto_a_pagar):'',lista?n(x.exento):'',lista?n(x.gravado):'',lista?n(x.isr):'',lista?n(g.dispersar_imss):'',
+    (REVISION[f.estado_revision]||f.estado_revision||'')+(g.origen?' · base '+(g.origen==='SUELDO_REAL'?'sueldo real':'SD IMSS'):''),analisis?motivosDe(f).join(' '):'']);
+   styles.push(encabezados.map((_,i)=>moneda.has(i)?ST.money:i===1||i===3||i===11||i===22?ST.cell:ST.cellC));
+   const at=rows.length,cell=i=>XLSX.utils.encode_col(i)+at;
+   if(lista)formulas.push([cell(15),cell(14)+'-'+cell(13)],[cell(16),cell(17)+'+'+cell(18)],[cell(20),cell(16)+'-'+cell(19)]);
+  }
+  const ultima=rows.length,total=Array(encabezados.length).fill('');total[1]='TOTAL';
+  for(const c of sumables)total[c]=r2(rows.slice(3).reduce((a,r)=>a+(typeof r[c]==='number'?r[c]:0),0));
+  rows.push(total);const tr=rows.length;styles.push(encabezados.map((_,i)=>moneda.has(i)?ST.totalMoney:ST.total));
+  for(const c of sumables)formulas.push([XLSX.utils.encode_col(c)+tr,'SUM('+XLSX.utils.encode_col(c)+'4:'+XLSX.utils.encode_col(c)+ultima+')']);
+  rows.push(['Aguinaldo causado = base diaria × días pactados × días computables ÷ días del ejercicio. Base = la mayor entre el SD IMSS y el sueldo real diario (sueldo real del periodo ÷ días que representa). Cuando el SD IMSS es mayor, sólo se toma el aguinaldo IMSS.']);styles.push(ST.sub);
+  rows.push(['Se dispersa por IMSS el aguinaldo causado real completo. En NOI se timbra el bruto elevado: bruto − ISR = causado exacto; el ISR lo absorbe la empresa (exento: 30 UMA, LISR 93-XIV; ISR '+(p.metodo_isr==='ART174'?'art. 174 RLISR':'art. 96 LISR')+'). Diferencial = causado real − causado IMSS: informativo, ya incluido en lo que se dispersa. Los campos por confirmar quedan vacíos.']);styles.push(ST.sub);
+  const fin=encabezados.length-1,merges=[{s:{r:0,c:0},e:{r:0,c:fin}},{s:{r:1,c:0},e:{r:1,c:fin}},{s:{r:rows.length-2,c:0},e:{r:rows.length-2,c:fin}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:fin}}];
+  const ws=buildSheet(rows,styles,[7,32,14,23,14,11,12,12,12,13,14,34,14,16,16,16,16,15,15,16,16,26,analisis?48:26],merges,[{hpt:30},{hpt:22},{hpt:48},...fs.map(()=>({hpt:30})),{hpt:25},{hpt:38},{hpt:42}]);
+  for(const[a,formula]of formulas)if(ws[a]){ws[a].t='n';ws[a].f=formula;}
+  ws['!autofilter']={ref:'A3:'+XLSX.utils.encode_col(fin)+ultima};
+  return ws;
+ }
+ function exportarIntegro(fs,analisis){
+  const p=S.p,wb=XLSX.utils.book_new(),hoja=analisis?'ANÁLISIS':('AGUINALDO '+p.ejercicio);
+  XLSX.utils.book_append_sheet(wb,hojaIntegro(fs,p,analisis),hoja);wb.__empresaPorHoja={[hoja]:S.empresa};
+  return dl(wb,'AGUINALDO_'+(analisis?'ANALISIS_':'')+p.ejercicio+'_'+S.empresa+'_'+today()+'.xlsx');
  }
  function exportarComponentesColumnas(fs,analisis){
   const p=S.p,wb=XLSX.utils.book_new(),hoja=analisis?'ANÁLISIS':('AGUINALDO '+p.ejercicio);
@@ -966,5 +1058,5 @@
  }
  // Lectura común de fuentes: la ficha (faltas históricas) y el finiquito usan las mismas reglas.
  function antesCerrar(overlay){if(!S||overlay&&!overlay.querySelector('#agc'))return true;S.abortLectura?.abort();S.turno=++SECUENCIA;return true;}
- window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
+ window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,hojaIntegro,importesIntegroDe,vistaIntegro,baseIntegroTexto,excel,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
 })();

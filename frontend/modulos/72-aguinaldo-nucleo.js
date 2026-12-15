@@ -539,18 +539,81 @@
  }
 
 
+ /* 15/12/2026 · Aguinaldo íntegro (modo «Registrado y diferencial», VIP; instrucción de la dirección).
+    Base diaria = la mayor entre el SD registrado (IMSS) y el sueldo real: sueldo real del periodo ÷ días que representa
+    (control salarial interno) o SD + diferencial del periodo ÷ días. Sin diferencial registrado, el SD. El causado sobre
+    esa base se DEPOSITA completo; el bruto que se timbra en NOI se eleva hasta que bruto − ISR = causado al centavo
+    (el ISR queda a cargo del patrón). Misma exención (30 UMA del año) y mismo método ISR que el registrado. Con
+    aguinaldo ya aplicado, acreditado o reservado en el ciclo no se calcula: se revisa en el conciliador. */
+ function baseIntegro(sd,fuente){
+  const reg=Number(sd);
+  if(!(reg>0))return {error:'Falta el salario diario registrado.'};
+  if(fuente?.estado==='SIN_DIFERENCIAL')return {base:reg,origen:'REGISTRADO',registrado:reg,real:null,divisor:null,sueldo_real:null};
+  if(!fuente||fuente.estado!=='DETERMINADO'||!(Number(fuente.divisor)>0)||fuente.monto==null&&fuente.sueldo_real==null)return {error:fuente?.motivo||'Sueldo real no determinado: confirma la fuente salarial.'};
+  const interno=fuente.fuente==='SUELDO_INTERNO',periodo=fuente.sueldo_real!=null?Number(fuente.sueldo_real):null,div=Number(fuente.divisor);
+  if(interno&&periodo==null)return {error:'La fuente del control salarial interno no trae el sueldo real: actualiza la plataforma y recalcula.'};
+  const real=periodo!=null?periodo/div:reg+Number(fuente.monto)/div;
+  if(!Number.isFinite(real)||real<0)return {error:'Sueldo real inválido.'};
+  const mayor=real-reg>1e-6; // sueldo real = SD × días (sólo error de punto flotante) cuenta como igual
+  return {base:mayor?real:reg,origen:mayor?'SUELDO_REAL':'REGISTRADO',registrado:reg,real,divisor:div,sueldo_real:periodo};
+ }
+ /* Bruto que deja exactamente el neto: punto fijo b = neto + ISR(b) desde b = neto. El ISR no baja al subir el bruto
+    (exención fija, tarifa progresiva, subsidio que sólo se pierde), así la sucesión sube al centavo y se detiene en el
+    menor bruto cuyo neto es el objetivo. */
+ function brutoIntegro(neto,isrDe){
+  const objetivo=r2(neto);let b=objetivo,s=isrDe(b);
+  for(let k=0;k<1000;k++){
+   const nb=r2(objetivo+s.isr);
+   if(nb===b)break;
+   if(nb<b)throw Error('El ISR bajó al subir el bruto: no se puede elevar el bruto al neto exacto.');
+   b=nb;s=isrDe(b);
+  }
+  if(r2(b-s.isr)!==objetivo)throw Error('No se encontró un bruto que deje exactamente el neto a depositar.');
+  return {...s,bruto:b};
+ }
+ function calcularIntegro(e,fuente,aplicaciones){
+  const b=baseIntegro(e.salario_base,fuente);
+  const fila=calcularFila({...e,salario_base:b.error?Number(e.salario_base):b.base});
+  const obs=[...fila.observaciones],c=fila.conciliacion||{};
+  /* Causado IMSS: el mismo cálculo sobre el SD registrado. Diferencial = causado real − causado IMSS (informativo:
+     ya va dentro del depósito íntegro, que se dispersa completo por IMSS). */
+  const filaImss=b.origen==='SUELDO_REAL'?calcularFila(e):fila,causadoImss=filaImss.bruto_a_pagar==null?null:r2(filaImss.bruto_a_pagar);
+  const integro={base:b.base??null,origen:b.origen||null,sd_registrado:b.registrado??Number(e.salario_base),real_diario:b.real??null,sueldo_real:b.sueldo_real??null,divisor:b.divisor??null,
+   causado:null,causado_imss:causadoImss,diferencial:null,bruto_noi:null,isr_empresa:null,dispersar_imss:null};
+  if(b.error)obs.push({codigo:'SUELDO_REAL_NO_DETERMINADO',texto:b.error,bloquea:true});
+  if(fuente?.estado==='SIN_DIFERENCIAL')obs.push({codigo:'SIN_DIFERENCIAL',texto:'Sin diferencial registrado: su aguinaldo se calcula con el SD IMSS y se deposita íntegro.',bloquea:false});
+  if((aplicaciones||[]).length||r2(Number(c.acreditado||0)+Number(c.reservado||0))>0)
+   obs.push({codigo:'INTEGRO_CON_PAGOS_PREVIOS',texto:'Ya tiene aguinaldo aplicado, acreditado o reservado en el ciclo: el depósito íntegro se calcula sólo sin pagos previos. Revísalo en el conciliador de aguinaldo.',bloquea:true});
+  const causado=r2(fila.bruto_a_pagar);let fiscal=null,bruto=null;
+  if(!obs.some(o=>o.bloquea)&&causado>0){
+   try{
+    if(!fila.fiscal)throw Error('Falta la fecha de pago para el cálculo fiscal.');
+    if(e.metodo_isr==='ART174'&&!(e.ingreso_mensual_ordinario>0))throw Error('Falta el ingreso ordinario mensual para el art. 174.');
+    if(e.metodo_isr!=='ART174'&&!e.calcularIsr96)throw Error('Falta el contexto fiscal del periodo de pago.');
+    const usado=Number(fila.fiscal.exento_usado||0);
+    const isrDe=v=>{const x=exencion(v,e.fecha_pago,usado),d=e.metodo_isr==='ART174'?isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:e.ingreso_mensual_ordinario},e.tarifa_mensual):e.calcularIsr96(x.gravado);return {x,detalle:d,isr:r2(d.isr)};};
+    const g=brutoIntegro(causado,isrDe);
+    bruto=g.bruto;fiscal={...g.x,isr:g.isr,neto:causado,isr_detalle:{...g.detalle,isr:g.isr,integro:true,neto_objetivo:causado}};
+    Object.assign(integro,{causado,bruto_noi:bruto,isr_empresa:g.isr,dispersar_imss:causado});
+   }catch(x){obs.push({codigo:'FISCAL_INCOMPLETO',texto:x.message,bloquea:true});}
+  }else if(!obs.some(o=>o.bloquea))Object.assign(integro,{causado,dispersar_imss:causado});
+  if(integro.causado!=null&&causadoImss!=null){
+   integro.diferencial=r2(Math.max(0,integro.causado-causadoImss));
+   if(integro.causado<causadoImss)obs.push({codigo:'INTEGRO_MENOR_IMSS',texto:'El causado con la base mayor resultó menor que el causado IMSS: revisa la base salarial.',bloquea:true});
+  }
+  const bloq=obs.some(o=>o.bloquea);
+  return {...fila,componente:'INTEGRO',componentes:undefined,integro,fuente_salarial:fuente||null,sin_diferencial:fuente?.estado==='SIN_DIFERENCIAL',observaciones:obs,
+   estado:bloq?'BLOQUEADA':causado>0?'LISTA':'SIN_SALDO',bruto_a_pagar:bloq?null:causado>0?bruto:0,saldo:bloq?null:causado,fiscal:bloq?null:causado>0?fiscal:fila.fiscal};
+ }
+
  /* Componentes de una misma gratificación: días comunes; fuentes y saldos separados.
     El impuesto se evalúa sobre el total y se resta lo previamente retenido.
     Una diferencia fiscal negativa requiere revisión, nunca se borra un impuesto anterior. */
  function calcularComponentes(e,fuente,modo,aplicaciones){
   const apps=(aplicaciones||[]).filter(a=>a.estado==='APLICADO'),tipo=a=>a.componente||'REGISTRADO';
+  if(modo==='AMBOS')return calcularIntegro(e,fuente,apps);
   const reg=calcularFila(e);reg.componente='REGISTRADO';
   if((modo==='REGISTRADO'||!modo)&&!apps.some(a=>tipo(a)==='DIFERENCIAL'))return {...reg,componentes:{REGISTRADO:reg}};
-  // SIN_DIFERENCIAL (sin control salarial interno ni diferenciales capturados): con «Registrado y diferencial» la persona se
-  // calcula completa sólo con su registrado (mismo desglose y total que «Aguinaldo registrado»), sin componente diferencial.
-  // Antes se bloqueaba y el Excel dejaba fuera a quien no tiene diferencial. Con diferencial ya aplicado sigue en revisión.
-  if(modo==='AMBOS'&&fuente?.estado==='SIN_DIFERENCIAL'&&!apps.some(a=>tipo(a)==='DIFERENCIAL'))
-   return {...reg,componentes:{REGISTRADO:reg},sin_diferencial:true,observaciones:[...(reg.observaciones||[]),{codigo:'SIN_DIFERENCIAL',texto:fuente.motivo||'Sin diferencial registrado: se calcula sólo el aguinaldo registrado.',bloquea:false}]};
   const faltante=texto=>({componente:'DIFERENCIAL',estado:'BLOQUEADA',derecho:reg.derecho,
    bruto_a_pagar:null,bruto_causado:null,observaciones:[{codigo:'DIFERENCIAL_NO_DETERMINADO',texto,bloquea:true}]});
   // «Sólo diferencial» sin diferencial: nada que pagar (SIN_SALDO); con diferencial ya aplicado, revisión.
@@ -591,7 +654,7 @@
    bruto_causado:sum('bruto_causado'),bruto_a_pagar:completos?sum('bruto_a_pagar'):null,saldo:completos?sum('saldo'):null,fiscal};
  }
 
- return Object.freeze({calcularComponentes,VERSION,NATURALEZAS,EXENTO_SIN_DATO,UMA,naturalezaCatalogo,naturalezaRamo,computaNaturaleza,eventosCorregidos,tramosServicio,recortar,activoEnFecha,seleccionar,
+ return Object.freeze({calcularComponentes,calcularIntegro,baseIntegro,brutoIntegro,VERSION,NATURALEZAS,EXENTO_SIN_DATO,UMA,naturalezaCatalogo,naturalezaRamo,computaNaturaleza,eventosCorregidos,tramosServicio,recortar,activoEnFecha,seleccionar,
   ausenciasAplicables,calcularDerecho,conciliar,umaVigente,exencion,isrSemanalMotor,isrArt96Semanal,isrArt96Quincenal,
   isrMensualTarifa,isrArt174,calcularFila,desgloseExencion,canonico,textoPendiente,util:Object.freeze({fecha,iso,sumar,dias,diasAnio,r2})});
 });

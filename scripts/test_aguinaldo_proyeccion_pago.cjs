@@ -16,8 +16,8 @@ const P=box.PLATINUM_AGUINALDO_UI._pruebas;
 const entrada={ejercicio:2026,salario_base:500,dias_pactados:15,corte:'2026-12-31',hoy:'2026-11-26',tramos:[{desde:'2026-01-01',hasta:null}],ausencias:{digitales:[],rangos:[],historicas:[]},
  fiscal_anual:{exento_usado:0,pendientes:[]},fecha_pago:'2026-12-11',metodo_isr:'ART174',ingreso_mensual_ordinario:15200,tarifa_mensual:[[0.01,1e12,0,10]]};
 const fuente={estado:'DETERMINADO',fuente:'SUELDO_INTERNO',monto:500,divisor:7,periodicidad:'SEMANAL'};
-const persona=(no,w,cambios={},modo='REGISTRADO')=>{const f=A.calcularComponentes({...entrada,...cambios},fuente,modo,[]);
- return {w:{id:'w'+no,no_trab:no,nombres:'PERSONA FICTICIA '+no,obra_id:'o',periodo_pago:'SEMANAL',...w},fila:f,x:{fuente_diferencial:fuente},dest:{fecha_pago:'2026-12-11'},puede_aplicar:f.estado==='LISTA'};};
+const persona=(no,w,cambios={},modo='REGISTRADO',fu=fuente)=>{const f=A.calcularComponentes({...entrada,...cambios},fu,modo,[]);
+ return {w:{id:'w'+no,no_trab:no,nombres:'PERSONA FICTICIA '+no,obra_id:'o',periodo_pago:'SEMANAL',sd:entrada.salario_base,...w},fila:f,x:{fuente_diferencial:fu},dest:{fecha_pago:'2026-12-11'},puede_aplicar:f.estado==='LISTA'};};
 // Transferencia BBVA, transferencia a otro banco, cheque, sin cuenta (por definir) y otro centro.
 const gente=[persona(3,{cuenta:'1234567890',clabe:'012180012345678901',banco:'BBVA'}),persona(1,{clabe:'014180012345678902',banco:'SANTANDER'},{salario_base:333.33}),
  persona(2,{cuenta:'5555555555',banco:'BBVA',forma_pago:'CHEQUE'},{salario_base:410.17}),persona(4,{cuenta:'CREAR'}),persona(5,{cuenta:'7777777777',banco:'BBVA',obra_id:'b'},{fiscal_anual:{exento_usado:3000,pendientes:[]}})];
@@ -73,13 +73,21 @@ eq(con[2].slice(4),['AGUINALDO CAUSADO','EXENTO','GRAVADO','RETENCIÓN ISR','NET
 {const [a,b]=P.partesDe({bruto:0.03,exento:0.01,gravado:0.02,isr:0.01,neto:0.02,dif:0,transferir:0.02},2);
  eq([a.exento,b.exento,a.gravado,b.gravado,a.isr,b.isr,a.neto,b.neto],[0.01,0,0.01,0.01,0.01,0,0.01,0.01],'centavos: nunca negativos y suman exacto');}
 
-// 3) Diferencial (VIP) en su propia columna, íntegro, sumado al neto a transferir.
-const amb=[persona(9,{cuenta:'1234567890',banco:'BBVA'},{},'AMBOS')];
+// 3) «Registrado y diferencial» (VIP, 15/12/2026): causado con la base mayor (sueldo real 4,000 ÷ 7 > SD 500), depositado
+//    completo por IMSS; bruto NOI elevado; causado IMSS y diferencial (real − IMSS) informativos en su propia columna.
+const amb=[persona(9,{cuenta:'1234567890',banco:'BBVA'},{},'AMBOS',{...fuente,sueldo_real:4000})];
 const pd=arma({partes:2,fecha1:'2026-12-04',fecha2:'2026-12-11'},amb,{...p,componentes:'AMBOS'});
-{const h=filasDe(real(P.libroProyeccion(pd)).Sheets['PARTE 1 04-12-2026']),r=h.find(x=>x[0]===9),reg=amb[0].fila.componentes.REGISTRADO,dif=amb[0].fila.componentes.DIFERENCIAL.bruto_a_pagar;
- eq(h[2].slice(6,12),['AGUINALDO\nCAUSADO','EXENTO','GRAVADO','RETENCIÓN\nISR','AGUINALDO\nDIFERENCIAL','NETO A\nTRANSFERIR'],'columna del diferencial');
- eq(pd.filas[0].total.transferir,r2(reg.fiscal.neto+dif),'total a transferir = neto registrado + diferencial íntegro');
- eq(r[10],P.mitades(dif)[0],'cada parte lleva la mitad del diferencial');}
+{const libro=real(P.libroProyeccion(pd)),h=filasDe(libro.Sheets['PARTE 1 04-12-2026']),r=h.find(x=>x[0]===9),k=h.indexOf(r)+1,g=amb[0].fila.integro,t=pd.filas[0].total;
+ eq(h[2].slice(6,13),['BRUTO NOI\n(ELEVADO)','EXENTO','GRAVADO','ISR A CARGO\nDE LA EMPRESA','AGUINALDO\nCAUSADO IMSS','DIFERENCIAL\n(REAL − IMSS)','A DISPERSAR\nPOR IMSS'],'columnas del íntegro');
+ eq([pd.integro,pd.diferencial,t.transferir,t.neto,t.dif,t.imss,t.dif_real],[true,false,8571.43,8571.43,0,7500,1071.43],'a dispersar por IMSS = causado real; diferencial informativo (no se suma otra vez)');
+ eq([r2(t.bruto-t.isr),g.bruto_noi,g.isr_empresa],[8571.43,t.bruto,t.isr],'bruto NOI elevado − ISR = causado exacto');
+ eq([r[11],r2(r[10]+r[11]),r[12]],[P.mitades(1071.43)[0],r[12],pd.filas[0].partes[0].transferir],'cada parte: mitad del diferencial; IMSS + diferencial = a dispersar');
+ eq([libro.Sheets['PARTE 1 04-12-2026']['L'+k].f,libro.Sheets['PARTE 1 04-12-2026']['M'+k].f],['M'+k+'-K'+k,'G'+k+'-J'+k],'fórmulas: diferencial = a dispersar − IMSS; a dispersar = bruto − ISR');
+ ok(h.some(x=>String(x[0]).includes('se dispersa completo por IMSS')),'nota del depósito íntegro en la proyección');
+ const c=filasDe(libro.Sheets.CONCENTRADO);eq(c[2].slice(4,11),['BRUTO NOI (ELEVADO)','EXENTO','GRAVADO','ISR A CARGO DE LA EMPRESA','AGUINALDO CAUSADO IMSS','DIFERENCIAL (REAL − IMSS)','A DISPERSAR POR IMSS'],'concentrado del íntegro');}
+{const bloq=persona(10,{cuenta:'1234567890'},{},'AMBOS',fuente);ok(bloq.fila.estado==='BLOQUEADA'&&bloq.fila.observaciones.some(o=>o.codigo==='SUELDO_REAL_NO_DETERMINADO'),'sin sueldo real del control interno no se proyecta');
+ assert.throws(()=>arma({partes:1,fecha1:'2026-12-04'},[{...amb[0],fila:{...amb[0].fila,integro:{...amb[0].fila.integro,diferencial:1000}}}],{...p,componentes:'AMBOS'}),/no cuadra/);n++;
+ assert.throws(()=>arma({partes:1,fecha1:'2026-12-04'},[persona(11,{cuenta:'1'})],{...p,componentes:'AMBOS'}),/Registrado y diferencial/);n++;}
 eq(arma({partes:1,fecha1:'2026-12-04'},[persona(8,{cuenta:'1234567890'},{},'DIFERENCIAL')],{...p,componentes:'DIFERENCIAL'}).filas[0].total.bruto,0,'sólo diferencial: el registrado no se paga');
 
 // 4) Validaciones.

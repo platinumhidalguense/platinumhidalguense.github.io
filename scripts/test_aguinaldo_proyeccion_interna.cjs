@@ -20,7 +20,7 @@ function persona({empresa='PLATINUM',periodo='SEMANAL',metodo='ART174',usado=0,i
  const dest={fecha_pago:'2026-12-11',periodicidad:periodo,desde:'2026-12-01',hasta:'2026-12-15',dias:15};
  const calc=g=>periodo==='SEMANAL'?A.isrArt96Semanal({bruto_ordinario:sd*7,dias:7,gravado:g},fiscal,b=>b*.1):A.isrArt96Quincenal({bruto_ordinario:sd*15,gravado:g},b=>({isr:r2(b*.1),subsidio:0}));
  const anual={exento_usado:usado,pendientes:[],referencias:[{tipo:'CFDI',id:'PAGO-ANTERIOR',exento:usado}]};
- const fuente={estado:'DETERMINADO',monto:350,divisor:7,periodicidad:'SEMANAL',fuente:'SUELDO_INTERNO'};
+ const fuente={estado:'DETERMINADO',monto:350,divisor:7,periodicidad:'SEMANAL',fuente:'SUELDO_INTERNO',sueldo_real:r2(sd*7+350)};
  const fila=A.calcularComponentes({ejercicio:2026,salario_base:sd,dias_pactados:15,corte:'2026-12-31',hoy:'2026-12-03',tramos:[{desde:inicio,hasta:null}],ausencias:{},fiscal_anual:anual,fecha_pago:dest.fecha_pago,metodo_isr:metodo,ingreso_mensual_ordinario:sd*30.4,tarifa_mensual:tarifa,calcularIsr96:calc},fuente,modo,[]);
  return{w,dest,fila,x:{fiscal_anual:anual,fuente_diferencial:fuente},puede_aplicar:fila.estado==='LISTA'};
 }
@@ -53,7 +53,12 @@ for(const x of internal.filas){const r=refRows.find(r=>r[0]===x.w.no_trab),a=par
 }
 const total=refRows.find(r=>r[0]==='TOTAL');eq(total[12],r2(internal.filas.reduce((s,x)=>s+x.total.transferir,0)));ok(out.Sheets['REFERENCIA FISCAL']['M'+refRows.length].f.startsWith('SUM('),'Total de referencia con fórmula');
 const ambosF=persona({inicio:'2026-01-01',sd:500,usado:tope,modo:'AMBOS'}),ambos=armar([ambosF],{modo:'AMBOS'}).filas[0];
-eq(ambos.total.dif,ambosF.fila.componentes.DIFERENCIAL.bruto_a_pagar,'Diferencial íntegro');eq(ambos.total.transferir,r2(ambos.total.neto+ambos.total.dif));
+// «Registrado y diferencial» (íntegro): el depósito no cambia con el criterio interno; sólo se vuelve a elevar el bruto con 30 UMA completas.
+{const g=ambosF.fila.integro,t=ambos.total,rf=ambos.referencia_fiscal;
+ eq([t.dif,t.transferir,rf.transferir,t.neto,ambos.criterio_interno.diferencia_neto],[0,g.causado,g.causado,g.causado,0],'íntegro: a dispersar = causado real con ambos criterios');
+ eq([r2(t.bruto-t.isr),r2(rf.bruto-rf.isr),t.exento,rf.exento],[g.causado,g.causado,tope,0],'bruto elevado al centavo; interno con 30 UMA completas, fiscal con la exención ya usada');
+ ok(rf.isr>t.isr&&rf.bruto>t.bruto,'con la exención agotada el ISR fiscal (a cargo de la empresa) es mayor');
+ eq([t.imss,t.dif_real,r2(t.imss+t.dif_real)],[g.causado_imss,g.diferencial,g.causado],'causado IMSS + diferencial = a dispersar');ok(g.diferencial>0,'sueldo real mayor que el SD');}
 const solo=persona({modo:'DIFERENCIAL'});eq(armar([solo],{modo:'DIFERENCIAL'}).filas[0].total.neto,0,'Sólo diferencial no fabrica registrado');
 assert.throws(()=>armar([{...muestra[0],w:{...muestra[0].w,estatus:'BAJA'}}]),/sólo.*activos/i);n++;
 assert.throws(()=>Q.fotografias(internal),/proyección interna/);n++;assert.throws(()=>Q.fotografias({...internal,interna:false,criterio:'FISCAL_ANUAL'}),/proyección interna/);n++;
