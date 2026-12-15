@@ -129,6 +129,18 @@
 }
 #cs-gestion .gq-tabla{width:100%;min-width:1070px;height:auto;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12.5px}
 #cs-gestion .gq-tabla th{position:sticky;inset-block-start:0;padding:5px 7px;line-height:16px;letter-spacing:0;cursor:default}
+/* Encabezados que ordenan la lista: ▲ ascendente y ▼ descendente en la columna elegida, ↕ al pasar el cursor. Los demás
+   encabezados se ven como antes; sólo el elegido recorta su texto con «…» si no cabe junto a la flecha. Mismo alto. */
+#cs-gestion .gq-tabla th .gq-orden{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:2px;max-width:100%;cursor:pointer;border-radius:3px}
+#cs-gestion .gq-tabla .gq-orden-texto{white-space:nowrap}
+#cs-gestion .gq-tabla th:is([aria-sort="ascending"],[aria-sort="descending"]) .gq-orden-texto{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#cs-gestion .gq-tabla th .gq-orden::after{flex:none;font-size:9px;line-height:1}
+#cs-gestion .gq-tabla th[aria-sort="none"] .gq-orden:is(:hover,:focus-visible)::after{content:"↕";opacity:.55}
+#cs-gestion .gq-tabla th[aria-sort="ascending"] .gq-orden::after{content:"▲"}
+#cs-gestion .gq-tabla th[aria-sort="descending"] .gq-orden::after{content:"▼"}
+#cs-gestion .gq-tabla th:is([aria-sort="ascending"],[aria-sort="descending"]){color:var(--txt)}
+#cs-gestion .gq-tabla th .gq-orden:hover .gq-orden-texto{text-decoration:underline}
+#cs-gestion .gq-tabla th .gq-orden:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 #cs-gestion .gq-tabla td{
   padding:4px 7px;line-height:18px;white-space:normal;overflow-wrap:anywhere;
   vertical-align:middle;cursor:default;border-bottom:1px solid var(--line)
