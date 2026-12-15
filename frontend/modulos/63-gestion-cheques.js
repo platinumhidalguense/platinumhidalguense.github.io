@@ -363,7 +363,8 @@
   };
   pintarRevision();
  }
- // Folios físicos: CAPTURAR_FOLIOS con versión del servidor; nunca cambia el estatus ni expide.
+ // Folios físicos: CAPTURAR_FOLIOS con versión del servidor. 15/12/2026: con número y consecutivo un cheque PENDIENTE queda
+ // EXPEDIDO en la misma operación (si no procede, no se guarda nada); corregir folios de un EXPEDIDO conserva su estatus.
  async function guardarFolios(id,numero,consecutivo,version=null){
   if(!permiso())throw Error('Tu cuenta es de consulta');const c={obra:OBRA?.id,user:USER?.id};
   const q=fuente().find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado)||CHEQUES.find(x=>x.id===id&&x.obra_id===c.obra&&!x.eliminado);if(!q)throw Error('Actualiza el cheque antes de capturar folios');
@@ -373,7 +374,7 @@
    // La respuesta es un resumen: se combina con la fila local completa.
    const i=CHEQUES.findIndex(x=>x.id===q.id);
    if(i>=0){const fila={...CHEQUES[i],num_cheque:out.num_cheque,consecutivo:out.consecutivo,estatus:out.estatus,updated_at:out.version??out.updated_at};window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:fila});const j=CHEQUES.findIndex(x=>x.id===q.id);if(j>=0)CHEQUES[j]=fila;}
-   const f=datos?.filas.find(x=>x.id===q.id);if(f)Object.assign(f,{num_cheque:out.num_cheque,consecutivo:out.consecutivo,updated_at:out.version??out.updated_at,version:out.version??out.updated_at});
+   const f=datos?.filas.find(x=>x.id===q.id);if(f)Object.assign(f,{num_cheque:out.num_cheque,consecutivo:out.consecutivo,estatus:out.estatus,updated_at:out.version??out.updated_at,version:out.version??out.updated_at});
    revision.delete(q.id);
   }
   return out;
@@ -381,12 +382,13 @@
  function editar(id){if(!permiso())throw Error('Tu cuenta es de consulta');if(ctx?.obra!==OBRA?.id||ctx?.user!==USER?.id){salir();ctx={obra:OBRA?.id,user:USER?.id};}
   const q=fuente().find(x=>x.id===id)||CHEQUES.find(x=>x.id===id&&x.obra_id===OBRA?.id&&!x.eliminado);if(!q)throw Error('El cheque ya no está disponible en esta lista');
   if(q.puede&&!q.puede.capturar)throw Error(q.motivo?.capturar||'El servidor no permite capturar folios en este cheque.');const c=ctx;
-  modal(`<div class="m-head"><h2>Capturar folios · ${escape(q.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><p>S${escape(normSem(q.semana))} · $${money(q.importe)} · ${escape(q.estatus)}. Sólo se registran los identificadores físicos: el cheque sigue ${escape(q.estatus)}. Para expedirlo usa «Expedir»; la entrega se confirma en la reunión.</p><label>Número de cheque<input id="gf-numero" value="${escape(q.num_cheque)}" maxlength="80"></label><label>Consecutivo<input id="gf-consecutivo" value="${escape(q.consecutivo)}" maxlength="80"></label><p id="gf-error" role="alert"></p></div><div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="gf-guardar">Guardar folios</button></div>`,'md');
+  modal(`<div class="m-head"><h2>Capturar folios · ${escape(q.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><p>S${escape(normSem(q.semana))} · $${money(q.importe)} · ${escape(q.estatus)}. ${q.estatus==='PENDIENTE'?'Al guardar número y consecutivo el cheque pasa a <b>EXPEDIDO</b> automáticamente: el servidor valida el importe contra NOI o recibo y que la obligación no esté pagada; si no procede, no se guarda nada.':`Corrección de folios: el cheque sigue ${escape(q.estatus)}.`} La entrega se confirma en la reunión o con «Marcar entregado».</p><label>Número de cheque<input id="gf-numero" value="${escape(q.num_cheque)}" maxlength="80"></label><label>Consecutivo<input id="gf-consecutivo" value="${escape(q.consecutivo)}" maxlength="80"></label><p id="gf-error" role="alert"></p></div><div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="gf-guardar">${q.estatus==='PENDIENTE'?'Guardar y expedir':'Guardar folios'}</button></div>`,'md');
   const form=$('gf-guardar');form.onclick=async()=>{if(OBRA?.id!==q.obra_id||!permiso()||form.disabled)return;const numero=$('gf-numero').value.trim(),consecutivo=$('gf-consecutivo').value.trim();
    if(!numero!==!consecutivo){$('gf-error').textContent='Captura número y consecutivo juntos.';return;}
    form.disabled=true;try{
-   await guardarFolios(q.id,numero,consecutivo);
-   if($('gf-guardar')===form)closeModal();toast('Folios guardados; el estatus no cambió.','ok');if(vigente(c)){pintar();cargar();}
+   const out=await guardarFolios(q.id,numero,consecutivo);
+   const m=out.expedido?(typeof chqMensajeExpedido==='function'?chqMensajeExpedido(out):{tipo:'ok',texto:'Cheque expedido.'}):{tipo:'ok',texto:`Folios corregidos; el cheque sigue ${out.estatus}.`};
+   if($('gf-guardar')===form)closeModal();toast(m.texto+(out.expedido?' La entrega se marca por separado.':''),m.tipo);if(vigente(c)){pintar();cargar();}
   }catch(e){if($('gf-guardar')===form)$('gf-error').textContent=e.message;}finally{if($('gf-guardar')===form)form.disabled=false;}};
  }
  function limpiar(){filtros=base();orden={col:'',dir:'asc'};pag=0;if(root)montar(root.id,accesos);}

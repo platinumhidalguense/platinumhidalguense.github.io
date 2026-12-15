@@ -68,7 +68,11 @@ function operar(a,d){
  if(a==='CAPTURAR_FOLIOS'){if(!p.capturar)throw Error('Folios no modificables');
   const choque=[...S.cheques.values()].find(c=>c.id!==q.id&&c.obra_id===q.obra_id&&(d.num_cheque&&c.num_cheque===d.num_cheque||d.consecutivo&&c.consecutivo===d.consecutivo));if(choque)throw Error('Folio ocupado: captura un folio libre.');
   if(!d.num_cheque||!d.consecutivo)throw Error('Captura número de cheque y consecutivo');
-  Object.assign(q,{num_cheque:d.num_cheque,consecutivo:d.consecutivo,updated_at:ts()});r={estado:'CAPTURADO',cheque:resumen(q),operacion_id:d.operacion_id};}
+  // 15/12/2026: con número y consecutivo un PENDIENTE queda EXPEDIDO en la misma operación; si no procede, nada se guarda.
+  const antes={num_cheque:q.num_cheque,consecutivo:q.consecutivo,updated_at:q.updated_at};Object.assign(q,{num_cheque:d.num_cheque,consecutivo:d.consecutivo,updated_at:ts()});
+  if(q.estatus==='PENDIENTE'){if(q.no_expide){Object.assign(q,antes);throw Error('No se guardaron los folios: con número y consecutivo el cheque se expide y la expedición no procede. '+q.no_expide);}
+   Object.assign(q,{estatus:'EXPEDIDO',respaldo:{...q.respaldo,aplicado:true}});r={estado:'EXPEDIDO',expedido:true,cheque:resumen(q),aplicacion_id:'apl-'+q.id,operacion_id:d.operacion_id};}
+  else r={estado:'CAPTURADO',expedido:false,cheque:resumen(q),operacion_id:d.operacion_id};}
  else if(a==='EXPEDIR'){if(!p.expedir)throw Error('No se puede expedir');Object.assign(q,{estatus:'EXPEDIDO',updated_at:ts(),respaldo:{...q.respaldo,aplicado:true}});r={estado:'EXPEDIDO',cheque:resumen(q),operacion_id:d.operacion_id};}
  else if(a==='ENTREGAR'){if(!p.entregar)throw Error('Sólo se entregan cheques EXPEDIDOS');if(d.fecha_entrega&&d.fecha_entrega>'2026-12-07')throw Error('La fecha de entrega no puede ser futura');Object.assign(q,{estatus:'ENTREGADO',updated_at:ts()});S.entregas.push(d);r={estado:'ENTREGADO',cheque:resumen(q),fecha_entrega:d.fecha_entrega||'2026-12-07',operacion_id:d.operacion_id};}
  else if(a==='ELIMINAR'){if(!p.eliminar)throw Error('No se puede retirar');if(String(d.motivo||'').trim().length<10)throw Error('Motivo corto');Object.assign(q,{eliminado:true,motivo_eliminado:d.motivo,updated_at:ts()});r={estado:'ELIMINADO',id:q.id,eliminado:true,cheque:resumen(q),obligacion:{id:q.obligacion.id,tipo:q.obligacion.tipo,importe:q.importe,saldo:q.importe,estado:'PENDIENTE'},operacion_id:d.operacion_id};}
@@ -220,24 +224,33 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  // 5. Detalle con historial, reposición y motivo.
  filtro('ejercicio','');filtro('semana','13');await settle();await clic('[data-gq="detalle"][data-id="q7"]');const det=$('modals').textContent;
  ok(det.includes('Reposición del cheque')&&det.includes('77')&&det.includes('S13')&&det.includes('Historial')&&det.includes('devolución ficticia')&&det.includes('Acciones no disponibles'),'Detalle con reposición, historial y motivos');b.closeModal();
- // 6. Capturar folios: CAPTURAR_FOLIOS con versión, sin cambiar estatus, doble clic y reintento con la misma operación.
+ // 6. Capturar folios: CAPTURAR_FOLIOS con versión; con número y consecutivo el PENDIENTE queda EXPEDIDO en la misma operación
+ // (si la expedición no procede no se guarda nada); doble clic y reintento con la misma operación.
  filtro('semana','10');await settle();await clic('[data-gq="fila-menu"][data-id="q1"]');await clic('#gq-menu [data-gq="editar"]');
- ok($('modals').textContent.includes('el cheque sigue PENDIENTE'),'Aviso: capturar no expide');$('gf-numero').value='555';$('gf-consecutivo').value='';await $('gf-guardar').onclick();ok($('gf-error').textContent.includes('juntos'),'Número y consecutivo juntos');
- $('gf-consecutivo').value='0555';S.perder='CAPTURAR_FOLIOS';await $('gf-guardar').onclick();await settle();ok($('gf-error').textContent.includes('Se perdió'),'Respuesta perdida se informa');
+ ok($('modals').textContent.includes('pasa a EXPEDIDO automáticamente')&&$('gf-guardar').textContent==='Guardar y expedir','Aviso: capturar expide');$('gf-numero').value='555';$('gf-consecutivo').value='';await $('gf-guardar').onclick();ok($('gf-error').textContent.includes('juntos'),'Número y consecutivo juntos');
+ $('gf-consecutivo').value='0555';S.cheques.get('q1').no_expide='El cheque debe coincidir exactamente con el neto positivo respaldado por NOI o recibo individual';await $('gf-guardar').onclick();await settle();
+ ok($('gf-error').textContent.includes('No se guardaron los folios')&&$('gf-error').textContent.includes('neto positivo'),'Si no puede expedirse, se explica');
+ eq([S.cheques.get('q1').num_cheque,S.cheques.get('q1').estatus],['','PENDIENTE'],'Sin expedición no se guardan folios');delete S.cheques.get('q1').no_expide;
+ S.perder='CAPTURAR_FOLIOS';await $('gf-guardar').onclick();await settle();ok($('gf-error').textContent.includes('Se perdió'),'Respuesta perdida se informa');
  let gate;S.retener=new Promise(r=>gate=r);const c1=$('gf-guardar').onclick(),c2=$('gf-guardar').onclick();gate();S.retener=null;await c1;await c2;await settle();
- const caps=llamadas('control_cheque_operar','CAPTURAR_FOLIOS');eq(caps.length,2,'Doble clic no duplica la llamada');eq(caps[0].args.p_datos.operacion_id,caps[1].args.p_datos.operacion_id,'Reintento con la misma operacion_id');
- eq(Object.keys(caps[1].args.p_datos).sort(),['cheque_id','consecutivo','num_cheque','operacion_id','version'],'Forma del contrato');eq(S.cheques.get('q1').estatus,'PENDIENTE','Capturar folios nunca cambia estatus');
- ok(b.CHEQUES.find(x=>x.id==='q1').num_cheque==='555'&&b.CHEQUES.find(x=>x.id==='q1').estatus==='PENDIENTE','Cache local actualizada sin expedir');
- // 7. Ficha del cheque (19): sin selector de estatus, trabajador de sólo lectura, permisos, guardar folios y expedir aparte.
+ const caps=llamadas('control_cheque_operar','CAPTURAR_FOLIOS');eq(caps.length,3,'Doble clic no duplica la llamada');ok(caps.every(c=>c.args.p_datos.operacion_id===caps[0].args.p_datos.operacion_id),'Reintento con la misma operacion_id');
+ eq(Object.keys(caps[2].args.p_datos).sort(),['cheque_id','consecutivo','num_cheque','operacion_id','version'],'Forma del contrato');eq(S.cheques.get('q1').estatus,'EXPEDIDO','Capturar número y consecutivo expide');
+ eq(llamadas('control_cheque_operar','EXPEDIR').length,0,'Sin «Expedir» aparte');ok(mensajes.at(-1).m.includes('Cheque expedido'),'Aviso de expedición');
+ ok(b.CHEQUES.find(x=>x.id==='q1').num_cheque==='555'&&b.CHEQUES.find(x=>x.id==='q1').estatus==='EXPEDIDO','Cache local actualizada como expedido');
+ // 7. Ficha del cheque (19): sin selector de estatus, trabajador de sólo lectura, permisos; guardar folios expide; «Expedir» sólo para
+ // cheques PENDIENTES con folios capturados antes del 15/12/2026.
  b.CHEQUES=local();await b.openChequeForm('q2');await settle();
  ok(!$('c-estatus'),'Sin selector de estatus');ok($('c-nombre').readOnly&&$('f-c-curp').readOnly&&$('c-tipo').disabled,'Trabajador y concepto de sólo lectura');ok($('f-c-curp').value==='XEXX••••••02','CURP enmascarada');
- ok(!$('c-expedir').hidden&&!$('c-expedir').disabled&&!$('c-eliminar'),'Expedir disponible; eliminar retirado con folios');ok($('c-permisos').textContent.includes('Eliminar captura')&&$('c-permisos').textContent.includes('cancélalo'),'Motivo del bloqueo visible');
+ ok(!$('c-expedir').hidden&&!$('c-expedir').disabled&&!$('c-eliminar'),'Expedir disponible; eliminar retirado con folios');ok($('c-save').textContent.includes('Guardar y expedir')&&$('modals').textContent.includes('pasa a EXPEDIDO automáticamente'),'La ficha avisa que guardar expide');ok($('c-permisos').textContent.includes('Eliminar captura')&&$('c-permisos').textContent.includes('cancélalo'),'Motivo del bloqueo visible');
  $('f-c-num').value='101';$('f-c-consec').value='0110';await b.saveCheque('q2');ok(mensajes.at(-1).m.includes('Folio ocupado'),'Unicidad del servidor');
  $('f-c-num').value='110';S.retener=new Promise(r=>gate=r);const s1=b.saveCheque('q2'),s2=b.saveCheque('q2');ok($('c-save').disabled,'Guardar deshabilitado durante la operación');gate();S.retener=null;await s1;await s2;await settle();
- ok(S.cheques.get('q2').num_cheque==='110'&&S.cheques.get('q2').estatus==='PENDIENTE','Folios guardados, sigue PENDIENTE');ok(llamadas('control_cheque_operar','CAPTURAR_FOLIOS').filter(c=>c.args.p_datos.num_cheque==='110').length===1,'Una sola captura');
- b.CHEQUES=local();await b.chqExpedir('q2');await settle();ok($('modals').textContent.includes('registra la aplicación del pago')&&$('modals').textContent.includes('reunión de entrega'),'Expedir explícito con resumen');
+ ok(S.cheques.get('q2').num_cheque==='110'&&S.cheques.get('q2').estatus==='EXPEDIDO','Folios guardados y expedido');ok(llamadas('control_cheque_operar','CAPTURAR_FOLIOS').filter(c=>c.args.p_datos.num_cheque==='110').length===1,'Una sola captura');
+ eq(llamadas('control_cheque_operar','EXPEDIR').length,0,'Sin «Expedir» aparte');ok(mensajes.at(-1).m.includes('Cheque expedido')&&mensajes.at(-1).m.includes('Marca la entrega'),'Aviso de expedición en la ficha');
+ // Cheque PENDIENTE con folios capturados antes del cambio: «Expedir» explícito.
+ alta({id:'q9',obra_id:'o1',trabajador_id:'w2',semana:'S11',ejercicio:2026,tipo_pago:'CHEQUE',importe:900,estatus:'PENDIENTE',num_cheque:'120',consecutivo:'0120'});
+ b.CHEQUES=local();await b.chqExpedir('q9');await settle();ok($('modals').textContent.includes('registra la aplicación del pago')&&$('modals').textContent.includes('reunión de entrega'),'Expedir explícito con resumen');
  const e1=$('chx-confirmar').onclick(),e2=$('chx-confirmar').onclick();await e1;await e2;await settle();eq(llamadas('control_cheque_operar','EXPEDIR').length,1,'Expedir una sola vez');
- eq(S.cheques.get('q2').estatus,'EXPEDIDO');ok(b.CHEQUES.find(x=>x.id==='q2').estatus==='EXPEDIDO','Cheque expedido incorporado');
+ eq(S.cheques.get('q9').estatus,'EXPEDIDO');ok(b.CHEQUES.find(x=>x.id==='q9').estatus==='EXPEDIDO','Cheque expedido incorporado');
  // 7b. «Marcar entregado» explícito y separado: fecha no futura, nota y doble clic seguro.
  b.CHEQUES=local();await b.openChequeForm('q2');await settle();ok(!$('c-entregar').hidden&&!$('c-entregar').disabled&&!$('c-expedir'),'Expedido: marcar entregado disponible, expedir retirado');b.closeModal();
  await b.chqEntregar('q2');await settle();ok($('modals').textContent.includes('Marcar cheque entregado')&&$('che-fecha').getAttribute('max')&&!$('c-estatus'),'Entrega explícita sin selector de estatus');
@@ -245,11 +258,12 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  $('che-fecha').value='2026-12-01';$('che-nota').value='Entregado en obra (ficticio)';const n1=$('che-confirmar').onclick(),n2=$('che-confirmar').onclick();await n1;await n2;await settle();
  eq(llamadas('control_cheque_operar','ENTREGAR').length,1,'Entregar una sola vez');eq(Object.keys(ultimo('control_cheque_operar','ENTREGAR').p_datos).sort(),['cheque_id','fecha_entrega','nota','operacion_id','version'],'Forma ENTREGAR');
  ok(S.cheques.get('q2').estatus==='ENTREGADO'&&b.CHEQUES.find(x=>x.id==='q2').estatus==='ENTREGADO'&&b.CHEQUES.find(x=>x.id==='q2').nombre,'Entrega incorporada combinando el resumen con la fila');
- await b.chqEntregar('q1');ok(mensajes.at(-1).m.includes('Sólo se entregan cheques EXPEDIDOS'),'Pendiente: motivo del servidor');
+ await b.chqEntregar('q7');ok(mensajes.at(-1).m.includes('Sólo se entregan cheques EXPEDIDOS'),'Pendiente: motivo del servidor');
  // 8. Eliminar: sólo con permiso del servidor; con folios ofrece cancelar.
  b.CHEQUES=local();await b.eliminarChequeErroneo('q3');await settle();ok($('modals').textContent.includes('Tiene número o consecutivo')&&$('del-cancelar')&&$('del-reponer')&&!$('del-chq-btn'),'Con folios: motivo y opciones de cancelar');
  const antes=llamadas('control_cheque_operar','ELIMINAR').length;
- S.cheques.get('q1').num_cheque='';S.cheques.get('q1').consecutivo='';S.cheques.get('q1').updated_at=ts();b.CHEQUES=local();
+ // Escenario: captura PENDIENTE sin folios (q1 quedó expedida en la sección 6).
+ Object.assign(S.cheques.get('q1'),{num_cheque:'',consecutivo:'',estatus:'PENDIENTE',respaldo:{pagos_exitosos:0,aplicado:false},updated_at:ts()});b.CHEQUES=local();
  await b.eliminarChequeErroneo('q1');await settle();ok($('del-chq-btn')&&$('modals').textContent.includes('La obligación de pago queda pendiente'),'Retiro permitido explica efecto');
  $('del-motivo').value='corto';await b.doEliminarCheque('q1');eq(llamadas('control_cheque_operar','ELIMINAR').length,antes,'Motivo de 10 caracteres');
  $('del-motivo').value='Captura duplicada de prueba';await b.doEliminarCheque('q1');await b.doEliminarCheque('q1');await settle();
@@ -300,7 +314,8 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  // 13. Reunión de entrega: folios y expedición por RPC, sin update directo.
  S.cheques.get('q7').updated_at=ts();const rq=tabla(S.cheques.get('q7'));b.window._REUNION_ENTREGA={reunion:{id:'r1'},cheques:[rq]};
  b.modal2('<input id="re-num" value="700"><input id="re-con" value="0700"><button id="re-exp-btn"></button>');await b.expedirChequeReunion('r1','q7');
- ok(S.cheques.get('q7').estatus==='EXPEDIDO'&&S.cheques.get('q7').num_cheque==='700'&&llamadas('control_cheque_operar','EXPEDIR').at(-1).args.p_datos.cheque_id==='q7','Reunión: capturar folios y expedir por RPC');
+ ok(S.cheques.get('q7').estatus==='EXPEDIDO'&&S.cheques.get('q7').num_cheque==='700'&&llamadas('control_cheque_operar','CAPTURAR_FOLIOS').filter(c=>c.args.p_datos.cheque_id==='q7').length===1
+  &&!llamadas('control_cheque_operar','EXPEDIR').some(c=>c.args.p_datos.cheque_id==='q7'),'Reunión: capturar folios expide por RPC, sin «Expedir» aparte');
  // 13b. Historial (06): un cheque no se restaura por actualización directa; un trabajador sí.
  {const src=leer('06-movimientos-historial.js'),h={window:{_HIST:[{id:1,accion:'CHEQUE_MODIFICADO',datos_antes:{id:'q1'},trabajador_nombre:'X',fecha:'2026-12-01'},{id:2,accion:'MODIFICACION',datos_antes:{nombres:'A'},datos_despues:{},trabajador_id:'w1',trabajador_nombre:'Y',fecha:'2026-12-01'}]},IGNORE_H:[],escritas:[],msgs:[],
   toast:m=>h.msgs.push(m),confirm:()=>true,markWrite(){},closeModal(){},loadObraData:async()=>{},refreshCounts(){},OBRA:{id:'o1'},sb:{from:t=>({update:d=>({eq:async()=>{h.escritas.push(t);return{};}})})}};

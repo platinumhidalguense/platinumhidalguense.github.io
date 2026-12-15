@@ -51,8 +51,14 @@
   function capturarFolios(q,numero,consecutivo){
    const n=folio(numero),c=folio(consecutivo);
    return unaVez(['CAPTURAR_FOLIOS',q.id,q.version??q.updated_at,n,c].join('|'),async op=>{
-    const out=cheque(await operar('CAPTURAR_FOLIOS',{cheque_id:q.id,version:q.version??q.updated_at,num_cheque:n,consecutivo:c,operacion_id:op}));
-    if(out?.id!==q.id||folio(out.num_cheque)!==n||folio(out.consecutivo)!==c||out.estatus!==q.estatus)throw Error('El servidor no confirmó los folios sin cambiar el estatus. Actualiza la lista.');
+    const r=await operar('CAPTURAR_FOLIOS',{cheque_id:q.id,version:q.version??q.updated_at,num_cheque:n,consecutivo:c,operacion_id:op}),out=cheque(r);
+    // 15/12/2026: con número y consecutivo un cheque PENDIENTE queda EXPEDIDO en la misma operación (si la expedición no
+    // procede, el servidor no guarda nada). Corregir folios de un cheque EXPEDIDO conserva su estatus.
+    const expedido=r?.expedido===true,esperado=expedido?'EXPEDIDO':q.estatus;
+    if(out?.id!==q.id||folio(out.num_cheque)!==n||folio(out.consecutivo)!==c||out.estatus!==esperado||(expedido&&q.estatus!=='PENDIENTE'))
+     throw Error(expedido?'El servidor no confirmó la expedición al capturar los folios. Actualiza la lista.':'El servidor no confirmó los folios. Actualiza la lista.');
+    Object.defineProperty(out,'expedido',{value:expedido,enumerable:false});
+    if(expedido)Object.defineProperty(out,'aplicacion',{value:{informada:Object.prototype.hasOwnProperty.call(r,'aplicacion_id'),id:r.aplicacion_id||null},enumerable:false});
     return out;
    });
   }

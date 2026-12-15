@@ -212,8 +212,9 @@ function openExpedirChequeReunion(id,cid){
   const st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q)return;
   modal2(`<div class="m-head"><h2>✎ Expedir cheque</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p style="font-size:12.5px;color:var(--mut)"><b>${esc(q.nombre)}</b> · S${esc(normSem(q.semana))} · $${money(q.importe)}</p><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><label>Número de cheque *</label><input id="re-num" value="${esc(q.num_cheque||'')}"></div><div><label>Número consecutivo *</label><input id="re-con" value="${esc(q.consecutivo||'')}"></div></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="re-exp-btn" onclick="expedirChequeReunion('${id}','${cid}')">Guardar folios y expedir</button></div>`,'sm');
 }
-/* Folios y expedición por RPC con versión (control_cheque_operar): capturar folios no cambia el estatus;
-   «Expedir» es una operación aparte que valida importe y obligación en el servidor. Sin escrituras directas. */
+/* Folios y expedición por RPC con versión (control_cheque_operar). 15/12/2026: capturar número y consecutivo de un cheque
+   PENDIENTE lo expide en la misma operación (importe y obligación validados en el servidor; si no procede, no guarda nada).
+   «Expedir» sólo se llama aparte si los folios ya estaban capturados. Sin escrituras directas. */
 async function expedirChequeReunion(id,cid){
   const btn=$('re-exp-btn'),st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q||!btn||btn.disabled)return;
   const num=$('re-num').value.trim(),con=$('re-con').value.trim();if(!num||!con){toast('Captura el número de cheque y el consecutivo.','err');return;}
@@ -230,9 +231,10 @@ async function expedirChequeReunion(id,cid){
     if(cambia){
       actual=await servicio.capturarFolios({id:q.id,version:actual.version,estatus:q.estatus},num,con);folios=true;
       Object.assign(q,actual);if(typeof chqIncorporar==='function')chqIncorporar(actual);
+      if(actual.expedido)out=actual;
     }
   }catch(error){restaurar();toast('No se guardaron folios ni se expidió: '+error.message,'err');return;}
-  try{
+  if(!out)try{
     out=await servicio.expedir({id:q.id,version:actual.version??actual.updated_at});
     Object.assign(q,out);if(typeof chqIncorporar==='function')chqIncorporar(out);
   }catch(error){restaurar();toast((folios?'Folios guardados, pero ':'')+'la expedición no se completó: '+error.message,'err');if(folios&&listo()){closeModal2();await openReunionEntrega(id);}return;}
