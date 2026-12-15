@@ -112,6 +112,17 @@ window.PLATINUM_CHEQUES_PRERREGISTRO=Object.freeze({...window.PLATINUM_CHEQUES_P
  assert.match(css,/\.gq-tabla th\{[^}]*position:sticky/);
  assert.match(css,/\.gq-accion-fija\{[^}]*inset-inline-end:0/);
  assert.match(css,/\.gq-lista\{[^}]*min-width:0[^}]*overflow:auto/);
+ // Sin espacio muerto sobre la lista (15/12/2026): resumen en línea con el id que pinta la gestión, filtros compactos y
+ // encabezado (título · centro · pestañas) en una sola fila de escritorio.
+ assert.ok(fs.readFileSync('frontend/modulos/63-gestion-cheques.js','utf8').includes('id="gq-stats"'),'La gestión pinta #gq-stats');
+ assert.match(css,/#cs-gestion #gq-stats\{[^}]*display:flex[^}]*margin:0 0 0 auto/,'Resumen en línea junto a las acciones');
+ assert.match(css,/#cs-gestion \.stat\{[^}]*box-shadow:none/);
+ assert.match(css,/#cs-gestion \.gq-filtros\{display:flex;flex-wrap:wrap;align-items:flex-end/,'Filtros que se acomodan en pocas filas');
+ assert.match(css,/#cs-gestion \.gq-filtros>label:has\(input\[type="checkbox"\]\)\{display:flex[^}]*height:30px/,'Casillas en línea, no cuadros de 30 px apilados');
+ assert.match(css,/#cs-gestion \.gq-filtros input\[type="checkbox"\]\{width:16px;height:16px/);
+ assert.match(css,/@media\(min-width:761px\)\{\s*\.gestion-cheques-activa #view-conciliador #conciliador-root\{\s*display:grid/,'Encabezado en una fila de escritorio');
+ assert.match(css,/#conciliador-root>:is\(#cs-flujo,#cs-gestion\)\{grid-column:1\/-1;grid-row:2;align-self:stretch/,'La sección ocupa la altura restante');
+ assert.doesNotMatch(css,/#chq-stats/,'Sin selector obsoleto del resumen');
  assert.match(css,/\.gq-acciones-fila\{[^}]*flex-wrap:nowrap/);
  assert.match(css,/\.gq-acciones-fila \.btn\{min-height:28px/);
  assert.match(css,/\.gq-tabla td\{[^}]*padding:4px 7px[^}]*border-bottom:1px/);
