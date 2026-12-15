@@ -579,7 +579,7 @@
      ya va dentro del depósito íntegro, que se dispersa completo por IMSS). */
   const filaImss=b.origen==='SUELDO_REAL'?calcularFila(e):fila,causadoImss=filaImss.bruto_a_pagar==null?null:r2(filaImss.bruto_a_pagar);
   const integro={base:b.base??null,origen:b.origen||null,sd_registrado:b.registrado??Number(e.salario_base),real_diario:b.real??null,sueldo_real:b.sueldo_real??null,divisor:b.divisor??null,
-   causado:null,causado_imss:causadoImss,diferencial:null,bruto_noi:null,isr_empresa:null,dispersar_imss:null};
+   causado:null,causado_imss:causadoImss,diferencial:null,bruto_noi:null,isr_empresa:null,dispersar_imss:null,sin_elevar:null};
   if(b.error)obs.push({codigo:'SUELDO_REAL_NO_DETERMINADO',texto:b.error,bloquea:true});
   if(fuente?.estado==='SIN_DIFERENCIAL')obs.push({codigo:'SIN_DIFERENCIAL',texto:'Sin diferencial registrado: su aguinaldo se calcula con el SD IMSS y se deposita íntegro.',bloquea:false});
   if((aplicaciones||[]).length||r2(Number(c.acreditado||0)+Number(c.reservado||0))>0)
@@ -592,9 +592,11 @@
     if(e.metodo_isr!=='ART174'&&!e.calcularIsr96)throw Error('Falta el contexto fiscal del periodo de pago.');
     const usado=Number(fila.fiscal.exento_usado||0);
     const isrDe=v=>{const x=exencion(v,e.fecha_pago,usado),d=e.metodo_isr==='ART174'?isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:e.ingreso_mensual_ordinario},e.tarifa_mensual):e.calcularIsr96(x.gravado);return {x,detalle:d,isr:r2(d.isr)};};
-    const g=brutoIntegro(causado,isrDe);
+    const g=brutoIntegro(causado,isrDe),s=isrDe(causado);
     bruto=g.bruto;fiscal={...g.x,isr:g.isr,neto:causado,isr_detalle:{...g.detalle,isr:g.isr,integro:true,neto_objetivo:causado}};
-    Object.assign(integro,{causado,bruto_noi:bruto,isr_empresa:g.isr,dispersar_imss:causado});
+    // Comparativo: el mismo causado timbrado sin elevar (cálculo normal: la persona recibiría causado − ISR).
+    Object.assign(integro,{causado,bruto_noi:bruto,isr_empresa:g.isr,dispersar_imss:causado,
+     sin_elevar:{bruto:causado,exento:r2(s.x.exento),gravado:r2(s.x.gravado),isr:s.isr,neto:r2(causado-s.isr)}});
    }catch(x){obs.push({codigo:'FISCAL_INCOMPLETO',texto:x.message,bloquea:true});}
   }else if(!obs.some(o=>o.bloquea))Object.assign(integro,{causado,dispersar_imss:causado});
   if(integro.causado!=null&&causadoImss!=null){

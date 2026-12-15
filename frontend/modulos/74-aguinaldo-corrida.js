@@ -666,9 +666,9 @@
   const fecha=f.dest.fecha_pago,x=A().exencion(t.bruto,fecha,0);
   if((p.componentes||'REGISTRADO')==='AMBOS'&&t.bruto>0){
    const isrDe=v=>{const e=A().exencion(v,fecha,0),d=p.metodo_isr==='ART174'?A().isrArt174({gravado:e.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(e.gravado);return {x:e,detalle:d,isr:r2(d.isr)};};
-   const g=A().brutoIntegro(referencia.neto,isrDe);
+   const g=A().brutoIntegro(referencia.neto,isrDe),s=isrDe(referencia.neto);
    Object.assign(t,{bruto:g.bruto,exento:g.x.exento,gravado:g.x.gravado,isr:g.isr});
-   return {total:t,referencia,criterio_interno:{clave:'30_UMA_COMPLETAS_INTERNO_V1',fecha_referencia:fecha,uma:g.x.uma,tope:g.x.tope,exento_anual_usado_referencia:Number(f.x?.fiscal_anual?.exento_usado??f.fila.fiscal?.exento_usado??0),diferencia_neto:r2(t.neto-referencia.neto)}};
+   return {total:t,referencia,sin_elevar:{bruto:referencia.neto,exento:r2(s.x.exento),gravado:r2(s.x.gravado),isr:s.isr,neto:r2(referencia.neto-s.isr)},criterio_interno:{clave:'30_UMA_COMPLETAS_INTERNO_V1',fecha_referencia:fecha,uma:g.x.uma,tope:g.x.tope,exento_anual_usado_referencia:Number(f.x?.fiscal_anual?.exento_usado??f.fila.fiscal?.exento_usado??0),diferencia_neto:r2(t.neto-referencia.neto)}};
   }
   if(t.bruto>0){
    const detalle=p.metodo_isr==='ART174'?A().isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(x.gravado);
@@ -688,13 +688,24 @@
   if(!fs.length)throw Error('Selecciona en el paso 2 personas listas para pagar.');
   return armarProyeccion(fs,{p:S.p,empresa:S.empresa,pago:S.pago,interna});
  }
+ /* Comparativo de ISR del íntegro: el mismo causado timbrado sin elevar (cálculo normal: retención y la persona recibe
+    causado − ISR) contra el bruto NOI elevado (la persona recibe el causado completo y la empresa absorbe el ISR).
+    Misma exención y mismo método de ISR que la proyección (interna: 30 UMA completas; fiscal: exención anual). */
+ function comparativoIsr(f,t,s){
+  const c={causado:r2(t.neto),exento:r2(s?.exento),gravado_sin:r2(s?.gravado),isr_sin:r2(s?.isr),neto_sin:r2(s?.neto),bruto:r2(t.bruto),exento_elevado:r2(t.exento),gravado:r2(t.gravado),isr:r2(t.isr)};
+  c.diferencia=r2(c.isr-c.isr_sin);
+  if(!s||Object.values(c).some(v=>!Number.isFinite(v)||v<0)||Math.abs(Number(s.bruto)-c.causado)>0.005||Math.abs(c.exento+c.gravado_sin-c.causado)>0.005||Math.abs(c.causado-c.isr_sin-c.neto_sin)>0.005)
+   throw Error(`#${f.w.no_trab} no tiene el ISR del causado sin elevar vigente: recalcula esa persona antes de generar la proyección.`);
+  return c;
+ }
  // Núcleo de la proyección (sin estado de la corrida): personas calculadas + parámetros + opciones de pago.
  function armarProyeccion(fs,{p,empresa,pago,interna=false}){
   const op=opcionesPago(pago),modo=p.componentes||'REGISTRADO',obra=id=>OBRAS.find(o=>o.id===id)?.nombre||'';
   const filas=fs.map(f=>{
    const escenario=interna?importesInternosDe(f,p):{total:importesDe(f,modo)},t=escenario.total,anio=String(f.dest.fecha_pago).slice(0,4),fuera=op.fechas.find(d=>d.slice(0,4)!==anio);
    if(fuera)throw Error(`El pago del ${fmtD(fuera)} cae en otro ejercicio fiscal que el cálculo de #${f.w.no_trab} (${anio}): la exención de 30 UMA es por año de pago. Ajusta el periodo de referencia y recalcula.`);
-   return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),sin_diferencial:modo!=='REGISTRADO'&&!!f.fila.sin_diferencial,total:t,partes:partesDe(t,op.partes),...(interna?{referencia_fiscal:escenario.referencia,criterio_interno:escenario.criterio_interno}:{}),...formaPagoDe(f.w)};
+   return {f,w:f.w,centro:obra(f.w.obra_id),siroc_nombre:sirocNombre(f.w),sin_diferencial:modo!=='REGISTRADO'&&!!f.fila.sin_diferencial,total:t,partes:partesDe(t,op.partes),
+    ...(modo==='AMBOS'?{comparativo_isr:comparativoIsr(f,t,interna?escenario.sin_elevar:f.fila.integro?.sin_elevar)}:{}),...(interna?{referencia_fiscal:escenario.referencia,criterio_interno:escenario.criterio_interno}:{}),...formaPagoDe(f.w)};
   });
   filas.sort((a,b)=>a.centro.localeCompare(b.centro,'es')||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9));
   return {...op,filas,diferencial:modo==='DIFERENCIAL',integro:modo==='AMBOS',p,empresa,interna,criterio:interna?'30_UMA_COMPLETAS_INTERNO_V1':'FISCAL_ANUAL'};
@@ -767,10 +778,34 @@
   for(let i=3;i<cols.length;i++){const c=XLSX.utils.encode_col(i);if(ws[c+(last+1)])ws[c+(last+1)].f=`SUM(${c}4:${c}${last})`;}
   return ws;
  }
+ /* COMPARATIVO ISR («Registrado y diferencial»): por persona, el ISR que se calculaba sobre el causado sin elevar
+    (retención: recibía causado − ISR) contra el ISR actual del bruto NOI elevado (recibe el causado completo y la
+    empresa absorbe el ISR). La diferencia es el ISR adicional por elevar el bruto. */
+ const COMPARATIVO_ISR=['causado','exento','gravado_sin','isr_sin','neto_sin','bruto','gravado','isr','diferencia'];
+ const totalesComparativo=pr=>Object.fromEntries(COMPARATIVO_ISR.map(k=>[k,r2(pr.filas.reduce((s,x)=>s+x.comparativo_isr[k],0))]));
+ function hojaComparativoIsr(pr){
+  const p=pr.p,cols=['NO.','NOMBRE COMPLETO','CENTRO','AGUINALDO CAUSADO\n(A DISPERSAR)',pr.interna?'BASE INTERNA\n30 UMA':'EXENTO','GRAVADO\nSIN ELEVAR','ISR SIN ELEVAR\n(CÁLCULO NORMAL)','NETO CON RETENCIÓN\n(CAUSADO − ISR)','BRUTO NOI\n(ELEVADO)','GRAVADO\nELEVADO','ISR ELEVADO\n(ACTUAL · EMPRESA)','DIFERENCIA DE ISR\n(ELEVADO − SIN ELEVAR)','INCREMENTO\nDEL ISR'],fin=cols.length-1;
+  const rows=[[`COMPARATIVO DE ISR${pr.interna?' · PROYECCIÓN INTERNA':''} · AGUINALDO ${p.ejercicio} · CAUSADO SIN ELEVAR VS BRUTO NOI ELEVADO${pr.siroc?' · '+pr.siroc.nombre+(pr.siroc.registro?' · SIROC '+pr.siroc.registro:''):''}`],
+   [`${razonSocialEmpresa()} · ${p.centro?OBRAS.find(o=>o.id===p.centro)?.nombre||'':'Todos los centros'} · ISR ${p.metodo_isr==='ART174'?'art. 174 RLISR':'art. 96 LISR'} · ${pr.interna?'30 UMA completas por persona (interno)':'exención fiscal anual'} · simulación ${fmtD(today())}`],cols];
+  const styles=[ST.title,ST.sub,ST.head],pct={...ST.money,numFmt:'0.00%'},pctT={...ST.totalMoney,numFmt:'0.00%'},inc=(d,b)=>b>0?Math.round(d/b*1e6)/1e6:0;
+  for(const x of pr.filas){const c=x.comparativo_isr;rows.push([x.w.no_trab??'',fullName(x.w),x.centro+(x.siroc_nombre?' · '+x.siroc_nombre:''),...COMPARATIVO_ISR.map(k=>c[k]),inc(c.diferencia,c.isr_sin)]);styles.push(cols.map((_,i)=>i===fin?pct:i>=3?ST.money:i===0?ST.cellC:ST.cell));}
+  const u=rows.length,tot=COMPARATIVO_ISR.map(k=>totalesComparativo(pr)[k]);
+  rows.push([`TOTAL · ${pr.filas.length} TRABAJADORES`,'','',...tot,inc(tot[8],tot[3])]);styles.push(cols.map((_,i)=>i===fin?pctT:i>=3?ST.totalMoney:ST.total));
+  rows.push([`ISR sin elevar: el cálculo normal sobre el aguinaldo causado tal cual (se retiene y la persona recibe causado − ISR). ISR elevado: el actual; el bruto NOI se eleva para que bruto − ISR = causado y la persona reciba el causado completo, con el ISR a cargo de la empresa. Diferencia de ISR = ISR elevado − ISR sin elevar: lo que sube el impuesto por elevar el bruto. Ambos usan la misma exención (${pr.interna?'30 UMA completas por persona':'30 UMA por patrón y año, menos lo ya usado'}) y el mismo método de ISR. Erogación de la empresa: sin elevar = causado; elevado = bruto NOI (causado + ISR elevado).${pr.partes===2?' En dos partes el ISR total no cambia: cada parte lleva la mitad.':''}`]);
+  styles.push(ST.sub);
+  const ws=buildSheet(rows,styles,[8,36,24,...cols.slice(3,fin).map(()=>17),12],[{s:{r:0,c:0},e:{r:0,c:fin}},{s:{r:1,c:0},e:{r:1,c:fin}},{s:{r:u,c:0},e:{r:u,c:2}},{s:{r:u+1,c:0},e:{r:u+1,c:fin}}],[{hpt:30},{hpt:22},{hpt:45},...pr.filas.map(()=>({hpt:20})),{hpt:24},{hpt:58}]);
+  const f=(a,v)=>{if(ws[a]){ws[a].t='n';ws[a].f=v;}};
+  for(let r=4;r<=u;r++){f('H'+r,`D${r}-G${r}`);f('L'+r,`K${r}-G${r}`);f('M'+r,`IF(G${r}>0,L${r}/G${r},0)`);}
+  for(let i=3;i<fin;i++){const c=XLSX.utils.encode_col(i);f(c+(u+1),`SUM(${c}4:${c}${u})`);}
+  f('M'+(u+1),`IF(G${u+1}>0,L${u+1}/G${u+1},0)`);
+  ws['!autofilter']={ref:'A3:M'+u};
+  return ws;
+ }
  function libroProyeccion(pr){
   const wb=XLSX.utils.book_new(),nombres=[];
   if(pr.partes===2){XLSX.utils.book_append_sheet(wb,hojaConcentrado(pr),'CONCENTRADO');nombres.push('CONCENTRADO');}
   pr.fechas.forEach((d,k)=>{const n=(pr.partes===2?`PARTE ${k+1} `:'PAGO ')+fechaArchivo(d);XLSX.utils.book_append_sheet(wb,hojaParte(pr,k),n);nombres.push(n);});
+  if(pr.integro){XLSX.utils.book_append_sheet(wb,hojaComparativoIsr(pr),'COMPARATIVO ISR');nombres.push('COMPARATIVO ISR');}
   if(pr.interna){XLSX.utils.book_append_sheet(wb,hojaReferenciaFiscal(pr),'REFERENCIA FISCAL');nombres.push('REFERENCIA FISCAL');}
   wb.__empresaPorHoja=Object.fromEntries(nombres.map(n=>[n,pr.empresa]));
   return wb;
@@ -816,6 +851,10 @@
    ${error?`<p role="alert" style="color:var(--red);margin-top:10px">${esc(error)}</p>`:`
    ${ctrlTabla(['Exhibición','Fecha de pago','Personas',...claves.map(c=>nombres[c])],resumen,'')}
    ${ctrlTabla(['Forma de pago','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):etiquetaT)+' · '+fmtD(d))],formas,'')}
+   ${integro?(t=>`<div class="sect" style="margin-top:12px">Comparativo de ISR · causado sin elevar vs bruto NOI elevado</div>
+   ${ctrlTabla(['Personas','Aguinaldo causado','ISR sin elevar (cálculo normal)','Bruto NOI elevado','ISR elevado (actual)','Diferencia de ISR'],[`<tr><td>${pr.filas.length}</td><td>$${money(t.causado)}</td><td>$${money(t.isr_sin)}</td><td>$${money(t.bruto)}</td><td>$${money(t.isr)}</td><td><b>$${money(t.diferencia)}</b></td></tr>`],'')}
+   <details><summary>Comparativo de ISR por persona</summary>${ctrlTabla(['Trabajador','Causado','ISR sin elevar','ISR elevado','Diferencia'],pr.filas.map(x=>{const c=x.comparativo_isr;return '<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(c.causado)+'</td><td>$'+money(c.isr_sin)+'</td><td>$'+money(c.isr)+'</td><td>$'+money(c.diferencia)+'</td></tr>';}),'')}</details>
+   <p class="fhint">El detalle va en la hoja «COMPARATIVO ISR» de la proyección. Sin elevar se retiene el ISR y la persona recibe causado − ISR; elevado, recibe el causado completo y la empresa absorbe el ISR.</p>`)(totalesComparativo(pr)):''}
    ${pr.interna?'<details><summary>Referencia fiscal anual y diferencia de la proyección</summary>'+ctrlTabla(['Trabajador','Neto fiscal + diferencial','Neto de proyección','Diferencia interna'],pr.filas.map(x=>'<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(x.referencia_fiscal.transferir)+'</td><td>$'+money(x.total.transferir)+'</td><td>$'+money(x.criterio_interno.diferencia_neto)+'</td></tr>'),'')+'</details>':''}`}`,
    `<button class="btn" data-agc-acc="ir" data-paso="2">← Conciliación</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button>
     ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Usa los importes fiscales anuales del cálculo; la proyección interna de 30 UMA se conserva como referencia separada">⚖️ Enviar cálculo fiscal a conciliación</button>`:''}
@@ -1064,5 +1103,5 @@
  }
  // Lectura común de fuentes: la ficha (faltas históricas) y el finiquito usan las mismas reglas.
  function antesCerrar(overlay){if(!S||overlay&&!overlay.querySelector('#agc'))return true;S.abortLectura?.abort();S.turno=++SECUENCIA;return true;}
- window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,hojaIntegro,importesIntegroDe,vistaIntegro,baseIntegroTexto,excel,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
+ window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,hojaIntegro,importesIntegroDe,vistaIntegro,baseIntegroTexto,excel,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,hojaComparativoIsr,comparativoIsr,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
 })();
