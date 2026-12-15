@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-15.3",
-  "entry": "assets/platinum-app.9b6770794542f38f.js",
-  "sha256": "9b6770794542f38f1eb263f0c23b718e5f4e1e604bd7e12134e77d0408ede164",
-  "integrity": "sha384-RlnkGLOE7H/GHigQcKIHShcbFBPda5dkx2/wY39XyKYoRBYPkm2w9Hikmvu89F/H",
+  "version": "2026-12-15.5",
+  "entry": "assets/platinum-app.2b09d8e55a0aca83.js",
+  "sha256": "2b09d8e55a0aca831e5277f82301e93f1d37fe86368dc4b19afe0b61ce1dcb6e",
+  "integrity": "sha384-Gy8b3fDAzNQrlKZmNXCCI273PQq/gGF6+ipFgvpNWjhBk+QGh/5jofAFz1NfM03A",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "c7f2d23d47bf8cd3ca4f73b8249afdb7360179e60a7bad32fa50431222129bfc"
+      "sha256": "efc98818764a77c38c337ba5885f03baa043be20ae119411c579f1a11ca01833"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": "frontend/modulos/19-cheques.js",
-      "sha256": "0a010783f217dd07d096ee43342246467508f4988e58533545071db7125bdad3"
+      "sha256": "95b27144dbf4148baa80a186179fc6fa915aa89906aac60fd149537ea4f05983"
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
@@ -258,7 +258,7 @@
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
-      "sha256": "e9177ca878463b4996817810b23e7a64767a987269a7ff74caa2551f6e559eb1"
+      "sha256": "e2510901dbd2532ba1a3421f2ad8b8f386c307543ae6eb93641b839ac45e9c63"
     },
     {
       "path": "frontend/modulos/64-datos-centro-en-vivo.js",
@@ -358,7 +358,7 @@
     },
     {
       "path": "frontend/modulos/86-cancelacion-reposicion-cheques.js",
-      "sha256": "84f7e284fdd785905b036772c73c5e9c363492775ff501cd14374fa59f0ab1d0"
+      "sha256": "bc7a33f40c8ee7a90eb777105837da5ceaf82fda504cc11757bc1f1565fc3189"
     },
     {
       "path": "frontend/modulos/89-cheques-preregistro.js",

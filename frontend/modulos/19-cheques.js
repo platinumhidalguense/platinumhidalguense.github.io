@@ -255,7 +255,7 @@ function openChequeForm(id){
     <div class="m-foot">
       <button class="btn danger" id="c-eliminar" style="background:#7a1414;border-color:#7a1414;margin-right:auto" hidden disabled onclick="eliminarChequeErroneo('${cid}')">🗑 Eliminar captura</button>
       <button class="btn danger" id="c-cancelar" hidden disabled onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'SIN_REPOSICION'})">Cancelar sin reponer</button>
-      <button class="btn danger" id="c-reponer" hidden disabled onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'REPOSICION'})">Cancelar y reponer</button>
+      <button class="btn danger" id="c-reponer" hidden disabled onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'REPOSICION'})">${c.estatus==='CANCELADO'?'Reponer':'Cancelar y reponer'}</button>
       <button class="btn" onclick="closeModal()">Volver</button>
       <button class="btn" id="c-expedir" hidden disabled onclick="chqExpedir('${cid}')">Expedir</button>
       <button class="btn" id="c-entregar" hidden disabled onclick="chqEntregar('${cid}')">Marcar entregado</button>
@@ -277,10 +277,12 @@ async function chqCargarPermisos(estado){
   const mostrar=(id,flag,extra=true)=>{const b=$(id);if(!b)return;const ok=escribe&&extra&&p.puede[flag];if(!ok){b.disabled=true;b.remove();return;}b.hidden=false;b.disabled=false;};
   mostrar('c-expedir','expedir');mostrar('c-entregar','entregar');mostrar('c-cancelar','cancelar');mostrar('c-reponer','reponer');mostrar('c-eliminar','eliminar',puedeEliminarCheque());
   const capturar=escribe&&p.puede.capturar;for(const k of ['f-c-num','f-c-consec','c-save'])if($(k))$(k).disabled=!capturar;
-  const nombres={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
+  const cancelado=c.estatus==='CANCELADO';
+  const nombres={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:cancelado?'Reponer':'Cancelar y reponer',eliminar:'Eliminar captura'};
   const bloqueos=Object.entries(nombres).filter(([k])=>!p.puede[k]).map(([k,n])=>`<li><b>${esc(n)}:</b> ${esc(p.motivo[k])}</li>`).join('');
   if(box)box.innerHTML=(bloqueos?`<b>Acciones no disponibles</b><ul>${bloqueos}</ul>`:'Todas las acciones del cheque están disponibles.')+
-    (!p.puede.eliminar&&folios&&(p.puede.cancelar||p.puede.reponer)?'<p>Tiene número o consecutivo: no se elimina. Usa <b>Cancelar sin reponer</b> o <b>Cancelar y reponer</b>.</p>':'')+(!escribe?'<p>Tu cuenta es de consulta.</p>':'');
+    (cancelado&&p.puede.reponer?'<p>Cheque cancelado sin reposición: <b>Reponer</b> crea su reposición PENDIENTE por el neto respaldado (NOI, recibo o CFDI timbrado) para capturar el nuevo número y consecutivo.</p>':
+     !p.puede.eliminar&&folios&&(p.puede.cancelar||p.puede.reponer)?'<p>Tiene número o consecutivo: no se elimina. Usa <b>Cancelar sin reponer</b> o <b>Cancelar y reponer</b>.</p>':'')+(!escribe?'<p>Tu cuenta es de consulta.</p>':'');
 }
 /* Guardar = sólo folios físicos (CAPTURAR_FOLIOS con versión). No expide, no entrega ni modifica nómina o importe. */
 async function saveCheque(id){
@@ -379,7 +381,7 @@ async function eliminarChequeErroneo(id){
     modal(`<div class="m-head"><h2>Eliminar captura no disponible</h2><button class="x" onclick="closeModal()">×</button></div>
       <div class="m-body"><p role="alert"><b>Motivo:</b> ${esc(p.motivo.eliminar)}</p>
       ${folios?'<p>Este cheque tiene número o consecutivo: un cheque físico no se elimina. Cancélalo sin reponer o con reposición; el original conserva sus folios e historial.</p>':'<p>Sólo se retira una captura PENDIENTE sin número, consecutivo, aplicación de pago, entrega ni pago bancario exitoso.</p>'}</div>
-      <div class="m-foot"><button class="btn" onclick="closeModal()">Volver</button>${puedeEditarTrabajador()&&p.puede.cancelar?`<button class="btn danger" id="del-cancelar" onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'SIN_REPOSICION'})">Cancelar sin reponer</button>`:''}${puedeEditarTrabajador()&&p.puede.reponer?`<button class="btn danger" id="del-reponer" onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'REPOSICION'})">Cancelar y reponer</button>`:''}</div>`,'md');
+      <div class="m-foot"><button class="btn" onclick="closeModal()">Volver</button>${puedeEditarTrabajador()&&p.puede.cancelar?`<button class="btn danger" id="del-cancelar" onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'SIN_REPOSICION'})">Cancelar sin reponer</button>`:''}${puedeEditarTrabajador()&&p.puede.reponer?`<button class="btn danger" id="del-reponer" onclick="PLATINUM_CHEQUES_REPOSICION.cancelar('${cid}',{modo:'REPOSICION'})">${c.estatus==='CANCELADO'?'Reponer':'Cancelar y reponer'}</button>`:''}</div>`,'md');
     return;
   }
   window._CHQ_ELIMINACION={id,obra:c.obra_id,version:p.version||c.updated_at};
