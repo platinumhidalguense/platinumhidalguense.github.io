@@ -110,7 +110,13 @@
   function corregir(a,d,h,soloReingreso){
    const obra=h.obra_id,o='h'+h.id;
    if(!soloReingreso&&a.alta!==d.alta&&d.alta){
-    if(vivo(ptr.alta))ptr.alta.fecha=d.alta;
+    if(vivo(ptr.alta)){
+     // Reactivación anterior que escribió el reingreso en fecha_alta y una modificación que después restituye la fecha
+     // de un ALTA previo: no es corrección del reingreso, que conserva su fecha; fecha_alta vuelve a representar ese
+     // ALTA original (2026-12-15).
+     const original=ptr.alta.heredado?evs.slice(0,evs.indexOf(ptr.alta)).find(e=>vivo(e)&&e.subtipo==='ALTA'&&e.fecha===d.alta):null;
+     if(original)ptr.alta=original;else ptr.alta.fecha=d.alta;
+    }
     else if(!ultimo('ALTA'))ptr.alta=nuevo('ALTA',d.alta,obra,o+':alta',h);
    }
    if(a.re!==d.re){
@@ -329,6 +335,29 @@
   const obs=cambios.length?await enLotes(cambios,(lote,i)=>leer('historial','obs'+i,q=>q.select('id,despues:datos_despues->>observaciones,antes:datos_antes->>observaciones').in('id',lote))):[];
   return {periodos:cal?.periodos||[],fichas:[...fichasCentro,...fichasFuera],filas,observaciones:new Map(obs.map(o=>[String(o.id),o]))};
  }
+ /* Historial efectivo de un conjunto de personas (columnas de reconstruir), en lotes; sólo lectura. Lo usa «Movimientos de
+    la semana» (2026-12-15) para no perder las bajas y reingresos de ciclos anteriores que la ficha ya sobrescribió. */
+ function leerHistorial(ids,clave,avance){
+  const P=root.PLATINUM_PERSONAL;if(!P)throw Error('No cargó la lectura de personal. Recarga la plataforma.');
+  const lista=[...new Set(ids)].filter(Boolean).sort();
+  return enLotes(lista,(lote,i)=>P.leer('historial_laboral_efectivo',clave+':lote'+i,q=>q.select(COLS_HIST).in('trabajador_id',lote).in('accion',ACCIONES)).then(r=>r.filas),avance);
+ }
+ /* Eventos laborales con fecha válida de cada ficha (Map id → eventos en orden de creación), con la misma reconstrucción
+    que el reporte IDSE: historial efectivo (bajas revertidas excluidas) + ficha vigente. Fichas sin historial: su ficha. */
+ function eventosPersonas(filas=[],fichas=[]){
+  const porTrab=new Map(),out=new Map();
+  for(const h of filas){
+   if(!h||!h.trabajador_id||!ACCIONES.includes(h.accion))continue;
+   if(!porTrab.has(h.trabajador_id))porTrab.set(h.trabajador_id,[]);
+   porTrab.get(h.trabajador_id).push(h);
+  }
+  for(const w of fichas){
+   if(!w||!w.id)continue;
+   const r=reconstruir(w.id,(porTrab.get(w.id)||[]).slice().sort(ordenHist),w);
+   out.set(w.id,r.eventos.filter(e=>fechaValida(e.fecha)));
+  }
+  return out;
+ }
 
  /* ---------------- Vista ---------------- */
  const POR_PAGINA=100;
@@ -450,5 +479,5 @@
   try{X.writeFile(libro(X,st.tipo,filas),nombreArchivo(st.tipo,st.obra,st.semana));aviso('Excel generado: '+filas.length+' '+(st.tipo==='ALTAS'?'altas':'bajas')+'. Es un apoyo de captura; no marca nada como presentado.','ok');}
   catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
  }
- root.PLATINUM_IDSE=Object.freeze({abrir,ACCIONES,COLUMNAS,fechaValida,semanasCentro,etiquetaSemana,semanaDe,semanaInicial,reconstruir,construir,seleccion,faltantes,libro,nombreArchivo,serialExcel,fechaTransferencia,leerCentro,_estado:()=>st});
+ root.PLATINUM_IDSE=Object.freeze({abrir,ACCIONES,COLUMNAS,fechaValida,semanasCentro,etiquetaSemana,semanaDe,semanaInicial,reconstruir,construir,seleccion,faltantes,libro,nombreArchivo,serialExcel,fechaTransferencia,leerCentro,leerHistorial,eventosPersonas,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

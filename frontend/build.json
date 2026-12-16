@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-15.7",
-  "entry": "assets/platinum-app.1fe2ab13a7937194.js",
-  "sha256": "1fe2ab13a79371949c032a40e999dc6a8a6ea8a8decb3e66f03c7fbd75180a15",
-  "integrity": "sha384-rc2sThhwgRaUWu3dEoOCLlz+OonUNfB3bNlxET0cflU/daQUSB9JoElnn6plJoxc",
+  "version": "2026-12-15.9",
+  "entry": "assets/platinum-app.0d72bed005804d2d.js",
+  "sha256": "0d72bed005804d2d6845e63fc7ada797ef03b24932293eff385c30af5806ed29",
+  "integrity": "sha384-aO9CbwrMw/PysBDwzdcRgMKfamFYGN3Yl8QpYTANAqhVxMH+4ytGNf6wTDsiHvOb",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "b7d1ff4b7a12d872f6379ffe13992141bc7db172fc35074dd5666214bb113306"
+      "sha256": "dbcb48a01298fca9e46c4cc4b772fe0a4d377c638ee6c2f29702985579a4dd43"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -86,7 +86,7 @@
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
-      "sha256": "71653ecd3c8e2217be5df1324a23789cbddc22b524fbc5c23f037d89c1203842"
+      "sha256": "7b2ceeb2f4e62785f0fd049e180a4a060401caec37cf405a667426228b761fe9"
     },
     {
       "path": "frontend/modulos/21-cuadrillas.js",
@@ -182,7 +182,7 @@
     },
     {
       "path": "frontend/modulos/44-respaldo-recibos.js",
-      "sha256": "1f56e15393511d39df714d19991af90bea1519f020ed304bced8eec9296ecc80"
+      "sha256": "64c051bfc5664113d8cec94097c4b66860205fc75205dac7ad82d3a77cae59e8"
     },
     {
       "path": "frontend/modulos/45-exportacion-altas-noi.js",
@@ -274,7 +274,7 @@
     },
     {
       "path": "frontend/modulos/67-archivo-recibos.js",
-      "sha256": "3e682b42a3bb9224675d400f2d0f054b01f51df5301aaf384deb62c72878f88c"
+      "sha256": "fb223e8e80e1801e39f8fe8ebbd6886ac577952300b548740135b99cb59338fd"
     },
     {
       "path": "frontend/modulos/68-lectura-contextual-recibos.js",
@@ -346,11 +346,11 @@
     },
     {
       "path": "frontend/modulos/83-recibos-contexto-servicio.js",
-      "sha256": "15adde7d44423ea257acea4a09aec9688c08522c13730cc5267e6dafe9ae753d"
+      "sha256": "2a9391fd252a9472fd09d2bcf97d3160ef1e100df58aab2ca60edf6dc1622407"
     },
     {
       "path": "frontend/modulos/84-recibos-contexto-interfaz.js",
-      "sha256": "afef073e1388689e06bdcfe9df182d05b9d88366621c59e875482392338847b2"
+      "sha256": "e0de9fff13cee87e1d78f5e09ff44be5c722041696eb5b94ecaf9dfcb914c3de"
     },
     {
       "path": "frontend/modulos/85-lectura-asistida.js",
@@ -406,7 +406,7 @@
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",
-      "sha256": "6e532c4eb04a812f474d48afc5e6b9fb5add1e1baf0b0642063f1714c8834694"
+      "sha256": "d2740dd76eea9d9d5147fcf10b2daaec0d49f4cb94da1868336de24b8f60216c"
     },
     {
       "path": "frontend/modulos/101-personal-semana.js",

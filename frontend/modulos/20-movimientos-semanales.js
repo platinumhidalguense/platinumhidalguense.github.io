@@ -50,26 +50,78 @@ function incidenciasMovimientosSemana(n,contratista=''){
     .sort((a,b)=>compararNumeroTrabajador(a.w||{},b.w||{})||
       String(a.d.created_at||'').localeCompare(String(b.d.created_at||''))||String(a.d.id).localeCompare(String(b.d.id)));
 }
-function movimientosSemana(n,contratista=''){
+function movimientosSemana(n,contratista='',historial=null){
   n=Math.max(1,parseInt(n)||isoWeek());
   const [d1,d2]=semRange(n);
   const enR=f=>f&&f>=d1&&f<=d2;
   const trabajadores=WORKERS.filter(w=>w.obra_id===OBRA.id&&(!contratista||w.contratista===contratista));
-  /* REINGRESOS: quien vuelve a entrar tras una baja. Su fecha_alta es la ORIGINAL
-     (de hace meses), así que filtrando solo por fecha_alta no aparecía en ninguna
-     parte. Va en su propio apartado y NUNCA como alta nueva. */
+  const incidencias=incidenciasMovimientosSemana(n,contratista);
+  /* 2026-12-15: con el historial laboral (Map id → eventos de PLATINUM_IDSE.eventosPersonas, en orden de creación) cada
+     alta, baja y reingreso cuenta en la semana de SU fecha efectiva aunque la ficha ya la haya sobrescrito con un ciclo
+     posterior (baja → reingreso → otra baja). Sin historial (lectura fallida) se usa sólo la ficha vigente, como antes. */
+  if(historial instanceof Map){
+    const altas=[],reingresos=[],pend=[],bajas=[];
+    for(const w of trabajadores){
+      const evs=historial.get(w.id)||[],idx=[];
+      evs.forEach((e,i)=>{if(enR(e.fecha))idx.push(i);});
+      if(!idx.length)continue;
+      const ultimo=sub=>{const xs=idx.filter(i=>evs[i].subtipo===sub);return xs.length?xs[xs.length-1]:null;};
+      const iRe=ultimo('REINGRESO'),iAl=ultimo('ALTA'),iBa=ultimo('BAJA');
+      if(iRe!==null){
+        // Quien vuelve a entrar va en reingresos y NUNCA como alta nueva; su baja previa es la anterior al reingreso.
+        const previa=evs.slice(0,iRe).filter(e=>e.subtipo==='BAJA').pop();
+        reingresos.push({...w,fecha_alta:evs.find(e=>e.subtipo==='ALTA')?.fecha||w.fecha_alta,fecha_reingreso:evs[iRe].fecha,fecha_baja:previa?previa.fecha:null});
+      }else if(iAl!==null){
+        const x={...w,fecha_alta:evs[iAl].fecha,mov_baja_misma_semana:iBa!==null&&iBa>iAl};
+        (w.estatus==='PENDIENTE'?pend:altas).push(x);
+      }
+      // La baja que un reingreso de la misma semana deja atrás no cuenta (regresó); la posterior al reingreso, sí.
+      if(iBa!==null&&!(iRe!==null&&iBa<iRe)){
+        const f=evs[iBa].fecha,vigente=w.estatus==='BAJA'&&f===w.fecha_baja,despues=evs.slice(iBa+1).find(e=>e.subtipo==='REINGRESO');
+        bajas.push({...w,fecha_baja:f,monto_finiquito:vigente?w.monto_finiquito:null,mov_ciclo_anterior:!vigente,mov_reingreso_posterior:despues?despues.fecha:null});
+      }
+    }
+    for(const xs of [altas,reingresos,pend,bajas])xs.sort(compararNumeroTrabajador);
+    return {n,d1,d2,altas,reingresos,pend,bajas,incidencias,fuente:'HISTORIAL'};
+  }
+  /* Sólo ficha vigente. REINGRESOS: quien vuelve a entrar tras una baja. Su fecha_alta es la ORIGINAL (de hace meses), así
+     que filtrando solo por fecha_alta no aparecía en ninguna parte. Va en su propio apartado y NUNCA como alta nueva. */
   const reingresos=trabajadores.filter(w=>enR(w.fecha_reingreso)).sort(compararNumeroTrabajador);
   const reIds=new Set(reingresos.map(w=>w.id));
   const ingresos=trabajadores.filter(w=>enR(w.fecha_alta)&&!reIds.has(w.id));
-  const altas=ingresos.filter(w=>w.estatus!=='PENDIENTE').sort(compararNumeroTrabajador); // ACTIVOS y bajas de la misma semana cuentan como alta
+  const altas=ingresos.filter(w=>w.estatus!=='PENDIENTE').map(w=>({...w,mov_baja_misma_semana:w.estatus==='BAJA'&&enR(w.fecha_baja)})).sort(compararNumeroTrabajador); // ACTIVOS y bajas de la misma semana cuentan como alta
   const pend=ingresos.filter(w=>w.estatus==='PENDIENTE').sort(compararNumeroTrabajador);
   const bajas=trabajadores.filter(w=>enR(w.fecha_baja)&&!reIds.has(w.id)).sort(compararNumeroTrabajador);
-  return {n,d1,d2,altas,reingresos,pend,bajas,incidencias:incidenciasMovimientosSemana(n,contratista)};
+  return {n,d1,d2,altas,reingresos,pend,bajas,incidencias,fuente:'FICHA'};
 }
-function openMovimientos(n,contratista=''){
+/* Historial laboral de las fichas del centro (2026-12-15). Sólo lectura: vista historial_laboral_efectivo en lotes. */
+async function movimientosHistorialCentro(obra,turno){
+  const X=window.PLATINUM_IDSE,P=window.PLATINUM_PERSONAL;
+  if(!X?.leerHistorial||!X?.eventosPersonas||!P)throw Error('No cargó el módulo de historial laboral. Recarga la plataforma.');
+  const c=P.contexto(),fichas=WORKERS.filter(w=>w.obra_id===obra.id&&!w.eliminado);
+  const filas=await X.leerHistorial(fichas.map(w=>w.id),'movimientos:'+obra.id+':'+turno,(k,t)=>{
+    const e=document.getElementById('mov-estado');if(e&&e.dataset.turno===String(turno))e.textContent='Consultando historial laboral (lote '+k+' de '+t+')…';});
+  return {obra:obra.id,c,eventos:X.eventosPersonas(filas,fichas),error:null};
+}
+/* Desde el menú (o el recorrido) se lee el historial cada vez; al cambiar de semana o de contratista dentro de la misma
+   ventana se reutiliza (reusar=true). Si la lectura falla se muestra la ficha vigente con un aviso visible. */
+function openMovimientos(n,contratista='',reusar=false){
+  const obra=OBRA,h=window._MOVHIST,P=window.PLATINUM_PERSONAL;
+  if(reusar&&h&&h.obra===obra?.id&&(!P||!h.c||P.vigente(h.c)))return pintarMovimientos(n,contratista,h);
+  const t=window._MOVTURNO=(window._MOVTURNO||0)+1;
+  window._MOVHIST=null;
+  modal(`<div class="m-head"><h2>📅 Movimientos · ${esc(obra.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-body"><p id="mov-estado" role="status" aria-live="polite" data-turno="${t}">Consultando historial laboral del centro…</p></div>`);
+  return movimientosHistorialCentro(obra,t).catch(e=>({obra:obra.id,c:P?.contexto?.(),eventos:null,error:e?.message||String(e)})).then(r=>{
+    const est=document.getElementById('mov-estado');
+    if(window._MOVTURNO!==t||!est||est.dataset.turno!==String(t)||OBRA?.id!==obra.id)return;
+    window._MOVHIST=r;pintarMovimientos(n,contratista,r);
+  });
+}
+function pintarMovimientos(n,contratista,hist){
   const disponibles=[...new Set(WORKERS.filter(w=>w.obra_id===OBRA.id&&!w.eliminado).map(w=>w.contratista).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
   if(contratista&&!disponibles.includes(contratista))contratista='';
-  const {n:sem,d1,d2,altas,reingresos,pend,bajas,incidencias}=movimientosSemana(n,contratista);
+  const {n:sem,d1,d2,altas,reingresos,pend,bajas,incidencias,fuente}=movimientosSemana(n,contratista,hist?.eventos||null);
   const personasInc=new Set(incidencias.map(({d})=>d.trabajador_id)).size;
   const entradas=altas.length+reingresos.length;
   const porDia={};bajas.forEach(w=>{const k=fmtD(w.fecha_baja);porDia[k]=(porDia[k]||0)+1;});
@@ -78,23 +130,26 @@ function openMovimientos(n,contratista=''){
   modal(`
     <div class="m-head"><h2>📅 Movimientos · ${esc(OBRA.nombre)}</h2>
       <div style="display:flex;align-items:center;gap:6px;margin-left:8px">
-        <button class="btn" style="padding:4px 10px" onclick="openMovimientos(${sem-1},window._MOVCONTR)">◀</button>
+        <button class="btn" style="padding:4px 10px" onclick="openMovimientos(${sem-1},window._MOVCONTR,true)">◀</button>
         <b style="white-space:nowrap">SEMANA ${sem}</b>
-        <button class="btn" style="padding:4px 10px" onclick="openMovimientos(${sem+1},window._MOVCONTR)">▶</button>
+        <button class="btn" style="padding:4px 10px" onclick="openMovimientos(${sem+1},window._MOVCONTR,true)">▶</button>
       </div>
       <span style="color:var(--mut);font-size:12px">${fmtD(d1)} – ${fmtD(d2)}</span>
       <button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
+      ${fuente==='FICHA'?`<div id="mov-aviso" role="alert" style="border:1px solid var(--red,#dc2626);border-radius:8px;padding:10px 12px;margin-bottom:14px">
+        <b>No se pudo consultar el historial laboral${hist?.error?': '+esc(hist.error):''}.</b> Se muestran sólo las fechas vigentes de la ficha: pueden faltar bajas o reingresos de ciclos anteriores (por ejemplo, una baja que después tuvo reingreso y otra baja).
+        <button class="btn" type="button" style="margin-left:6px" onclick="openMovimientos(${sem},window._MOVCONTR)">Reintentar</button></div>`:''}
       <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:14px">
         <div style="min-width:min(100%,280px);flex:1 1 280px"><label for="mov-contratista">Contratista de esta obra</label>
-          <select id="mov-contratista" onchange="openMovimientos(window._MOVSEM,this.value)">
+          <select id="mov-contratista" onchange="openMovimientos(window._MOVSEM,this.value,true)">
             <option value="">Todos los contratistas</option>
             ${disponibles.map(c=>`<option value="${esc(c)}" ${c===contratista?'selected':''}>${esc(c)}</option>`).join('')}
           </select></div>
         <span class="fhint" style="flex:1 1 260px">${contratista?`Mostrando movimientos e incidencias de <b>${esc(contratista)}</b>.`:'Vista global de la obra; selecciona un contratista para aislar sus movimientos e incidencias.'}</span>
       </div>
       <div class="stats" style="margin-bottom:16px">
-        <div class="stat g"><div class="n">+${altas.length}</div><div class="l">Altas nuevas${(function(){const m=altas.filter(x=>x.estatus==='BAJA').length;return m?` (${altas.length-m} vigentes + ${m} con baja misma sem.)`:'';})()}</div></div>
+        <div class="stat g"><div class="n">+${altas.length}</div><div class="l">Altas nuevas${(function(){const m=altas.filter(x=>x.mov_baja_misma_semana).length;return m?` (${altas.length-m} vigentes + ${m} con baja misma sem.)`:'';})()}</div></div>
         <div class="stat b"><div class="n">+${reingresos.length}</div><div class="l">Reingresos (ya habían trabajado)</div></div>
         <div class="stat r"><div class="n">−${bajas.length}</div><div class="l">Bajas de la semana</div></div>
         <div class="stat a"><div class="n">${pend.length}</div><div class="l">Pendientes (aparte)</div></div>
@@ -102,9 +157,9 @@ function openMovimientos(n,contratista=''){
         <div class="stat a"><div class="n">${incidencias.length}</div><div class="l">Incidencias aplicadas · ${personasInc} trabajador(es)</div></div>
       </div>
       ${bajas.length?`<div class="sect">Bajas (${bajas.length})${Object.keys(porDia).length>1?` — ${Object.entries(porDia).map(([k,v])=>`${v} el ${k}`).join(', ')}`:''}</div>
-        ${bajas.map(w=>item(w,'baja '+fmtD(w.fecha_baja)+(w.monto_finiquito?' · finiquito $'+money(w.monto_finiquito):''))).join('')}`:''}
+        ${bajas.map(w=>item(w,'baja '+fmtD(w.fecha_baja)+(w.monto_finiquito?' · finiquito $'+money(w.monto_finiquito):'')+(w.mov_reingreso_posterior?' · reingresó '+fmtD(w.mov_reingreso_posterior):''))).join('')}`:''}
       ${altas.length?`<div class="sect">Altas nuevas (${altas.length})</div>
-        ${altas.map(w=>item(w,fmtD(w.fecha_alta)+(w.estatus==='BAJA'?' · alta y baja en la misma semana':''))).join('')}`:''}
+        ${altas.map(w=>item(w,fmtD(w.fecha_alta)+(w.mov_baja_misma_semana?' · alta y baja en la misma semana':''))).join('')}`:''}
       ${reingresos.length?`<div class="sect">Reingresos (${reingresos.length}) — ya habían trabajado antes; la antigüedad cuenta desde el reingreso</div>
         ${reingresos.map(w=>item(w,'reingresó '+fmtD(w.fecha_reingreso)+' · alta original '+fmtD(w.fecha_alta)+(w.fecha_baja?' · baja previa '+fmtD(w.fecha_baja):''))).join('')}`:''}
       ${pend.length?`<div class="sect">Pendientes (${pend.length}) — no cuentan como alta hasta activarse</div>
@@ -127,9 +182,14 @@ function openMovimientos(n,contratista=''){
       <button class="btn dark" ${entradas+bajas.length+pend.length+incidencias.length?'':'disabled'} onclick="exportMovimientosPDF()">📄 Exportar PDF</button>
     </div>`);
 }
+/* Eventos del historial ya leído para la ventana abierta (mismo centro y contexto); null = sólo ficha vigente. */
+function movimientosHistorialVigente(){
+  const h=window._MOVHIST,P=window.PLATINUM_PERSONAL;
+  return h&&h.eventos instanceof Map&&h.obra===OBRA?.id&&(!P||!h.c||P.vigente(h.c))?h.eventos:null;
+}
 function exportMovimientos(){
   const contratista=window._MOVCONTR||'';
-  const {n,d1,d2,altas,reingresos,pend,bajas}=movimientosSemana(window._MOVSEM||isoWeek(),contratista);
+  const {n,d1,d2,altas,reingresos,pend,bajas}=movimientosSemana(window._MOVSEM||isoWeek(),contratista,movimientosHistorialVigente());
   const rows=[],styles=[];
   rows.push([`MOVIMIENTOS DE PERSONAL — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}`]); styles.push(ST.title);
   rows.push(['MOVIMIENTO','NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','FECHA','ESTATUS ACTUAL','FINIQUITO']); styles.push(ST.head);
@@ -205,7 +265,7 @@ function movimientosPDFHTML(mov,contratista=''){
 }
 function exportMovimientosPDF(){
   const contratista=window._MOVCONTR||'';
-  const mov=movimientosSemana(window._MOVSEM||isoWeek(),contratista);
+  const mov=movimientosSemana(window._MOVSEM||isoWeek(),contratista,movimientosHistorialVigente());
   if(!mov.altas.length&&!mov.reingresos.length&&!mov.bajas.length&&!mov.pend.length&&!mov.incidencias?.length){
     toast('No hay movimientos ni incidencias para exportar en esta semana.','err');return;
   }
