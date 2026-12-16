@@ -12,10 +12,10 @@ let hid=1000;
 const fila=(tid,accion,antes,despues,ts)=>({id:++hid,obra_id:despues.obra_id,trabajador_id:tid,accion,fecha:ts,
  alta:despues.fecha_alta??null,baja:despues.fecha_baja??null,re:despues.fecha_reingreso??null,est:despues.estatus??null,obra:despues.obra_id??null,
  a_alta:antes?.fecha_alta??null,a_baja:antes?.fecha_baja??null,a_re:antes?.fecha_reingreso??null,a_est:antes?.estatus??null,a_obra:antes?.obra_id??null,
- reversion:despues.reversion_historial_id??null});
+ reversion:despues.reversion_historial_id??null,sdi:despues.sdi==null?null:String(despues.sdi),a_sdi:antes?.sdi==null?null:String(antes.sdi)});
 class Persona{
  constructor(id,obra,datos,ts){this.w={id,obra_id:obra,estatus:'ACTIVO',fecha_alta:null,fecha_baja:null,fecha_reingreso:null,eliminado:false,observaciones:'',
-  nss:'0'+String(id).replace(/\D/g,'').padStart(10,'1').slice(-10),curp:'GOMA800101HHGRRN0'+String(id).slice(-1).replace(/\D/,'1'),nombres:'NOMBRE '+id,primer_apellido:'PATERNO',segundo_apellido:'MATERNO',...datos};
+  nss:'0'+String(id).replace(/\D/g,'').padStart(10,'1').slice(-10),curp:'GOMA800101HHGRRN0'+String(id).slice(-1).replace(/\D/,'1'),nombres:'NOMBRE '+id,primer_apellido:'PATERNO',segundo_apellido:'MATERNO',sdi:379.8521,...datos};
   this.hist=[];this.hist.push(fila(id,'ALTA',null,{...this.w},ts));}
  cambiar(c,ts,forzada){const a={...this.w};Object.assign(this.w,c);
   const acc=forzada||(a.estatus!=='BAJA'&&this.w.estatus==='BAJA'?'BAJA':a.estatus==='BAJA'&&this.w.estatus!=='BAJA'?'REACTIVACION':'MODIFICACION');
@@ -186,6 +186,43 @@ ok(!R.P1.movimientos.some(m=>m.trabajador_id==='t-papelera')&&R.P1.papelera===1,
 {const f=I.faltantes(I.seleccion(R.P1,sid('P1',36),'ALTAS'),'ALTAS');ok(f.curp===2,'faltantes: 2 altas sin CURP (ficha sin historial y una con CURP vacía)');
  const x=I.seleccion(R.P1,sid('P1',36),'ALTAS').find(m=>m.trabajador_id==='t-sincurp');eq([x.curp,x.nss],['','01234567890'],'CURP vacío y NSS con cero inicial intacto');
  const v=I.seleccion(R.P1,sid('P1',37),'ALTAS')[0];eq([v.nombres,v.primer_apellido,v.segundo_apellido],['MARIA DE LOS ANGELES','DE LA CRUZ','DEL VALLE'],'apellidos compuestos sin dividir el nombre');}
+/* ---------- Sueldo base de cotización (SDI) de cada alta y reingreso (después de la CURP) ---------- */
+{const sdP=[],np=(id,datos,ts)=>{const p=new Persona(id,'P1',datos,ts);sdP.push(p);return p;};
+ np('t-sdi-normal',{fecha_alta:'2026-12-01',sdi:394.5425},'2026-12-01T15:00:00+00:00');
+ // Capturada sin SDI y corregida a los 2 días; el aumento del 12/01 (cambio de puesto) no es parte del alta.
+ const corr=np('t-sdi-corr',{fecha_alta:'2026-12-01',sdi:null},'2026-12-01T15:00:00+00:00');corr.cambiar({sdi:379.8521},'2026-12-03T15:00:00+00:00');corr.cambiar({sdi:394.5425},'2027-01-12T15:00:00+00:00');
+ // Corrección del mismo día y cambio al octavo día (ya no es parte del alta).
+ const mismo=np('t-sdi-mismo',{fecha_alta:'2026-12-02',sdi:345.1},'2026-12-02T15:00:00+00:00');mismo.cambiar({sdi:379.8521},'2026-12-02T15:20:00+00:00');
+ const tarde=np('t-sdi-tarde',{fecha_alta:'2026-12-02',sdi:345.1},'2026-12-02T15:00:00+00:00');tarde.cambiar({sdi:379.8521},'2026-12-10T15:01:00+00:00');
+ // Reingreso con SDI distinto: el alta conserva el suyo y el reingreso trae el nuevo; un cambio después de la baja no toca el alta.
+ const rsd=np('t-sdi-rein',{fecha_alta:'2026-11-30',sdi:345.1},'2026-11-30T15:00:00+00:00');rsd.baja('2026-12-02','2026-12-02T15:00:00+00:00');
+ rsd.cambiar({sdi:350},'2026-12-02T16:00:00+00:00');rsd.cambiar({estatus:'ACTIVO',fecha_reingreso:'2026-12-04',sdi:430.989482},'2026-12-04T15:00:00+00:00');
+ // Alta sin SDI en el historial y completado a los 10 días: es su ingreso vigente → SDI de la ficha.
+ const vacio=np('t-sdi-vacio',{fecha_alta:'2026-12-01',sdi:null},'2026-12-01T15:00:00+00:00');vacio.cambiar({sdi:379.8521},'2026-12-11T15:00:00+00:00');
+ // Ciclo anterior sin SDI: no toma el de la ficha (que es del reingreso).
+ const previo=np('t-sdi-previo',{fecha_alta:'2026-11-30',sdi:null},'2026-11-30T15:00:00+00:00');previo.baja('2026-12-01','2026-12-01T15:00:00+00:00');
+ previo.cambiar({estatus:'ACTIVO',fecha_reingreso:'2026-12-03',sdi:394.5425},'2026-12-03T15:00:00+00:00');
+ // Persona anterior al historial: el SDI que tenía antes de su primer cambio registrado.
+ const leg=new Persona('t-sdi-legado','P1',{fecha_alta:'2026-12-01',sdi:367.2},'x');leg.hist=[];leg.cambiar({sdi:380},'2026-12-20T15:00:00+00:00');sdP.push(leg);
+ // Ficha sin historial: SDI de la ficha (es su ingreso vigente); sin SDI queda vacío y se reporta.
+ const fichaSdi={id:'t-sdi-ficha',obra_id:'P1',estatus:'ACTIVO',fecha_alta:'2026-12-03',fecha_baja:null,fecha_reingreso:null,eliminado:false,nss:'11111111111',curp:'GOMA800101HHGRRN01',nombres:'F',primer_apellido:'P',segundo_apellido:'M',sdi:389.5};
+ const fichaSin={...fichaSdi,id:'t-sdi-fichasin',sdi:null};
+ const r=I.construir({obraId:'P1',filas:sdP.flatMap(p=>p.hist),fichas:[...sdP.map(p=>({...p.w})),fichaSdi,fichaSin],obras:OBRAS,semanas:SEM.P1});
+ const sdi=id=>r.movimientos.filter(m=>m.trabajador_id===id&&m.tipo==='ALTA').map(m=>m.subtipo+':'+m.sdi);
+ eq(sdi('t-sdi-normal'),['ALTA:394.54'],'SDI registrado con el alta, a 2 decimales como el TXT SUA (394.5425 → 394.54)');
+ eq(sdi('t-sdi-corr'),['ALTA:379.85'],'sin SDI al capturar y corregido a los 2 días; el aumento posterior no cambia el alta');
+ eq([sdi('t-sdi-mismo'),sdi('t-sdi-tarde')],[['ALTA:379.85'],['ALTA:345.1']],'corrección del mismo día sí; cambio a los 8 días no');
+ eq(sdi('t-sdi-rein'),['ALTA:345.1','REINGRESO:430.99'],'reingreso con su propio SDI (430.989482 → 430.99); el cambio después de la baja no toca el alta');
+ eq(sdi('t-sdi-legado'),['ALTA:367.2'],'persona anterior al historial: SDI previo a su primer cambio');
+ eq([sdi('t-sdi-vacio'),sdi('t-sdi-previo')],[['ALTA:379.85'],['ALTA:null','REINGRESO:394.54']],'historial sin SDI: la ficha sólo completa el ingreso vigente');
+ eq([sdi('t-sdi-ficha'),sdi('t-sdi-fichasin')],[['ALTA:389.5'],['ALTA:null']],'ficha sin historial: SDI de la ficha; sin SDI queda vacío');
+ ok(r.movimientos.filter(m=>m.tipo==='BAJA').every(m=>!('sdi' in m)),'las bajas no llevan SDI');
+ eq(I.faltantes(I.seleccion(r,sid('P1',36),'ALTAS'),'ALTAS').sdi,2,'faltantes: 2 altas sin SDI (ficha sin dato y ciclo anterior sin dato)');
+ const w=XLSX.read(XLSX.write(I.libro(XLSX,'ALTAS',I.seleccion(r,sid('P1',36),'ALTAS')),{type:'buffer',bookType:'xlsx'}),{cellNF:true}).Sheets.Altas;
+ const filaDe=id=>I.seleccion(r,sid('P1',36),'ALTAS').findIndex(m=>m.trabajador_id===id)+2;
+ eq([w['F'+filaDe('t-sdi-ficha')].t,w['F'+filaDe('t-sdi-ficha')].v,w['F'+filaDe('t-sdi-ficha')].z,XLSX.SSF.format('0.00',w['F'+filaDe('t-sdi-ficha')].v)],['n',389.5,'0.00','389.50'],'Excel: SDI numérico con 2 decimales');
+ eq(w['F'+filaDe('t-sdi-rein')].v,345.1,'Excel: SDI del alta original');
+ eq(w['F'+filaDe('t-sdi-fichasin')]?.v??'','','Excel: SDI faltante como celda vacía');}
 ok(I.fechaTransferencia('A | TRANSFERIDO DE X EL 2026-08-03 | TRANSFERIDO DE Y EL 2026-09-07','A | TRANSFERIDO DE X EL 2026-08-03')==='2026-09-07','fecha informativa del cambio: sólo el tramo agregado');
 
 /* ---------- Volumen: 1, 137 y 0 movimientos; paginación real de lecturas sin pérdidas ni duplicados ---------- */
@@ -231,15 +268,16 @@ async function leerCentroCon(obra,poblacion){
  const altasWb=leerLibro(I.libro(XLSX,'ALTAS',muchas));
  eq(altasWb.SheetNames,['Altas'],'Excel de una sola hoja');
  const ws=altasWb.Sheets.Altas;
- eq(['A1','B1','C1','D1','E1','F1'].map(c=>ws[c].v),['NSS','Nombre','Apellido paterno','Apellido materno','CURP','Fecha de ingreso'],'Altas: columnas exactas y en orden');
- eq([ws['!ref'],ws.G1],['A1:F138',undefined],'Altas: sin columnas ni filas adicionales (137 + encabezado)');
+ eq(['A1','B1','C1','D1','E1','F1','G1'].map(c=>ws[c].v),['NSS','Nombre','Apellido paterno','Apellido materno','CURP','Sueldo base de cotización (SDI)','Fecha de ingreso'],'Altas: columnas exactas y en orden (SDI después de la CURP)');
+ eq([ws['!ref'],ws.H1],['A1:G138',undefined],'Altas: sin columnas ni filas adicionales (137 + encabezado)');
  eq([ws.A2.t,ws.A2.v],['s',muchas[0].nss],'NSS como texto con ceros iniciales');ok(/^0/.test(ws.A2.v),'NSS conserva el cero');
  eq([ws.E2.t,ws.E2.v],['s',muchas[0].curp],'CURP como texto');
- eq([ws.F2.t,ws.F2.z,ws.F2.v],['n','dd/mm/yyyy',I.serialExcel(muchas[0].fecha)],'fecha real de Excel dd/mm/aaaa');
- eq(XLSX.SSF.format('dd/mm/yyyy',ws.F2.v),muchas[0].fecha.split('-').reverse().join('/'),'la fecha se muestra igual que en la tabla');
+ eq([ws.F2.t,ws.F2.z,ws.F2.v],['n','0.00',379.85],'SDI como número con 2 decimales (379.8521 → 379.85)');
+ eq([ws.G2.t,ws.G2.z,ws.G2.v],['n','dd/mm/yyyy',I.serialExcel(muchas[0].fecha)],'fecha real de Excel dd/mm/aaaa');
+ eq(XLSX.SSF.format('dd/mm/yyyy',ws.G2.v),muchas[0].fecha.split('-').reverse().join('/'),'la fecha se muestra igual que en la tabla');
  ok(Object.keys(ws).filter(k=>!k.startsWith('!')).every(k=>!ws[k].f),'sin fórmulas');
- const tabla=muchas.map(m=>[m.nss,m.nombres,m.primer_apellido,m.segundo_apellido,m.curp,m.fecha]),excel=[];
- for(let i=2;i<=138;i++)excel.push(['A','B','C','D','E'].map(c=>ws[c+i]?.v??'').concat(XLSX.SSF.format('yyyy-mm-dd',ws['F'+i].v)));
+ const tabla=muchas.map(m=>[m.nss,m.nombres,m.primer_apellido,m.segundo_apellido,m.curp,m.sdi,m.fecha]),excel=[];
+ for(let i=2;i<=138;i++)excel.push(['A','B','C','D','E','F'].map(c=>ws[c+i]?.v??'').concat(XLSX.SSF.format('yyyy-mm-dd',ws['G'+i].v)));
  eq(excel,tabla,'el Excel contiene exactamente las filas de la tabla');
  const bajasR=I.construir({obraId:'P1',filas:filasDe(),fichas:fichas(),obras:OBRAS,semanas:SEM.P1,observaciones:obs});
  const b36=I.seleccion(bajasR,sid('P1',36),'BAJAS'),bw=leerLibro(I.libro(XLSX,'BAJAS',b36)).Sheets.Bajas;
@@ -287,10 +325,11 @@ async function leerCentroCon(obra,poblacion){
  v.PLATINUM_IDSE.abrir();await drenar('idse:P1');
  const filasTabla=()=>[...document.querySelectorAll('#idse-tabla tbody tr')].map(tr=>[...tr.children].map(td=>td.classList.contains('idse-falta')?'':td.textContent));
  const enc=()=>[...document.querySelectorAll('#idse-tabla thead th')].map(th=>th.textContent);
- eq(enc(),['NSS','Nombre','Apellido paterno','Apellido materno','CURP','Fecha de ingreso'],'tabla de altas con las columnas del Excel');
+ eq(enc(),['NSS','Nombre','Apellido paterno','Apellido materno','CURP','Sueldo base de cotización (SDI)','Fecha de ingreso'],'tabla de altas con las columnas del Excel');
  const n36=I.seleccion(R.P1,sid('P1',36),'ALTAS').length;
  eq([filasTabla().length,texto('idse-estado').startsWith(n36+' altas')],[n36,true],'tabla y conteo de la semana 36');
- ok(texto('idse-avisos').includes('sin CURP'),'faltantes señalados en pantalla');
+ ok(texto('idse-avisos').includes('sin CURP')&&texto('idse-avisos').includes('1 sin sueldo base de cotización (SDI)'),'faltantes señalados en pantalla (CURP y SDI)');
+ ok(filasTabla().filter(r=>r[5]==='379.85').length===n36-1,'SDI con 2 decimales en la tabla (todas menos la ficha sin SDI)');
  ok(document.querySelectorAll('#idse-tabla td.idse-falta').length>=2,'celdas faltantes vacías y marcadas');
  const radio=[...document.querySelectorAll('input[name="idse-tipo"]')].find(r=>r.value==='BAJAS');radio.checked=true;radio.onchange({target:radio});
  eq(enc(),['NSS','Nombre','Apellido paterno','Apellido materno','Fecha de baja'],'al cambiar a Bajas cambian las columnas');
@@ -306,7 +345,7 @@ async function leerCentroCon(obra,poblacion){
  elegir(sem,sid('P1',36));radio.checked=false;const ra=[...document.querySelectorAll('input[name="idse-tipo"]')].find(r=>r.value==='ALTAS');ra.checked=true;ra.onchange({target:ra});
  $('idse-excel').onclick();
  const wsv=leerLibro(escritos[1].wb).Sheets.Altas,tablaVista=filasTabla();
- const excelVista=[];for(let i=2;i<=tablaVista.length+1;i++)excelVista.push(['A','B','C','D','E'].map(c=>wsv[c+i]?.v??'').concat(XLSX.SSF.format('dd/mm/yyyy',wsv['F'+i].v)));
+ const excelVista=[];for(let i=2;i<=tablaVista.length+1;i++)excelVista.push(['A','B','C','D','E'].map(c=>wsv[c+i]?.v??'').concat(wsv['F'+i]?.v!=null?XLSX.SSF.format('0.00',wsv['F'+i].v):'',XLSX.SSF.format('dd/mm/yyyy',wsv['G'+i].v)));
  eq(excelVista,tablaVista,'la vista y el Excel reflejan los mismos movimientos');
  ok(!pend.length&&escritos.length===2,'sin lecturas pendientes ni escrituras');
  // Paginación de 100 filas con 137 movimientos.
@@ -316,6 +355,6 @@ async function leerCentroCon(obra,poblacion){
  eq([filasTabla().length,texto('idse-pagina').includes('Filas 1–100 de 137')],[100,true],'paginación: primera página');
  document.querySelector('[data-idse-pag="1"]').onclick();
  eq([filasTabla().length,texto('idse-pagina').includes('Filas 101–137 de 137')],[37,true],'paginación: segunda página con el resto');
- $('idse-excel').onclick();eq(leerLibro(escritos[2].wb).Sheets.Altas['!ref'],'A1:F138','el Excel incluye todas las páginas');
+ $('idse-excel').onclick();eq(leerLibro(escritos[2].wb).Sheets.Altas['!ref'],'A1:G138','el Excel incluye todas las páginas');
  console.log('PASS reporte IDSE: '+comprobaciones+' comprobaciones · '+R.P1.movimientos.length+' movimientos de prueba en P1, '+(137+1)+' en P3 · semana por fecha efectiva y calendario del centro, correcciones, reversiones, ciclos, aislamiento, respuestas tardías, paginación y Excel de una hoja. Sin red ni escrituras.');
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -3,7 +3,8 @@
    independiente del layout de altas NOI (45), del SUA y de los TXT: no los reutiliza ni los sustituye.
    Fuentes: vista historial_laboral_efectivo (excluye bajas revertidas y restaura sus modificaciones intermedias), fichas de
    trabajadores (identidad y eventos sin historial) y el calendario del centro (PLATINUM_PERIODOS + semana_base/fecha_inicio).
-   La semana se asigna por la FECHA EFECTIVA del movimiento, nunca por la fecha de captura, cierre o fotografía. */
+   La semana se asigna por la FECHA EFECTIVA del movimiento, nunca por la fecha de captura, cierre o fotografía.
+   Altas (2026-12-16): después de la CURP va el sueldo base de cotización (SDI) del ingreso; ver sdiIngreso. */
 (function(root){
  'use strict';
  /* ---------------- Núcleo puro (sin DOM ni red) ---------------- */
@@ -12,7 +13,7 @@
  const ACCIONES=['ALTA','BAJA','REACTIVACION','MODIFICACION','CORRECCION_REINGRESO','BAJA_REVERTIDA'];
  const TIPOS={ALTAS:'ALTA',BAJAS:'BAJA'};
  const COLUMNAS=Object.freeze({
-  ALTAS:Object.freeze([['nss','NSS',15],['nombres','Nombre',26],['primer_apellido','Apellido paterno',22],['segundo_apellido','Apellido materno',22],['curp','CURP',23],['fecha','Fecha de ingreso',17]]),
+  ALTAS:Object.freeze([['nss','NSS',15],['nombres','Nombre',26],['primer_apellido','Apellido paterno',22],['segundo_apellido','Apellido materno',22],['curp','CURP',23],['sdi','Sueldo base de cotización (SDI)',17],['fecha','Fecha de ingreso',17]]),
   BAJAS:Object.freeze([['nss','NSS',15],['nombres','Nombre',26],['primer_apellido','Apellido paterno',22],['segundo_apellido','Apellido materno',22],['fecha','Fecha de baja',17]])
  });
  function fechaValida(v){
@@ -197,6 +198,29 @@
   const src=ficha||ult,t=v=>v==null?'':String(v).trim();
   return {nss:t(src.nss),nombres:t(src.nombres),primer_apellido:t(src.primer_apellido),segundo_apellido:t(src.segundo_apellido),curp:t(src.curp).toUpperCase()};
  }
+ /* SDI (sueldo base de cotización) de un alta o reingreso: el registrado con el ingreso, más las correcciones capturadas en
+    los 7 días siguientes y antes de otro movimiento de la persona. Un cambio posterior (aumento, cambio de puesto, aniversario)
+    es una modificación de salario, no parte del alta. Sin historial (o sin SDI en él) se usa la ficha sólo si es su ingreso
+    vigente. Se presenta con 2 decimales redondeados, igual que el TXT de altas SUA (Math.round(sdi*100)). */
+ const CORRECCION_SDI_MS=7*864e5;
+ function importeSDI(v){const n=Number(v);return v!=null&&v!==''&&Number.isFinite(n)&&n>0?Math.round(n*100)/100:null;}
+ function sdiIngreso(e,hs,ficha,eventos){
+  const vigente=()=>eventos.filter(x=>x.tipo==='ALTA').pop()===e?importeSDI(ficha?.sdi):null;
+  const i=hs.findIndex(h=>String(h.id)===String(e.historial_id));
+  if(i<0)return vigente();
+  const h=hs[i],previo=String(e.id).startsWith('p'); // estado anterior al historial: el SDI de ese momento
+  let sdi=importeSDI(previo?h.a_sdi:h.sdi);
+  if(!previo){
+   const t0=Date.parse(h.fecha),otros=new Set(eventos.filter(x=>x!==e&&x.historial_id!=null).map(x=>String(x.historial_id)));
+   for(const r of hs.slice(i+1)){
+    if(r.accion==='BAJA'||r.accion==='REACTIVACION'||otros.has(String(r.id)))break;
+    if(r.accion!=='MODIFICACION')continue;
+    if(!(Date.parse(r.fecha)-t0<=CORRECCION_SDI_MS))break;
+    sdi=importeSDI(r.sdi)??sdi;
+   }
+  }
+  return sdi??vigente();
+ }
  const MOTIVOS={
   FECHA_INVALIDA:'Fecha efectiva vacía o inválida',
   BAJA_SIN_FECHA:'Baja registrada sin fecha efectiva',
@@ -242,7 +266,8 @@
    const conserva=w&&/REINGRESO POR TRANSFERENCIA/i.test(w.observaciones||'')&&/CONSERVA ANTIG/i.test(w.observaciones||'');
    for(const e of r.eventos){
     if(e.obra_id!==obraId)continue;
-    const base={trabajador_id:id,tipo:e.tipo,subtipo:e.subtipo,fecha:e.fecha,evento:e.id,historial_id:e.historial_id,capturado:e.capturado,...persona};
+    const base={trabajador_id:id,tipo:e.tipo,subtipo:e.subtipo,fecha:e.fecha,evento:e.id,historial_id:e.historial_id,capturado:e.capturado,...persona,
+     ...(e.tipo==='ALTA'?{sdi:sdiIngreso(e,hs,w,r.eventos)}:{})};
     if(conserva&&e.subtipo==='ALTA'&&String(e.id).startsWith('h')){excepciones.push({...base,motivo:'ALTA_CONSERVA_ANTIGUEDAD'});continue;}
     if(e.motivo||!fechaValida(e.fecha)){excepciones.push({...base,motivo:e.motivo||'FECHA_INVALIDA',fecha_previa:e.fecha_previa||null,baja_relacionada:e.baja_relacionada||null});continue;}
     const s=semanaDe(semanas,e.fecha);
@@ -271,16 +296,16 @@
   return ordenar(resultado.movimientos.filter(m=>m.semana_id===semanaId&&m.tipo===t));
  }
  function faltantes(filas,tipo){
-  const r={nss:0,nss_formato:0,nombres:0,primer_apellido:0,segundo_apellido:0,curp:0,curp_formato:0};
+  const r={nss:0,nss_formato:0,nombres:0,primer_apellido:0,segundo_apellido:0,curp:0,curp_formato:0,sdi:0};
   for(const f of filas){
    if(!f.nss)r.nss++;else if(!/^\d{11}$/.test(f.nss))r.nss_formato++;
    if(!f.nombres)r.nombres++;if(!f.primer_apellido)r.primer_apellido++;if(!f.segundo_apellido)r.segundo_apellido++;
-   if(tipo==='ALTAS'){if(!f.curp)r.curp++;else if(!/^[A-Z][AEIOUX][A-Z]{2}\d{6}[HMX][A-Z]{5}[A-Z0-9]\d$/.test(f.curp))r.curp_formato++;}
+   if(tipo==='ALTAS'){if(!f.curp)r.curp++;else if(!/^[A-Z][AEIOUX][A-Z]{2}\d{6}[HMX][A-Z]{5}[A-Z0-9]\d$/.test(f.curp))r.curp_formato++;if(!importeSDI(f.sdi))r.sdi++;}
   }
   return r;
  }
  function serialExcel(iso){const [y,m,d]=iso.split('-').map(Number);return (Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/86400000;}
- /* Libro de una sola hoja: encabezados y filas en el orden de COLUMNAS[tipo]. NSS y CURP como texto; fecha como fecha
+ /* Libro de una sola hoja: encabezados y filas en el orden de COLUMNAS[tipo]. NSS y CURP como texto; SDI como número con 2 decimales; fecha como fecha
     real de Excel con formato dd/mm/aaaa. Celdas sin dato quedan vacías. Sin fórmulas ni hojas adicionales. */
  function libro(X,tipo,filas){
   const cols=COLUMNAS[tipo];if(!cols)throw Error('Tipo de movimiento no válido.');
@@ -290,6 +315,7 @@
   filas.forEach((f,i)=>cols.forEach(([k],j)=>{
    const ref=X.utils.encode_cell({r:i+1,c:j});
    if(k==='fecha'){ws[ref]={t:'n',v:serialExcel(f.fecha),z:'dd/mm/yyyy',s:{numFmt:'dd/mm/yyyy',alignment:{horizontal:'center'},border:borde}};return;}
+   if(k==='sdi'){const sdi=importeSDI(f.sdi);ws[ref]=sdi?{t:'n',v:sdi,z:'0.00',s:{numFmt:'0.00',alignment:{horizontal:'right'},border:borde}}:{t:'z',s:{border:borde}};return;}
    const v=f[k]==null?'':String(f[k]);
    ws[ref]=v?{t:'s',v,z:'@',s:{numFmt:'@',border:borde}}:{t:'z',s:{border:borde}};
   }));
@@ -305,9 +331,9 @@
  }
 
  /* ---------------- Lecturas (sólo lectura, paginadas, contexto vigente) ---------------- */
- const COLS_FICHA='id,obra_id,eliminado,estatus,fecha_alta,fecha_baja,fecha_reingreso,nss,curp,nombres,primer_apellido,segundo_apellido,observaciones';
+ const COLS_FICHA='id,obra_id,eliminado,estatus,fecha_alta,fecha_baja,fecha_reingreso,nss,curp,nombres,primer_apellido,segundo_apellido,observaciones,sdi';
  const COLS_HIST='id,obra_id,trabajador_id,accion,fecha,alta:datos_despues->>fecha_alta,baja:datos_despues->>fecha_baja,re:datos_despues->>fecha_reingreso,est:datos_despues->>estatus,obra:datos_despues->>obra_id,'
-  +'a_alta:datos_antes->>fecha_alta,a_baja:datos_antes->>fecha_baja,a_re:datos_antes->>fecha_reingreso,a_est:datos_antes->>estatus,a_obra:datos_antes->>obra_id,reversion:datos_despues->>reversion_historial_id';
+  +'a_alta:datos_antes->>fecha_alta,a_baja:datos_antes->>fecha_baja,a_re:datos_antes->>fecha_reingreso,a_est:datos_antes->>estatus,a_obra:datos_antes->>obra_id,reversion:datos_despues->>reversion_historial_id,sdi:datos_despues->>sdi,a_sdi:datos_antes->>sdi';
  const LOTE=80,PARALELO=3;
  async function enLotes(ids,fn,avance){
   const lotes=[];for(let i=0;i<ids.length;i+=LOTE)lotes.push(ids.slice(i,i+LOTE));
@@ -443,10 +469,11 @@
   if(f.nombres)av.push(f.nombres+' sin nombre');if(f.primer_apellido)av.push(f.primer_apellido+' sin apellido paterno');
   if(f.segundo_apellido)av.push(f.segundo_apellido+' sin apellido materno (verifica si aplica)');
   if(tipo==='ALTAS'&&f.curp)av.push(f.curp+' sin CURP');if(tipo==='ALTAS'&&f.curp_formato)av.push(f.curp_formato+' con CURP de formato no válido');
+  if(tipo==='ALTAS'&&f.sdi)av.push(f.sdi+' sin sueldo base de cotización (SDI)');
   el('idse-avisos').innerHTML=av.length?'<p class="idse-aviso" role="note"><strong>Datos faltantes en la ficha:</strong> '+escH(av.join(' · '))+'. Las celdas quedan vacías en la tabla y en el Excel; corrígelos en la ficha antes de capturar.</p>':'';
   const total=Math.max(1,Math.ceil(n/POR_PAGINA));st.pagina=Math.min(st.pagina,total-1);
   const pag=filas.slice(st.pagina*POR_PAGINA,(st.pagina+1)*POR_PAGINA);
-  const celda=(k,v)=>k==='fecha'?'<td class="idse-fecha">'+escH(fechaTexto(v))+'</td>':v?'<td'+(k==='nss'||k==='curp'?' class="idse-clave"':'')+'>'+escH(v)+'</td>':'<td class="idse-falta"><span class="idse-oculto">Sin dato</span></td>';
+  const celda=(k,v)=>k==='fecha'?'<td class="idse-fecha">'+escH(fechaTexto(v))+'</td>':k==='sdi'?(importeSDI(v)?'<td class="idse-num">'+escH(importeSDI(v).toFixed(2))+'</td>':'<td class="idse-falta"><span class="idse-oculto">Sin dato</span></td>'):v?'<td'+(k==='nss'||k==='curp'?' class="idse-clave"':'')+'>'+escH(v)+'</td>':'<td class="idse-falta"><span class="idse-oculto">Sin dato</span></td>';
   el('idse-tabla').innerHTML='<table class="idse"><caption class="idse-oculto">'+escH((tipo==='ALTAS'?'Altas':'Bajas')+' · '+etiquetaSemana(st.semana))+'</caption><thead><tr>'+cols.map(c=>'<th scope="col">'+escH(c[1])+'</th>').join('')+'</tr></thead><tbody>'
    +(pag.length?pag.map(r=>'<tr>'+cols.map(([k])=>celda(k,r[k])).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'"><div class="empty">No hay '+(tipo==='ALTAS'?'altas':'bajas')+' con fecha efectiva en esta semana. Puedes generar el Excel con los encabezados.</div></td></tr>')+'</tbody></table>';
   el('idse-tabla').scrollTop=0;
@@ -479,5 +506,5 @@
   try{X.writeFile(libro(X,st.tipo,filas),nombreArchivo(st.tipo,st.obra,st.semana));aviso('Excel generado: '+filas.length+' '+(st.tipo==='ALTAS'?'altas':'bajas')+'. Es un apoyo de captura; no marca nada como presentado.','ok');}
   catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
  }
- root.PLATINUM_IDSE=Object.freeze({abrir,ACCIONES,COLUMNAS,fechaValida,semanasCentro,etiquetaSemana,semanaDe,semanaInicial,reconstruir,construir,seleccion,faltantes,libro,nombreArchivo,serialExcel,fechaTransferencia,leerCentro,leerHistorial,eventosPersonas,_estado:()=>st});
+ root.PLATINUM_IDSE=Object.freeze({abrir,ACCIONES,COLUMNAS,fechaValida,semanasCentro,etiquetaSemana,semanaDe,semanaInicial,reconstruir,construir,sdiIngreso,seleccion,faltantes,libro,nombreArchivo,serialExcel,fechaTransferencia,leerCentro,leerHistorial,eventosPersonas,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);
