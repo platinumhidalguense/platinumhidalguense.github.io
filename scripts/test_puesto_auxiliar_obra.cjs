@@ -25,9 +25,9 @@ const formulario=(w,puesto)=>{els={'f-puesto':nodo(puesto),'f-sd':nodo(w?String(
  'h-puesto':nodo(''),'f-periodo_pago':nodo('SEMANAL'),'worker-form-body':{dataset:{workerId:w?.id||''}}};};
 const valores=()=>[els['f-sd'].value,els['f-sdi'].value,els['f-sal_semanal'].value].map(String);
 
-// 1) Catálogo y selector: la clave 21 aparece después de las 20 autorizadas, sin reordenarlas.
+// 1) Catálogo y selector: la clave 21 aparece después de las 20 autorizadas, sin reordenarlas (después sigue la 23).
 const lista=box.catalogoPuestos();
-eq(lista.length,21,'21 puestos en el selector de alta, cambio de puesto y recepción de papeles');
+eq(lista.length,catalogo.catalogo.filter(c=>c.activo).length,'todas las claves activas en el selector de alta, cambio de puesto y recepción de papeles');
 eq(lista[20],'AUXILIAR DE OBRA','AUXILIAR DE OBRA es la clave 21');
 eq(lista.slice(0,20),catalogo.catalogo.slice(0,20).map(c=>c.descripcion),'claves 1–20 intactas y en su orden');
 for(const v of ['AUXILIAR DE OBRA','auxiliar  de obra',' Auxiliar de Obra '])eq(box.puestoResolver(v).clave,21,'resuelve «'+v+'»');
@@ -79,4 +79,4 @@ eq(sua,'B691861710500123456789GAPJ900101AB1GAPJ900101HHGRRN01GARCIA$PEREZ$JUAN30
 ok(!/AUXILIAR/.test(sua),'el layout SUA no lleva puesto: sólo identificación, fecha y SDI');
 // Sin clave NOI el Excel no se genera (no se inventa la clave).
 eq(box.noiProblemasAlta({...alta,puesto:'AUXILIAR ADMINISTRATIVO'},true).includes('seleccionar clave de puesto NOI'),true,'puesto sin clave bloquea el Excel');
-console.log('PASS puesto 21 AUXILIAR DE OBRA: '+n+' comprobaciones (selector 21 claves, resolución exacta, alta 376/394.5425/2,484.74 con motor real, cambio de puesto y reversión, importe manual conservado, Excel NOI clave 21, TXT SUA SDI 394.54)');
+console.log('PASS puesto 21 AUXILIAR DE OBRA: '+n+' comprobaciones (selector con todas las claves activas, resolución exacta, alta 376/394.5425/2,484.74 con motor real, cambio de puesto y reversión, importe manual conservado, Excel NOI clave 21, TXT SUA SDI 394.54)');

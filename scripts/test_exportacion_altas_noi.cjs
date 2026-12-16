@@ -21,8 +21,8 @@ box.dlText=(text,name)=>box.texts.push({text,name});
 const good={id:'ficticio',obra_id:'o1',no_trab:7,primer_apellido:'GARCIA',segundo_apellido:'PEREZ',nombres:'JUAN',
  puesto:'OFICIAL ALBAÑIL',sd:362,sdi:379.85,nss:'00123456789',curp:'GAPJ900101HHGRRN01',rfc:'GAPJ900101AB1',
  fecha_nacimiento:'1990-01-01',fecha_alta:'2026-10-19',genero:'MASCULINO',cp:'01234',telefono:'0123456789',correo:'prueba@example.invalid',estatus:'ACTIVO'};
-const catalogo=box.CFGEMP.puestos_central.catalogo.map(c=>c.descripcion);
-catalogo.forEach((p,i)=>assert.equal(box.noiPuestoClave(p),i+1));
+// Cada descripción del catálogo resuelve a su propia clave (las claves no son consecutivas: no existe la 22).
+box.CFGEMP.puestos_central.catalogo.forEach(c=>assert.equal(box.noiPuestoClave(c.descripcion),c.clave,c.descripcion));
 assert.equal(box.noiPuestoClave('  oficial  albanil '),4);assert.equal(box.noiPuestoClave('AYUDANTE DE ALBAÑIL'),1);
 for(const p of ['OPERADOR DE RETROEXCAVADORA','AYUDANTE DE CARPINTERO','JEFE DE OBRA','20',''])assert.equal(box.noiPuestoClave(p),0,'No inventar equivalencias: '+p);
 const preparar=ws=>{
@@ -74,5 +74,5 @@ const download=box.dl;
  preparar([{...good,nss:'123'}]);box.exportAltasSUATxt();assert.equal(box.texts.length,2);
  const many=Array.from({length:1205},(_,i)=>({...good,id:'n'+i,no_trab:i+1,nss:String(i+10000000000)}));
  preparar(many);const selected=box.noiPrepararAltas(true);assert.equal(selected.length,1205);assert.equal(box.noiLibroAltas(selected).Sheets['Trabajadores NUEVOS']['!ref'],'A1:BF1206');
- console.log('PASS altas NOI: 21 claves, 58 columnas, una hoja, constantes confirmadas, ceros iniciales, fechas, contexto, TXT CRLF, equivalencia central sin escrituras de trabajadores, errores/doble clic y 1205 altas.');
+ console.log('PASS altas NOI: 22 claves (1–21 y 23), 58 columnas, una hoja, constantes confirmadas, ceros iniciales, fechas, contexto, TXT CRLF, equivalencia central sin escrituras de trabajadores, errores/doble clic y 1205 altas.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

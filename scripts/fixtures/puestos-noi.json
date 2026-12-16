@@ -104,6 +104,11 @@
       "clave": 21,
       "descripcion": "AUXILIAR DE OBRA",
       "activo": true
+    },
+    {
+      "clave": 23,
+      "descripcion": "SOLDADOR",
+      "activo": true
     }
   ],
   "equivalencias": [
@@ -256,6 +261,12 @@
       "variante": "AUXILIAR DE OBRA",
       "especialidad": "",
       "clave": 21
+    },
+    {
+      "empresa": "*",
+      "variante": "SOLDADOR",
+      "especialidad": "",
+      "clave": 23
     }
   ]
 }
