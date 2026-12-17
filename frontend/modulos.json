@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "2026-12-17.1",
+  "version": "2026-12-17.2",
   "modules": [
     "frontend/modulos/00-configuracion-utilidades.js",
     "frontend/modulos/01-sesion-centros-sincronizacion.js",
@@ -107,7 +107,8 @@
     "frontend/modulos/102-dispersion-otros-bancos.js",
     "frontend/modulos/103-faltan-comprobantes-bancarios.js",
     "frontend/modulos/104-leyenda-interna.js",
-    "frontend/modulos/105-acta-faltas.js"
+    "frontend/modulos/105-acta-faltas.js",
+    "frontend/modulos/106-documentos-drive.js"
   ],
   "originalSha256": "9c8d55e50d79a8c1d4dda73f83ff26f8b1c9f200e3f6e8c6b96624b12857af04"
 }

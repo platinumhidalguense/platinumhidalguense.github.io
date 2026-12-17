@@ -1154,6 +1154,10 @@ begin
     'trabajador_id',a.trabajador_id,'trabajador',case when w.id is not null then concat_ws(' ',w.primer_apellido,w.segundo_apellido,w.nombres) end,'no_trab',w.no_trab,
     'obra_id',a.obra_id,'obra',o.nombre,'empresa',a.empresa_codigo,'registro_patronal',a.registro_patronal,'documento_id',a.documento_id,'pagos',cardinality(a.pago_ids),
     'obligacion_id',a.obligacion_id,'periodo_desde',a.periodo_desde,'periodo_hasta',a.periodo_hasta,'candidatos',jsonb_array_length(coalesce(a.candidatos,'[]')),
+    -- Fichas candidatas que el usuario puede ver (para elegir en un vínculo ambiguo); las de otros centros no se muestran.
+    'fichas_candidatas',case when a.estado='PROPUESTA' then (select coalesce(jsonb_agg(jsonb_build_object('id',w2.id,'nombre',concat_ws(' ',w2.primer_apellido,w2.segundo_apellido,w2.nombres),
+      'no_trab',w2.no_trab,'obra',o2.nombre) order by w2.no_trab),'[]') from jsonb_array_elements_text(coalesce(a.candidatos,'[]')) k
+      join public.trabajadores w2 on w2.id::text=k.value left join public.obras o2 on o2.id=w2.obra_id where coalesce(public.app_ve_obra(w2.obra_id),false)) end,
     'nota',a.nota,'creado',a.created_at,'cerrado',a.cerrado_en,'motivo_cierre',a.motivo_cierre) order by a.created_at)
    from platinum_internal.drive_asociaciones a left join public.trabajadores w on w.id=a.trabajador_id left join public.obras o on o.id=a.obra_id
    where a.conexion_id=p_conexion and a.file_id=p_file and (a.obra_id is null or coalesce(public.app_ve_obra(a.obra_id),false))),'[]'),

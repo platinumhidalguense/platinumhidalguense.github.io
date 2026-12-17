@@ -192,6 +192,8 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  // ── Operaciones de la interfaz.
  await rechaza(rpc(USUARIOS.restringido,'drive_operar',[con,'REINTENTAR',JSON.stringify({file_id:A})]),/escritura/);
  await rechaza(rpc(USUARIOS.contador,'drive_operar',[con,'PAUSAR','{}']),/administrador/);
+ const fc=(await rpc(USUARIOS.contador,'drive_elemento_detalle',[con,amb.file_id])).asociaciones.find(x=>x.id===amb.id).fichas_candidatas;
+ ok(fc.length===2&&fc.every(x=>x.nombre&&x.no_trab)&&fc.some(x=>x.id===W.w5b),'detalle muestra las fichas candidatas visibles');
  ok((await rpc(USUARIOS.contador,'drive_operar',[con,'ELEGIR_CANDIDATO',JSON.stringify({asociacion:amb.id,trabajador_id:W.w5b,nota:'Ficha vigente'})])).ok,'elige candidato');
  ok((await uno(`select criterio,estado from platinum_internal.drive_asociaciones where file_id='AMBIG_0123456789abcde' and estado='VIGENTE'`)).criterio==='MANUAL','vínculo manual');
  ok((await uno(`select fuente from platinum_internal.drive_reparaciones where file_id='AMBIG_0123456789abcde' order by id desc limit 1`)).fuente==='USUARIO','reparación del usuario');

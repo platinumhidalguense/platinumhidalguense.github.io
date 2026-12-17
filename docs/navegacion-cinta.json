@@ -187,6 +187,20 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Documentos de Drive (sólo lectura)",
+      "modulo": "Gestión de RRHH y Cumplimiento Interno",
+      "grupo": "Expedientes y documentos",
+      "destino": "sbGo(()=>PLATINUM_DRIVE_DOCUMENTAL.abrir(),this)",
+      "carga": "Paginada en el servidor",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Expediente",
+      "grupoNuevo": "Expedientes y documentos",
+      "contextuales": [
+        "frontend/modulos/106-documentos-drive.js"
+      ]
+    },
+    {
       "etiqueta": "Control de papeles",
       "modulo": "Gestión de RRHH y Cumplimiento Interno",
       "grupo": "Operación y seguimiento",
