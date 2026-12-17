@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-16.1",
-  "entry": "assets/platinum-app.2cf60a77ab96bd0b.js",
-  "sha256": "2cf60a77ab96bd0ba43a410b81d0370c223359267bfd0ae7653a7a0a94942de5",
-  "integrity": "sha384-sBkHvdK0kDvYpZmwE9Z/8T6/r4Qcy/Dja1MwCF+nj5F53CvTo+/45vce/JKCvQTM",
+  "version": "2026-12-17.1",
+  "entry": "assets/platinum-app.ccc51390ed2da492.js",
+  "sha256": "ccc51390ed2da49217a837116b5733f1c719ac42663e99f74aa89f1f0d514aa2",
+  "integrity": "sha384-2lSkg0uHne4Map9eFaq8QofbSpxfxJuibGBHAICod8lfbS9ITp7rgqexavErO67a",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "36077776e3db59fae70f35356b1dda550f71949ffcfda49c0030aa6ea1e23a78"
+      "sha256": "5a75fe241bce3272df410d628befcda72d23a4c3c358e79e41d58ea7e111128e"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "frontend/modulos/89-cheques-preregistro.js",
-      "sha256": "a351f505c67fdc05531555c98c74a799fbc6834faffd8100fa4808445eb31a0e"
+      "sha256": "af5cb6c8bbc89d5e545b74d96cf8e609fb539119635596f89c8411a6f9e405b3"
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",

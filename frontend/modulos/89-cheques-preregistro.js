@@ -178,11 +178,14 @@
    const w=(WORKERS||[]).find(x=>x.id===(t.id||datos.trabajador_id)),ev=s.evidencia||{},pagos=Array.isArray(ev)?ev:Array.isArray(ev.pagos_exitosos)?ev.pagos_exitosos:[];
    const fila=(k,v)=>`<div class="kv"><b>${esc(k)}</b><span>${esc(v??'—')}</span></div>`,fuente=typeof s.fuente==='string'?s.fuente:s.fuente?.origen||'';
    const activo=s.cheque_activo||(r.estado==='EXISTENTE'?r.cheque||s.cheque:null),centro=typeof s.centro==='string'?s.centro:s.centro?.nombre;
+   // Semana anterior al primer cierre del centro: no hay cierre ni obligación; el servidor respalda con el recibo timbrado.
+   const sinCierre=s.ruta==='SEMANA_SIN_CIERRE';
    const evidencia=pagos.map(p=>[p.tipo||'Pago bancario exitoso',p.folio||p.descripcion,p.fecha,p.importe!=null?importe(p.importe):''].filter(Boolean).join(' · '));
    if(Number(ev.aplicado)>0)evidencia.push('Aplicado a la obligación: '+importe(ev.aplicado));
    $('cpr-resumen').innerHTML=`<h3>Resumen para confirmar</h3>${fila('Trabajador',etiquetaTrabajador({no_trab:t.numero??t.no_trab??w?.no_trab,nombre:t.nombre||(w&&fullName(w)),curp:w?.curp}))}${fila('Centro',centro||OBRA.nombre)}${fila('Contratista',s.contratista||w?.contratista)}
     ${fila('Semana','S'+(s.semana??datos.semana)+(s.ejercicio?' · ejercicio '+s.ejercicio:''))}${fila('Periodo',periodoTexto(s.periodo))}${fila('Concepto',conceptoTexto(s.concepto||datos.concepto))}
-    ${fila('Importe',s.importe!=null?importe(s.importe)+(fuente?' · fuente: '+fuente:''):'Sin importe autorizado')}${fila('Obligación',o.id?`importe ${importe(o.importe)} · saldo ${importe(o.saldo)}${o.estado_cierre?' · cierre '+o.estado_cierre:''}${o.estado?' · '+o.estado:''}`:'Sin obligación')}
+    ${fila('Importe',s.importe!=null?importe(s.importe)+(fuente?' · fuente: '+fuente:''):'Sin importe autorizado')}${fila('Obligación',o.id?`importe ${importe(o.importe)} · saldo ${importe(o.saldo)}${o.estado_cierre?' · cierre '+o.estado_cierre:''}${o.estado?' · '+o.estado:''}`:sinCierre?'Semana anterior al primer cierre del centro: sin cierre ni obligación':'Sin obligación')}
+    ${sinCierre?`<p class="fhint" role="note">${esc(s.aviso||'Semana anterior al primer cierre del centro: el importe es el neto del recibo timbrado verificado.')} Revisa que el cheque físico no se haya emitido antes.</p>`:''}
     <div class="kv"><b>Evidencia</b><span>${evidencia.length?evidencia.map(esc).join('<br>'):'Sin pagos bancarios ni aplicaciones registrados'}</span></div>
     ${bloqueos.length?`<div role="alert"><b>No se puede crear:</b><ul>${bloqueos.map(b=>`<li>${esc(typeof b==='string'?b:b.mensaje||b.motivo||b.codigo)}</li>`).join('')}</ul></div>`:''}
     ${activo?.id?`<p role="status"><b>Ya existe un cheque activo para esta obligación</b> (${esc(activo.estatus||'')}${activo.numero||activo.num_cheque?' · núm. '+esc(activo.numero||activo.num_cheque):''}). No se creará otro.</p><button type="button" class="btn" id="cpr-abrir">Abrir cheque existente</button>`:''}

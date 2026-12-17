@@ -99,7 +99,8 @@ function crear(a,d){
    trabajador:{id:w.id,numero:w.no_trab,nombre:fullName(w),estatus:'ACTIVO'},contratista:w.contratista,importe:2345.67,fuente:{origen:'NOI autorizado',documentos:[]},
    obligacion:{id:'ob-nueva',importe:2345.67,saldo:2345.67,aplicado:0,metodo:'CHEQUE',estado_cierre:'AUTORIZADO'},evidencia:{pagos_exitosos:[{id:'p-ficticio',importe:10,fecha:'2026-12-05',folio:'FOLIO-FICTICIO'}],aplicado:0},
    cheque_activo:activo?{id:activo.id,importe:activo.importe,estatus:activo.estatus,numero:activo.num_cheque,consecutivo:activo.consecutivo,origen:activo.origen}:null,
-   prerregistro:null,bloqueos:bl,puede_confirmar:!bl.length&&!activo,huella:'h-'+d.trabajador_id+'-'+d.semana,puede_crear:true};}
+   prerregistro:null,bloqueos:bl,puede_confirmar:!bl.length&&!activo,huella:'h-'+d.trabajador_id+'-'+d.semana,puede_crear:true,
+   ...(S.crearSinCierre?{fuente:'Recibo PDF timbrado S13 · semana sin cierre',obligacion:null,ruta:'SEMANA_SIN_CIERRE',aviso:'Semana anterior al primer cierre del centro: no hay cierre ni obligación; el importe es el neto del recibo timbrado verificado'}:{})};}
  const previo=S.ops.get(d.operacion_id);if(previo)return {...previo,repetida:true};
  if(!d.huella||String(d.motivo).length<10)throw Error('Falta huella o motivo');
  const q=alta({id:'nuevo-'+d.trabajador_id,obra_id:d.obra_id,trabajador_id:d.trabajador_id,semana:'S'+d.semana,ejercicio:2026,tipo_pago:d.concepto==='FINIQUITO'?'FINIQUITO':'CHEQUE',importe:2345.67,estatus:'PENDIENTE',origen:'OBLIGACION'});
@@ -295,6 +296,10 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  const confs=llamadas('control_cheque_crear','CONFIRMAR');eq(confs.length,2,'Doble clic no duplica');eq(confs[0].args.p_datos.operacion_id,confs[1].args.p_datos.operacion_id,'Reintento idempotente');
  eq(Object.keys(confs[1].args.p_datos).sort(),['concepto','huella','motivo','obra_id','operacion_id','semana','trabajador_id'],'Forma CONFIRMAR');ok(b.CHEQUES.some(x=>x.id==='nuevo-w2'&&x.estatus==='PENDIENTE')&&!$('cpr-crear'),'Cheque PENDIENTE incorporado');
  S.crearBloqueo='Ya existe transferencia exitosa aplicada';b.openChequeForm(null);$('cpr-trabajador').value='w3';await $('cpr-preparar').onclick();ok($('cpr-resumen').textContent.includes('No se puede crear')&&$('cpr-confirmar').hidden&&$('cpr-confirmar').disabled,'Bloqueos impiden confirmar');S.crearBloqueo=null;
+ // Semana anterior al primer cierre del centro: sin obligación, respaldo del recibo timbrado y aviso explícito.
+ S.crearSinCierre=true;$('cpr-semana').value='13';await $('cpr-preparar').onclick();const sc=$('cpr-resumen').textContent;
+ for(const t of ['Recibo PDF timbrado S13 · semana sin cierre','Semana anterior al primer cierre del centro: sin cierre ni obligación','el importe es el neto del recibo timbrado verificado','Revisa que el cheque físico no se haya emitido antes'])ok(sc.includes(t),'Semana sin cierre: '+t);
+ ok(!sc.includes('Sin obligación')&&!$('cpr-confirmar').hidden&&$('cpr-motivo'),'Semana sin cierre: se puede confirmar con motivo');S.crearSinCierre=false;
  S.crearExistente='q7';await $('cpr-preparar').onclick();ok($('cpr-abrir')&&$('cpr-confirmar').hidden&&$('cpr-confirmar').disabled&&$('cpr-resumen').textContent.includes('Ya existe un cheque activo'),'Existente: abrir, no duplicar');await $('cpr-abrir').onclick();ok($('c-save')&&$('c-save').dataset.chequeId==='q7','Abre la ficha del cheque existente');S.crearExistente=null;b.closeModal();
  // 11. Finiquitos faltantes desde recibos: cola en el asistente, sin inserts.
  b.window._CR={ns:'12',sem:'S12',rows:[{estado:'FALTA',tp:'FINIQUITO',w:b.WORKERS[0],info:{neto:10}},{estado:'FALTA',tp:'FINIQUITO',w:b.WORKERS[2],info:{neto:20}},{estado:'OK',tp:'FINIQUITO',w:b.WORKERS[1],info:{neto:30}}]};b.finTransDe=()=>false;
@@ -310,7 +315,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  S.retener=new Promise(r=>gate=r);$('cpp-prerregistrar').click();$('cpp-prerregistrar').click();gate();S.retener=null;await settle();
  const pre=llamadas('control_pagos_sabado','PRERREGISTRAR');eq(pre.length,1,'Prerregistro una sola vez');eq(pre[0].args.p_datos.ids,['w1']);ok(pre[0].args.p_datos.clave_idempotencia&&pre[0].args.p_datos.concepto==='NOMINA','Clave de idempotencia y concepto');
  ok(document.querySelector('[data-trabajador="w1"]').textContent.includes('provisional'),'Prerregistro provisional visible');await clic('[data-cpp-cancelar="pr-w1"]');eq(ultimo('control_pagos_sabado','CANCELAR_PRERREGISTRO').p_datos.ids,['pr-w1'],'Cancelar prerregistro');
- ok(llamadas('control_cheque_crear').length===confs.length+3&&!S.calls.some(c=>c.nombre==='control_pagos_sabado'&&c.args.p_accion==='CREAR'),'Prerregistrar no crea cheques');b.closeModal();
+ ok(llamadas('control_cheque_crear').length===confs.length+4&&!S.calls.some(c=>c.nombre==='control_pagos_sabado'&&c.args.p_accion==='CREAR'),'Prerregistrar no crea cheques');b.closeModal();
  // 13. Reunión de entrega: folios y expedición por RPC, sin update directo.
  S.cheques.get('q7').updated_at=ts();const rq=tabla(S.cheques.get('q7'));b.window._REUNION_ENTREGA={reunion:{id:'r1'},cheques:[rq]};
  b.modal2('<input id="re-num" value="700"><input id="re-con" value="0700"><button id="re-exp-btn"></button>');await b.expedirChequeReunion('r1','q7');
