@@ -3,7 +3,8 @@
 //    («NETO A PAGAR») y el Excel de dispersión por parte del conciliador; secciones de cheque/sin cuenta y otros centros
 //    excluidos; subtotal alterado, otro ejercicio o libro sin hoja de pago se rechazan.
 // 2) Con las definiciones privadas: flujo completo contra PostgreSQL local (PGlite) con las funciones de producción y la
-//    migración nueva: permisos, comparación, confirmaciones, registro, marcas en pagos y finiquito, anulación. Datos ficticios.
+//    migración nueva: permisos, comparación, confirmaciones, registro, marcas en pagos y finiquito, anulación; comprobante
+//    general BBVA (resumen del lote sin detalle por persona): lectura, fecha de aplicación, diferencias y registro. Datos ficticios.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn'),XLSX=require('xlsx-js-style'),{parseHTML}=require('linkedom');
 const SOPORTE=require('./soporte_aguinaldo_dispersion_pg.cjs');
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++;},eq=(a,b,m)=>{const j=x=>x===undefined?x:JSON.parse(JSON.stringify(x));assert.deepStrictEqual(j(a),j(b),m);n++;};
@@ -223,9 +224,43 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
   P.pintar();ok(!document.querySelector('#cag img')&&panel().includes('<img src=x'),'texto de la propuesta escapado (sin elementos inyectados)');
   ok(!panel().includes('falso@prueba.test'),'una propuesta que dice ser declaración sin la marca del servidor no se lista');
   uid=ADMIN;await CA.abrirExpediente(E,2);await tick();}
+ // Comprobante general BBVA (resumen del lote sin detalle por persona), en otro expediente del centro con la misma fotografía.
+ {const E2=(await db.query(`insert into public.control_aguinaldo_expedientes(obra_id,empresa_codigo,ejercicio,folio,snapshot,snapshot_sha256) values($1,'JIRE',2026,2,$2::jsonb,encode(sha256(convert_to($2::text,'UTF8')),'hex')) returning id`,[OBRA.id,JSON.stringify(snap)])).rows[0].id;
+  const total=Math.round((tr(A)+tr(B))*100)/100,fmt=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const resumen=(o={})=>`Fecha y hora de consulta 14/12/2026 10:40:23 AM Contrato 00000000 Nombre del Cliente EMPRESA FICTICIA SA DE CV BBVA Net Cash - Nómina dispersión Operación autorizada
+   Datos del firmante Usuario: PRUEBA1 Poder: 100% Datos de operación Descripción: AGUINALDO OBRA Cifra de control: ${o.cifra??fmt(total)} Fecha de creación: 14/12/2026 Número de registros: ${o.registros??2}
+   Fecha de aplicación: ${o.fecha??'14/12/2026'} Instrumento de seguridad: ASD 0000000000 Folio: ${o.folio??'999001'} Folio único: IPF0000000000000000000000000001 Estado operación Porcentaje firmado: 100%
+   ${o.sinEstado?'':'Estado: '+(o.estado??'Enviado')} Detalle de firmas Acción Usuario Porcentaje aportado Fecha CREO PRUEBA1 --- 14/12/2026 ${o.extra??''}`;
+  const enc=t=>new TextEncoder().encode(t);
+  eq(P.leerComprobanteGeneral(resumen()).campos,{folio:'999001',folio_unico:'IPF0000000000000000000000000001',cifra_control:total.toFixed(2),registros:'2',fecha_aplicacion:'2026-12-14',fecha_creacion:'2026-12-14',
+   descripcion:'AGUINALDO OBRA',estado:'Enviado',operacion:'Operación autorizada'},'lector: cifra de control, registros, fecha de aplicación, folios y estado del resumen');
+  eq(P.leerComprobanteGeneral(resumen({sinEstado:true})).faltan,['el estado'],'lector: avisa lo que no pudo leer');
+  ok(P.leerComprobanteGeneral('BBVA Net Cash Datos de la operación Importe: $1,000.00')===null,'lector: un comprobante individual no es comprobante general');
+  uid=ADMIN;await CA.abrirExpediente(E2,2);await tick();
+  await subirA('cag-decl',[archivo('PAGO_AGUINALDO_2026.xlsx',libroOK)]);await tick(20);S=P.estado();eq([S.decl.v.ok,S.decl.fecha],[true,'2026-12-11'],'proyección cargada con la fecha de la hoja');
+  ok($('cag-decl-comp')&&panel().includes('Comprobante general BBVA'),'se ofrece cargar el comprobante general');
+  // Un comprobante con detalle por persona se carga como comprobante BBVA, no como general.
+  await subirA('cag-decl-comp',[archivo('DETALLE.pdf',enc(resumen({folio:'999009',extra:'11/12/2026 0123451111 PEREZ LOPEZ ANA EXITOSO $'+fmt(tr(A))+' MXN'})))]);await tick(20);
+  ok(/trae el detalle por persona/.test(ultimo())&&!P.estado().decl.comp,'con detalle por persona no es comprobante general → '+ultimo());
+  // Uno que no coincide: se muestra la diferencia y no se registra; se quita y se carga el correcto.
+  await subirA('cag-decl-comp',[archivo('MAL.pdf',enc(resumen({registros:3,folio:'999002'})))]);await tick(20);S=P.estado();
+  eq([S.decl.fecha,S.decl.v.ok,S.decl.v.comprobante.ok],['2026-12-14',false,false],'la fecha pasa a la de aplicación; no coincide');
+  ok(/ampara 3 registro\(s\) y la proyección trae 2/.test(panel())&&panel().includes('El comprobante general no coincide con la proyección')&&!document.querySelector('[data-cag="decl-confirmar"]'),'diferencia visible y sin botón de registro');
+  click(document.querySelector('[data-cag="decl-comp-quitar"]'));await tick(20);S=P.estado();ok(!S.decl.comp&&S.decl.v.ok&&!S.decl.v.comprobante&&$('cag-decl-comp'),'quitar el comprobante');
+  await subirA('cag-decl-comp',[archivo('AGUINALDO_OBRA_14_DICIEMBRE.pdf',enc(resumen()))]);await tick(20);S=P.estado();
+  eq([S.decl.fecha,S.decl.v.ok,S.decl.v.comprobante.ok,S.decl.v.comprobante.folio,S.decl.v.fecha_distinta],['2026-12-14',true,true,'999001',true],'comprobante correcto: coincide; la fecha de pago es la de aplicación');
+  ok(panel().includes('✓ Coincide con la proyección')&&panel().includes('la hoja dice 11/12/2026')&&panel().includes('como lo ampara el comprobante general BBVA folio 999001'),'se explica la fecha y la declaración cita el folio');
+  cambiar($('cag-decl-motivo'),'value','Sólo se tiene el resumen del lote, sin detalle por persona');cambiar($('cag-decl-acepto'),'checked',true);cambiar($('cag-decl-fecha-ok'),'checked',true);
+  click(document.querySelector('[data-cag="decl-confirmar"]'));await tick(30);ok(/2 pago\(s\) declarados/.test(ultimo()),'registrado con comprobante general → '+ultimo());
+  const cgs=(await db.query("select declaracion->'comprobante_general'->>'folio' f,fecha_pago::text d from public.control_aguinaldo_pagos where expediente_id=$1 order by linea",[E2])).rows;
+  eq(cgs.map(r=>[r.f,r.d]),[['999001','2026-12-14'],['999001','2026-12-14']],'cada pago con el folio y la fecha de aplicación');
+  ok(panel().includes('Comprobante general BBVA folio 999001')&&panel().includes('comprobante general sin detalle por persona')&&panel().includes('Declarada · comprobante general BBVA folio 999001'),'lista, pagos por persona y operaciones lo indican');
+  // El resumen cargado como comprobante BBVA se orienta a la dispersión declarada (no se lee como lote vacío).
+  await subirA('cag-banco',[archivo('OTRO_RESUMEN.pdf',enc(resumen({folio:'999003'})))]);await tick(20);
+  ok(/es el comprobante general .*Registrar dispersión declarada/.test(ultimo())&&!P.estado().banco,'en «Comprobantes BBVA» se avisa → '+ultimo());}
  // Cerrar avisa de los pagos declarados sin comprobante que queden.
  {const src=fs.readFileSync('frontend/modulos/88-conciliador-aguinaldo.js','utf8');ok(/son dispersión declarada sin comprobante bancario: al cerrar quedan así/.test(src),'el cierre avisa de pagos declarados vigentes');}
  // Finiquito: la referencia del aguinaldo acreditado indica la dispersión declarada.
- {const f=fs.readFileSync('frontend/modulos/33-finiquitos.js','utf8');ok(f.includes("p.evidencia==='DISPERSION_DECLARADA'")&&f.includes('dispersión declarada sin comprobante bancario'),'finiquito marca la referencia declarada');}
+ {const f=fs.readFileSync('frontend/modulos/33-finiquitos.js','utf8');ok(f.includes("p.evidencia==='DISPERSION_DECLARADA'")&&f.includes('dispersión declarada sin comprobante bancario')&&f.includes('comprobante_general_folio')&&f.includes('con comprobante general BBVA folio'),'finiquito marca la referencia declarada y el folio del comprobante general');}
  console.log(`PASS dispersión declarada de aguinaldo (interfaz + PostgreSQL local): ${n} comprobaciones`);
 })().catch(e=>{console.error(e);process.exit(1);});

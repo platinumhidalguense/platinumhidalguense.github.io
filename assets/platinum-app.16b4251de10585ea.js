@@ -14970,7 +14970,7 @@ function calcPrestaciones(id){
   let rows=[
     ['Antigüedad',`${anios} año(s) y ${diasAnio} día(s)`],
     ['Salarios pendientes',`$${money(salarioPend)} (${diasPend} días × $${money(sd)})`],
-    ...(aguinaldoAcreditado?[["Aguinaldo acreditado del ciclo",`−$${money(aguinaldoAcreditado)} · ${esc(fuente.referencias.map(r=>r.id+((r.pagos||[]).some(p=>p.evidencia==='DISPERSION_DECLARADA')?' · dispersión declarada sin comprobante bancario':'')).join(', '))}`]]:[]),
+    ...(aguinaldoAcreditado?[["Aguinaldo acreditado del ciclo",`−$${money(aguinaldoAcreditado)} · ${esc(fuente.referencias.map(r=>{const ps=r.pagos||[],cg=ps.find(p=>p.evidencia==='DISPERSION_DECLARADA'&&p.comprobante_general_folio);return r.id+(cg?' · dispersión declarada con comprobante general BBVA folio '+cg.comprobante_general_folio+' (sin detalle por persona)':ps.some(p=>p.evidencia==='DISPERSION_DECLARADA')?' · dispersión declarada sin comprobante bancario':'');}).join(', '))}`]]:[]),
     ...(Number(fuente.aguinaldo_extraordinaria?.excedente)>0?[["Aguinaldo pagado de más",`$${money(fuente.aguinaldo_extraordinaria.excedente)} pagado en la nómina extraordinaria por encima de lo devengado a la baja: el aguinaldo del finiquito queda en $0 y no se descuenta de otros conceptos`]]:[]),
     ...(faltasAg?[[Number(fuente.incapacidades_eg)?'Faltas e incapacidades que reducen aguinaldo':'Faltas que reducen aguinaldo',`−${faltasAg} día(s) (${desgloseAusencias(fuente,faltasAg)})`]]:[]),
     ...(usaDiasNoi?[['Días de aguinaldo confirmados',`${diasAgAnio} días · ${esc(validacionNoi.motivo||'Validación NOI')} · cálculo automático ${diasAgAutomaticos} días; no crea ni altera incidencias`]]:[]),
@@ -24921,6 +24921,23 @@ function bajaDocumento(motivo,escenario){
   return {rows,comparacion,diferencias:comparacion.filter(c=>!['COINCIDE','NOI_EN_CERO','EN_FINIQUITO'].includes(c.estado)).length,hojas:detectadas.map(d=>d.h.nombre)};
  }
  // Comprobantes BBVA: lector por roles del Conciliador; asociación contra las personas de la fotografía.
+ // Comprobante general BBVA Net Cash «Nómina dispersión · Operación autorizada»: resumen del lote (cifra de control, número de
+ // registros, fecha de aplicación y folio) sin detalle por persona. null si el texto no es ese resumen.
+ function leerComprobanteGeneral(texto){
+  const t=String(texto||'').replace(/\s+/g,' ').trim();
+  if(!/N[oó]mina\s+dispersi[oó]n/i.test(t)||!/Cifra de control/i.test(t)||!/N[uú]mero de registros/i.test(t))return null;
+  const m=re=>(t.match(re)||[])[1]||'',limpio=v=>v.replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ .,/#()-]/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+  const fecha=v=>{const x=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);return x?`${x[3]}-${x[2].padStart(2,'0')}-${x[1].padStart(2,'0')}`:'';};
+  const cifra=m(/Cifra de control\s*:?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)/i).replace(/,/g,'');
+  const campos={folio:m(/\bFolio\s*:\s*([A-Za-z0-9-]{3,40})(?![A-Za-z0-9-])/i),folio_unico:m(/Folio\s+[uú]nico\s*:\s*([A-Za-z0-9-]{6,60})(?![A-Za-z0-9-])/i),
+   cifra_control:cifra?Number(cifra).toFixed(2):'',registros:m(/N[uú]mero de registros\s*:?\s*(\d{1,5})(?!\d)/i),
+   fecha_aplicacion:fecha(m(/Fecha de aplicaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),fecha_creacion:fecha(m(/Fecha de creaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),
+   descripcion:limpio(m(/Descripci[oó]n\s*:\s*(.+?)\s+(?:Cifra de control|Fecha de creaci[oó]n|N[uú]mero de registros|Fecha de aplicaci[oó]n)/i)),
+   estado:limpio(m(/\bEstado\s*:\s*([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,40}?)\s*(?:Detalle de firmas|Acci[oó]n\b|$)/i)),
+   operacion:/Operaci[oó]n autorizada/i.test(t)?'Operación autorizada':''};
+  const faltan=[['folio','el folio'],['cifra_control','la cifra de control'],['registros','el número de registros'],['fecha_aplicacion','la fecha de aplicación'],['estado','el estado']].filter(([k])=>!campos[k]).map(([,n])=>n);
+  return {campos,faltan,texto:t};
+ }
  function leerBanco(texto,items,workers,fechas){
   const lectura=window.PLATINUM_CONCILIADOR_CORE.leerTradicional(texto,{});
   const ids=new Set(items.map(i=>i.trabajador_id)),personas=items.map(i=>({...(workers.find(w=>w.id===i.trabajador_id)||{}),id:i.trabajador_id,nombre:i.nombre}));
@@ -25088,16 +25105,17 @@ function bajaDocumento(motivo,escenario){
  }
  // Evidencia de cada pago: comprobante BBVA, cheque o dispersión declarada (sin comprobante, anulada o ya vinculada a uno).
  function evidencias(d){
-  const de=p=>p.declaracion?(p.declaracion.anulada?'Declarada · anulada':p.declaracion.sustituido?'Declarada · sustituida por comprobante BBVA':p.declaracion.rechazado_banco?'Declarada · rechazada por el banco':'Declarada sin comprobante bancario'):p.medio==='CHEQUE'?'Cheque':'Comprobante BBVA';
-  const sin=new Set(d.pagos.filter(p=>p.declaracion&&p.estado==='EXITOSO').map(p=>p.trabajador_id));
+  const de=p=>p.declaracion?(p.declaracion.anulada?'Declarada · anulada':p.declaracion.sustituido?'Declarada · sustituida por comprobante BBVA':p.declaracion.rechazado_banco?'Declarada · rechazada por el banco'
+   :p.declaracion.comprobante_general?'Declarada · comprobante general BBVA folio '+p.declaracion.comprobante_general.folio+' (sin detalle por persona)':'Declarada sin comprobante bancario'):p.medio==='CHEQUE'?'Cheque':'Comprobante BBVA';
+  const sin=new Set(d.pagos.filter(p=>p.declaracion&&p.estado==='EXITOSO').map(p=>p.trabajador_id)),gen=new Set(d.pagos.filter(p=>p.declaracion&&p.estado==='EXITOSO'&&p.declaracion.comprobante_general).map(p=>p.trabajador_id));
   const retiradas=t=>d.pagos.filter(p=>p.trabajador_id===t&&p.declaracion&&p.estado==='RECHAZADO');
-  return {de,sin,retiradas:t=>retiradas(t).length,anuladas:t=>retiradas(t).filter(p=>p.declaracion.anulada).length,sustituidas:t=>retiradas(t).filter(p=>!p.declaracion.anulada&&p.declaracion.sustituido).length,
+  return {de,sin,gen,retiradas:t=>retiradas(t).length,anuladas:t=>retiradas(t).filter(p=>p.declaracion.anulada).length,sustituidas:t=>retiradas(t).filter(p=>!p.declaracion.anulada&&p.declaracion.sustituido).length,
    rechazadas:t=>retiradas(t).filter(p=>!p.declaracion.anulada&&p.declaracion.rechazado_banco).length};
  }
  function tablaPagos(u){
   const d=u.d,dos=d.expediente.snapshot.partes===2,ev=evidencias(d);
   const situacion=p=>{const t=p.trabajador_id,an=ev.anuladas(t),su=ev.sustituidas(t),rb=ev.rechazadas(t),rech=Math.max(0,(p.rechazados||0)-ev.retiradas(t));
-   return esc(ESTADO[p.estado_pago])+(ev.sin.has(t)?' · sin comprobante bancario':'')+(su?' · declarado sustituido por comprobante BBVA':'')+(rb?' · el banco rechazó el pago declarado':'')+(rech?' · '+rech+' rechazado(s)':'')+(an?' · '+an+' declarado(s) anulado(s)':'');};
+   return esc(ESTADO[p.estado_pago])+(ev.sin.has(t)?(ev.gen.has(t)?' · comprobante general sin detalle por persona':' · sin comprobante bancario'):'')+(su?' · declarado sustituido por comprobante BBVA':'')+(rb?' · el banco rechazó el pago declarado':'')+(rech?' · '+rech+' rechazado(s)':'')+(an?' · '+an+' declarado(s) anulado(s)':'');};
   return `<h4>Pagos por persona</h4>${tabla(['No. / trabajador','Forma','A transferir',...(dos?['Parte 1','Parte 2']:[]),'Pagado','Situación'],d.resumen.personas.map(p=>`<tr><td>#${esc(p.numero)} ${esc(p.nombre)}</td><td>${esc(p.pago)}</td><td>${$m(p.transferir)}</td>${dos?p.partes.map((x,k)=>`<td>${$m(p.pagado_partes[k])} de ${$m(x.transferir)}</td>`).join(''):''}<td>${$m(p.pagado)}</td><td>${situacion(p)}</td></tr>`))}
    <details><summary>Operaciones registradas · ${d.pagos.length}</summary>${tabla(['Fecha','Persona','Parte','Medio','Estado','Importe','Folio','Evidencia'],d.pagos.map(p=>{const x=personaDe(u,p.trabajador_id);return `<tr><td>${fmtD(p.fecha_pago)}</td><td>${x?'#'+esc(x.numero)+' '+esc(x.nombre):''}</td><td>${p.parte}</td><td>${esc(p.medio)}</td><td>${esc(p.estado)}</td><td>$${money(p.importe)}</td><td>${esc(p.folio||'')}</td><td>${esc(ev.de(p))}</td></tr>`;}))}</details>`;
  }
@@ -25195,10 +25213,10 @@ function bajaDocumento(motivo,escenario){
   // resolvieron sus comprobantes BBVA no.
   const lista=intentos.length?tabla(['Pago','Parte','Pagos','Importe','Declaró','Motivo','Situación',''],intentos.map(x=>{const {a,p}=x,dc=p.declaracion||{},
    vig=(u.d.pagos||[]).some(y=>y.archivo_id===a.id&&y.declaracion&&String(y.declaracion.intento??1)===String(x.k)&&!y.declaracion.anulada&&(y.estado==='EXITOSO'||y.declaracion.rechazado_banco));
-   return `<tr><td>${esc(fmtD(p.fecha))}${intentos.filter(y=>y.a.id===a.id).length>1?'<br><small>intento '+x.k+'</small>':''}</td><td>${esc(p.parte)}</td><td>${Array.isArray(p.pagos)?p.pagos.length:0}</td><td>${$m(nro(p.totales?.importe_registrar))}</td><td>${esc(dc.declarado_email||'')}<br><small>${esc(fmtD(String(dc.declarado_en||'').slice(0,10)))}</small></td><td><small>${esc(dc.motivo||'')}</small></td>
+   return `<tr><td>${esc(fmtD(p.fecha))}${intentos.filter(y=>y.a.id===a.id).length>1?'<br><small>intento '+x.k+'</small>':''}</td><td>${esc(p.parte)}</td><td>${Array.isArray(p.pagos)?p.pagos.length:0}</td><td>${$m(nro(p.totales?.importe_registrar))}</td><td>${esc(dc.declarado_email||'')}<br><small>${esc(fmtD(String(dc.declarado_en||'').slice(0,10)))}</small></td><td><small>${esc(dc.motivo||'')}</small>${dc.comprobante_general?'<br><small>Comprobante general BBVA folio '+esc(dc.comprobante_general.folio)+' · '+esc(dc.comprobante_general.registros)+' registro(s) · $'+money(dc.comprobante_general.cifra_control)+'</small>':''}</td>
     <td>${situacionDecl(x)}</td><td>${!lect&&aprobar&&!x.historial&&!p.anulada&&vig?boton('Anular','decl-anular',`data-id="${esc(a.id)}"`):''}</td></tr>`;})):'';
   return `<details ${z?'open':''} style="margin:12px 0;padding:10px;border:1px dashed var(--amber);border-radius:8px"><summary><b>¿Se pagó y no tienes el comprobante del banco? Registrar dispersión declarada</b>${hechas.length?' · '+hechas.length+' registrada(s)':''}</summary>
-   <p class="fhint">Para una dispersión que ya se pagó tal cual la proyección y de la que no se tiene el comprobante bancario. Carga el Excel de la proyección pagada (hoja «PAGO dd-mm-aaaa» o «PARTE k dd-mm-aaaa»): cada transferencia se compara contra esta fotografía por número, nombre, cuenta y neto. Los pagos quedan marcados «declarada sin comprobante bancario», con quien declara y su motivo, y el finiquito los resta como aguinaldo pagado. Si después llega el comprobante BBVA, cada operación de la misma persona, fecha e importe queda marcada como comprobante del pago declarado y al registrarla lo sustituye (con la fecha del banco), sin duplicarlo; con otra fecha, otro importe u otra parte se indica renglón por renglón si lo sustituye o si es otra operación (en un pago único, lo posterior puede ser la segunda parte). Un rechazo del banco retira la declaración sólo si se marca. Lo que toca un pago declarado lo registra administración o contabilidad.</p>
+   <p class="fhint">Para una dispersión que ya se pagó tal cual la proyección y de la que no se tiene el comprobante bancario. Carga el Excel de la proyección pagada (hoja «PAGO dd-mm-aaaa» o «PARTE k dd-mm-aaaa»): cada transferencia se compara contra esta fotografía por número, nombre, cuenta y neto. Los pagos quedan marcados «declarada sin comprobante bancario», con quien declara y su motivo, y el finiquito los resta como aguinaldo pagado. Si después llega el comprobante BBVA, cada operación de la misma persona, fecha e importe queda marcada como comprobante del pago declarado y al registrarla lo sustituye (con la fecha del banco), sin duplicarlo; con otra fecha, otro importe u otra parte se indica renglón por renglón si lo sustituye o si es otra operación (en un pago único, lo posterior puede ser la segunda parte). Un rechazo del banco retira la declaración sólo si se marca. Lo que toca un pago declarado lo registra administración o contabilidad. Si tienes el comprobante general de BBVA (resumen del lote «Nómina dispersión · Operación autorizada», sin detalle por persona), cárgalo también: debe coincidir en número de registros, total y fecha de aplicación (que es la fecha de pago), y queda archivado y ligado a cada pago.</p>
    ${lista}
    ${lect?'':aprobar?'<label>Proyección pagada · Excel</label><input type="file" id="cag-decl" accept=".xlsx,.xls">':'<p class="fhint">Declarar una dispersión sin comprobante requiere administración o contabilidad.</p>'}
    ${z?vistaDeclarada(u):''}</details>`;
@@ -25212,7 +25230,13 @@ function bajaDocumento(motivo,escenario){
   const cab=caja(`<b>${esc(z.nombre)}</b> · hoja ${esc(h.nombre)} · ${h.filas.length} transferencia(s) de este centro por $${money(h.filas.reduce((s,f)=>r2(s+Number(f.importe)),0))} · ${dos?'parte '+z.parte:'pago único'}${h.interna?' · proyección interna (sus netos deben ser los de la fotografía fiscal)':''}`
    +(exc?`<br><span class="fhint">No se declaran aquí: ${exc}.</span>`:'')+(h.errores.length?`<br><span style="color:var(--red)">${h.errores.map(esc).join(' · ')}</span>`:'')+(z.error?`<br><span style="color:var(--red)">${esc(z.error)}</span>`:''));
   const fecha=`<label>Fecha en que se pagó la dispersión</label><input type="date" id="cag-decl-fecha" value="${esc(z.fecha)}" max="${esc(today())}">`;
-  if(!v)return sel+cab+selParte+fecha;
+  const cz=z.comp,cg=v?.comprobante,cc=cz?.campos;
+  const comp=`<label>Comprobante general BBVA · PDF (opcional)</label>`+(cz?caja(`<b>${esc(cz.nombre)}</b> · folio ${esc(cc.folio)} · ${esc(cc.registros)} registro(s) · cifra de control $${money(cc.cifra_control)} · aplicación ${esc(fmtD(cc.fecha_aplicacion))}${cc.estado?' · '+esc(cc.estado):''} · sin detalle por persona`
+    +(z.fechaHoja&&z.fechaHoja!==cc.fecha_aplicacion?`<br><span class="fhint">La fecha de pago se tomó de la fecha de aplicación del comprobante (la hoja dice ${esc(fmtD(z.fechaHoja))}).</span>`:'')
+    +(cg?(cg.ok?'<br><span style="color:var(--green)">✓ Coincide con la proyección: número de registros, total y fecha de pago.</span>':`<br><span style="color:var(--red)">${cg.errores.map(esc).join(' · ')}</span>`):'')
+    +`<div class="cg-toolbar" style="margin-top:6px">${boton('Quitar comprobante general','decl-comp-quitar')}</div>`)
+   :`<input type="file" id="cag-decl-comp" accept=".pdf,application/pdf"><p class="fhint">El resumen de BBVA Net Cash «Nómina dispersión · Operación autorizada» (cifra de control, número de registros, fecha de aplicación y folio), sin detalle por persona. Se archiva y debe coincidir con la proyección.</p>`);
+  if(!v)return sel+cab+selParte+fecha+comp;
   const t=v.totales,fuera=v.filas.filter(f=>f.estado==='FUERA_FOTOGRAFIA'),bajas=fuera.filter(f=>f.ficha?.estatus==='BAJA');
   const stats=`<div class="stats"><div class="stat g"><div class="n">$${money(t.importe_registrar)}</div><div class="l">Por registrar · ${t.registrar} pago(s)</div></div><div class="stat"><div class="n">${t.ya_registrados}</div><div class="l">Ya registrados</div></div>
    <div class="stat a"><div class="n">${t.por_confirmar}</div><div class="l">Diferencias por confirmar</div></div><div class="stat${t.bloqueados?' r':''}"><div class="n">${t.bloqueados}</div><div class="l">Bloquean el registro</div></div></div>`;
@@ -25224,11 +25248,11 @@ function bajaDocumento(motivo,escenario){
    +(bajas.length&&!u.d.solo_lectura&&u.d.permisos.aprobar?`<br>${bajas.length} son bajas: se pueden agregar a la fotografía «en finiquito» con lo pagado.<div class="cg-toolbar" style="margin-top:6px">${boton('Agregar '+bajas.length+' baja(s) pagada(s) a la fotografía','decl-bajas')}</div>`:'')):'';
   const avisoFecha=v.fecha_distinta?caja(`<b>La parte ${esc(v.parte)} estaba programada el ${esc(fmtD(v.fecha_programada))} y se declara pagada el ${esc(fmtD(v.fecha))}.</b> La fecha decide qué finiquitos restan este aguinaldo.`
    +(v.ok&&v.puede_confirmar?`<label style="font-weight:400;display:block;margin-top:6px"><input type="checkbox" id="cag-decl-fecha-ok" ${z.fechaOk?'checked':''} style="width:auto"> Confirmo que se pagó el ${esc(fmtD(v.fecha))}.</label>`:'')):'';
-  const pie=v.ok&&v.puede_confirmar?`<label>Motivo · por qué no hay comprobante bancario</label><textarea id="cag-decl-motivo" rows="2" maxlength="500" placeholder="Ej. Se dispersó desde la banca en línea y no se descargó el comprobante del lote">${esc(z.motivo)}</textarea>
-    <label style="font-weight:400;display:block;margin-top:6px"><input type="checkbox" id="cag-decl-acepto" ${z.acepto?'checked':''} style="width:auto"> Declaro que esta dispersión se pagó tal cual esta proyección el ${fmtD(v.fecha)} y que no se tiene el comprobante bancario.</label>
+  const pie=v.ok&&v.puede_confirmar?`<label>Motivo · por qué no hay comprobante bancario${cg?' por persona':''}</label><textarea id="cag-decl-motivo" rows="2" maxlength="500" placeholder="${cg?'Ej. Sólo se tiene el resumen del lote de BBVA Net Cash, sin el detalle por persona':'Ej. Se dispersó desde la banca en línea y no se descargó el comprobante del lote'}">${esc(z.motivo)}</textarea>
+    <label style="font-weight:400;display:block;margin-top:6px"><input type="checkbox" id="cag-decl-acepto" ${z.acepto?'checked':''} style="width:auto"> Declaro que esta dispersión se pagó tal cual esta proyección el ${fmtD(v.fecha)}${cg?', como lo ampara el comprobante general BBVA folio '+esc(cg.folio)+', y que no se tiene el detalle por persona.':' y que no se tiene el comprobante bancario.'}</label>
     <div class="cg-toolbar" style="margin-top:8px">${boton(`Registrar ${t.registrar} pago(s) declarados · $${money(t.importe_registrar)}`,'decl-confirmar','',false,true)}${boton('Descartar','decl-cancelar')}</div>`
-   :`<p class="fhint">${v.ok?'Registrar requiere administración o contabilidad.':t.registrar||t.bloqueados?'Corrige los renglones que bloquean el registro.':'No hay pagos por declarar: todo está registrado.'}</p><div class="cg-toolbar">${boton('Descartar','decl-cancelar')}</div>`;
-  return sel+cab+selParte+fecha+avisoFecha+stats+tabla(['Renglón','No. / nombre en el Excel','Cuenta','Pagado','Fotografía','Situación',''],filas)+sin+ayuda+pie;
+   :`<p class="fhint">${v.ok?'Registrar requiere administración o contabilidad.':cg&&!cg.ok?'El comprobante general no coincide con la proyección: corrige la fecha, carga el correcto o quítalo.':t.registrar||t.bloqueados?'Corrige los renglones que bloquean el registro.':'No hay pagos por declarar: todo está registrado.'}</p><div class="cg-toolbar">${boton('Descartar','decl-cancelar')}</div>`;
+  return sel+cab+selParte+fecha+comp+avisoFecha+stats+tabla(['Renglón','No. / nombre en el Excel','Cuenta','Pagado','Fotografía','Situación',''],filas)+sin+ayuda+pie;
  }
  async function cargarDeclarada(u,file){
   $a('msg').textContent='Leyendo '+file.name+'…';
@@ -25241,6 +25265,23 @@ function bajaDocumento(motivo,escenario){
   u.decl={archivo:a,nombre:file.name,hojas:lect,k,fecha:lect[k].fecha||'',parte:parteDeHoja(u,lect[k]),v:null,error:'',confirmar:new Set(),acepto:false,motivo:''};
   return previsualizarDeclarada(u);
  }
+ // Comprobante general: se lee antes de archivar (si no es el resumen BBVA no se sube); su fecha de aplicación es la de pago.
+ async function cargarComprobanteGeneral(u,file){
+  const z=u.decl;if(!z)return;
+  if(!/[.]pdf$/i.test(file.name))throw Error('El comprobante general se carga en PDF.');
+  $a('msg').textContent='Leyendo '+file.name+'…';
+  const lect=leerComprobanteGeneral(await pdfBytesToText(new Uint8Array(await file.arrayBuffer())));
+  if(!lect)throw Error(file.name+' no es el comprobante general de BBVA Net Cash («Nómina dispersión» con cifra de control, número de registros y fecha de aplicación).');
+  if(lect.faltan.length)throw Error(file.name+': no se leyó '+lect.faltan.join(', ')+' del comprobante general.');
+  {const ex=u.d.expediente.snapshot;if(leerBanco(lect.texto,ex.items,WORKERS,ex.fechas).records.length)throw Error(file.name+' trae el detalle por persona: cárgalo en «Comprobantes BBVA» (cada operación sustituye a su pago declarado).');}
+  $a('msg').textContent='Archivando '+file.name+'…';
+  const {a}=await subir(u,file,2);if(!vigente(u)||u.decl!==z)return;
+  if(a.estado==='APLICADO'&&a.propuesta?.tipo!=='COMPROBANTE_GENERAL')throw Error(file.name+' ya se registró como comprobante bancario con operaciones.');
+  z.comp={archivo_id:a.id,nombre:file.name,campos:lect.campos};
+  if(lect.campos.fecha_aplicacion&&z.fecha!==lect.campos.fecha_aplicacion){z.fechaHoja=z.fecha;z.fecha=lect.campos.fecha_aplicacion;}
+  return previsualizarDeclarada(u);
+ }
+ const compDecl=z=>z.comp?{comprobante:{archivo_id:z.comp.archivo_id,campos:z.comp.campos}}:{};
  // Dos partes: la del título («PARTE k DE 2»); si la hoja es «PAGO dd-mm-aaaa», la parte programada en esa fecha (o la más cercana).
  function parteDeHoja(u,h){
   const s=u.d.expediente.snapshot;if(s.partes!==2)return 1;if(h.parte_titulo)return h.parte;
@@ -25250,7 +25291,7 @@ function bajaDocumento(motivo,escenario){
  async function previsualizarDeclarada(u){
   const z=u.decl;if(!z)return;const h=z.hojas[z.k];z.v=null;z.error='';z.confirmar=new Set();z.acepto=false;z.fechaOk=false;
   if(h.errores.length||!h.filas.length||!z.fecha){if(!z.fecha)z.error='Indica la fecha en que se pagó la dispersión.';return pintar(u);}
-  try{const v=await rpcDecl('PREVISUALIZAR',{expediente_id:u.id,archivo_id:z.archivo.id,hoja:h.nombre,parte:z.parte,fecha:z.fecha,filas:h.filas});if(!vigente(u)||u.decl!==z)return;
+  try{const v=await rpcDecl('PREVISUALIZAR',{expediente_id:u.id,archivo_id:z.archivo.id,hoja:h.nombre,parte:z.parte,fecha:z.fecha,filas:h.filas,...compDecl(z)});if(!vigente(u)||u.decl!==z)return;
    // Otra sesión ya la registró o la anuló mientras se revisaba: se recarga en lugar de comparar.
    if(v?.aplicado){u.decl=null;toast(v.anulada?'Esa declaración se anuló en otra sesión: vuelve a cargar el Excel para declararla de nuevo.':'Esa proyección ya se declaró en este expediente.','ok');return recargar(u,2);}
    z.v=v;}
@@ -25267,9 +25308,9 @@ function bajaDocumento(motivo,escenario){
   if(v.fecha_distinta&&!(z.fechaOk=!!$a('decl-fecha-ok')?.checked))throw Error(`Confirma que la parte ${v.parte} se pagó el ${fmtD(v.fecha)} (estaba programada el ${fmtD(v.fecha_programada)}).`);
   const falta=v.filas.filter(f=>f.registrar&&f.requiere_confirmacion&&!z.confirmar.has(f.linea));
   if(falta.length)throw Error('Confirma los renglones con diferencias: '+falta.map(f=>'#'+f.numero).join(', ')+'.');
-  if(!confirm(`Registrar ${v.totales.registrar} pago(s) por $${money(v.totales.importe_registrar)} como dispersión declarada sin comprobante bancario (pago del ${fmtD(v.fecha)})?\n\nQuedan a tu nombre con el motivo; el finiquito de esas personas resta este aguinaldo como pagado.`))return;
+  if(!confirm(`Registrar ${v.totales.registrar} pago(s) por $${money(v.totales.importe_registrar)} como dispersión declarada ${v.comprobante?'con el comprobante general BBVA folio '+v.comprobante.folio+' (sin detalle por persona)':'sin comprobante bancario'} (pago del ${fmtD(v.fecha)})?\n\nQuedan a tu nombre con el motivo; el finiquito de esas personas resta este aguinaldo como pagado.`))return;
   const r=await rpcDecl('CONFIRMAR',{expediente_id:u.id,archivo_id:z.archivo.id,hoja:h.nombre,parte:z.parte,fecha:z.fecha,filas:h.filas.map(f=>({...f,confirmar:z.confirmar.has(f.linea)})),
-   huella:v.huella,declaracion:FRASE_DECL,motivo:z.motivo,confirmar_fecha:!!(v.fecha_distinta&&z.fechaOk)});
+   huella:v.huella,declaracion:FRASE_DECL,motivo:z.motivo,confirmar_fecha:!!(v.fecha_distinta&&z.fechaOk),...compDecl(z)});
   toast(r.repetido?'La dispersión ya estaba declarada.':`${r.registrados} pago(s) declarados por $${money(r.importe)}${Number(r.ya_registrados)?' · '+r.ya_registrados+' ya estaban registrados':''}.`,'ok');
   u.decl=null;return recargar(u,2);
  }
@@ -25297,6 +25338,7 @@ function bajaDocumento(motivo,escenario){
   if(t.id==='cag-banco'&&t.files?.length)return cargarBanco(u,[...t.files]);
   if(t.id==='cag-cfdi'&&t.files?.length)return cargarCFDI(u,[...t.files]);
   if(t.id==='cag-decl'&&t.files?.[0])return cargarDeclarada(u,t.files[0]);
+  if(t.id==='cag-decl-comp'&&t.files?.[0]&&u.decl)return cargarComprobanteGeneral(u,t.files[0]);
   if(t.id==='cag-decl-hoja'&&u.decl){u.decl.k=Number(t.value);u.decl.fecha=u.decl.hojas[u.decl.k].fecha||u.decl.fecha;u.decl.parte=parteDeHoja(u,u.decl.hojas[u.decl.k]);return previsualizarDeclarada(u);}
   if(t.id==='cag-decl-parte'&&u.decl){u.decl.parte=Number(t.value)===2?2:1;return previsualizarDeclarada(u);}
   if(t.id==='cag-decl-fecha'&&u.decl){u.decl.fecha=t.value;return previsualizarDeclarada(u);}
@@ -25330,6 +25372,7 @@ function bajaDocumento(motivo,escenario){
    if(a.estado==='APLICADO'){toast(file.name+': ya registrado.','ok');continue;}
    const texto=await pdfBytesToText(new Uint8Array(buf)),ex=u.d.expediente.snapshot;
    const lectura=leerBanco(texto,ex.items,WORKERS,ex.fechas),previa=Array.isArray(a.propuesta?.records)?a.propuesta.records:[],ya=previa.filter(r=>r.registrado).length;
+   if(!lectura.records.length&&leerComprobanteGeneral(texto)){toast(file.name+' es el comprobante general (resumen del lote, sin detalle por persona): cárgalo en «Registrar dispersión declarada», junto con la proyección pagada.','err');continue;}
    marcarDeclarados(u,lectura);
    if(ya)lectura.records=conservarRegistrados(previa,lectura.records);
    const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:a.id,revision:a.revision,propuesta:lectura});
@@ -25443,6 +25486,7 @@ function bajaDocumento(motivo,escenario){
   if(a==='importar-banco')return importarBanco(u);
   if(a==='decl-confirmar')return confirmarDeclarada(u);
   if(a==='decl-cancelar'){u.decl=null;return pintar(u);}
+  if(a==='decl-comp-quitar'&&u.decl){u.decl.comp=null;return previsualizarDeclarada(u);}
   if(a==='decl-anular')return anularDeclarada(u,b.dataset.id);
   if(a==='decl-bajas')return bajasDeclaradas(u);
   if(a==='agregar-bajas'){const b=u.banco,xs=b?b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id):[];if(!xs.length)return;
@@ -25565,7 +25609,7 @@ function bajaDocumento(motivo,escenario){
   XLSX.utils.book_append_sheet(wb,ws,'PARTE '+(k+1));XLSX.writeFile(wb,`AGUINALDO_${ex.ejercicio}_FOLIO_${ex.folio}_PARTE_${k+1}_${String(fecha).split('-').reverse().join('-')}.xlsx`);
  }
  window.PLATINUM_CONCILIADOR_AGUINALDO=Object.freeze({abrir:()=>abrir().catch(e=>toast(e.message,'err')),abrirExpediente,enviar,
-  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U),marcarDeclarados:l=>U&&marcarDeclarados(U,l),conflicto:r=>U&&conflictoDeclarado(U,r),candidato:(r,recs)=>U&&declaradoCandidato(U,r,recs)})});
+  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerComprobanteGeneral,leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U),marcarDeclarados:l=>U&&marcarDeclarados(U,l),conflicto:r=>U&&conflictoDeclarado(U,r),candidato:(r,recs)=>U&&declaradoCandidato(U,r,recs)})});
 })();
 /* Archivo y lectura bancaria recuperables. No contiene fórmulas de nómina. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.PLATINUM_BANCO_HISTORICO=api;})(typeof window!=='undefined'?window:null,function(){

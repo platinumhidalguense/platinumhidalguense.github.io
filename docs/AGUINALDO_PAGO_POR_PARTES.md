@@ -53,6 +53,15 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
      una persona que no está en la fotografía, un cheque vigente o un pago distinto ya registrado bloquean el registro. Las
      diferencias de nombre, cuenta, forma de pago o neto se confirman renglón por renglón;
    - se pide la fecha del pago, el motivo (mínimo 15 caracteres) y la declaración de quien registra;
+   - si se tiene el **comprobante general** de BBVA Net Cash (resumen del lote «Nómina dispersión · Operación
+     autorizada»: cifra de control, número de registros, fecha de aplicación y folio, sin detalle por persona), se carga
+     también en PDF. Su fecha de aplicación es la fecha de pago y reemplaza la de la hoja. Debe coincidir con la
+     proyección en número de registros, total y fecha de pago, y su estado no puede ser de rechazo o cancelación; si no
+     coincide no se registra (se corrige, se carga el correcto o se quita). Queda archivado con su huella, ligado a cada
+     pago, a la bitácora y a la referencia del finiquito («con comprobante general BBVA folio …»), y el flujo general de
+     comprobantes ya no lo lee ni lo modifica. Respalda una sola declaración (también al volver a declararla tras anular).
+     Si ese PDF trae el detalle por persona, se carga como comprobante BBVA. Cargado por error en «Comprobantes BBVA», se
+     avisa que va en la dispersión declarada;
    - los pagos quedan como transferencias exitosas marcadas «declarada sin comprobante bancario», con quien declaró, cuándo
      y por qué. El finiquito los resta como aguinaldo pagado y su referencia lo indica;
    - la fecha del pago debe quedar del lado de su parte; si no es la fecha programada, se confirma. Una transferencia que el
@@ -63,7 +72,8 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
      operación posterior a la fecha programada puede ser la segunda parte: no se marca sola y conserva el aviso de
      segunda parte. Al registrarla, el declarado queda rechazado con la referencia del pago bancario y no se duplica;
    - una operación exitosa que puede ser la de un pago declarado vigente no se registra sin indicar si lo sustituye o si es
-     «otra operación» (que se suma al declarado, con bitácora). Puede serlo si es del mismo día, en cualquier parte; en un
+     «otra operación» (que se suma al declarado, con bitácora; vale solo si así la registró el servidor y solo frente a la
+     parte de ese declarado). Puede serlo si es del mismo día, en cualquier parte; en un
      pago único, si queda del mismo lado de la fecha programada (lo posterior puede ser la segunda parte); en dos partes, si
      es de la misma parte o cae en la ventana de la parte declarada (la parte 1 antes de la fecha de la parte 2; la parte 2
      después de la de la parte 1), porque el banco pudo ejecutarla tarde y la parte del comprobante se asigna por cercanía.
@@ -78,15 +88,17 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
    - en un pago único, al declarar, lo ya registrado del otro lado de la fecha programada no cuenta como «ya registrado»
      (puede ser la segunda parte, aún sin registrar): el renglón se confirma con la explicación. En dos partes, un pago de
      la otra parte que puede ser esta dispersión también se confirma. El comprobante que sustituyó a un pago declarado
-     cuenta del lado del declarado, también al registrar la segunda parte: si el banco ejecutó la primera días después,
-     ese comprobante sigue siendo la primera parte y no se reubica;
+     cuenta del lado de la primera parte si su fecha o la del declarado lo están, también al registrar la segunda parte:
+     si el banco ejecutó la primera días después (o se declaró con una fecha posterior a la real), ese comprobante sigue
+     siendo la primera parte y no se reubica;
    - «Anular» devuelve los pagos declarados a pendientes, con motivo. Los que ya sustituyó su comprobante siguen pagados.
      También se anula una declaración que el banco rechazó por completo («Retirada»). El mismo Excel puede volver a
      declararse, por ejemplo con la fecha corregida, y el intento anterior queda en el historial. Un rechazo bancario del
      mismo día e importe que un pago declarado anulado o retirado se registra sin pedir vincularlo. Al volver a declarar,
      a quien ya cubre el comprobante que sustituyó su declarado (aunque el banco pagara otro importe) no se le duplica, y
-     una «otra operación» no cuenta como lo pagado de la dispersión (se confirma). No se anula una declaración de la
-     primera parte con la que la segunda parte ya cerró el aguinaldo de una baja (lo restante va en su finiquito). Si en
+     una «otra operación» indicada frente a esa misma parte no cuenta como lo pagado de la dispersión (se confirma). No se
+     anula una declaración con la que la fotografía ya dejó a una baja «en finiquito» (por la segunda parte o por
+     «Agregar bajas pagadas»): lo restante va en su finiquito y anularla la dejaría sin pago en el expediente. Si en
      ese caso el banco rechaza la transferencia declarada y se marca, la declaración se retira (el finiquito vuelve a
      calcular el aguinaldo completo); el expediente no cierra mientras esa baja figure sin pago, salvo que la segunda
      parte se vuelva a registrar antes de que tenga pagos, timbrados o cheques;
@@ -103,7 +115,7 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
   dispersión de la parte 2, bloqueos y bajas pagadas fuera de la fotografía.
 - Escenario PostgreSQL de servidor en el sandbox local, con datos sintéticos. No se publica.
 - `scripts/test_aguinaldo_dispersion_declarada_ui.cjs`: lector de la proyección pagada (corrida fiscal e interna, pago
-  único y dos partes, formato anterior, subtotal alterado, otro ejercicio y otro centro) y, con las definiciones privadas,
-  el flujo completo en la interfaz con datos ficticios.
+  único y dos partes, formato anterior, subtotal alterado, otro ejercicio y otro centro), lector del comprobante general
+  y, con las definiciones privadas, el flujo completo en la interfaz con datos ficticios.
 - `scripts/test_aguinaldo_dispersion_declarada_pg.cjs`: escenario PostgreSQL de la dispersión declarada con datos
   ficticios. Requiere las definiciones privadas.
