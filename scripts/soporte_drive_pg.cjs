@@ -1,5 +1,7 @@
 // Apoyo de las pruebas de Drive documental (17/12/2026): base PostgreSQL (PGlite) con datos ficticios y la migración pública.
-// Esquema mínimo con los mismos nombres de columnas que producción; funciones de alcance con el texto de producción.
+// Esquema mínimo con los mismos nombres, TIPOS y nulabilidad que producción (verificados contra information_schema el 18/12/2026:
+// pagos.semana es texto «S#», documentos.trabajador_id es obligatorio, pagos.trabajador_id no). Un tipo distinto aquí ocultaría
+// errores que en producción revierten la lectura (p. ej. COALESCE entre entero y texto).
 const fs=require('node:fs'),path=require('node:path');
 const {PGlite,ALCANCE,como,USUARIOS}=require('./soporte_rendimiento_pg.cjs');
 const raiz=path.resolve(__dirname,'..');
@@ -22,13 +24,13 @@ create table public.obras(id uuid primary key,nombre text,empresa_codigo text,re
 create table public.app_usuarios(user_id uuid primary key,email text,nombre text,rol text,activo boolean,full_access boolean,puede_escribir boolean,puede_eliminar boolean default false,
  solo_contratos boolean default false,empresas_permitidas text[] default '{}',obras_permitidas uuid[] default '{}',areas_permitidas text[] default '{}');
 create table public.trabajadores(id uuid primary key,obra_id uuid,no_trab int,primer_apellido text,segundo_apellido text,nombres text,rfc text,curp text,nss text,eliminado boolean default false);
-create table public.documentos(id uuid primary key default gen_random_uuid(),trabajador_id uuid,obra_id uuid,categoria text,semana text,archivo text,nombre_archivo text,
+create table public.documentos(id uuid primary key default gen_random_uuid(),trabajador_id uuid not null,obra_id uuid,categoria text,semana text,archivo text,nombre_archivo text,
  hash text,anulado boolean default false,cfdi_uuid text,periodo_inicio date,periodo_fin date,nomina_neto numeric,mime_type text,created_at timestamptz default now());
-create table public.pagos(id uuid primary key default gen_random_uuid(),obra_id uuid,trabajador_id uuid,semana int,medio text default 'TRANSFERENCIA',importe numeric,estado text,
+create table public.pagos(id uuid primary key default gen_random_uuid(),obra_id uuid,trabajador_id uuid,semana text,medio text not null default 'TRANSFERENCIA',importe numeric,estado text,
  fecha_pago date,hash text,origen text,created_at timestamptz default now());
-create table public.archivos_conciliacion_nomina(id uuid primary key default gen_random_uuid(),obra_id uuid,sha256 text);
-create table public.control_aguinaldo_archivos(id uuid primary key default gen_random_uuid(),obra_id uuid,sha256 text);
-create table public.control_obligaciones_pago(id uuid primary key default gen_random_uuid(),obra_id uuid,trabajador_id uuid,semana int,tipo text default 'NOMINA',importe numeric,
+create table public.archivos_conciliacion_nomina(id uuid primary key default gen_random_uuid(),obra_id uuid not null,sha256 text not null);
+create table public.control_aguinaldo_archivos(id uuid primary key default gen_random_uuid(),expediente_id uuid,obra_id uuid not null,sha256 text not null);
+create table public.control_obligaciones_pago(id uuid primary key default gen_random_uuid(),obra_id uuid not null,trabajador_id uuid not null,semana int not null,tipo text not null default 'NOMINA',importe numeric,
  vigente boolean default true,created_at timestamptz default now());
 create table platinum_internal.cfdi_pdf_verificados(documento_id uuid primary key,obra_id uuid,trabajador_id uuid,archivo text,hash text,uuid text,neto numeric,desde date,hasta date);
 create or replace function public.norm_semana(p_semana text) returns integer language sql immutable as $$ select nullif(regexp_replace(coalesce(p_semana,''), '\\D', '', 'g'), '')::int; $$;
@@ -55,10 +57,10 @@ insert into public.documentos(id,trabajador_id,obra_id,categoria,semana,hash,cfd
  ('40000000-0000-4000-8000-0000000000d7','${W.w3}','${O.o2}','RECIBO_NOMINA','S5','${h('7')}',null,'2026-04-27','2026-05-03',800,'application/pdf');
 insert into platinum_internal.cfdi_pdf_verificados values ('40000000-0000-4000-8000-0000000000d1','${O.o1}','${W.w1}','x','${h('1')}','AAAAAAAA-1111-2222-3333-444444444444',1000,'2026-04-27','2026-05-03');
 insert into public.pagos(id,obra_id,trabajador_id,semana,importe,estado,hash,origen) values
- ('50000000-0000-4000-8000-0000000000d1','${O.o1}','${W.w1}',5,1000,'EXITOSO','${h('ab')}','GLOBAL'),
- ('50000000-0000-4000-8000-0000000000d2','${O.o1}','${W.w2}',5,900,'EXITOSO','${h('ab')}','GLOBAL'),
- ('50000000-0000-4000-8000-0000000000d3','${O.o1}','${W.w3}',5,800,'EXITOSO','${h('ab')}','GLOBAL'),
- ('50000000-0000-4000-8000-0000000000d4','${O.o1}','${W.w1}',6,1000,'EXITOSO','${h('cd')}','INDIVIDUAL');
+ ('50000000-0000-4000-8000-0000000000d1','${O.o1}','${W.w1}','S5',1000,'EXITOSO','${h('ab')}','GLOBAL'),
+ ('50000000-0000-4000-8000-0000000000d2','${O.o1}','${W.w2}','S5',900,'EXITOSO','${h('ab')}','GLOBAL'),
+ ('50000000-0000-4000-8000-0000000000d3','${O.o1}','${W.w3}','S5',800,'EXITOSO','${h('ab')}','GLOBAL'),
+ ('50000000-0000-4000-8000-0000000000d4','${O.o1}','${W.w1}','S6',1000,'EXITOSO','${h('cd')}','INDIVIDUAL');
 insert into public.control_obligaciones_pago(obra_id,trabajador_id,semana,importe) values ('${O.o1}','${W.w1}',5,1000);
 `;
 async function crearBase({conDatos=true}={}){

@@ -3,7 +3,8 @@
 // - Alcance OAuth fijo: drive.readonly (no es configurable).
 // - Lista cerrada de operaciones: cualquier otra ruta, método, parámetro o consulta se rechaza ANTES de tocar la red.
 // - changes.watch y channels.stop sólo administran el canal de avisos de cambios; no tocan archivos.
-// - Registro de llamadas sin URL, identificadores, tokens ni contenido.
+// - Registro de llamadas sin URL, identificadores, tokens ni contenido. Los intentos rechazados por la lista cerrada también
+//   se registran (bloqueada=true): así el contador de operaciones de escritura mide lo que de verdad salió a la red.
 // Funciona igual en Deno (función de servidor) y en Node (pruebas con Drive simulado).
 
 export const ALCANCE='https://www.googleapis.com/auth/drive.readonly';
@@ -40,7 +41,9 @@ export const EXPORTAR=Object.freeze({
 
 export class ErrorDrive extends Error{
  constructor(operacion,estado,razon){super(`Drive ${operacion}: ${estado}${razon?' '+razon:''}`);this.operacion=operacion;this.estado=estado;this.razon=razon||null;}
- get sinAcceso(){return this.estado===404||(this.estado===403&&/notFound|insufficient|forbidden|cannotDownload|domainPolicy/i.test(this.razon||''));}
+ // Descarga o exportación restringida por el propietario para lectores: el archivo existe y es visible, pero no se puede leer.
+ get descargaRestringida(){return this.estado===403&&/cannotDownload|cannotExport|exportSizeLimit/i.test(this.razon||'');}
+ get sinAcceso(){return this.estado===404||(this.estado===403&&!this.descargaRestringida&&/notFound|insufficient|forbidden|domainPolicy/i.test(this.razon||''));}
  get transitorio(){return this.estado===429||this.estado>=500||(this.estado===403&&/rateLimit|userRateLimit|backendError/i.test(this.razon||''));}
 }
 
@@ -75,7 +78,7 @@ export function crearClienteDrive({fetch:fx=globalThis.fetch,credenciales,regist
   return token;
  }
  function validar(operacion,ruta,params,cuerpo){
-  const op=OPERACIONES[operacion];
+  const op=Object.hasOwn(OPERACIONES,operacion)?OPERACIONES[operacion]:null;
   if(!op)throw new Error('OPERACION_NO_PERMITIDA');
   if(!op.ruta.test(ruta))throw new Error('RUTA_NO_PERMITIDA');
   for(const k of Object.keys(params||{}))if(!op.params.includes(k))throw new Error('PARAMETRO_NO_PERMITIDO');
@@ -90,7 +93,14 @@ export function crearClienteDrive({fetch:fx=globalThis.fetch,credenciales,regist
   return op;
  }
  async function pedir(operacion,ruta,params={},{cuerpo=null,binario=false}={}){
-  const op=validar(operacion,ruta,params,cuerpo);
+  let op;
+  try{op=validar(operacion,ruta,params,cuerpo);}
+  catch(e){
+   // Nunca sale a la red; queda en la bitácora como intento bloqueado (sin ruta, parámetros ni identificadores).
+   const conocida=Object.hasOwn(OPERACIONES,operacion);
+   registrar({operacion:conocida?operacion:'no_permitida',metodo:conocida?OPERACIONES[operacion].metodo:'OTRO',estado:0,ms:0,bloqueada:true,motivo:String(e.message).slice(0,40)});
+   throw e;
+  }
   const qs=new URLSearchParams(Object.entries(params).filter(([,v])=>v!==undefined&&v!==null).map(([k,v])=>[k,String(v)])).toString();
   const url=API+ruta+(qs?'?'+qs:'');
   for(let intento=0;;intento++){
@@ -128,7 +138,8 @@ export function crearClienteDrive({fetch:fx=globalThis.fetch,credenciales,regist
   raiz:id=>{if(!ID.test(id))throw new Error('ID_NO_VALIDO');return pedir('files.get','/files/'+id,{fields:CAMPOS.RAIZ,...comunes});},
   unidad:id=>pedir('drives.get','/drives/'+id,{fields:'id,name'}),
   metadatos:id=>{if(!ID.test(id))throw new Error('ID_NO_VALIDO');return pedir('files.get','/files/'+id,{fields:CAMPOS.ARCHIVO,...comunes});},
-  padres:id=>{if(!ID.test(id))throw new Error('ID_NO_VALIDO');return pedir('files.get','/files/'+id,{fields:'id,name,parents,trashed,mimeType',...comunes});},
+  // Pertenencia al árbol: sólo identificador, padres, papelera y tipo de una carpeta ya conocida dentro del árbol (sin nombre).
+  padres:id=>{if(!ID.test(id))throw new Error('ID_NO_VALIDO');return pedir('files.get','/files/'+id,{fields:'id,parents,trashed,mimeType',...comunes});},
   hijos:(carpeta,{pageToken=null,pageSize=1000,driveId=null}={})=>{
    if(!ID.test(carpeta))throw new Error('ID_NO_VALIDO');
    return pedir('files.list','/files',{q:`'${carpeta}' in parents and trashed = false`,fields:CAMPOS.LISTA,pageSize,pageToken:pageToken||undefined,

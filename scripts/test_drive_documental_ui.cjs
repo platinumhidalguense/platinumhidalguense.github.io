@@ -76,6 +76,7 @@ const esperar=async(cond,m)=>{for(let i=0;i<200;i++){if(await cond())return;awai
  ok(/Documentos de Drive · sólo lectura/.test(t)&&/Sincronizada/.test(t)&&/Mi unidad/.test(t),'resumen con estado y unidad');
  ok(/Sólo lectura · drive\.readonly/.test(t),'alcance de sólo lectura visible');
  ok(/Operaciones de escritura en Drive \(24 h\)\s*0(?!\d)/.test(t)&&/Llamadas a Drive \(24 h\)/.test(t),'llamadas registradas y cero escrituras');
+ ok(/Intentos bloqueados antes de Drive \(24 h\)\s*0(?!\d)/.test(t)&&/Emparejamientos fallidos \(7 días\)\s*0(?!\d)/.test(t),'intentos bloqueados y emparejamientos fallidos a la vista');
  ok(/Elementos\s*59(?!\d)/.test(t)&&/Carpetas\s*1(?!\d)/.test(t),'cobertura del inventario');
  ok(/Requiere lectura visual/.test(t)&&/Vinculado a ficha/.test(t),'estados de lectura y vínculo separados');
  ok(!sel(A,'[data-dd-guia]'),'sin guía de autorización cuando ya hay acceso');

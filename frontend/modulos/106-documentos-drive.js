@@ -25,7 +25,7 @@
  const ETAPAS=[['encontrado','Encontrado'],['leido','Leído'],['clasificado','Clasificado'],['identidad_validada','Identidad validada'],['periodo_validado','Periodo validado'],
   ['vinculado_ficha','Vinculado a ficha'],['vinculado_obligacion','Vinculado a obligación'],['pago_aplicado','Pago aplicado'],['cfdi_validado','CFDI validado']];
  const POR_PAGINA=50;
- const S={panel:null,con:null,filtros:{},filas:[],siguiente:null,cargando:false,vista:'resumen',detalle:null};
+ const S={panel:null,con:null,filtros:{},filas:[],siguiente:null,cargando:false,pet:0,vista:'resumen',detalle:null};
  const g=id=>document.getElementById(id);
  const num=v=>Number(v||0).toLocaleString('es-MX');
  const bytes=v=>{const n=Number(v||0);return n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':n>=1e3?(n/1e3).toFixed(0)+' kB':n+' B';};
@@ -59,7 +59,7 @@
   const lat=c.latencia_actual_seg!=null?Math.round(c.latencia_actual_seg/60)+' min':'—';
   const botones=admin?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
     <button class="btn" type="button" data-dd-op="VERIFICAR">Verificar acceso</button>
-    <button class="btn dark" type="button" data-dd-op="SINCRONIZAR" ${['SIN_AUTORIZACION','SIN_ACCESO'].includes(c.estado)?'disabled':''}>Sincronizar ahora</button>
+    <button class="btn dark" type="button" data-dd-op="SINCRONIZAR" ${['SIN_AUTORIZACION','SIN_ACCESO'].includes(c.estado)||c.pausada?'disabled':''} ${c.pausada?'title="Reanuda la lectura para sincronizar"':''}>Sincronizar ahora</button>
     <button class="btn" type="button" data-dd-op="${c.pausada?'REANUDAR':'PAUSAR'}">${c.pausada?'Reanudar':'Pausar'}</button></div>`:'';
   return `<div data-dd-resumen>
    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${e(c.nombre)}</b>${insignia(et,cl)}${c.pausada?insignia('En pausa','PENDIENTE'):''}
@@ -81,7 +81,9 @@
      `<tr><td>Propuestas por revisar</td><td style="text-align:right"><a href="#" data-dd-propuestas>${num(c.propuestas)}</a></td></tr>`,
      ...Object.entries(c.vinculos||{}).map(([k,v])=>`<tr><td>Vínculos: ${e(k.toLowerCase().replace(/_/g,' '))}</td><td style="text-align:right">${num(v)}</td></tr>`),
      ...(c.llamadas_24h?[`<tr><td>Llamadas a Drive (24 h)</td><td style="text-align:right">${num(Object.values(c.llamadas_24h).reduce((a,b)=>a+Number(b),0))}</td></tr>`,
-      `<tr><td>Operaciones de escritura en Drive (24 h)</td><td style="text-align:right"><b>${num(c.escrituras_24h)}</b></td></tr>`]:[])])}</div>
+      `<tr><td>Operaciones de escritura en Drive (24 h)</td><td style="text-align:right"><b>${num(c.escrituras_24h)}</b></td></tr>`,
+      `<tr><td title="Operaciones fuera de la lista de sólo lectura que el servidor detuvo antes de la red">Intentos bloqueados antes de Drive (24 h)</td><td style="text-align:right">${num(c.bloqueadas_24h)}</td></tr>`,
+      `<tr><td>Emparejamientos fallidos (7 días)</td><td style="text-align:right">${num(c.emparejamientos_fallidos_7d)}</td></tr>`]:[])])}</div>
     <div><h4 style="margin:4px 0">Por área</h4>${tabla(['Área','Archivos'],conteos(cob.por_area,AREA))}</div>
     <div><h4 style="margin:4px 0">Por lectura</h4>${tabla(['Lectura','Elementos'],conteos(cob.por_lectura,LECTURA))}</div>
     <div><h4 style="margin:4px 0">Por formato</h4>${tabla(['Extensión','Archivos'],conteos(cob.por_extension))}</div>
@@ -128,15 +130,20 @@
    +`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--mut)"><span>${num(S.filas.length)} mostrados · paginado en el servidor</span>
     ${S.siguiente?'<button class="btn" type="button" data-dd-mas>Cargar más</button>':''}</div>`;
  }
+ // Cada carga lleva un número: una respuesta que llega tarde (otra carpeta u otros filtros) se descarta. «Cargar más» no
+ // se encima a una carga en curso; una carga nueva (filtros, carpeta) sí la reemplaza.
  async function cargarLista(reiniciar=true){
-  if(S.cargando||!S.con)return;
+  if(!S.con||(!reiniciar&&S.cargando))return;
+  const pet=++S.pet,conId=S.con.id,filtros=S.filtros,despues=reiniciar?null:S.siguiente;
   S.cargando=true;
+  if(reiniciar){S.filas=[];S.siguiente=null;}
   try{
-   if(reiniciar){S.filas=[];S.siguiente=null;}
-   const r=await rpc('drive_elementos_listar',{p_conexion:S.con.id,p_filtros:S.filtros,p_limite:POR_PAGINA,p_despues:reiniciar?null:S.siguiente});
+   const r=await rpc('drive_elementos_listar',{p_conexion:conId,p_filtros:filtros,p_limite:POR_PAGINA,p_despues:despues});
+   if(pet!==S.pet||S.con?.id!==conId||S.filtros!==filtros)return;
    S.filas=S.filas.concat(r?.filas||[]);S.siguiente=r?.siguiente||null;
-  }catch(err){aviso(err.message,'err');}
-  finally{S.cargando=false;}
+  }catch(err){if(pet===S.pet)aviso(err.message,'err');}
+  finally{if(pet===S.pet)S.cargando=false;}
+  if(pet!==S.pet)return;
   const out=g('dd-lista');if(out){out.innerHTML=listaHtml();enlazarLista();}
  }
  function enlazarLista(){
@@ -212,7 +219,12 @@
    if(accion==='PAUSAR'||accion==='REANUDAR'){await rpc('drive_operar',{p_conexion:c.id,p_accion:accion,p_datos:{}});aviso(accion==='PAUSAR'?'Lectura en pausa.':'Lectura reanudada.','ok');}
    else{
     const {error}=await sb.functions.invoke('drive-lectura',{body:{accion,conexion:c.id}});
-    if(error)throw Error('No se pudo solicitar la operación.');
+    if(error){
+     // El servidor explica el motivo (sin permiso, conexión en pausa); si no, un aviso genérico.
+     let msg='No se pudo solicitar la operación.';
+     try{const j=await error.context?.json?.();if(j&&typeof j.error==='string'&&j.error.length<200)msg=j.error;}catch{/* respuesta sin cuerpo */}
+     throw Error(msg);
+    }
     aviso(accion==='VERIFICAR'?'Verificación de acceso solicitada.':'Sincronización solicitada; avanza en segundo plano.','ok');
    }
   }catch(err){aviso(err.message,'err');}
@@ -228,7 +240,8 @@
    <div role="tablist" style="display:flex;gap:6px;margin-bottom:8px">${pest.map(([k,t])=>`<button class="btn ${S.vista===k?'dark':''}" type="button" role="tab" aria-selected="${S.vista===k}" data-dd-vista="${k}">${e(t)}</button>`).join('')}</div>
    <div data-dd-panel>${S.vista==='resumen'?resumen(c,P):S.vista==='matriz'?matriz(P):filtrosHtml(P)+'<div id="dd-lista" aria-live="polite">'+listaHtml()+'</div>'}</div>`;
   host.querySelectorAll('[data-dd-vista]').forEach(b=>b.onclick=()=>{S.vista=b.getAttribute('data-dd-vista');pintar();if(S.vista==='archivos'&&!S.filas.length)cargarLista(true);});
-  const sel=g('dd-con');if(sel)sel.onchange=()=>{S.con=P.conexiones.find(x=>x.id===sel.value)||c;S.filas=[];S.siguiente=null;pintar();};
+  const sel=g('dd-con');if(sel)sel.onchange=()=>{S.con=P.conexiones.find(x=>x.id===sel.value)||c;S.filas=[];S.siguiente=null;S.pet++;S.cargando=false;pintar();
+   if(S.vista==='archivos')cargarLista(true);};
   host.querySelectorAll('[data-dd-op]').forEach(b=>b.onclick=()=>operarConexion(b.getAttribute('data-dd-op')));
   const pr=host.querySelector('[data-dd-propuestas]');if(pr)pr.onclick=ev=>{ev.preventDefault?.();S.filtros={con_propuestas:true};S.vista='archivos';pintar();cargarLista(true);};
   const bus=host.querySelector('[data-dd-buscar]');if(bus)bus.onclick=()=>{S.filtros=leerFiltros();cargarLista(true);};

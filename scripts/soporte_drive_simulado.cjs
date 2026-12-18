@@ -22,7 +22,7 @@ function crearDriveSimulado({llavePublica,correo='lector@prueba-ficticia.iam.gse
  function meta(it){
   it.fueVisible=true;
   const m={id:it.id,name:it.name,mimeType:it.mimeType,parents:[...(it.parents||[])],version:String(it.version),modifiedTime:it.modifiedTime,createdTime:it.createdTime,
-   webViewLink:`https://drive.google.com/file/d/${it.id}/view`,trashed:!!it.trashed};
+   webViewLink:it.enlace||`https://drive.google.com/file/d/${it.id}/view`,trashed:!!it.trashed};
   if(it.driveId)m.driveId=it.driveId;
   if(it.mimeType!==CARPETA&&!it.mimeType.startsWith('application/vnd.google-apps.')){m.size=String(it.tamano??it.contenido.length);m.md5Checksum=md5(it.contenido);if(it.conSha!==false)m.sha256Checksum=sha(it.contenido);}
   if(it.mimeType===ATAJO)m.shortcutDetails={targetId:it.destino,targetMimeType:items.get(it.destino)?.mimeType||'application/pdf'};

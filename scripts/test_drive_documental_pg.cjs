@@ -77,12 +77,15 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  ok(!(await uno(`select 1 x from platinum_internal.drive_elementos where file_id='DESCONOCIDO_012345678'`)),'cambio ajeno no se guarda');
  ok((await uno('select cursor_cambios from platinum_internal.drive_conexiones')).cursor_cambios==='cur-2','cursor avanza');
 
- // ── Toma de la cola con plazo.
- const t1=await servicio(db,'TOMAR',{conexion:con,n:2});ok(t1.filas.length===2,'toma 2');
- const t2=await servicio(db,'TOMAR',{conexion:con,n:10});ok(t2.filas.every(f=>!t1.filas.some(g=>g.file_id===f.file_id)),'no repite lo tomado');
- await q(`update platinum_internal.drive_cola set tomado_hasta=now()-interval '1 minute' where lote=$1`,[t1.lote]);
- const t3=await servicio(db,'TOMAR',{conexion:con,n:10});ok(t3.filas.length===2,'plazo vencido se vuelve a tomar');
- const lote=f=>[t2,t3].find(t=>t.filas.some(x=>x.file_id===f)).lote;
+ // ── Toma de la cola con plazo, de uno en uno (aunque se pidan más): un archivo que tumba la lectura no arrastra a otros.
+ const tomar=async(n=25)=>{const filas=[];for(let i=0;i<n;i++){const t=await servicio(db,'TOMAR',{conexion:con,n:25});
+  if(t.pausada)return {pausada:true,filas};if(!t.filas.length)break;if(t.filas.length!==1)throw new Error('TOMAR entregó '+t.filas.length+' archivos');filas.push(...t.filas.map(f=>({...f,lote:t.lote})));}
+  return {filas};};
+ const t1=await tomar(2);ok(t1.filas.length===2&&t1.filas[0].lote!==t1.filas[1].lote,'toma 2 en lotes separados');
+ const t2=await tomar(10);ok(t2.filas.every(f=>!t1.filas.some(g=>g.file_id===f.file_id)),'no repite lo tomado');
+ await q(`update platinum_internal.drive_cola set tomado_hasta=now()-interval '1 minute' where lote=any($1::uuid[])`,[t1.filas.map(f=>f.lote)]);
+ const t3=await tomar(10);ok(t3.filas.length===2,'plazo vencido se vuelve a tomar');
+ const lote=f=>[...t2.filas,...t3.filas].find(x=>x.file_id===f).lote;
 
  // ── Resultado: mismo CFDI (UUID) con otros bytes, sin duplicar; discrepancia de neto como propuesta.
  r=await servicio(db,'RESULTADO',{conexion:con,lote:lote(A),file_id:A,version:1,sha256:h('a'),categoria:'CFDI_NOMINA_XML',clasificacion:{confianza:1},
@@ -114,15 +117,15 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  // ── Comprobante global e individual; original de varias personas; repetido en PLATINUM.
  const mk=async(id,sha,cat,campos=[])=>{
   await servicio(db,'CAMBIOS',{conexion:con,cambios:[{file_id:id,tipo:'EN_ARBOL',elemento:el(id,RAIZ,id.toLowerCase()+'.pdf',1,'ARCHIVO',{sha256:sha})}]});
-  const t=await servicio(db,'TOMAR',{conexion:con,n:25});const f=t.filas.find(x=>x.file_id===id);
-  return servicio(db,'RESULTADO',{conexion:con,lote:t.lote,file_id:id,version:f.version,sha256:sha,categoria:cat,campos});
+  const t=await tomar(25);const f=t.filas.find(x=>x.file_id===id);
+  return servicio(db,'RESULTADO',{conexion:con,lote:f.lote,file_id:id,version:f.version,sha256:sha,categoria:cat,campos});
  };
  r=await mk('GLOBAL_0123456789abcd',h('ab'),'COMPROBANTE_BANCARIO_GLOBAL');ok(r.emparejamiento.resultado==='COMPROBANTE_GLOBAL','global');
  a=await uno(`select * from platinum_internal.drive_asociaciones where file_id='GLOBAL_0123456789abcd'`);
  ok(a.nivel==='CENTRO'&&a.pago_ids.length===3&&!a.trabajador_id,'global: centro, 3 pagos, sin persona');
  ok((await uno(`select pago_aplicado_en from platinum_internal.drive_elementos where file_id='GLOBAL_0123456789abcd'`)).pago_aplicado_en,'pago aplicado (lectura)');
  r=await mk('INDIVID_0123456789abcd',h('cd'),'COMPROBANTE_BANCARIO_INDIVIDUAL');ok(r.emparejamiento.resultado==='COMPROBANTE_INDIVIDUAL','individual');
- r=await mk('ACUSELOTE_0123456789a',h('3'),'ACUSE_IDSE');ok(r.emparejamiento.resultado==='MISMO_ARCHIVO_VARIAS_PERSONAS','acuse por lote');
+ r=await mk('ACUSELOTE_0123456789a',h('3'),'ACUSE_IDSE');ok(r.emparejamiento.resultado==='MISMO_ARCHIVO_CENTRO','acuse por lote (documento patronal: al centro)');
  ok(!(await uno(`select 1 x from platinum_internal.drive_asociaciones where file_id='ACUSELOTE_0123456789a' and nivel='TRABAJADOR'`)),'acuse por lote no se asigna a una persona');
  r=await mk('REPETIDO_0123456789ab',h('4'),'CFDI_NOMINA_XML');
  a=await uno(`select * from platinum_internal.drive_asociaciones where file_id='REPETIDO_0123456789ab' and relacion='MISMO_ARCHIVO'`);
@@ -205,16 +208,16 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
 
  // ── Errores con reintentos y límite.
  await q(`update platinum_internal.drive_cola set tomado_hasta=now()-interval '1 minute' where estado='TOMADO'`);
- const t4=await servicio(db,'TOMAR',{conexion:con,n:25});const fe=t4.filas.find(f=>f.file_id===C)||t4.filas[0];
- r=await servicio(db,'ERROR',{conexion:con,lote:t4.lote,file_id:fe.file_id,version:fe.version,error:'Tiempo de espera'});ok(r.estado==='PENDIENTE','reintento programado');
+ const t4=await tomar(25);const fe=t4.filas.find(f=>f.file_id===C)||t4.filas[0];
+ r=await servicio(db,'ERROR',{conexion:con,lote:fe.lote,file_id:fe.file_id,version:fe.version,error:'Tiempo de espera'});ok(r.estado==='PENDIENTE','reintento programado');
  const pr=await uno(`select proximo_intento>now() f,intentos from platinum_internal.drive_cola where file_id=$1`,[fe.file_id]);ok(pr.f&&pr.intentos===2,'espera exponencial (el plazo vencido ya contó un intento)');
- for(let i=0;i<3;i++){await q(`update platinum_internal.drive_cola set estado='TOMADO',lote=$2 where file_id=$1`,[fe.file_id,t4.lote]);
-  r=await servicio(db,'ERROR',{conexion:con,lote:t4.lote,file_id:fe.file_id,version:fe.version,error:'Tiempo de espera'});}
+ for(let i=0;i<3;i++){await q(`update platinum_internal.drive_cola set estado='TOMADO',lote=$2 where file_id=$1`,[fe.file_id,fe.lote]);
+  r=await servicio(db,'ERROR',{conexion:con,lote:fe.lote,file_id:fe.file_id,version:fe.version,error:'Tiempo de espera'});}
  ok(r.estado==='ERROR'&&(await uno(`select lectura from platinum_internal.drive_elementos where file_id=$1`,[fe.file_id])).lectura==='ERROR','error definitivo tras 5 intentos');
  ok((await rpc(USUARIOS.contador,'drive_operar',[con,'REINTENTAR',JSON.stringify({file_id:fe.file_id})])).ok,'reintento manual');
  ok((await uno(`select estado from platinum_internal.drive_cola where file_id=$1`,[fe.file_id])).estado==='PENDIENTE','vuelve a la cola');
  // Lectura que tumba el servidor (sin informar error): cada plazo vencido cuenta; al quinto queda en ERROR, sin ciclo infinito.
- for(let i=0;i<5;i++){const t=await servicio(db,'TOMAR',{conexion:con,n:25});if(!t.filas.some(f=>f.file_id===fe.file_id))break;
+ for(let i=0;i<5;i++){const t=await tomar(25);if(!t.filas.some(f=>f.file_id===fe.file_id))break;
   await q(`update platinum_internal.drive_cola set tomado_hasta=now()-interval '1 minute' where file_id=$1 and estado='TOMADO'`,[fe.file_id]);
   await q(`update platinum_internal.drive_cola set tomado_hasta=now()+interval '5 minutes' where file_id<>$1 and estado='TOMADO'`,[fe.file_id]);}
  await servicio(db,'CONCILIAR',{conexion:con});
@@ -226,8 +229,8 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  // ── Nueva versión con otro contenido: cierra vínculos, conserva historia.
  const antes=(await uno(`select count(*)::int n from platinum_internal.drive_extracciones where file_id=$1`,[A])).n;
  await servicio(db,'CAMBIOS',{conexion:con,cambios:[{file_id:A,tipo:'EN_ARBOL',elemento:el(A,RAIZ,'a.xml',1,'ARCHIVO',{version:2,mime:'application/xml',extension:'xml'})}]});
- let t5=await servicio(db,'TOMAR',{conexion:con,n:25});let fa=t5.filas.find(f=>f.file_id===A);ok(fa&&fa.version==2,'nueva versión en cola');
- await servicio(db,'RESULTADO',{conexion:con,lote:t5.lote,file_id:A,version:2,sha256:h('e'),categoria:'CFDI_NOMINA_XML',campos:[campo('cfdi_uuid','CCCCCCCC-1111-2222-3333-444444444444')]});
+ let t5=await tomar(25);let fa=t5.filas.find(f=>f.file_id===A);ok(fa&&fa.version==2,'nueva versión en cola');
+ await servicio(db,'RESULTADO',{conexion:con,lote:fa.lote,file_id:A,version:2,sha256:h('e'),categoria:'CFDI_NOMINA_XML',campos:[campo('cfdi_uuid','CCCCCCCC-1111-2222-3333-444444444444')]});
  ok((await uno(`select count(*)::int n from platinum_internal.drive_asociaciones where file_id=$1 and estado='REEMPLAZADA'`,[A])).n>=2,'vínculos anteriores reemplazados');
  ok((await uno(`select count(*)::int n from platinum_internal.drive_reparaciones where file_id=$1 and fuente='DRIVE'`,[A])).n>=2,'cierre registrado');
  ok((await uno(`select count(*)::int n from platinum_internal.drive_extracciones where file_id=$1`,[A])).n===antes+1&&
@@ -239,9 +242,9 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  ok((await uno(`select lectura,version_leida from platinum_internal.drive_elementos where file_id='GLOBAL_0123456789abcd'`)).version_leida==2,'versión leída al día');
  // Versión vieja llega tarde: se descarta.
  await servicio(db,'CAMBIOS',{conexion:con,cambios:[{file_id:B,tipo:'EN_ARBOL',elemento:el(B,RAIZ,'b.pdf',1,'ARCHIVO',{version:3})}]});
- t5=await servicio(db,'TOMAR',{conexion:con,n:25});
+ t5=await tomar(25);
  await servicio(db,'CAMBIOS',{conexion:con,cambios:[{file_id:B,tipo:'EN_ARBOL',elemento:el(B,RAIZ,'b.pdf',1,'ARCHIVO',{version:4})}]});
- ok((await servicio(db,'RESULTADO',{conexion:con,lote:t5.lote,file_id:B,version:3,sha256:h('f'),campos:[]})).descartado,'resultado de versión vieja se descarta');
+ ok((await servicio(db,'RESULTADO',{conexion:con,lote:t5.filas.find(f=>f.file_id===B).lote,file_id:B,version:3,sha256:h('f'),campos:[]})).descartado,'resultado de versión vieja se descarta');
 
  // ── Revocado, papelera, fuera del árbol (carpeta con descendientes); la evidencia se conserva.
  const ev0=(await uno(`select count(*)::int n from platinum_internal.drive_extracciones`)).n,as0=(await uno(`select count(*)::int n from platinum_internal.drive_asociaciones`)).n;
@@ -270,9 +273,16 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  // ── Auditoría inmutable y llamadas sólo de lectura.
  await rechaza(db.query(`update platinum_internal.drive_auditoria set accion='X'`),/sólo admite/);
  await rechaza(db.query(`delete from platinum_internal.drive_reparaciones`),/sólo admite/);
- await rechaza(db.query(`insert into platinum_internal.drive_llamadas(operacion,metodo) values ('files.get','POST')`),/check/);
- await rechaza(db.query(`insert into platinum_internal.drive_llamadas(operacion,metodo) values ('files.update','PATCH')`),/check/);
- await servicio(db,'LLAMADAS',{conexion:con,corrida:'r1',llamadas:[{operacion:'files.list',metodo:'GET',estado:200,ms:10}]});
+ // La bitácora mide de verdad: lecturas, intentos bloqueados antes de la red y (si algo así llegara a Drive) escrituras.
+ await servicio(db,'LLAMADAS',{conexion:con,corrida:'r1',llamadas:[{operacion:'files.list',metodo:'GET',estado:200,ms:10},
+  {operacion:'no_permitida',metodo:'OTRO',estado:0,ms:0,bloqueada:true,motivo:'OPERACION_NO_PERMITIDA'},{operacion:'x<script>',metodo:'zzz',estado:'?',ms:'?'}]});
+ let pn=(await rpc(USUARIOS.vip,'drive_panel',[con])).conexiones[0];
+ ok(pn.escrituras_24h===1&&pn.bloqueadas_24h===1,'bitácora: el intento bloqueado no es escritura; una entrada malformada no tira el lote y cuenta como anómala');
+ ok((await uno(`select count(*)::int n from platinum_internal.drive_llamadas where operacion='no_permitida' and metodo='OTRO' and not bloqueada`)).n===1,'entrada malformada normalizada');
+ await q(`delete from platinum_internal.drive_llamadas where not bloqueada and operacion='no_permitida'`);
+ await q(`insert into platinum_internal.drive_llamadas(conexion_id,operacion,metodo,estado_http) values ($1,'files.update','PATCH',200)`,[con]);
+ ok((await rpc(USUARIOS.vip,'drive_panel',[con])).conexiones[0].escrituras_24h===1,'una escritura que llegara a Drive se contaría');
+ await q(`delete from platinum_internal.drive_llamadas where metodo='PATCH'`);
  ok((await rpc(USUARIOS.vip,'drive_panel',[con])).conexiones[0].escrituras_24h===0,'sin escrituras registradas');
  ok((await uno(`select count(*)::int n from pg_policies where schemaname='platinum_internal' and tablename like 'drive_%'`)).n>=8,'políticas RLS');
  ok((await uno(`select bool_and(relrowsecurity) b from pg_class where relnamespace='platinum_internal'::regnamespace and relname like 'drive_%' and relkind='r'`)).b,'RLS activa en todas');

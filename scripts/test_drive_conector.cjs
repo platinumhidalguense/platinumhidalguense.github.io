@@ -261,7 +261,7 @@ const docx=async texto=>{const z=new JSZip();z.file('[Content_Types].xml','<Type
  ok(!d.violaciones.length,'cero rutas o métodos de escritura contra Drive');
  ok(d.log.every(l=>l.metodo==='GET'||['oauth.token','changes.watch','channels.stop'].includes(l.operacion)),'todo es GET salvo token y canal de avisos');
  const txt=JSON.stringify(registros);
- ok(registros.length>20&&!txt.includes(RAIZ)&&!txt.includes('tok-simulado')&&!/drive\/v3|https?:/.test(txt)&&registros.every(l=>Object.keys(l).sort().join()==='estado,metodo,ms,operacion'),'registro sin URL, IDs ni tokens');
+ ok(registros.length>20&&!txt.includes(RAIZ)&&!txt.includes('tok-simulado')&&!/drive\/v3|https?:/.test(txt)&&registros.every(l=>Object.keys(l).sort().join()==='estado,metodo,ms,operacion'||(Object.keys(l).sort().join()==='bloqueada,estado,metodo,motivo,ms,operacion'&&l.bloqueada===true&&/^[A-Z_]{3,40}$/.test(l.motivo))),'registro sin URL, IDs ni tokens (los intentos bloqueados sólo con su motivo)');
  await srv('LLAMADAS',{conexion:con,corrida:'prueba',llamadas:registros});
  const panel=(await rpc(USUARIOS.vip,'drive_panel',[con])).conexiones.find(x=>x.id===con);
  ok(panel.escrituras_24h===0&&panel.llamadas_24h['files.list']>0&&panel.llamadas_24h['changes.watch']>0,'panel: llamadas registradas y cero escrituras');

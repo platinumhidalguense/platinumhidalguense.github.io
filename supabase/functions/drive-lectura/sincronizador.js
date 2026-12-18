@@ -11,53 +11,85 @@ const extension=n=>{const m=/\.([A-Za-z0-9]{1,10})$/.exec(n||'');return m?m[1].t
 async function sha256(b){const d=new Uint8Array(await crypto.subtle.digest('SHA-256',b));return Array.from(d,x=>x.toString(16).padStart(2,'0')).join('');}
 const CARPETA='application/vnd.google-apps.folder',ATAJO='application/vnd.google-apps.shortcut';
 
-export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.now(),presupuestoMs=45000,tamPagina=1000,tamCambios=500,lote=5,direccionAvisos=null,nuevoId=()=>crypto.randomUUID()}){
+export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.now(),presupuestoMs=45000,tamPagina=1000,tamCambios=500,lote=1,direccionAvisos=null,nuevoId=()=>crypto.randomUUID(),renovarCadaMs=15000}){
  const inicio=reloj(),queda=()=>presupuestoMs-(reloj()-inicio);
- const resumen={inventario:0,cambios:0,leidos:0,errores:0,rechazados:0,verificada:false,avisos:null};
+ const resumen={inventario:0,cambios:0,leidos:0,errores:0,rechazados:0,verificada:false,avisos:null,carpetas_perdidas:0,cambiaron_al_leer:0};
+ // Bloqueo de la conexión: plazo holgado (una descarga con reintentos puede tardar más que el presupuesto) y renovación periódica.
+ const PLAZO=Math.ceil(presupuestoMs/1000)+130;let bloqueo=null,renovado=0;
+ async function renovar(con){
+  if(!bloqueo||reloj()-renovado<renovarCadaMs)return;
+  const r=await servicio('BLOQUEAR',{conexion:con.id,bloqueo,segundos:PLAZO});
+  if(!r?.ok)throw Object.assign(new Error('Otra pasada tomó la conexión'),{codigo:'BLOQUEO_PERDIDO'});
+  renovado=reloj();
+ }
 
- // ── Pertenencia al árbol: raíz, carpetas conocidas en PLATINUM o subida por padres (sólo metadatos).
+ // ── Pertenencia al árbol, comprobada EN VIVO contra Drive (memoria sólo durante esta pasada).
+ // PLATINUM sólo aporta las rutas lógicas para mostrar; la decisión de si un archivo está dentro del árbol nunca depende sólo de
+ // lo guardado (un aviso de movimiento perdido no permite leer un archivo que ya salió del árbol).
+ // Además, sólo se consultan en Drive carpetas que ya se conocen DENTRO del árbol (enumeradas desde la raíz en esta pasada o
+ // guardadas por PLATINUM): de un elemento ajeno nunca se piden metadatos; lo desconocido se trata como fuera del árbol y, si en
+ // realidad está dentro, lo encuentra la enumeración desde la raíz.
  function crearArbol(con){
-  const cache=new Map([[con.carpeta_raiz,{en:true,ruta:'',prof:0}]]);
-  async function carpeta(id,profundidad=0){
-   if(cache.has(id))return cache.get(id);
+  const raiz=con.carpeta_raiz;let vivo,rutas,ajenas;
+  function reiniciar(){vivo=new Map([[raiz,{en:true,padre:null}]]);rutas=new Map([[raiz,{ruta:'',prof:0}]]);ajenas=new Set();}
+  reiniciar();
+  async function conocida(id){
+   if(rutas.has(id))return true;
+   if(ajenas.has(id)||!/^[A-Za-z0-9_-]{10,200}$/.test(String(id)))return false;
    const db=await servicio('ARBOL',{conexion:con.id,ids:[id]});
-   if(db.carpetas?.[id]){const v={en:true,ruta:db.carpetas[id].ruta,prof:db.carpetas[id].profundidad};cache.set(id,v);return v;}
-   if(profundidad>60){const v={en:false};cache.set(id,v);return v;}
-   let m;try{m=await drive.padres(id);}catch(e){if(e instanceof ErrorDrive&&e.sinAcceso){const v={en:false};cache.set(id,v);return v;}throw e;}
-   if(m.trashed||!m.parents?.length){const v={en:false};cache.set(id,v);return v;}
-   const p=await carpeta(m.parents[0],profundidad+1);
-   const v=p.en?{en:true,ruta:p.ruta?p.ruta+'/'+m.name:m.name,prof:p.prof+1}:{en:false};
-   cache.set(id,v);return v;
+   const c=db.carpetas?.[id];
+   if(!c){ajenas.add(id);return false;}
+   rutas.set(id,{ruta:c.ruta||'',prof:c.profundidad});return true;
   }
-  return {carpeta,
-   conocer(id,ruta,prof){cache.set(id,{en:true,ruta,prof});},
-   // Ubica un archivo por su padre; devuelve el elemento listo para guardar o null si está fuera del árbol.
+  async function enArbol(id,prof=0){
+   if(vivo.has(id))return vivo.get(id).en;
+   if(prof>60||!await conocida(id))return false;
+   // Sólo identificador, padres, papelera y tipo de una carpeta ya conocida dentro del árbol.
+   let m;try{m=await drive.padres(id);}catch(e){if(e instanceof ErrorDrive&&e.sinAcceso){vivo.set(id,{en:false,padre:null});return false;}throw e;}
+   const padre=!m.trashed&&m.mimeType===CARPETA&&m.parents?.length?m.parents[0]:null;
+   const en=padre?await enArbol(padre,prof+1):false;
+   vivo.set(id,{en,padre});return en;
+  }
+  // Ruta lógica de una carpeta ya confirmada dentro del árbol (de esta pasada o de PLATINUM).
+  async function ruta(id){
+   if(rutas.has(id)||await conocida(id))return rutas.get(id);
+   throw new Error('Ruta del árbol no resoluble');
+  }
+  function carpetaConfirmada(id,r,prof,padre){vivo.set(id,{en:true,padre});rutas.set(id,{ruta:r,prof});ajenas.delete(id);}
+  return {enArbol,reiniciar,
+   // Olvida la pertenencia confirmada (conserva rutas): antes y después de cada lectura la cadena se comprueba de nuevo en vivo,
+   // así una carpeta superior que sale del árbol durante la pasada no deja leer lo que contiene.
+   olvidar(){vivo=new Map([[raiz,{en:true,padre:null}]]);ajenas=new Set();},
+   // Descarta sólo las conclusiones negativas (para reintentar tras confirmar carpetas nuevas en la misma página).
+   olvidarAjenas(){for(const [k,v] of vivo)if(!v.en)vivo.delete(k);ajenas.clear();},
+   // ¿Confirmado dentro del árbol en esta pasada? (sin llamadas a Drive)
+   confirmado(id){return vivo.get(id)?.en===true;},
+   // Carpeta enumerada desde una carpeta del árbol en esta pasada.
+   conocer(id,r,prof,padre){carpetaConfirmada(id,r,prof,padre??vivo.get(id)?.padre??null);},
+   // Ubica un elemento por su padre; devuelve su ubicación o null si no está (o no se sabe que esté) dentro del árbol.
    async ubicar(f){
-    if(!f||f.id===con.carpeta_raiz||!f.parents?.length)return null;
-    const padre=f.parents[0],p=await carpeta(padre);
-    if(!p.en)return null;
-    if(f.mimeType===CARPETA)cache.set(f.id,{en:true,ruta:p.ruta?p.ruta+'/'+f.name:f.name,prof:p.prof+1});
-    return {padre,ruta:p.ruta?p.ruta+'/'+f.name:f.name,prof:p.prof+1};
+    if(!f||f.id===raiz||f.trashed||!f.parents?.length)return null;
+    const padre=f.parents[0];
+    if(!await enArbol(padre))return null;
+    const p=await ruta(padre),r=p.ruta?p.ruta+'/'+f.name:f.name;
+    if(f.mimeType===CARPETA)carpetaConfirmada(f.id,r,p.prof+1,padre);
+    return {padre,ruta:r,prof:p.prof+1};
    }};
  }
  async function elemento(con,arbol,f,u){
   const tipo=f.mimeType===CARPETA?'CARPETA':f.mimeType===ATAJO?'ACCESO_DIRECTO':f.mimeType?.startsWith('application/vnd.google-apps.')?'WORKSPACE':'ARCHIVO';
   let atajo={};
   if(tipo==='ACCESO_DIRECTO'){
-   // El destino sólo se considera dentro del alcance si también pertenece al árbol; nunca se lee un destino externo.
-   let en=false;const d=f.shortcutDetails?.targetId;
-   if(d&&/^[A-Za-z0-9_-]{10,200}$/.test(d)){
-    if(f.shortcutDetails.targetMimeType===CARPETA)en=(await arbol.carpeta(d)).en;
-    else{try{const m=await drive.padres(d);en=!m.trashed&&!!m.parents?.length&&(await arbol.carpeta(m.parents[0])).en;}catch(e){if(!(e instanceof ErrorDrive&&e.sinAcceso))throw e;}}
-   }
-   atajo={acceso_directo_destino:d||null,acceso_directo_mime:f.shortcutDetails?.targetMimeType||null,acceso_directo_en_arbol:en};
+   // El destino de un acceso directo nunca se consulta ni se lee en Drive: PLATINUM decide su alcance con su propio inventario
+   // (sólo cuenta si el destino ya está inventariado dentro del árbol, donde se lee por sí mismo).
+   const d=f.shortcutDetails?.targetId;
+   atajo={acceso_directo_destino:d&&/^[A-Za-z0-9_-]{10,200}$/.test(d)?d:null,acceso_directo_mime:f.shortcutDetails?.targetMimeType||null};
   }
   return {file_id:f.id,padre_arbol:u.padre,ruta:u.ruta,profundidad:u.prof,nombre:f.name,mime:f.mimeType,extension:tipo==='ARCHIVO'?extension(f.name):null,
    tamano:f.size!=null?Number(f.size):null,version:f.version!=null?Number(f.version):0,md5:f.md5Checksum||null,sha256:f.sha256Checksum?String(f.sha256Checksum).toLowerCase():null,
-   modificado:f.modifiedTime||null,creado:f.createdTime||null,enlace:f.webViewLink||null,unidad_id:f.driveId||null,padres:f.parents||[],tipo,
+   modificado:f.modifiedTime||null,creado:f.createdTime||null,enlace:/^https:\/\/(drive|docs)\.google\.com\//.test(String(f.webViewLink||''))?f.webViewLink:null,unidad_id:f.driveId||null,padres:f.parents||[],tipo,
    exportar_como:tipo==='WORKSPACE'?(EXPORTAR[f.mimeType]||null):null,...atajo};
  }
-
  async function verificar(con){
   // Confirma lectura de la raíz y reporta el acceso efectivo (sin pedir ni usar permisos de escritura).
   const [yo,raiz]=await Promise.all([drive.about(),drive.raiz(con.carpeta_raiz)]);
@@ -71,8 +103,22 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
  }
 
  async function inventariar(con,arbol,frente){
+  // Sólo se cierra una corrida abierta (al terminarla ahora o si su cierre quedó pendiente de una pasada anterior).
+  const abierta=!!frente||!!con.inventario?.corrida;
   while(frente&&queda()>8000){
-   const r=await drive.hijos(frente.carpeta,{pageToken:frente.token,pageSize:tamPagina,driveId:con.unidad_id});
+   await renovar(con);
+   // La carpeta por enumerar debe seguir dentro del árbol (en vivo). Una subcarpeta movida fuera, en papelera o revocada
+   // se marca sola (con su subárbol) y sale de la frontera; la conexión sigue. Sólo la raíz sin acceso detiene la pasada.
+   let perdida=null,r=null;
+   if(frente.carpeta!==con.carpeta_raiz&&!await arbol.enArbol(frente.carpeta))perdida='FUERA_DE_ARBOL';
+   else{
+    try{r=await drive.hijos(frente.carpeta,{pageToken:frente.token,pageSize:tamPagina,driveId:con.unidad_id});}
+    catch(e){if(e instanceof ErrorDrive&&e.sinAcceso&&frente.carpeta!==con.carpeta_raiz)perdida='SIN_ACCESO';else throw e;}
+   }
+   if(perdida){
+    const g=await servicio('INVENTARIO_CARPETA_PERDIDA',{conexion:con.id,carpeta:frente.carpeta,situacion:perdida});
+    resumen.carpetas_perdidas++;arbol.reiniciar();frente=g.frente||null;continue;
+   }
    const base={carpeta:frente.carpeta,ruta:frente.ruta||'',prof:frente.profundidad||0};
    const elementos=[];
    for(const f of r.files||[]){
@@ -81,49 +127,66 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
     elementos.push(await elemento(con,arbol,f,u));
    }
    const g=await servicio('INVENTARIO_PAGINA',{conexion:con.id,carpeta:frente.carpeta,token:frente.token||null,siguiente:r.nextPageToken||null,elementos});
-   if(!g.ok)throw Object.assign(new Error('Punto de control del inventario distinto'),{codigo:'PUNTO_DE_CONTROL'});
-   for(const x of elementos)if(x.tipo==='CARPETA')arbol.conocer(x.file_id,x.ruta,x.profundidad);
+   // La frontera cambió entre tanto (p. ej. un cambio aplicado la recortó): se retoma desde la vigente sin guardar esta página.
+   if(!g.ok){frente=g.pendiente||null;continue;}
+   for(const x of elementos)if(x.tipo==='CARPETA')arbol.conocer(x.file_id,x.ruta,x.profundidad,base.carpeta);
    resumen.inventario+=g.guardados;resumen.rechazados+=g.rechazados;
    frente=g.frente||null;
   }
-  if(!frente)await servicio('INVENTARIO_FIN',{conexion:con.id});
+  if(!frente&&abierta)await servicio('INVENTARIO_FIN',{conexion:con.id});
   return !frente;
  }
 
  async function cambios(con,arbol){
-  let cursor=con.cursor,frente=null;
+  let cursor=con.cursor,frente=null,llamo=false;
   while(cursor&&queda()>8000){
+   await renovar(con);
    const r=await drive.cambios(cursor,{driveId:con.unidad_id,pageSize:tamCambios});
-   const lista=[];
-   for(const ch of r.changes||[]){
-    if(ch.changeType&&ch.changeType!=='file')continue;
+   const lista=[],cambiados=(r.changes||[]).filter(ch=>!ch.changeType||ch.changeType==='file');
+   // Un elemento que desaparece o una carpeta que cambia invalida la memoria de pertenencia de esta pasada.
+   if(cambiados.some(ch=>ch.removed||!ch.file||ch.file.mimeType===CARPETA))arbol.reiniciar();
+   let porUbicar=[];
+   for(const ch of cambiados){
     const f=ch.file;
-    if(ch.removed||!f){lista.push({file_id:ch.fileId,tipo:'SIN_ACCESO'});continue;}
-    if(f.trashed){lista.push({file_id:f.id,tipo:'EN_PAPELERA'});continue;}
-    // Cada cambio o movimiento vuelve a comprobar la pertenencia al árbol.
-    const u=await arbol.ubicar(f);
-    lista.push(u?{file_id:f.id,tipo:'EN_ARBOL',elemento:await elemento(con,arbol,f,u)}:{file_id:f.id,tipo:'FUERA_DE_ARBOL'});
+    if(ch.removed||!f)lista.push({file_id:ch.fileId,tipo:'SIN_ACCESO'});
+    else if(f.trashed)lista.push({file_id:f.id,tipo:'EN_PAPELERA'});
+    else porUbicar.push(f);
    }
+   // Cada cambio o movimiento vuelve a comprobar la pertenencia al árbol. Por vueltas: una carpeta nueva confirmada en esta
+   // página da a conocer a sus hijos aunque lleguen antes que ella (las carpetas se guardan antes que su contenido).
+   for(let vuelta=0;vuelta<8&&porUbicar.length;vuelta++){
+    const resto=[];let avanzo=false;
+    for(const f of porUbicar){
+     const u=await arbol.ubicar(f);
+     if(u){lista.push({file_id:f.id,tipo:'EN_ARBOL',elemento:await elemento(con,arbol,f,u)});avanzo=true;}else resto.push(f);
+    }
+    porUbicar=resto;if(!avanzo)break;
+    if(porUbicar.length)arbol.olvidarAjenas();
+   }
+   for(const f of porUbicar)lista.push({file_id:f.id,tipo:'FUERA_DE_ARBOL'});
    const siguiente=r.nextPageToken||r.newStartPageToken||null;
    const g=await servicio('CAMBIOS',{conexion:con.id,cambios:lista,cursor:siguiente});
    resumen.cambios+=g.aplicados;resumen.rechazados+=g.rechazados;
    con.cursor=siguiente||con.cursor;
    cursor=r.nextPageToken?siguiente:null;
-   frente=g.frente||null;
+   frente=g.frente||null;llamo=true;
   }
-  return frente;
+  return {llamo,frente};
  }
 
  async function procesar(con,arbol){
   while(queda()>10000){
+   await renovar(con);
+   // De uno en uno: sólo el archivo en lectura queda tomado (un archivo que tumba la lectura no castiga a otros).
    const t=await servicio('TOMAR',{conexion:con.id,n:lote});
    if(t.pausada||!t.filas?.length)return;
    for(const f of t.filas){
     if(queda()<6000)return; // el plazo vencido devuelve lo tomado a la cola
     const ctx={conexion:con.id,lote:t.lote,file_id:f.file_id,version:f.version};
     try{
-     // Vuelve a confirmar versión y pertenencia antes de leer el contenido.
+     // Vuelve a confirmar versión y pertenencia (en vivo, toda la cadena hasta la raíz) antes de leer el contenido.
      const m=await drive.metadatos(f.file_id);
+     arbol.olvidar();
      const u=m.trashed?null:await arbol.ubicar(m);
      if(!u){await servicio('CAMBIOS',{conexion:con.id,cambios:[{file_id:f.file_id,tipo:m.trashed?'EN_PAPELERA':'FUERA_DE_ARBOL'}]});
       await servicio('DESCARTAR',{...ctx,motivo:'Fuera del árbol autorizado al momento de leer'});continue;}
@@ -131,6 +194,16 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
       await servicio('CAMBIOS',{conexion:con.id,cambios:[{file_id:f.file_id,tipo:'EN_ARBOL',elemento:await elemento(con,arbol,m,u)}]});
       await servicio('DESCARTAR',{...ctx,motivo:'Hay una versión más reciente'});continue;}
      const bytes=f.tipo==='WORKSPACE'?await drive.exportar(f.file_id,f.exportar_como):await drive.descargar(f.file_id);
+     // Después de leer: si el archivo cambió de versión, de carpeta o fue a la papelera mientras tanto, la lectura no se usa.
+     // Toda la cadena otra vez, en vivo: también detecta una carpeta superior que salió del árbol durante la descarga.
+     const d=await drive.metadatos(f.file_id);
+     arbol.olvidar();
+     const u2=d.trashed?null:await arbol.ubicar(d);
+     if(!u2||Number(d.version)!==Number(m.version)||String(d.parents?.[0]||'')!==String(m.parents?.[0]||'')){
+      resumen.cambiaron_al_leer++;
+      await servicio('DESCARTAR',{...ctx,motivo:u2?'El archivo cambió en Drive mientras se leía':'El archivo salió del árbol autorizado mientras se leía'});
+      await servicio('CAMBIOS',{conexion:con.id,cambios:[u2?{file_id:f.file_id,tipo:'EN_ARBOL',elemento:await elemento(con,arbol,d,u2)}:{file_id:f.file_id,tipo:d.trashed?'EN_PAPELERA':'FUERA_DE_ARBOL'}]});
+      continue;}
      const huella=await sha256(bytes);
      if(f.tipo==='ARCHIVO'&&m.sha256Checksum&&String(m.sha256Checksum).toLowerCase()!==huella){
       await servicio('ERROR',{...ctx,error:'La huella leída no coincide con la de Drive',definitivo:false});resumen.errores++;continue;}
@@ -138,12 +211,14 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
      await servicio('RESULTADO',{...ctx,sha256:huella,lectura:r.lectura,motivo:r.motivo,categoria:r.categoria,clasificacion:r.clasificacion,campos:r.campos});
      resumen.leidos++;
     }catch(e){
+     if(e?.codigo==='BLOQUEO_PERDIDO')throw e;
      resumen.errores++;
-     const sinAcceso=e instanceof ErrorDrive&&e.sinAcceso;
+     const sinAcceso=e instanceof ErrorDrive&&e.sinAcceso,restringida=e instanceof ErrorDrive&&e.descargaRestringida,grande=e instanceof ErrorDrive&&e.estado===413;
      if(sinAcceso)await servicio('CAMBIOS',{conexion:con.id,cambios:[{file_id:f.file_id,tipo:'SIN_ACCESO'}]});
      // Mensajes sin contenido del archivo ni credenciales.
-     const msg=e instanceof ErrorDrive?e.message:('Lectura no completada: '+String(e?.message||e).slice(0,160));
-     await servicio('ERROR',{...ctx,error:msg,definitivo:sinAcceso||(e instanceof ErrorDrive&&e.estado===413),lectura:e instanceof ErrorDrive&&e.estado===413?'NO_LEIBLE':null});
+     const msg=restringida?'El propietario restringió la descarga a los lectores: no se puede leer':
+      e instanceof ErrorDrive?e.message:('Lectura no completada: '+String(e?.message||e).slice(0,160));
+     await servicio('ERROR',{...ctx,error:msg,definitivo:sinAcceso||restringida||grande,lectura:restringida||grande?'NO_LEIBLE':null});
     }
    }
   }
@@ -154,19 +229,30 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
   if(!direccionAvisos||!con.cursor)return;
   const vence=con.canal?.expira?Date.parse(con.canal.expira):0;
   if(vence-reloj()>86400000)return;
+  // Rechazado hace menos de 6 h: no se reintenta en cada pasada (ni se llena la bitácora).
+  const fallo=con.canal?.fallo_en?Date.parse(con.canal.fallo_en):0;
+  if(fallo&&reloj()-fallo<6*3600000)return;
   const canal={id:nuevoId(),token:nuevoId()+nuevoId(),direccion:direccionAvisos,expira:reloj()+6*86400000};
   try{
    const r=await drive.vigilar(con.cursor,canal,{driveId:con.unidad_id});
    await servicio('CANAL',{conexion:con.id,canal:{id:canal.id,recurso:r?.resourceId||null,expira:new Date(Number(r?.expiration||canal.expira)).toISOString(),token:canal.token}});
    if(con.canal?.id&&con.canal?.recurso)await drive.detenerCanal(con.canal.id,con.canal.recurso).catch(()=>{});
    resumen.avisos='RENOVADO';
-  }catch(e){resumen.avisos='NO_DISPONIBLE';await servicio('AUDITAR',{conexion:con.id,accion:'AVISOS_NO_DISPONIBLES',detalle:{estado:e?.estado||null}});}
+  }catch(e){
+   if(e?.codigo==='BLOQUEO_PERDIDO')throw e;
+   resumen.avisos='NO_DISPONIBLE';
+   await servicio('CANAL',{conexion:con.id,fallo:true});
+   await servicio('AUDITAR',{conexion:con.id,accion:'AVISOS_NO_DISPONIBLES',detalle:{estado:e?.estado||null}});
+  }
  }
 
  // Una pasada acotada en tiempo. Devuelve si quedó trabajo pendiente (para continuar en otra invocación).
+ // Fases aisladas: una falla del feed de cambios o del inventario no impide leer la cola, y viceversa.
+ const deConexion=e=>!(e instanceof ErrorDrive)||e.estado===401||e.operacion==='oauth.token'||e.codigo==='BLOQUEO_PERDIDO';
  async function correr(conexionId,{verificarSiempre=false}={}){
-  const b=await servicio('BLOQUEAR',{conexion:conexionId,segundos:Math.ceil(presupuestoMs/1000)+30});
+  const b=await servicio('BLOQUEAR',{conexion:conexionId,segundos:PLAZO});
   if(!b.ok)return {ocupado:true};
+  bloqueo=b.bloqueo;renovado=reloj();
   try{
    let [con]=await servicio('CONEXIONES',{conexion:conexionId});
    if(verificarSiempre||['SIN_AUTORIZACION','SIN_ACCESO','ERROR'].includes(con.estado)){
@@ -182,8 +268,23 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
     const i=await servicio('INVENTARIO_INICIO',{conexion:con.id,corrida:nuevoId(),cursor:cur});
     frente=i.frente;if(cur)con.cursor=cur;
    }
-   const fc=await cambios(con,arbol);if(fc&&!frente)frente=fc;
-   const terminado=await inventariar(con,arbol,frente);
+   try{const fc=await cambios(con,arbol);if(fc.llamo)frente=fc.frente;}
+   catch(e){
+    if(deConexion(e))throw e;
+    resumen.errores++;
+    if([400,404,410].includes(e.estado)&&e.operacion==='changes.list'){
+     // Cursor inválido o vencido: se toma uno nuevo y se hace un inventario completo, que recupera lo que se haya perdido.
+     const cur=(await drive.cursorInicial(con.unidad_id)).startPageToken;
+     const i=await servicio('CURSOR_REINICIAR',{conexion:con.id,cursor:cur,corrida:nuevoId()});
+     con.cursor=cur;frente=i.frente||null;resumen.cursor_reiniciado=true;
+    }else await servicio('AUDITAR',{conexion:con.id,accion:'CAMBIOS_NO_DISPONIBLES',detalle:{estado:e.estado??null}});
+   }
+   let terminado=false;
+   try{terminado=await inventariar(con,arbol,frente);}
+   catch(e){
+    if(deConexion(e)||e.sinAcceso)throw e; // la raíz sin acceso sí detiene la conexión
+    resumen.errores++;await servicio('AUDITAR',{conexion:con.id,accion:'INVENTARIO_INTERRUMPIDO',detalle:{estado:e.estado??null}});
+   }
    await servicio('CONCILIAR',{conexion:con.id});
    await procesar(con,arbol);
    [con]=await servicio('CONEXIONES',{conexion:conexionId});
@@ -196,7 +297,7 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
     await servicio('SIN_ACCESO',{conexion:conexionId,motivo:'SIN_LECTURA',detalle:'La identidad no puede leer la carpeta raíz ('+e.estado+')'});
    else await servicio('ERROR_CONEXION',{conexion:conexionId,detalle:String(e?.message||e).slice(0,200)});
    throw e;
-  }finally{await servicio('LIBERAR',{conexion:conexionId,bloqueo:b.bloqueo});}
+  }finally{await servicio('LIBERAR',{conexion:conexionId,bloqueo:b.bloqueo});bloqueo=null;}
  }
  return Object.freeze({correr,verificar,resumen});
 }
