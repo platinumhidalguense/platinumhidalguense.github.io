@@ -57,12 +57,26 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
      y por qué. El finiquito los resta como aguinaldo pagado y su referencia lo indica;
    - la fecha del pago debe quedar del lado de su parte; si no es la fecha programada, se confirma. Una transferencia que el
      banco rechazó para esa persona se confirma renglón por renglón;
-   - si después llega el comprobante BBVA, al registrarlo sustituye al pago declarado de la misma persona, parte e importe,
-     aunque la fecha del banco sea otra. El declarado queda rechazado con la referencia del pago bancario y no se duplica.
-     Si el comprobante muestra esa transferencia RECHAZADA en la fecha declarada o después, se preselecciona; al
-     registrarla se retira la declaración y el aguinaldo de esa persona vuelve a quedar pendiente;
-   - «Anular» devuelve los pagos declarados a pendientes, con motivo. Los que ya sustituyó su comprobante siguen pagados. El
-     mismo Excel puede volver a declararse, por ejemplo con la fecha corregida, y el intento anterior queda en el historial;
+   - si después llega el comprobante BBVA, cada operación sustituye a un pago declarado solo si su renglón lo indica, y solo
+     administración o contabilidad puede hacerlo. Al cargar el comprobante, la operación de la misma persona, fecha e
+     importe queda marcada sola; con otra fecha u otro importe se pregunta renglón por renglón. En un pago único, una
+     operación posterior a la fecha programada puede ser la segunda parte: no se marca sola y conserva el aviso de
+     segunda parte. Al registrarla, el declarado queda rechazado con la referencia del pago bancario y no se duplica;
+   - una operación exitosa de una persona con pago declarado vigente en esa parte no se registra sin indicar si lo sustituye
+     o si es «otra operación» (que se suma al declarado, con bitácora). Solo administración o contabilidad lo indica; a un
+     operador esos renglones se le quitan de la selección. En dos partes aplica a cualquier fecha; en un pago único, solo
+     del mismo lado de la fecha programada (lo posterior puede ser la segunda parte). Si el comprobante trae el rechazo y el
+     reintento exitoso del mismo día, se marca el exitoso;
+   - si el comprobante muestra esa transferencia RECHAZADA en la fecha declarada o después y se marca (la de misma fecha e
+     importe se marca y selecciona sola), al registrarla se retira la declaración y el aguinaldo vuelve a quedar pendiente.
+     Un rechazo sin marcar se registra sin tocar la declaración (puede ser otra transferencia, p. ej. la segunda parte);
+   - en un pago único, al declarar, lo ya registrado del otro lado de la fecha programada no cuenta como «ya registrado»
+     (puede ser la segunda parte, aún sin registrar): el renglón se confirma con la explicación. El comprobante que
+     sustituyó a un pago declarado cuenta del lado del declarado;
+   - «Anular» devuelve los pagos declarados a pendientes, con motivo. Los que ya sustituyó su comprobante siguen pagados.
+     También se anula una declaración que el banco rechazó por completo («Retirada»). El mismo Excel puede volver a
+     declararse, por ejemplo con la fecha corregida, y el intento anterior queda en el historial. Un rechazo bancario del
+     mismo día e importe que un pago declarado anulado o retirado se registra sin pedir vincularlo;
    - solo este flujo marca un archivo como dispersión declarada. El flujo general de comprobantes no puede imitarla,
      sobrescribirla ni vincular un comprobante a un pago declarado;
    - en un expediente de dos partes se elige la parte; por omisión, la del título de la hoja o la programada en su fecha;

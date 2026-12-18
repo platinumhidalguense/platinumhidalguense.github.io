@@ -147,15 +147,35 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
  cambiar($('cag-decl-fecha-ok'),'checked',true);click(document.querySelector('[data-cag="decl-confirmar"]'));await tick(30);
  ok(/2 pago\(s\) declarados/.test(ultimo()),'nuevo intento registrado → '+ultimo());
  eq((await db.query("select fecha_pago::text f,linea,declaracion->>'intento' i from public.control_aguinaldo_pagos where archivo_id=$1 and estado='EXITOSO' order by linea",[primera])).rows,[{f:'2026-12-10',linea:100005,i:'2'},{f:'2026-12-10',linea:100006,i:'2'}],'pagos del segundo intento con la fecha confirmada');
- // Llega el comprobante BBVA: A con la misma fecha declarada y B con otra; al registrarlo sustituye al pago declarado.
+ // Llega el comprobante BBVA: A con la misma fecha e importe declarados (se marca solo) y B con otra fecha (se pregunta: en un
+ // pago único puede ser la segunda parte). Sólo administración o contabilidad sustituyen; el operador ve el aviso.
  {let b=(await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:OPER,email:'oper@prueba.test'})]),await db.query("select public.control_conciliador_aguinaldo('ARCHIVO_INICIAR',$1::jsonb) r",[JSON.stringify({expediente_id:E,etapa:2,nombre:'lote.pdf',sha256:'9'.repeat(64)})])).rows[0].r;
   await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[b.ruta]);
   uid=OPER;await CA.abrirExpediente(E,2);await tick();S=P.estado();
   const rec=(w,f,m)=>({titular:[w.primer_apellido,w.segundo_apellido,w.nombres].join(" "),mask:m,estado:'EXITOSO',banco:'BBVA',asociacion:{estado:'COINCIDE',trabajador_id:w.id},seleccionado:true,trabajador_id:w.id,importe:tr(w).toFixed(2),fecha:f,parte:1});
   b=(await db.query("select public.control_conciliador_aguinaldo('ARCHIVO_FINALIZAR',$1::jsonb) r",[JSON.stringify({expediente_id:E,archivo_id:b.id})])).rows[0].r;
-  S.banco={archivo:b,nombre:'lote.pdf',lectura:{tipo:'GLOBAL',folio:'',validacion:{ok:true,errores:[]},records:[rec(A,'2026-12-10','1111'),rec(B,'2026-12-12','2222')]}};P.pintar();
-  ok((panel().match(/Sustituye el pago declarado sin comprobante del 10\/12\/2026/g)||[]).length===2,'el comprobante avisa que sustituye a los pagos declarados');
-  ok(!panel().includes('es la segunda parte')&&panel().includes('corresponden a la dispersión declarada sin comprobante'),'un pago posterior de la dispersión declarada no se toma por segunda parte');
+  const lote=()=>({tipo:'GLOBAL',folio:'',validacion:{ok:true,errores:[]},records:[rec(A,'2026-12-10','1111'),rec(B,'2026-12-12','2222')]});
+  S.banco={archivo:b,nombre:'lote.pdf',lectura:P.marcarDeclarados(lote())};P.pintar();
+  ok(!S.banco.lectura.records[0].seleccionado&&!S.banco.lectura.records[0].sustituye_declarado&&panel().includes('lo sustituye o retira administración o contabilidad')&&!document.querySelector('[data-cag-sust]'),
+   'operador: la operación del pago declarado queda sin seleccionar y sin casilla');
+  uid=ADMIN;await CA.abrirExpediente(E,2);await tick();S=P.estado();
+  S.banco={archivo:b,nombre:'lote.pdf',lectura:P.marcarDeclarados(lote())};P.pintar();
+  ok(S.banco.lectura.records[0].sustituye_declarado&&!S.banco.lectura.records[1].sustituye_declarado,'misma fecha e importe: marcada; otra fecha: no');
+  ok(panel().includes('Sustituye el pago declarado sin comprobante del 10/12/2026')&&panel().includes('¿Es el comprobante del pago declarado sin comprobante del 10/12/2026')&&panel().includes('si es la segunda parte, no lo marques')
+   &&panel().includes('es la segunda parte del aguinaldo'),'la otra fecha se pregunta y conserva el aviso de segunda parte');
+  {const l=P.marcarDeclarados({tipo:'GLOBAL',folio:'',validacion:{ok:true,errores:[]},records:[{...rec(A,'2026-12-10','1111'),estado:'RECHAZADO',seleccionado:false},rec(A,'2026-12-10','1111')]});
+   ok(!l.records[0].sustituye_declarado&&l.records[1].sustituye_declarado,'rechazo y reintento exitoso del mismo día: se marca el exitoso');}
+  {const prev=S.banco;S.banco={archivo:b,nombre:'otro.pdf',lectura:P.marcarDeclarados({tipo:'GLOBAL',folio:'',validacion:{ok:true,errores:[]},records:[rec(A,'2026-12-09','1111')]})};P.pintar();
+   ok(!S.banco.lectura.records[0].sustituye_declarado&&document.querySelector('[data-cag-otra="0"]')&&panel().includes('Esta persona tiene un pago declarado sin comprobante en esta parte'),
+    'otra fecha del mismo lado del pago único: no se marca sola y se pide decidir');
+   S.banco=prev;P.pintar();}
+  cambiar(document.querySelector('[data-cag-sust="0"]'),'checked',false);await tick();
+  ok(document.querySelector('[data-cag-otra="0"]')&&!document.querySelector('[data-cag-otra="1"]')&&panel().includes('Esta persona tiene un pago declarado sin comprobante del mismo día'),'misma fecha sin marcar: se pide decidir (sustituye u otra operación)');
+  click(document.querySelector('[data-cag="importar-banco"]'));await tick(20);ok(/de una persona con pago declarado sin comprobante del mismo día: marca si lo sustituye o si es otra operación/.test(ultimo()),'sin decidir no se registra (doble pago) → '+ultimo());
+  eq((await db.query('select count(*)::int c from public.control_aguinaldo_pagos where archivo_id=$1',[b.id])).rows[0].c,0,'nada registrado');
+  cambiar(document.querySelector('[data-cag-sust="0"]'),'checked',true);await tick();cambiar(document.querySelector('[data-cag-sust="1"]'),'checked',true);await tick();
+  ok((panel().match(/Sustituye el pago declarado sin comprobante del 10\/12\/2026/g)||[]).length===2&&!panel().includes('es la segunda parte del aguinaldo')&&panel().includes('marcadas como comprobante de la dispersión declarada'),
+   'marcadas ambas: sustituyen y no se toman por segunda parte');
   click(document.querySelector('[data-cag="importar-banco"]'));await tick(40);ok(/2 pago\(s\) registrados/.test(ultimo()),'comprobante registrado sin pedir vincular → '+ultimo());}
  {const ps=(await db.query("select trabajador_id t,estado,fecha_pago::text f,declaracion is not null d from public.control_aguinaldo_pagos where trabajador_id=any($1) and (declaracion is null or declaracion->>'intento'='2') order by trabajador_id,d desc",[[A.id,B.id]])).rows;
   eq(ps.map(p=>[p.t,p.estado,p.f,p.d]),[[A.id,'RECHAZADO','2026-12-10',true],[A.id,'EXITOSO','2026-12-10',false],[B.id,'RECHAZADO','2026-12-10',true],[B.id,'EXITOSO','2026-12-12',false]],'cada declarado queda sustituido por su pago bancario (B con la fecha del banco)');
@@ -165,11 +185,22 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
  // El comprobante RECHAZA la transferencia declarada de C (#3): al registrarlo se retira la declaración.
  {let b=(await db.query("select public.control_conciliador_aguinaldo('ARCHIVO_INICIAR',$1::jsonb) r",[JSON.stringify({expediente_id:E,etapa:2,nombre:'rechazo.pdf',sha256:'8'.repeat(64)})])).rows[0].r;
   await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[b.ruta]);b=(await db.query("select public.control_conciliador_aguinaldo('ARCHIVO_FINALIZAR',$1::jsonb) r",[JSON.stringify({expediente_id:E,archivo_id:b.id})])).rows[0].r;
-  S=P.estado();S.banco={archivo:b,nombre:'rechazo.pdf',lectura:{tipo:'INDIVIDUAL',folio:'',validacion:{ok:true,errores:[]},records:[{titular:'DIAZ SOTO CARLA',mask:'3333',estado:'RECHAZADO',banco:'BBVA',asociacion:{estado:'COINCIDE',trabajador_id:C.id},seleccionado:true,trabajador_id:C.id,importe:'100.00',fecha:'2026-12-11',parte:1}]}};P.pintar();
+  S=P.estado();S.banco={archivo:b,nombre:'rechazo.pdf',lectura:P.marcarDeclarados({tipo:'INDIVIDUAL',folio:'',validacion:{ok:true,errores:[]},records:[{titular:'DIAZ SOTO CARLA',mask:'3333',estado:'RECHAZADO',banco:'BBVA',asociacion:{estado:'COINCIDE',trabajador_id:C.id},seleccionado:false,trabajador_id:C.id,importe:'100.00',fecha:'2026-12-11',parte:1}]})};P.pintar();
+  ok(S.banco.lectura.records[0].seleccionado&&S.banco.lectura.records[0].sustituye_declarado,'el rechazo de la misma fecha e importe se marca y selecciona');
   ok(panel().includes('El banco rechazó el pago declarado del 11/12/2026'),'el renglón rechazado avisa que retira la declaración');
   click(document.querySelector('[data-cag="importar-banco"]'));await tick(40);ok(/1 pago\(s\) registrados/.test(ultimo()),'rechazo registrado → '+ultimo());
   eq((await db.query("select estado,declaracion ? 'rechazado_banco' rb from public.control_aguinaldo_pagos where trabajador_id=$1 and declaracion is not null",[C.id])).rows,[{estado:'RECHAZADO',rb:true}],'la declaración de C se retira');
-  ok(panel().includes('el banco rechazó el pago declarado')&&panel().includes('Declarada · rechazada por el banco'),'situación y evidencia del rechazo');}
+  ok(panel().includes('el banco rechazó el pago declarado')&&panel().includes('Declarada · rechazada por el banco'),'situación y evidencia del rechazo');
+  const otro=(await db.query("select id from public.control_aguinaldo_archivos where nombre='OTRO.xlsx'")).rows[0].id;
+  ok(panel().includes('Retirada: el banco rechazó 1 pago(s) declarado(s)')&&document.querySelector(`[data-cag="decl-anular"][data-id="${otro}"]`),'retirada por el banco: se puede anular para volver a declarar el mismo Excel');
+  respuestas=['El banco rechazó la transferencia; se vuelve a pagar'];click(document.querySelector(`[data-cag="decl-anular"][data-id="${otro}"]`));await tick(30);
+  ok(/Declaración anulada \(sus pagos ya los había rechazado el banco\)/.test(ultimo()),'anulada sin pagos vigentes → '+ultimo());
+  // El rechazo bancario del mismo día e importe que un pago declarado ya anulado (B, primera declaración) se registra sin pedir
+  // vincular: el único pago igual es el declarado anulado.
+  let r2b=(await db.query("select public.control_conciliador_aguinaldo('ARCHIVO_INICIAR',$1::jsonb) r",[JSON.stringify({expediente_id:E,etapa:2,nombre:'rechazo2.pdf',sha256:'7'.repeat(64)})])).rows[0].r;
+  await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[r2b.ruta]);r2b=(await db.query("select public.control_conciliador_aguinaldo('ARCHIVO_FINALIZAR',$1::jsonb) r",[JSON.stringify({expediente_id:E,archivo_id:r2b.id})])).rows[0].r;
+  S=P.estado();S.banco={archivo:r2b,nombre:'rechazo2.pdf',lectura:P.marcarDeclarados({tipo:'INDIVIDUAL',folio:'',validacion:{ok:true,errores:[]},records:[{titular:'GOMEZ RUIZ BETO',mask:'2222',estado:'RECHAZADO',banco:'BBVA',asociacion:{estado:'COINCIDE',trabajador_id:B.id},seleccionado:true,trabajador_id:B.id,importe:tr(B).toFixed(2),fecha:'2026-12-11',parte:1}]})};P.pintar();
+  click(document.querySelector('[data-cag="importar-banco"]'));await tick(40);ok(/1 pago\(s\) registrados/.test(ultimo()),'rechazo del día de un pago declarado anulado se registra → '+ultimo());}
  // Lo escrito en la propuesta se escapa y sólo la marca del servidor cuenta como dispersión declarada.
  {S=P.estado();const malo='<img src=x onerror="window.__x=1">';
   S.d.archivos=[...S.d.archivos,{id:'f1',etapa:2,declarada:true,estado:'APLICADO',propuesta:{fecha:malo,parte:malo,pagos:[],totales:{importe_registrar:malo},declaracion:{declarado_email:malo,declarado_en:malo,motivo:malo},anulada:{sustituidos:malo,motivo:malo}}},

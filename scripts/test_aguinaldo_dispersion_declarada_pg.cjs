@@ -6,8 +6,11 @@
 // 3) CONFIRMAR exige la huella revisada, la frase de declaración y el motivo; registra pagos EXITOSOS marcados como
 //    declarados; repetir no duplica. La fecha se ata a la programada de su parte; un rechazo bancario se confirma.
 // 4) El finiquito (prestaciones_fuentes) acredita lo declarado hasta lo devengado; la salida de pagos sin declaración no
-//    cambia ni un byte. Un comprobante BBVA posterior SUSTITUYE al pago declarado (misma o distinta fecha), sin duplicar;
-//    si el banco RECHAZÓ esa transferencia (en la fecha declarada o después) la declaración se retira.
+//    cambia ni un byte. Un comprobante BBVA posterior SUSTITUYE al pago declarado cuando su renglón lo indica (sólo
+//    administración o contabilidad), sin duplicar; si el banco RECHAZÓ esa transferencia (en la fecha declarada o después)
+//    y el renglón lo indica, la declaración se retira. Sin indicación, una operación EXITOSA del mismo día se detiene.
+// 9) Pago único: la segunda parte pagada después (o rechazada) no borra la primera parte declarada; registrar la segunda
+//    parte sigue siendo posible, y declarar la primera con la segunda ya registrada no se bloquea (se confirma).
 // 5) Guardas: el flujo general no imita, sobrescribe ni vincula la dispersión declarada (revisión adversarial).
 // 6) ANULAR devuelve el aguinaldo al finiquito; el mismo Excel u otro permiten declarar de nuevo.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
@@ -176,20 +179,29 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
   e=null;try{await db.query("update public.control_aguinaldo_archivos set declarada=false where id=$1",[a1.id]);}catch(x){e=x;}ok(e&&/no se cambia/.test(e.message),'ni se quita');
   eq((await db.query("select has_function_privilege('authenticated','platinum_internal.ag_disp_pago_sustituye()','execute') a,has_function_privilege('authenticated','platinum_internal.ag_disp_archivo_guarda()','execute') b")).rows[0],{a:false,b:false},'disparadores sin ejecución directa');}
 
- // 6) Comprobante BBVA posterior: sustituye al pago declarado, con la misma fecha (confirmando que no es duplicado) o con otra.
+ // 6) Comprobante BBVA posterior: sustituye al pago declarado sólo si su renglón lo indica (administración o contabilidad).
  {const recA={titular:'PEREZ LOPEZ ANA',mask:'1111',estado:'EXITOSO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:A,importe:'5719.85',fecha:'2026-12-11'};
   let b=await bancoNuevo(ESCRIBE,'b'.repeat(64));
-  b=await main(ESCRIBE,'PROPUESTA',{expediente_id:E,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[recA]}});
-  await falla(main,ESCRIBE,'IMPORTAR_BANCO',{expediente_id:E,archivo_id:b.id,revision:b.revision,confirmar:true},/Posible pago duplicado/,'misma fecha: el conciliador pide decidir');
-  b=await main(ESCRIBE,'PROPUESTA',{expediente_id:E,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[{...recA,pago_existente_id:await pagoDe(A)}]}});
-  await falla(main,ESCRIBE,'IMPORTAR_BANCO',{expediente_id:E,archivo_id:b.id,revision:b.revision,confirmar:true},/la sustituye/,'vincular al declarado no se permite');
-  b=(await db.query('select * from public.control_aguinaldo_archivos where id=$1',[b.id])).rows[0];
-  b=await main(ESCRIBE,'PROPUESTA',{expediente_id:E,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[{...recA,confirmar_pago_distinto:true}]}});
-  eq(await main(ESCRIBE,'IMPORTAR_BANCO',{expediente_id:E,archivo_id:b.id,revision:b.revision,confirmar:true}),{archivo_id:b.id,importados:1,reutilizados:0},'el comprobante se registra');
-  // C: el banco ejecutó el lote el 12/12 (otra fecha): sin aviso de duplicado, también sustituye.
+  const prop=async(uid,recs)=>{b=(await db.query('select * from public.control_aguinaldo_archivos where id=$1',[b.id])).rows[0];
+   b=await main(uid,'PROPUESTA',{expediente_id:E,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:recs}});};
+  const imp=uid=>main(uid,'IMPORTAR_BANCO',{expediente_id:E,archivo_id:b.id,revision:b.revision,confirmar:true});
+  const importa=(uid,re,m)=>falla(x=>imp(x),uid,null,null,re,m);
+  await prop(ESCRIBE,[recA]);await importa(ESCRIBE,/Posible pago duplicado/,'misma fecha: el conciliador pide decidir');
+  await prop(ESCRIBE,[{...recA,pago_existente_id:await pagoDe(A)}]);await importa(ESCRIBE,/la sustituye/,'vincular al declarado no se permite');
+  await prop(ESCRIBE,[{...recA,confirmar_pago_distinto:true}]);
+  await importa(ADMIN,/mismo día que un pago declarado sin comprobante de esa persona por \$5,719\.85/,'«operación distinta» sin indicar la sustitución no duplica el pago');
+  await prop(ESCRIBE,[{...recA,importe:'5719.80'}]);await importa(ADMIN,/mismo día que un pago declarado/,'otro importe del mismo día tampoco se suma al declarado');
+  await prop(ESCRIBE,[{...recA,confirmar_pago_distinto:true,sustituye_declarado:await pagoDe(A)}]);
+  await importa(ESCRIBE,/requiere administración o contabilidad/,'un operador no sustituye un pago declarado');
+  await prop(ADMIN,[{...recA,confirmar_pago_distinto:true,sustituye_declarado:await pagoDe(B)}]);await importa(ADMIN,/ya no está vigente para esa persona y parte/,'la referencia es de la misma persona');
+  await prop(ADMIN,[{...recA,confirmar_pago_distinto:true,sustituye_declarado:'no-uuid'}]);await importa(ADMIN,/ya no está vigente/,'referencia inválida');
+  eq((await db.query('select count(*)::int c from public.control_aguinaldo_pagos where archivo_id=$1',[b.id])).rows[0].c,0,'los intentos fallidos no registran nada');
+  await prop(ADMIN,[{...recA,confirmar_pago_distinto:true,sustituye_declarado:await pagoDe(A)}]);
+  eq(await imp(ADMIN),{archivo_id:b.id,importados:1,reutilizados:0},'el comprobante se registra y sustituye al declarado');
+  // C: el banco ejecutó el lote el 12/12 (otra fecha) y contabilidad indica que es el comprobante del pago declarado.
   let c=await bancoNuevo(ESCRIBE,'4'.repeat(64));
-  c=await main(ESCRIBE,'PROPUESTA',{expediente_id:E,archivo_id:c.id,revision:c.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[{...recA,titular:'DIAZ SOTO CARLA',mask:'3333',trabajador_id:C,importe:'4660.66',fecha:'2026-12-12'}]}});
-  eq((await main(ESCRIBE,'IMPORTAR_BANCO',{expediente_id:E,archivo_id:c.id,revision:c.revision,confirmar:true})).importados,1,'otra fecha: se registra');
+  c=await main(CONTA,'PROPUESTA',{expediente_id:E,archivo_id:c.id,revision:c.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[{...recA,titular:'DIAZ SOTO CARLA',mask:'3333',trabajador_id:C,importe:'4660.66',fecha:'2026-12-12',sustituye_declarado:await pagoDe(C)}]}});
+  eq((await main(CONTA,'IMPORTAR_BANCO',{expediente_id:E,archivo_id:c.id,revision:c.revision,confirmar:true})).importados,1,'otra fecha indicada por contabilidad: sustituye');
   const ps=(await db.query("select trabajador_id t,estado,fecha_pago::text f,declaracion is not null d,declaracion->'sustituido'->>'fecha_banco' fb from public.control_aguinaldo_pagos where trabajador_id=any($1) order by trabajador_id,created_at",[[A,C]])).rows;
   eq(ps.map(p=>[p.t,p.estado,p.f,p.d,p.fb]),[[A,'RECHAZADO','2026-12-11',true,'2026-12-11'],[A,'EXITOSO','2026-12-11',false,null],[C,'RECHAZADO','2026-12-11',true,'2026-12-12'],[C,'EXITOSO','2026-12-12',false,null]],'el declarado queda sustituido por el pago bancario');
   const ab2=await main(CONSULTA,'ABRIR',{expediente_id:E});
@@ -237,17 +249,98 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
   eq([(await rpc(ADMIN,'PREVISUALIZAR',d6({fecha:'2026-12-05'}))).fecha_distinta,(await rpc(ADMIN,'PREVISUALIZAR',d6())).fecha_distinta],[true,false],'dentro de su lado: se confirma si no es la programada');
   // Rechazo bancario de un pago declarado: retira la declaración si es de la fecha declarada o posterior.
   const v6=await rpc(ADMIN,'PREVISUALIZAR',d6());eq((await rpc(ADMIN,'CONFIRMAR',{...d6(),huella:v6.huella,declaracion:FRASE,motivo:'Parte 1 pagada sin comprobante del banco'})).registrados,1,'parte 1 de X declarada');
-  const rechazo=async(sha,fecha)=>{let b=await main(ESCRIBE,'ARCHIVO_INICIAR',{expediente_id:E2,etapa:2,nombre:'r.pdf',sha256:sha});await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[b.ruta]);
-   b=await main(ESCRIBE,'ARCHIVO_FINALIZAR',{expediente_id:E2,archivo_id:b.id});
-   b=await main(ESCRIBE,'PROPUESTA',{expediente_id:E2,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[{titular:'XIMENA OTRA',mask:'6666',estado:'RECHAZADO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:X,importe:'2900.00',fecha,parte:1}]}});
-   return main(ESCRIBE,'IMPORTAR_BANCO',{expediente_id:E2,archivo_id:b.id,revision:b.revision,confirmar:true});};
+  const pagoX=async()=>(await db.query('select id from public.control_aguinaldo_pagos where expediente_id=$1 and declaracion is not null',[E2])).rows[0].id;
+  const rechazo=async(sha,fecha,o={},uid=ESCRIBE)=>{let b=await main(ESCRIBE,'ARCHIVO_INICIAR',{expediente_id:E2,etapa:2,nombre:'r.pdf',sha256:sha});
+   if(b.estado==='SUBIENDO'){await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[b.ruta]);b=await main(ESCRIBE,'ARCHIVO_FINALIZAR',{expediente_id:E2,archivo_id:b.id});}
+   b=await main(uid,'PROPUESTA',{expediente_id:E2,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:[{titular:'XIMENA OTRA',mask:'6666',estado:'RECHAZADO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:X,importe:'2900.00',fecha,parte:1,...o}]}});
+   return main(uid,'IMPORTAR_BANCO',{expediente_id:E2,archivo_id:b.id,revision:b.revision,confirmar:true});};
+  const rechazoFalla=async(sha,fecha,o,uid,re,m)=>{let e=null;try{await rechazo(sha,fecha,o,uid);}catch(x){e=x;}ok(e&&re.test(e.message),m+' → '+(e&&e.message));};
   const declX=async()=>(await db.query("select estado,declaracion ? 'rechazado_banco' rb from public.control_aguinaldo_pagos where expediente_id=$1 and declaracion is not null",[E2])).rows[0];
   eq((await rechazo('7'.repeat(64),'2026-12-03')).importados,1,'rechazo anterior registrado');eq(await declX(),{estado:'EXITOSO',rb:false},'un rechazo anterior a la fecha declarada es otro intento: la declaración sigue');
-  eq((await rechazo('8'.repeat(64),'2026-12-04')).importados,1,'rechazo de la fecha declarada registrado');eq(await declX(),{estado:'RECHAZADO',rb:true},'el banco rechazó la transferencia declarada: se retira');
+  await rechazoFalla('c'.repeat(64),'2026-12-03',{sustituye_declarado:await pagoX(),confirmar_pago_distinto:true},ADMIN,/es anterior al pago declarado del 04\/12\/2026/,'ni aunque el renglón lo indique');
+  eq((await rechazo('9'.repeat(64),'2026-12-04')).importados,1,'rechazo sin indicación registrado');eq(await declX(),{estado:'EXITOSO',rb:false},'un rechazo sin indicación no retira la declaración (puede ser otra transferencia)');
+  await rechazoFalla('8'.repeat(64),'2026-12-04',{sustituye_declarado:await pagoX(),confirmar_pago_distinto:true},ESCRIBE,/requiere administración o contabilidad/,'un operador no retira la declaración');
+  eq((await rechazo('8'.repeat(64),'2026-12-04',{sustituye_declarado:await pagoX(),confirmar_pago_distinto:true},ADMIN)).importados,1,'rechazo indicado por administración registrado');
+  eq(await declX(),{estado:'RECHAZADO',rb:true},'el banco rechazó la transferencia declarada: se retira');
   const abx=await main(CONSULTA,'ABRIR',{expediente_id:E2});eq([abx.resumen.personas[0].estado_pago,abx.resumen.personas[0].pagado],['PENDIENTE',0],'el aguinaldo vuelve a quedar pendiente');
   eq((await db.query("select count(*)::int c from public.control_bitacora where accion='DISPERSION_DECLARADA_RECHAZADA_BANCO'")).rows[0].c,1,'bitácora del rechazo');
   let a7=await rpc(ADMIN,'INICIAR',{expediente_id:E2,nombre:'p2.xlsx',sha256:'5'.repeat(64)});await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[a7.ruta]);a7=await main(ADMIN,'ARCHIVO_FINALIZAR',{expediente_id:E2,archivo_id:a7.id});
-  const v7=await rpc(ADMIN,'PREVISUALIZAR',{...d6(),archivo_id:a7.id});eq([v7.filas[0].estado,v7.filas[0].observaciones.length],['POR_CONFIRMAR',2],'declararla de nuevo exige confirmar ambos rechazos del banco');}
+  const v7=await rpc(ADMIN,'PREVISUALIZAR',{...d6(),archivo_id:a7.id});eq([v7.filas[0].estado,v7.filas[0].observaciones.length],['POR_CONFIRMAR',3],'declararla de nuevo exige confirmar cada rechazo del banco');}
+ // 9) Pago único (revisión 18/12, N1): la segunda parte pagada después no sustituye ni retira la primera parte declarada.
+ {const SEG=path.join(dir,'20261214140000_aguinaldo_segunda_parte.sql'),hay=fs.existsSync(SEG);
+  if(hay){if(!(await db.query("select 1 from pg_proc where proname='ag_concil_validar'")).rows.length)
+    await db.exec("create function platinum_internal.ag_concil_validar(s jsonb,o uuid,emp text,ej integer) returns void language sql as $$select null::void$$;");
+   await db.exec(fs.readFileSync(SEG,'utf8').replace(/do \$guarda\$[\s\S]*?end \$guarda\$;/,''));
+   const INT=path.join(dir,'20261215101000_aguinaldo_integro_segunda_parte.sql');if(fs.existsSync(INT))await db.exec(fs.readFileSync(INT,'utf8'));
+   eq((await db.query("select md5(pg_get_functiondef('public.control_conciliador_aguinaldo_segunda_parte'::regproc)) m")).rows[0].m,'a045cc26edcd714416ee70ac511ba1f0','segunda parte local = producción (md5 al 18/12/2026)');}
+  const O3=u(12),O4=u(13),P=u(30),Q=u(31),R=u(32);
+  await db.query('update public.usuarios_prueba set obras=obras||$1::uuid[] where uid=any($2)',[[O3,O4],[ADMIN,CONTA,ESCRIBE,CONSULTA]]);
+  await db.query(`insert into public.obras values($1,'OBRA TRES','JIRE'),($2,'OBRA CUATRO','JIRE')`,[O3,O4]);
+  for(const [id,o,no,nom] of [[P,O3,7,'PAZ RIOS PEDRO'],[Q,O3,8,'QUIROZ MATA QUETZAL'],[R,O4,9,'RUIZ LARA ROSA']])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres) values($1,$2,$3,$4)',[id,o,no,nom]);
+  const iP=item(P,7,'PAZ RIOS PEDRO','TRANSFERENCIA','7777',[parte(1,'2026-12-11',3000,3000,0)]),iQ=item(Q,8,'QUIROZ MATA QUETZAL','TRANSFERENCIA','8888',[parte(1,'2026-12-11',3000,3000,0)]),
+   iR=item(R,9,'RUIZ LARA ROSA','TRANSFERENCIA','9999',[parte(1,'2026-12-11',3000,3000,0)]);
+  const expediente=async(o,items)=>{const sn={...snap,obra_id:o,items};return (await db.query(`insert into public.control_aguinaldo_expedientes(obra_id,empresa_codigo,ejercicio,folio,snapshot,snapshot_sha256) values($1,'JIRE',2026,3,$2::jsonb,encode(sha256(convert_to($2::text,'UTF8')),'hex')) returning id`,[o,JSON.stringify(sn)])).rows[0].id;};
+  const archivo=async(Ex,sha)=>{let a=await rpc(ADMIN,'INICIAR',{expediente_id:Ex,nombre:'proy.xlsx',sha256:sha});await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[a.ruta]);return main(ADMIN,'ARCHIVO_FINALIZAR',{expediente_id:Ex,archivo_id:a.id});};
+  const fila=(no,nom,mask,l)=>({linea:l,numero:no,nombre:nom,cuenta_mask:mask,importe:'3000.00'});
+  const declara=async(Ex,a,filas)=>{const d={expediente_id:Ex,archivo_id:a.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-11',filas};const v=await rpc(ADMIN,'PREVISUALIZAR',d);
+   return {v,c:v.ok?await rpc(ADMIN,'CONFIRMAR',{...d,filas:filas.map(f=>({...f,confirmar:true})),huella:v.huella,declaracion:FRASE,motivo:'Primera parte pagada sin comprobante'}):null};};
+  const bancoEn=async(Ex,sha,recs,uid=ESCRIBE)=>{let b=await main(uid,'ARCHIVO_INICIAR',{expediente_id:Ex,etapa:2,nombre:'s.pdf',sha256:sha});await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[b.ruta]);
+   b=await main(uid,'ARCHIVO_FINALIZAR',{expediente_id:Ex,archivo_id:b.id});b=await main(uid,'PROPUESTA',{expediente_id:Ex,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:recs}});
+   return main(uid,'IMPORTAR_BANCO',{expediente_id:Ex,archivo_id:b.id,revision:b.revision,confirmar:true});};
+  const rb=(t,nom,mask,o)=>({titular:nom,mask,estado:'EXITOSO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:t,importe:'3000.00',fecha:'2026-12-18',...o});
+  const segunda=async(Ex,items)=>{const rev=(await db.query('select revision from public.control_aguinaldo_expedientes where id=$1',[Ex])).rows[0].revision;
+   const sn={...snap,partes:1,fechas:['2026-12-18'],items},d={expediente_id:Ex,revision:rev,fecha:'2026-12-18',snapshot:sn};
+   const pv=await (async()=>{await como(ADMIN);return (await db.query('select public.control_conciliador_aguinaldo_segunda_parte($1,$2::jsonb) r',['PREVISUALIZAR',JSON.stringify(d)])).rows[0].r;})();
+   await como(ADMIN);return (await db.query('select public.control_conciliador_aguinaldo_segunda_parte($1,$2::jsonb) r',['CONFIRMAR',JSON.stringify({...d,huella:pv.huella})])).rows[0].r;};
+  const E3=await expediente(O3,[iP,iQ]),a9=await archivo(E3,'91'.padEnd(64,'0'));
+  eq((await declara(E3,a9,[fila(7,'PAZ RIOS PEDRO','7777',5),fila(8,'QUIROZ MATA QUETZAL','8888',6)])).c.registrados,2,'primera parte declarada (11/12)');
+  // Comprobante del 18/12 (segunda parte) registrado antes de registrar la segunda parte: P exitoso, Q rechazado.
+  eq((await bancoEn(E3,'92'.padEnd(64,'0'),[rb(P,'PAZ RIOS PEDRO','7777'),rb(Q,'QUIROZ MATA QUETZAL','8888',{estado:'RECHAZADO'})])).importados,2,'comprobante del 18/12 registrado');
+  eq((await db.query("select count(*)::int c from public.control_aguinaldo_pagos where expediente_id=$1 and declaracion is not null and estado='EXITOSO' and not(declaracion ?| array['sustituido','rechazado_banco'])",[E3])).rows[0].c,2,
+   'la primera parte declarada sigue vigente: el pago y el rechazo del 18/12 no la sustituyen ni la retiran');
+  eq([(await ext(P)).a.neto,(await ext(Q)).a.neto],[6000,3000],'el finiquito ve lo pagado: P ambas partes, Q sólo la primera');
+  if(hay){const g=await segunda(E3,[item(P,7,'PAZ RIOS PEDRO','TRANSFERENCIA','7777',[parte(1,'2026-12-18',6000,6000,0)]),item(Q,8,'QUIROZ MATA QUETZAL','TRANSFERENCIA','8888',[parte(1,'2026-12-18',6000,6000,0)])]);
+   ok(g&&!g.error,'la segunda parte se registra (la primera parte declarada cuenta como pagada)');
+   eq((await db.query("select trabajador_id t,parte,estado,declaracion is not null d from public.control_aguinaldo_pagos where expediente_id=$1 order by trabajador_id,fecha_pago",[E3])).rows.map(p=>[p.t,p.parte,p.estado,p.d]),
+    [[P,1,'EXITOSO',true],[P,2,'EXITOSO',false],[Q,1,'EXITOSO',true],[Q,2,'RECHAZADO',false]],'cada pago queda en su parte');}
+  // Orden inverso: la segunda parte ya registrada (18/12) no bloquea declarar la primera (11/12): se confirma el renglón.
+  const E4=await expediente(O4,[iR]);
+  eq((await bancoEn(E4,'93'.padEnd(64,'0'),[rb(R,'RUIZ LARA ROSA','9999')])).importados,1,'segunda parte de R registrada primero');
+  const a10=await archivo(E4,'94'.padEnd(64,'0')),d10=await declara(E4,a10,[fila(9,'RUIZ LARA ROSA','9999',5)]);
+  eq([d10.v.ok,d10.v.filas[0].estado,d10.v.filas[0].pagado_previo],[true,'POR_CONFIRMAR',0],'no queda como «ya registrado» ni bloqueado');
+  ok(/registrado el 18\/12\/2026, después del pago único del 11\/12\/2026 \(puede ser la segunda parte\)/.test(d10.v.filas[0].observaciones.join(' ')),'se explica el pago posterior');
+  eq(d10.c.registrados,1,'primera parte de R declarada');
+  if(hay){const g=await segunda(E4,[item(R,9,'RUIZ LARA ROSA','TRANSFERENCIA','9999',[parte(1,'2026-12-18',6000,6000,0)])]);ok(g&&!g.error,'y la segunda parte se registra');}
+  // Tras anular, el rechazo bancario del mismo día que el pago declarado se registra confirmando que es otra operación.
+  eq((await rpc(ADMIN,'ANULAR',{expediente_id:E4,archivo_id:a10.id,confirmacion:FRASE_ANULAR,motivo:'La primera parte no salió del banco'})).anulados,1,'declaración anulada');
+  eq((await bancoEn(E4,'95'.padEnd(64,'0'),[rb(R,'RUIZ LARA ROSA','9999',{estado:'RECHAZADO',fecha:'2026-12-11',parte:1,confirmar_pago_distinto:true})])).importados,1,'el rechazo del 11/12 se registra');
+  // Revisión 18/12 (R1/R3): una operación EXITOSA de otra fecha, de una persona con pago declarado vigente en esa parte, no se
+  // suma sin indicarlo: dos partes (cualquier fecha) o pago único del mismo lado de la fecha programada.
+  const O5=u(14),O6=u(15),S5=u(33),T5=u(34),V6=u(35);
+  await db.query('update public.usuarios_prueba set obras=obras||$1::uuid[] where uid=any($2)',[[O5,O6],[ADMIN,CONTA,ESCRIBE,CONSULTA]]);
+  await db.query(`insert into public.obras values($1,'OBRA CINCO','JIRE'),($2,'OBRA SEIS','JIRE')`,[O5,O6]);
+  for(const [id,o,no,nom] of [[S5,O5,10,'SOSA DIAZ SARA'],[T5,O5,11,'TAPIA ORO TOMAS'],[V6,O6,12,'VEGA LUNA VICTOR']])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres) values($1,$2,$3,$4)',[id,o,no,nom]);
+  const dos=(t,no,nom,m)=>item(t,no,nom,'TRANSFERENCIA',m,[parte(1,'2026-12-04',3000,3000,0),parte(2,'2026-12-11',3000,3000,0)]);
+  const E5=(await db.query(`insert into public.control_aguinaldo_expedientes(obra_id,empresa_codigo,ejercicio,folio,snapshot,snapshot_sha256) values($1,'JIRE',2026,3,$2::jsonb,'f5') returning id`,
+   [O5,JSON.stringify({...snap,obra_id:O5,partes:2,fechas:['2026-12-04','2026-12-11'],items:[dos(S5,10,'SOSA DIAZ SARA','1010'),dos(T5,11,'TAPIA ORO TOMAS','1111')]})])).rows[0].id;
+  const a11=await archivo(E5,'96'.padEnd(64,'0'));
+  {const d={expediente_id:E5,archivo_id:a11.id,hoja:'PARTE 1 04-12-2026',parte:1,fecha:'2026-12-04',filas:[{linea:4,numero:10,nombre:'SOSA DIAZ SARA',cuenta_mask:'1010',importe:'3000.00'},{linea:5,numero:11,nombre:'TAPIA ORO TOMAS',cuenta_mask:'1111',importe:'3000.00'}]};
+   const v=await rpc(ADMIN,'PREVISUALIZAR',d);eq((await rpc(ADMIN,'CONFIRMAR',{...d,huella:v.huella,declaracion:FRASE,motivo:'Parte 1 pagada sin comprobante del banco'})).registrados,2,'parte 1 de S y T declarada el 04/12');}
+  const r5=(t,nom,m,o)=>({titular:nom,mask:m,estado:'EXITOSO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:t,importe:'3000.00',fecha:'2026-12-05',...o});
+  const bancoFalla=async(Ex,sha,recs,uid,re,m)=>{let e=null;try{await bancoEn(Ex,sha,recs,uid);}catch(x){e=x;}ok(e&&re.test(e.message),m+' → '+(e&&e.message));};
+  await bancoFalla(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010')],ESCRIBE,/pago declarado sin comprobante en esa parte \(del 04\/12\/2026 por \$3,000\.00\): indica si lo sustituye o si es otra operación/,'dos partes: el comprobante del 05/12 sin indicar no se suma');
+  await bancoFalla(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010',{otra_operacion:true})],ESCRIBE,/requiere administración o contabilidad/,'«otra operación» sólo la indica administración o contabilidad');
+  eq((await bancoEn(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010',{otra_operacion:true}),r5(T5,'TAPIA ORO TOMAS','1111',{sustituye_declarado:(await db.query('select id from public.control_aguinaldo_pagos where expediente_id=$1 and trabajador_id=$2',[E5,T5])).rows[0].id})],ADMIN)).importados,2,
+   'administración: S es otra operación (se suma) y T sustituye a su declarado');
+  eq((await db.query("select trabajador_id t,estado,declaracion is not null d from public.control_aguinaldo_pagos where expediente_id=$1 order by trabajador_id,d desc",[E5])).rows.map(p=>[p.t,p.estado,p.d]),
+   [[S5,'EXITOSO',true],[S5,'EXITOSO',false],[T5,'RECHAZADO',true],[T5,'EXITOSO',false]],'cada decisión queda aplicada');
+  eq((await db.query("select count(*)::int c from public.control_bitacora where accion='DISPERSION_DECLARADA_OTRA_OPERACION' and detalle->>'expediente_id'=$1",[E5])).rows[0].c,1,'bitácora de «otra operación»');
+  // Pago único: del mismo lado de la fecha programada (10/12 ≤ 11/12) se detiene; del otro (12/12) puede ser la segunda parte.
+  const E6=await expediente(O6,[item(V6,12,'VEGA LUNA VICTOR','TRANSFERENCIA','1212',[parte(1,'2026-12-11',3000,3000,0)])]);
+  const a12=await archivo(E6,'98'.padEnd(64,'0'));eq((await declara(E6,a12,[fila(12,'VEGA LUNA VICTOR','1212',5)])).c.registrados,1,'V declarado el 11/12');
+  await bancoFalla(E6,'99'.padEnd(64,'0'),[rb(V6,'VEGA LUNA VICTOR','1212',{fecha:'2026-12-10'})],ADMIN,/en esa parte \(del 11\/12\/2026/,'pago único: el 10/12 sin indicar no se suma');
+  eq((await bancoEn(E6,'9a'.padEnd(64,'0'),[rb(V6,'VEGA LUNA VICTOR','1212',{fecha:'2026-12-12'})],ESCRIBE)).importados,1,'pago único: el 12/12 se registra aparte (puede ser la segunda parte)');
+ }
  // 8) Expediente cerrado o cancelado: consulta.
  await db.query("update public.control_aguinaldo_expedientes set estado='CONCILIADO' where id=$1",[E]);
  await falla(rpc,ADMIN,'INICIAR',{expediente_id:E,nombre:'z.xlsx',sha256:'f'.repeat(64)},/conciliado: es de consulta/,'conciliado no admite declaraciones');

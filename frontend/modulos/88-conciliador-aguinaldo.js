@@ -151,11 +151,10 @@
  function personaDe(u,tid){return u.d.resumen.personas.find(p=>p.trabajador_id===tid);}
  function panelBanco(u){
   const d=u.d,lect=d.solo_lectura,b=u.banco;
-  const filas=b?b.lectura.records.map((r,i)=>{const p=r.trabajador_id&&personaDe(u,r.trabajador_id),dz=!r.registrado&&declaradoDe(u,r);return `<tr><td>${r.registrado?'✔':`<input type="checkbox" data-cag-rec="${i}" ${r.seleccionado?'checked':''} ${r.trabajador_id?'':'disabled'} style="width:auto">`}</td><td>${esc(r.titular||'')}<br><small>${esc(r.mask||r.cuenta||'')}</small></td><td>${esc(r.fecha||'')}</td><td>${esc(r.estado)}</td><td>$${money(r.importe)}</td>
+  const filas=b?b.lectura.records.map((r,i)=>{const p=r.trabajador_id&&personaDe(u,r.trabajador_id);return `<tr><td>${r.registrado?'✔':`<input type="checkbox" data-cag-rec="${i}" ${r.seleccionado?'checked':''} ${r.trabajador_id?'':'disabled'} style="width:auto">`}</td><td>${esc(r.titular||'')}<br><small>${esc(r.mask||r.cuenta||'')}</small></td><td>${esc(r.fecha||'')}</td><td>${esc(r.estado)}</td><td>$${money(r.importe)}</td>
    <td>${p?'#'+esc(p.numero)+' '+esc(p.nombre)+'<br><small>'+esc(r.asociacion.estado)+'</small>':r.fuera_fotografia?'<span style="color:var(--red)">Sin asociar · no está en la fotografía</span><br><small>#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' · alta '+fmtD(r.fuera_fotografia.alta):'')+'</small>':'<span style="color:var(--red)">Sin asociar · '+esc(r.asociacion.estado)+'</span>'}${r.trabajador_id&&r.asociacion.estado!=='COINCIDE'&&!r.registrado?`<label style="display:block;font-weight:400"><input type="checkbox" data-cag-ident="${i}" ${r.confirmar_identidad?'checked':''} style="width:auto"> Confirmo identidad y cuenta</label>`:''}</td>
    <td>${d.expediente.snapshot.partes===2?`<select data-cag-parte="${i}" ${r.registrado?'disabled':''}><option value="1" ${r.parte===1?'selected':''}>Parte 1</option><option value="2" ${r.parte===2?'selected':''}>Parte 2</option></select>`:'Pago único'}</td>
-   <td>${p?$m(p.partes[(r.parte||1)-1]?.transferir):'—'}${dz?(r.estado==='EXITOSO'?`<br><small style="color:var(--amber)">Sustituye el pago declarado sin comprobante del ${esc(fmtD(dz.fecha_pago))}</small>`
-    :`<br><small style="color:var(--red)">El banco rechazó el pago declarado del ${esc(fmtD(dz.fecha_pago))}: al registrarlo se retira la declaración y su aguinaldo vuelve a quedar pendiente</small>`):''}</td></tr>`;}):[];
+   <td>${p?$m(p.partes[(r.parte||1)-1]?.transferir):'—'}${r.registrado?'':celdaDeclarado(u,r,i)}</td></tr>`;}):[];
   return `<h3>2. Pagos BBVA de la nómina extraordinaria</h3>${totalesFila(d.resumen.totales)}
    ${d.resumen.noi.cero?'':'<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>NOI aún no está en cero.</b> Aquí sólo se registran pagos ya realizados (con fecha de hoy o anterior); el expediente no avanza hasta conciliar NOI.</div>'}
    ${u.colaBanco?.length?`<p class="fhint">${u.colaBanco.length} comprobante(s) más en espera: se leen al registrar el actual.</p>`:''}
@@ -168,16 +167,38 @@
     ${tabla(['','Titular / cuenta','Fecha','Estado','Importe','Persona','Parte','Esperado'],filas)}<div class="cg-toolbar" style="margin-top:8px">${boton('Registrar pagos seleccionados','importar-banco','',!b.lectura.validacion.ok,true)}</div>`:''}
    ${panelDeclarada(u)}${tablaPagos(u)}${panelFiniquitos(u)}`;
  }
+ /* Revisión 18/12 (N1–N5): un renglón del comprobante sustituye o retira un pago declarado sin comprobante SÓLO si se marca
+    (el servidor lo exige y sólo a administración o contabilidad). Se marca solo cuando coinciden fecha e importe; con otra fecha
+    (en un pago único puede ser la segunda parte) u otro importe se pregunta renglón por renglón. */
+ function celdaDeclarado(u,r,i){
+  const recs=u.banco?.lectura?.records||[],dz=declaradoCandidato(u,r,recs);if(!dz)return '';
+  const aprobar=!!u.d.permisos?.aprobar,marcado=r.sustituye_declarado===dz.id,otra=r.otra_operacion===true,f=esc(fmtD(dia(dz.fecha_pago))),imp='$'+money(dz.importe),s=u.d.expediente.snapshot;
+  const mismoDia=dia(dz.fecha_pago)===dia(r.fecha),mismoImp=cent(dz.importe)===cent(r.importe),choca=!!conflictoDeclarado(u,r);
+  const posterior=s.partes!==2&&dia(r.fecha)>dia(s.fechas[0]);
+  const texto=r.estado==='EXITOSO'
+   ?(marcado?`Sustituye el pago declarado sin comprobante del ${f} (${imp})`
+     :choca?`Sustituye el pago declarado sin comprobante del ${f} (${imp}) de esta persona en esta parte`
+     :`¿Es el comprobante del pago declarado sin comprobante del ${f} (${imp})? Márcalo para que lo sustituya`+(posterior?'; si es la segunda parte, no lo marques':''))
+   :(marcado?`El banco rechazó el pago declarado del ${f}: al registrarlo se retira la declaración y su aguinaldo vuelve a quedar pendiente`:`¿El banco rechazó el pago declarado del ${f} (${imp})? Márcalo para retirar la declaración`);
+  const pendiente=r.estado==='EXITOSO'&&choca&&!marcado&&!otra;
+  const color=marcado?(r.estado==='EXITOSO'?'var(--amber)':'var(--red)'):pendiente?'var(--red)':'var(--muted,#666)';
+  const dif=!mismoImp?`<br><small>Importe del banco $${money(r.importe)} distinto del declarado ${imp}</small>`:'';
+  if(!aprobar||u.d.solo_lectura)return `<br><small style="color:${color}">Pago declarado sin comprobante del ${f} (${imp}): `+(r.estado==='EXITOSO'&&choca?'esta operación la registra administración o contabilidad (indica si lo sustituye o si es otra operación)':'lo sustituye o retira administración o contabilidad')+'</small>';
+  return (pendiente?`<br><small style="color:var(--red)">Esta persona tiene un pago declarado sin comprobante ${mismoDia?'del mismo día':'en esta parte'}: indica si esta operación lo sustituye o si es otra (no se duplica sin indicarlo).</small>`:'')
+   +`<label style="display:block;font-weight:400;color:${color}"><input type="checkbox" data-cag-sust="${i}" ${marcado?'checked':''} style="width:auto"> <small>${texto}</small></label>`
+   +(r.estado==='EXITOSO'&&choca?`<label style="display:block;font-weight:400"><input type="checkbox" data-cag-otra="${i}" ${otra?'checked':''} style="width:auto"> <small>Es otra operación: se suma al pago declarado</small></label>`:'')+dif;
+ }
  /* 14/12/2026: comprobantes de una fecha posterior al pago único (la segunda parte se pagó sin registrarla en la corrida) y personas
     que no están en la fotografía (altas posteriores): se explica la ruta en lugar de dejar renglones «sin asociar» sin motivo. */
  function avisoFueraFotografia(u){
   const b=u.banco,s=u.d.expediente.snapshot,rs=b.lectura.records.filter(r=>!r.registrado);
   const fuera=rs.filter(r=>r.fuera_fotografia&&!r.trabajador_id),lista=fuera.map(r=>'#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' (alta '+fmtD(r.fuera_fotografia.alta)+')':'')+' · $'+money(r.importe)).join('; ');
-  // Las operaciones de la dispersión declarada (misma persona, parte e importe) la sustituyen con la fecha del banco: no son 2ª parte.
-  const tardias=s.partes!==2?b.lectura.records.filter(r=>r.estado==='EXITOSO'&&r.fecha&&String(r.fecha).slice(0,10)>s.fechas[0]):[],decl=tardias.filter(r=>declaradoDe(u,r));
-  const posteriores=[...new Set(tardias.filter(r=>!declaradoDe(u,r)).map(r=>String(r.fecha).slice(0,10)))].sort();
+  // Sólo las operaciones marcadas como comprobante de un pago declarado lo sustituyen con la fecha del banco; las demás
+  // posteriores al pago único se tratan como segunda parte (no se deduce por persona e importe).
+  const tardias=s.partes!==2?b.lectura.records.filter(r=>r.estado==='EXITOSO'&&r.fecha&&String(r.fecha).slice(0,10)>s.fechas[0]):[],decl=tardias.filter(r=>r.sustituye_declarado);
+  const posteriores=[...new Set(tardias.filter(r=>!r.sustituye_declarado).map(r=>String(r.fecha).slice(0,10)))].sort();
   const caja=h=>`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0">${h}</div>`;
-  const notaDecl=decl.length?`<p class="fhint">${decl.length} operación(es) del ${[...new Set(decl.map(r=>fmtD(String(r.fecha).slice(0,10))))].join(', ')} corresponden a la dispersión declarada sin comprobante: al registrarlas la sustituyen con la fecha del banco (no son una segunda parte).</p>`:'';
+  const notaDecl=decl.length?`<p class="fhint">${decl.length} operación(es) del ${[...new Set(decl.map(r=>fmtD(String(r.fecha).slice(0,10))))].join(', ')} están marcadas como comprobante de la dispersión declarada sin comprobante: al registrarlas la sustituyen con la fecha del banco.</p>`:'';
   if(posteriores.length)return notaDecl+caja(`<b>Pagos del ${posteriores.map(fmtD).join(', ')}: posteriores al pago único del ${fmtD(s.fechas[0])} de esta fotografía</b> (por la fecha, es la segunda parte del aguinaldo).`
    +(fuera.length?`<br>${fuera.length} pago(s) de personas que no están en la fotografía: ${lista}.`:'')
    +`<br><span class="fhint">Registra la segunda parte: Nómina → PTU / Aguinaldo → corrida recalculada con un solo pago el ${fmtD(posteriores.at(-1))} → paso 4 → «Enviar a conciliación» → revisa y confirma la segunda parte (incluye las altas nuevas con su aguinaldo). Los pagos de esa fecha ya registrados aquí como pago único pasan solos a la parte 2. Después vuelve a cargar este comprobante para registrar los pendientes.</span>`);
@@ -300,12 +321,15 @@
    const ps=(u.d.pagos||[]).filter(x=>x.archivo_id===a.id&&x.declaracion&&String(x.declaracion.intento??1)===String(k)),vig=ps.filter(x=>x.estado==='EXITOSO').length,
     su=ps.filter(x=>x.declaracion.sustituido).length,rb=ps.filter(x=>x.declaracion.rechazado_banco).length;
    const extra=(su?' · '+su+' sustituido(s) por comprobante BBVA':'')+(rb?' · '+rb+' rechazado(s) por el banco':'');
-   return vig?'Vigente · '+vig+' sin comprobante bancario'+extra:(su||rb)?'Resuelta con comprobantes BBVA'+extra:'Vigente';};
-  const lista=intentos.length?tabla(['Pago','Parte','Pagos','Importe','Declaró','Motivo','Situación',''],intentos.map(x=>{const {a,p}=x,dc=p.declaracion||{},vig=(u.d.pagos||[]).some(y=>y.archivo_id===a.id&&y.declaracion&&y.estado==='EXITOSO');
+   return vig?'Vigente · '+vig+' sin comprobante bancario'+extra:rb&&!su?'Retirada: el banco rechazó '+rb+' pago(s) declarado(s)':(su||rb)?'Resuelta con comprobantes BBVA'+extra:'Vigente';};
+  // Se anula mientras tenga pagos vigentes o retirados por el banco (para volver a declarar el mismo Excel); la que ya
+  // resolvieron sus comprobantes BBVA no.
+  const lista=intentos.length?tabla(['Pago','Parte','Pagos','Importe','Declaró','Motivo','Situación',''],intentos.map(x=>{const {a,p}=x,dc=p.declaracion||{},
+   vig=(u.d.pagos||[]).some(y=>y.archivo_id===a.id&&y.declaracion&&!y.declaracion.anulada&&(y.estado==='EXITOSO'||y.declaracion.rechazado_banco));
    return `<tr><td>${esc(fmtD(p.fecha))}${intentos.filter(y=>y.a.id===a.id).length>1?'<br><small>intento '+x.k+'</small>':''}</td><td>${esc(p.parte)}</td><td>${Array.isArray(p.pagos)?p.pagos.length:0}</td><td>${$m(nro(p.totales?.importe_registrar))}</td><td>${esc(dc.declarado_email||'')}<br><small>${esc(fmtD(String(dc.declarado_en||'').slice(0,10)))}</small></td><td><small>${esc(dc.motivo||'')}</small></td>
     <td>${situacionDecl(x)}</td><td>${!lect&&aprobar&&!x.historial&&!p.anulada&&vig?boton('Anular','decl-anular',`data-id="${esc(a.id)}"`):''}</td></tr>`;})):'';
   return `<details ${z?'open':''} style="margin:12px 0;padding:10px;border:1px dashed var(--amber);border-radius:8px"><summary><b>¿Se pagó y no tienes el comprobante del banco? Registrar dispersión declarada</b>${hechas.length?' · '+hechas.length+' registrada(s)':''}</summary>
-   <p class="fhint">Para una dispersión que ya se pagó tal cual la proyección y de la que no se tiene el comprobante bancario. Carga el Excel de la proyección pagada (hoja «PAGO dd-mm-aaaa» o «PARTE k dd-mm-aaaa»): cada transferencia se compara contra esta fotografía por número, nombre, cuenta y neto. Los pagos quedan marcados «declarada sin comprobante bancario», con quien declara y su motivo, y el finiquito los resta como aguinaldo pagado. Si después llega el comprobante BBVA, al registrarlo sustituye al pago declarado de la misma persona e importe (con la fecha del banco), sin duplicarlo.</p>
+   <p class="fhint">Para una dispersión que ya se pagó tal cual la proyección y de la que no se tiene el comprobante bancario. Carga el Excel de la proyección pagada (hoja «PAGO dd-mm-aaaa» o «PARTE k dd-mm-aaaa»): cada transferencia se compara contra esta fotografía por número, nombre, cuenta y neto. Los pagos quedan marcados «declarada sin comprobante bancario», con quien declara y su motivo, y el finiquito los resta como aguinaldo pagado. Si después llega el comprobante BBVA, cada operación de la misma persona, fecha e importe queda marcada como comprobante del pago declarado y al registrarla lo sustituye (con la fecha del banco), sin duplicarlo; con otra fecha u otro importe se indica renglón por renglón si lo sustituye o si es otra operación (en un pago único, lo posterior puede ser la segunda parte). Un rechazo del banco retira la declaración sólo si se marca.</p>
    ${lista}
    ${lect?'':aprobar?'<label>Proyección pagada · Excel</label><input type="file" id="cag-decl" accept=".xlsx,.xls">':'<p class="fhint">Declarar una dispersión sin comprobante requiere administración o contabilidad.</p>'}
    ${z?vistaDeclarada(u):''}</details>`;
@@ -384,7 +408,7 @@
   const motivo=prompt('Motivo para anular la dispersión declarada (mínimo 15 caracteres). Sus pagos vuelven a quedar pendientes; los que ya sustituyó su comprobante BBVA siguen pagados. El mismo Excel puede declararse otra vez:');if(motivo==null)return;
   if(!confirm('¿Anular la dispersión declarada? El aguinaldo de esas personas vuelve a calcularse en sus finiquitos. Los pagos no se borran: quedan rechazados con el motivo.'))return;
   const r=await rpcDecl('ANULAR',{expediente_id:u.id,archivo_id:id,confirmacion:FRASE_ANULAR_DECL,motivo:motivo.trim()});
-  toast(`${r.anulados} pago(s) declarados anulados${r.sustituidos?' · '+r.sustituidos+' ya sustituidos por su comprobante BBVA (ésos siguen pagados)':''}.`,'ok');return recargar(u,2);
+  toast((Number(r.anulados)?`${r.anulados} pago(s) declarados anulados`:'Declaración anulada (sus pagos ya los había rechazado el banco)')+(r.sustituidos?' · '+r.sustituidos+' ya sustituidos por su comprobante BBVA (ésos siguen pagados)':'')+'. El mismo Excel puede declararse otra vez.','ok');return recargar(u,2);
  }
  async function bajasDeclaradas(u){
   const z=u.decl,xs=(z?.v?.filas||[]).filter(f=>f.estado==='FUERA_FOTOGRAFIA'&&f.ficha?.estatus==='BAJA');if(!xs.length)return;
@@ -413,7 +437,12 @@
   if(t.dataset.cagDeclConf!=null&&u.decl){const l=Number(t.dataset.cagDeclConf);if(t.checked)u.decl.confirmar.add(l);else u.decl.confirmar.delete(l);return;}
   if(t.dataset.cagRec!=null){u.banco.lectura.records[Number(t.dataset.cagRec)].seleccionado=t.checked;return;}
   if(t.dataset.cagIdent!=null){u.banco.lectura.records[Number(t.dataset.cagIdent)].confirmar_identidad=t.checked;return;}
-  if(t.dataset.cagParte!=null){u.banco.lectura.records[Number(t.dataset.cagParte)].parte=Number(t.value);pintar(u);return;}
+  if(t.dataset.cagParte!=null){const r=u.banco.lectura.records[Number(t.dataset.cagParte)];r.parte=Number(t.value);
+   if(r.sustituye_declarado&&!declaradosDe(u,r).some(p=>p.id===r.sustituye_declarado&&Number(p.parte)===r.parte))delete r.sustituye_declarado;pintar(u);return;}
+  if(t.dataset.cagSust!=null){const recs=u.banco.lectura.records,r=recs[Number(t.dataset.cagSust)],p=declaradoCandidato(u,r,recs);
+   if(t.checked&&p){for(const x of recs)if(x!==r&&!x.registrado&&x.sustituye_declarado===p.id)delete x.sustituye_declarado;// un pago declarado, un comprobante
+    r.sustituye_declarado=p.id;delete r.otra_operacion;r.parte=Number(p.parte)||r.parte;r.seleccionado=true;}else delete r.sustituye_declarado;pintar(u);return;}
+  if(t.dataset.cagOtra!=null){const r=u.banco.lectura.records[Number(t.dataset.cagOtra)];if(t.checked){r.otra_operacion=true;delete r.sustituye_declarado;}else delete r.otra_operacion;pintar(u);return;}
   if(t.dataset.cagCand!=null){const i=Number(t.dataset.cagCand);if(t.checked)u.seleccion.add(i);else u.seleccion.delete(i);pintar(u);}
  }
  async function cargarNOI(u,file){
@@ -432,8 +461,7 @@
    if(a.estado==='APLICADO'){toast(file.name+': ya registrado.','ok');continue;}
    const texto=await pdfBytesToText(new Uint8Array(buf)),ex=u.d.expediente.snapshot;
    const lectura=leerBanco(texto,ex.items,WORKERS,ex.fechas),previa=Array.isArray(a.propuesta?.records)?a.propuesta.records:[],ya=previa.filter(r=>r.registrado).length;
-   // Un rechazo bancario de un pago declarado se preselecciona: registrarlo retira la declaración (el aguinaldo queda pendiente).
-   lectura.records=lectura.records.map(r=>r.estado==='RECHAZADO'&&r.asociacion?.estado==='COINCIDE'&&declaradoDe(u,r)?{...r,seleccionado:true}:r);
+   marcarDeclarados(u,lectura);
    if(ya)lectura.records=conservarRegistrados(previa,lectura.records);
    const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:a.id,revision:a.revision,propuesta:lectura});
    if(!vigente(u))return;u.banco={archivo:g,nombre:file.name,lectura};pintar(u);
@@ -449,18 +477,56 @@
    throw Error('Este comprobante ya tiene operaciones registradas y la nueva lectura no coincide renglón por renglón; no se vuelve a leer.');
   return nuevos.map((r,i)=>previa[i].registrado?previa[i]:r);
  }
- // Pago declarado sin comprobante (vigente) de la misma persona, parte e importe: el comprobante lo sustituye en el servidor.
- // Si el banco la RECHAZÓ en la fecha declarada o después, al registrarla se retira la declaración (el servidor decide igual).
- function declaradoDe(u,r){
-  if(!r?.trabajador_id||!['EXITOSO','RECHAZADO'].includes(r.estado))return null;
-  return (u.d.pagos||[]).find(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&Number(p.parte)===Number(r.parte||1)&&Number(p.importe).toFixed(2)===Number(r.importe).toFixed(2)
-   &&(r.estado==='EXITOSO'||String(r.fecha||'').slice(0,10)>=String(p.fecha_pago).slice(0,10)))||null;
+ // Pagos declarados sin comprobante vigentes de la persona del renglón (un rechazo sólo puede retirar los de su fecha o anteriores).
+ const dia=v=>String(v||'').slice(0,10),cent=v=>Number(v).toFixed(2);
+ function declaradosDe(u,r){
+  if(!r?.trabajador_id||!['EXITOSO','RECHAZADO'].includes(r.estado))return [];
+  return (u.d.pagos||[]).filter(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&(r.estado==='EXITOSO'||dia(r.fecha)>=dia(p.fecha_pago)));
+ }
+ // Candidato que se ofrece en el renglón: el marcado, el de misma fecha e importe, o el de su parte; primero los que no
+ // reclama otro renglón (al marcarlo aquí, el otro renglón lo suelta).
+ function declaradoCandidato(u,r,recs){
+  const otros=new Set((recs||[]).filter(x=>x!==r&&!x.registrado&&x.sustituye_declarado).map(x=>x.sustituye_declarado)),todos=declaradosDe(u,r);
+  const elegir=xs=>xs.find(p=>p.id===r.sustituye_declarado)||xs.find(p=>dia(p.fecha_pago)===dia(r.fecha)&&cent(p.importe)===cent(r.importe))||xs.find(p=>Number(p.parte)===Number(r.parte||1))||null;
+  return elegir(todos.filter(p=>!otros.has(p.id)))||elegir(todos);
+ }
+ // Lo que el servidor detiene sin indicación: operación EXITOSA de una persona con pago declarado vigente en esa parte (dos
+ // partes: cualquier fecha; pago único: del mismo lado de la fecha programada; la posterior puede ser la segunda parte).
+ function conflictoDeclarado(u,r){
+  if(r?.estado!=='EXITOSO')return null;const s=u.d.expediente.snapshot,f1=dia(s.fechas?.[0]),unico=(s.fechas||[]).length===1;
+  const xs=declaradosDe(u,r).filter(p=>Number(p.parte)===Number(r.parte||1)&&(!unico||(dia(p.fecha_pago)<=f1)===(dia(r.fecha)<=f1)));
+  return xs.find(p=>dia(p.fecha_pago)===dia(r.fecha))||xs[0]||null;
+ }
+ // Al leer el comprobante: la operación EXITOSA de la misma persona, fecha e importe que un pago declarado vigente es su
+ // comprobante (antes que un rechazo del mismo día: el reintento que sí pasó). Administración o contabilidad la dejan marcada y
+ // seleccionada (también el rechazo, si no hay operación exitosa igual); a un operador se le deseleccionan las que chocan.
+ function marcarDeclarados(u,lectura){
+  const aprobar=!!u.d.permisos?.aprobar,usados=new Set(),rs=lectura.records.map(r=>({...r})),clave=r=>[r.trabajador_id,dia(r.fecha),cent(r.importe)].join('|');
+  const exitosas=new Set(rs.filter(r=>r.estado==='EXITOSO'&&r.trabajador_id).map(clave));
+  for(const estado of ['EXITOSO','RECHAZADO'])for(const r of rs){
+   if(r.registrado||r.estado!==estado||r.asociacion?.estado!=='COINCIDE')continue;
+   if(estado==='RECHAZADO'&&exitosas.has(clave(r)))continue;
+   const p=declaradosDe(u,r).find(x=>!usados.has(x.id)&&dia(x.fecha_pago)===dia(r.fecha)&&cent(x.importe)===cent(r.importe));
+   if(!aprobar){if(p||conflictoDeclarado(u,r))r.seleccionado=false;continue;}
+   if(p){usados.add(p.id);r.sustituye_declarado=p.id;r.parte=Number(p.parte)||r.parte;r.seleccionado=true;}
+  }
+  lectura.records=rs;return lectura;
  }
  async function importarBanco(u){
   const b=u.banco;if(!b)return;
-  // Con la misma fecha el conciliador lo vería como posible duplicado: aquí no lo es, es el comprobante del pago declarado.
-  b.lectura.records=b.lectura.records.map(r=>{if(r.registrado||!r.seleccionado||r.estado!=='EXITOSO')return r;const dz=declaradoDe(u,r);
-   return dz?{...r,confirmar_pago_distinto:String(dz.fecha_pago).slice(0,10)===String(r.fecha||'').slice(0,10)||r.confirmar_pago_distinto===true,sustituye_declarado:dz.id}:r;});
+  const recs=b.lectura.records.filter(r=>!r.registrado&&r.seleccionado);
+  // Una operación EXITOSA de una persona con pago declarado vigente en esa parte, sin indicar si lo sustituye o si es otra, sería
+  // un doble pago (el servidor también la detiene).
+  const choque=recs.find(r=>!r.sustituye_declarado&&r.otra_operacion!==true&&conflictoDeclarado(u,r));
+  if(choque){const p=conflictoDeclarado(u,choque);throw Error(`La operación del ${fmtD(dia(choque.fecha))} por $${money(choque.importe)} (${choque.titular||'sin titular'}) es de una persona con pago declarado sin comprobante ${dia(p.fecha_pago)===dia(choque.fecha)?'del mismo día':'del '+fmtD(dia(p.fecha_pago))}: `
+   +(u.d.permisos?.aprobar?'marca si lo sustituye o si es otra operación, o quítala de la selección.':'la registra administración o contabilidad; quítala de la selección.'));}
+  const vencida=recs.find(r=>r.sustituye_declarado&&!declaradosDe(u,r).some(p=>p.id===r.sustituye_declarado));
+  if(vencida)throw Error(`El pago declarado que sustituía la operación del ${fmtD(dia(vencida.fecha))} (${vencida.titular||'sin titular'}) ya no está vigente: vuelve a cargar el comprobante.`);
+  // El conciliador vería como posible duplicado una operación de misma persona, importe, estado y fecha ya registrada en otro
+  // archivo; si todas ésas son pagos declarados (el que se sustituye, o uno anulado o retirado), es otra operación.
+  b.lectura.records=b.lectura.records.map(r=>{if(r.registrado||!r.seleccionado)return r;
+   const dup=(u.d.pagos||[]).filter(p=>p.trabajador_id===r.trabajador_id&&cent(p.importe)===cent(r.importe)&&p.estado===r.estado&&dia(p.fecha_pago)===dia(r.fecha)&&p.archivo_id!==b.archivo.id);
+   return dup.length&&dup.every(p=>p.declaracion)?{...r,confirmar_pago_distinto:true}:r;});
   const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:b.archivo.id,revision:b.archivo.revision,propuesta:b.lectura});
   const r=await api('IMPORTAR_BANCO',{expediente_id:u.id,archivo_id:g.id,revision:g.revision,confirmar:true});
   toast(r.repetido?'El comprobante ya estaba registrado.':`${r.importados} pago(s) registrados${r.reutilizados?' · '+r.reutilizados+' vinculados a existentes':''}.`,'ok');
@@ -617,5 +683,5 @@
   XLSX.utils.book_append_sheet(wb,ws,'PARTE '+(k+1));XLSX.writeFile(wb,`AGUINALDO_${ex.ejercicio}_FOLIO_${ex.folio}_PARTE_${k+1}_${String(fecha).split('-').reverse().join('-')}.xlsx`);
  }
  window.PLATINUM_CONCILIADOR_AGUINALDO=Object.freeze({abrir:()=>abrir().catch(e=>toast(e.message,'err')),abrirExpediente,enviar,
-  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U)})});
+  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U),marcarDeclarados:l=>U&&marcarDeclarados(U,l)})});
 })();
