@@ -326,7 +326,7 @@ function calcPrestaciones(id){
   let rows=[
     ['Antigüedad',`${anios} año(s) y ${diasAnio} día(s)`],
     ['Salarios pendientes',`$${money(salarioPend)} (${diasPend} días × $${money(sd)})`],
-    ...(aguinaldoAcreditado?[["Aguinaldo acreditado del ciclo",`−$${money(aguinaldoAcreditado)} · ${esc(fuente.referencias.map(r=>r.id).join(', '))}`]]:[]),
+    ...(aguinaldoAcreditado?[["Aguinaldo acreditado del ciclo",`−$${money(aguinaldoAcreditado)} · ${esc(fuente.referencias.map(r=>r.id+((r.pagos||[]).some(p=>p.evidencia==='DISPERSION_DECLARADA')?' · dispersión declarada sin comprobante bancario':'')).join(', '))}`]]:[]),
     ...(Number(fuente.aguinaldo_extraordinaria?.excedente)>0?[["Aguinaldo pagado de más",`$${money(fuente.aguinaldo_extraordinaria.excedente)} pagado en la nómina extraordinaria por encima de lo devengado a la baja: el aguinaldo del finiquito queda en $0 y no se descuenta de otros conceptos`]]:[]),
     ...(faltasAg?[[Number(fuente.incapacidades_eg)?'Faltas e incapacidades que reducen aguinaldo':'Faltas que reducen aguinaldo',`−${faltasAg} día(s) (${desgloseAusencias(fuente,faltasAg)})`]]:[]),
     ...(usaDiasNoi?[['Días de aguinaldo confirmados',`${diasAgAnio} días · ${esc(validacionNoi.motivo||'Validación NOI')} · cálculo automático ${diasAgAutomaticos} días; no crea ni altera incidencias`]]:[]),

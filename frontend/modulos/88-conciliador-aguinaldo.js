@@ -17,6 +17,7 @@
  let U=null,SEQ=0;
  const api=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const rpc=async(fn,datos)=>{const r=await sb.rpc(fn,{p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
+ const rpcDecl=async(accion,datos)=>{const r=await sb.rpc('control_conciliador_aguinaldo_dispersion',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const rpcFiniquitos=async(accion,datos)=>{const r=await sb.rpc('control_finiquitos_aguinaldo_pagado',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message);return r.data;};
  const $a=id=>$('cag-'+id),boton=(txt,acc,extra='',dis=false,dark=false)=>`<button type="button" class="btn${dark?' dark':''}" data-cag="${acc}" ${extra} ${dis?'disabled':''}>${txt}</button>`;
  const tabla=(h,rs,vacio='Sin registros.')=>ctrlTabla(h,rs,vacio);
@@ -91,9 +92,9 @@
  const uuidDePDF=texto=>(String(texto||'').match(UUID_RX)||[])[0]?.toUpperCase()||null;
 
  /* ---------- Archivo de originales (mismo bucket y permisos por centro) ---------- */
- async function subir(u,file,etapa){
+ async function subir(u,file,etapa,iniciar=d=>api('ARCHIVO_INICIAR',d)){
   const buf=await file.arrayBuffer(),sha=await sha256Hex(buf);
-  let a=await api('ARCHIVO_INICIAR',{expediente_id:u.id,etapa,nombre:file.name,sha256:sha,tamano:file.size,mime:file.type||''});
+  let a=await iniciar({expediente_id:u.id,etapa,nombre:file.name,sha256:sha,tamano:file.size,mime:file.type||''});
   if(['SUBIENDO','ERROR'].includes(a.estado)){
    const up=await sb.storage.from('conciliacion-nomina').upload(a.ruta,file,{upsert:false,contentType:file.type||undefined});
    if(up.error&&!/exist/i.test(up.error.message||'')){await api('ERROR_ARCHIVO',{expediente_id:u.id,archivo_id:a.id,error:up.error.message}).catch(()=>{});throw Error('No se pudo archivar '+file.name+': '+up.error.message);}
@@ -150,10 +151,11 @@
  function personaDe(u,tid){return u.d.resumen.personas.find(p=>p.trabajador_id===tid);}
  function panelBanco(u){
   const d=u.d,lect=d.solo_lectura,b=u.banco;
-  const filas=b?b.lectura.records.map((r,i)=>{const p=r.trabajador_id&&personaDe(u,r.trabajador_id);return `<tr><td>${r.registrado?'✔':`<input type="checkbox" data-cag-rec="${i}" ${r.seleccionado?'checked':''} ${r.trabajador_id?'':'disabled'} style="width:auto">`}</td><td>${esc(r.titular||'')}<br><small>${esc(r.mask||r.cuenta||'')}</small></td><td>${esc(r.fecha||'')}</td><td>${esc(r.estado)}</td><td>$${money(r.importe)}</td>
+  const filas=b?b.lectura.records.map((r,i)=>{const p=r.trabajador_id&&personaDe(u,r.trabajador_id),dz=!r.registrado&&declaradoDe(u,r);return `<tr><td>${r.registrado?'✔':`<input type="checkbox" data-cag-rec="${i}" ${r.seleccionado?'checked':''} ${r.trabajador_id?'':'disabled'} style="width:auto">`}</td><td>${esc(r.titular||'')}<br><small>${esc(r.mask||r.cuenta||'')}</small></td><td>${esc(r.fecha||'')}</td><td>${esc(r.estado)}</td><td>$${money(r.importe)}</td>
    <td>${p?'#'+esc(p.numero)+' '+esc(p.nombre)+'<br><small>'+esc(r.asociacion.estado)+'</small>':r.fuera_fotografia?'<span style="color:var(--red)">Sin asociar · no está en la fotografía</span><br><small>#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' · alta '+fmtD(r.fuera_fotografia.alta):'')+'</small>':'<span style="color:var(--red)">Sin asociar · '+esc(r.asociacion.estado)+'</span>'}${r.trabajador_id&&r.asociacion.estado!=='COINCIDE'&&!r.registrado?`<label style="display:block;font-weight:400"><input type="checkbox" data-cag-ident="${i}" ${r.confirmar_identidad?'checked':''} style="width:auto"> Confirmo identidad y cuenta</label>`:''}</td>
    <td>${d.expediente.snapshot.partes===2?`<select data-cag-parte="${i}" ${r.registrado?'disabled':''}><option value="1" ${r.parte===1?'selected':''}>Parte 1</option><option value="2" ${r.parte===2?'selected':''}>Parte 2</option></select>`:'Pago único'}</td>
-   <td>${p?$m(p.partes[(r.parte||1)-1]?.transferir):'—'}</td></tr>`;}):[];
+   <td>${p?$m(p.partes[(r.parte||1)-1]?.transferir):'—'}${dz?(r.estado==='EXITOSO'?`<br><small style="color:var(--amber)">Sustituye el pago declarado sin comprobante del ${esc(fmtD(dz.fecha_pago))}</small>`
+    :`<br><small style="color:var(--red)">El banco rechazó el pago declarado del ${esc(fmtD(dz.fecha_pago))}: al registrarlo se retira la declaración y su aguinaldo vuelve a quedar pendiente</small>`):''}</td></tr>`;}):[];
   return `<h3>2. Pagos BBVA de la nómina extraordinaria</h3>${totalesFila(d.resumen.totales)}
    ${d.resumen.noi.cero?'':'<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>NOI aún no está en cero.</b> Aquí sólo se registran pagos ya realizados (con fecha de hoy o anterior); el expediente no avanza hasta conciliar NOI.</div>'}
    ${u.colaBanco?.length?`<p class="fhint">${u.colaBanco.length} comprobante(s) más en espera: se leen al registrar el actual.</p>`:''}
@@ -164,19 +166,22 @@
     ${avisoFueraFotografia(u)}
     ${(()=>{const xs=b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id);return xs.length?`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0"><b>${xs.length} pago(s) de baja(s) posteriores al pago que no están en la fotografía</b> (la corrida sólo trae activos): ${xs.map(r=>'#'+esc(r.baja_fuera.numero)+' '+esc(r.baja_fuera.nombre)+' · $'+money(r.importe)+' · baja '+fmtD(r.baja_fuera.fecha_baja)).join('; ')}.<br><span class="fhint">Se agregan «en finiquito» con lo pagado; su finiquito resta ese aguinaldo (hasta lo devengado; el excedente no se descuenta).</span>${lect?'':`<div class="cg-toolbar" style="margin-top:6px">${boton('Agregar '+xs.length+' baja(s) pagada(s) a la fotografía','agregar-bajas','',false,true)}</div>`}</div>`:'';})()}
     ${tabla(['','Titular / cuenta','Fecha','Estado','Importe','Persona','Parte','Esperado'],filas)}<div class="cg-toolbar" style="margin-top:8px">${boton('Registrar pagos seleccionados','importar-banco','',!b.lectura.validacion.ok,true)}</div>`:''}
-   ${tablaPagos(u)}${panelFiniquitos(u)}`;
+   ${panelDeclarada(u)}${tablaPagos(u)}${panelFiniquitos(u)}`;
  }
  /* 14/12/2026: comprobantes de una fecha posterior al pago único (la segunda parte se pagó sin registrarla en la corrida) y personas
     que no están en la fotografía (altas posteriores): se explica la ruta en lugar de dejar renglones «sin asociar» sin motivo. */
  function avisoFueraFotografia(u){
   const b=u.banco,s=u.d.expediente.snapshot,rs=b.lectura.records.filter(r=>!r.registrado);
   const fuera=rs.filter(r=>r.fuera_fotografia&&!r.trabajador_id),lista=fuera.map(r=>'#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' (alta '+fmtD(r.fuera_fotografia.alta)+')':'')+' · $'+money(r.importe)).join('; ');
-  const posteriores=s.partes!==2?[...new Set(b.lectura.records.filter(r=>r.estado==='EXITOSO'&&r.fecha&&String(r.fecha).slice(0,10)>s.fechas[0]).map(r=>String(r.fecha).slice(0,10)))].sort():[];
+  // Las operaciones de la dispersión declarada (misma persona, parte e importe) la sustituyen con la fecha del banco: no son 2ª parte.
+  const tardias=s.partes!==2?b.lectura.records.filter(r=>r.estado==='EXITOSO'&&r.fecha&&String(r.fecha).slice(0,10)>s.fechas[0]):[],decl=tardias.filter(r=>declaradoDe(u,r));
+  const posteriores=[...new Set(tardias.filter(r=>!declaradoDe(u,r)).map(r=>String(r.fecha).slice(0,10)))].sort();
   const caja=h=>`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0">${h}</div>`;
-  if(posteriores.length)return caja(`<b>Pagos del ${posteriores.map(fmtD).join(', ')}: posteriores al pago único del ${fmtD(s.fechas[0])} de esta fotografía</b> (por la fecha, es la segunda parte del aguinaldo).`
+  const notaDecl=decl.length?`<p class="fhint">${decl.length} operación(es) del ${[...new Set(decl.map(r=>fmtD(String(r.fecha).slice(0,10))))].join(', ')} corresponden a la dispersión declarada sin comprobante: al registrarlas la sustituyen con la fecha del banco (no son una segunda parte).</p>`:'';
+  if(posteriores.length)return notaDecl+caja(`<b>Pagos del ${posteriores.map(fmtD).join(', ')}: posteriores al pago único del ${fmtD(s.fechas[0])} de esta fotografía</b> (por la fecha, es la segunda parte del aguinaldo).`
    +(fuera.length?`<br>${fuera.length} pago(s) de personas que no están en la fotografía: ${lista}.`:'')
    +`<br><span class="fhint">Registra la segunda parte: Nómina → PTU / Aguinaldo → corrida recalculada con un solo pago el ${fmtD(posteriores.at(-1))} → paso 4 → «Enviar a conciliación» → revisa y confirma la segunda parte (incluye las altas nuevas con su aguinaldo). Los pagos de esa fecha ya registrados aquí como pago único pasan solos a la parte 2. Después vuelve a cargar este comprobante para registrar los pendientes.</span>`);
-  return fuera.length?caja(`<b>${fuera.length} pago(s) de personas que no están en esta fotografía</b>: ${lista}.<br><span class="fhint">Sólo se registran pagos de la fotografía. Si son altas posteriores, inclúyelas desde la corrida de aguinaldo (segunda parte o una fotografía nueva) y vuelve a cargar el comprobante.</span>`):'';
+  return notaDecl+(fuera.length?caja(`<b>${fuera.length} pago(s) de personas que no están en esta fotografía</b>: ${lista}.<br><span class="fhint">Sólo se registran pagos de la fotografía. Si son altas posteriores, inclúyelas desde la corrida de aguinaldo (segunda parte o una fotografía nueva) y vuelve a cargar el comprobante.</span>`):'');
  }
  /* Bajas con aguinaldo ya pagado en esta nómina extraordinaria: el finiquito resta lo pagado (hasta lo devengado a la baja; lo
     pagado de más no se descuenta de otros conceptos). Los finiquitos registrados antes del pago se reexpiden aquí (sin pago aún). */
@@ -191,10 +196,20 @@
     +(f.por_actualizar&&!f.puede_confirmar?'<p class="fhint">Actualizar requiere administración o la contadora autorizada (corrige el importe de cheques pendientes).</p>':'')
     :'<p class="fhint">No hay bajas con aguinaldo pagado en esta nómina antes de su fecha de baja.</p>'):''}`;
  }
+ // Evidencia de cada pago: comprobante BBVA, cheque o dispersión declarada (sin comprobante, anulada o ya vinculada a uno).
+ function evidencias(d){
+  const de=p=>p.declaracion?(p.declaracion.anulada?'Declarada · anulada':p.declaracion.sustituido?'Declarada · sustituida por comprobante BBVA':p.declaracion.rechazado_banco?'Declarada · rechazada por el banco':'Declarada sin comprobante bancario'):p.medio==='CHEQUE'?'Cheque':'Comprobante BBVA';
+  const sin=new Set(d.pagos.filter(p=>p.declaracion&&p.estado==='EXITOSO').map(p=>p.trabajador_id));
+  const retiradas=t=>d.pagos.filter(p=>p.trabajador_id===t&&p.declaracion&&p.estado==='RECHAZADO');
+  return {de,sin,retiradas:t=>retiradas(t).length,anuladas:t=>retiradas(t).filter(p=>p.declaracion.anulada).length,sustituidas:t=>retiradas(t).filter(p=>!p.declaracion.anulada&&p.declaracion.sustituido).length,
+   rechazadas:t=>retiradas(t).filter(p=>!p.declaracion.anulada&&p.declaracion.rechazado_banco).length};
+ }
  function tablaPagos(u){
-  const d=u.d,dos=d.expediente.snapshot.partes===2;
-  return `<h4>Pagos por persona</h4>${tabla(['No. / trabajador','Forma','A transferir',...(dos?['Parte 1','Parte 2']:[]),'Pagado','Situación'],d.resumen.personas.map(p=>`<tr><td>#${esc(p.numero)} ${esc(p.nombre)}</td><td>${esc(p.pago)}</td><td>${$m(p.transferir)}</td>${dos?p.partes.map((x,k)=>`<td>${$m(p.pagado_partes[k])} de ${$m(x.transferir)}</td>`).join(''):''}<td>${$m(p.pagado)}</td><td>${esc(ESTADO[p.estado_pago])}${p.rechazados?' · '+p.rechazados+' rechazado(s)':''}</td></tr>`))}
-   <details><summary>Operaciones registradas · ${d.pagos.length}</summary>${tabla(['Fecha','Persona','Parte','Medio','Estado','Importe','Folio'],d.pagos.map(p=>{const x=personaDe(u,p.trabajador_id);return `<tr><td>${fmtD(p.fecha_pago)}</td><td>${x?'#'+esc(x.numero)+' '+esc(x.nombre):''}</td><td>${p.parte}</td><td>${esc(p.medio)}</td><td>${esc(p.estado)}</td><td>$${money(p.importe)}</td><td>${esc(p.folio||'')}</td></tr>`;}))}</details>`;
+  const d=u.d,dos=d.expediente.snapshot.partes===2,ev=evidencias(d);
+  const situacion=p=>{const t=p.trabajador_id,an=ev.anuladas(t),su=ev.sustituidas(t),rb=ev.rechazadas(t),rech=Math.max(0,(p.rechazados||0)-ev.retiradas(t));
+   return esc(ESTADO[p.estado_pago])+(ev.sin.has(t)?' · sin comprobante bancario':'')+(su?' · declarado sustituido por comprobante BBVA':'')+(rb?' · el banco rechazó el pago declarado':'')+(rech?' · '+rech+' rechazado(s)':'')+(an?' · '+an+' declarado(s) anulado(s)':'');};
+  return `<h4>Pagos por persona</h4>${tabla(['No. / trabajador','Forma','A transferir',...(dos?['Parte 1','Parte 2']:[]),'Pagado','Situación'],d.resumen.personas.map(p=>`<tr><td>#${esc(p.numero)} ${esc(p.nombre)}</td><td>${esc(p.pago)}</td><td>${$m(p.transferir)}</td>${dos?p.partes.map((x,k)=>`<td>${$m(p.pagado_partes[k])} de ${$m(x.transferir)}</td>`).join(''):''}<td>${$m(p.pagado)}</td><td>${situacion(p)}</td></tr>`))}
+   <details><summary>Operaciones registradas · ${d.pagos.length}</summary>${tabla(['Fecha','Persona','Parte','Medio','Estado','Importe','Folio','Evidencia'],d.pagos.map(p=>{const x=personaDe(u,p.trabajador_id);return `<tr><td>${fmtD(p.fecha_pago)}</td><td>${x?'#'+esc(x.numero)+' '+esc(x.nombre):''}</td><td>${p.parte}</td><td>${esc(p.medio)}</td><td>${esc(p.estado)}</td><td>$${money(p.importe)}</td><td>${esc(p.folio||'')}</td><td>${esc(ev.de(p))}</td></tr>`;}))}</details>`;
  }
  function panelTimbrados(u){
   const d=u.d,lect=d.solo_lectura;
@@ -219,12 +234,183 @@
    ${!lect&&aprobar?boton('Cerrar expediente conciliado','cerrar','',!listos,true):lect?'<p><b>Expediente '+esc(d.expediente.estado.toLowerCase())+'.</b></p>':'<p class="fhint">El cierre lo realiza administración o contabilidad.</p>'}`;
  }
 
+ /* ---------- Dispersión declarada sin comprobante bancario (18/12/2026) ----------
+    Una dispersión que se pagó tal cual la proyección y de la que no se tiene el comprobante del banco: administración o
+    contabilidad carga el Excel de la proyección pagada; el servidor (control_conciliador_aguinaldo_dispersion) compara cada
+    renglón de transferencia contra la fotografía y registra los pagos marcados como declarados, con quien declara y su motivo. */
+ const FRASE_DECL='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR_DECL='ANULAR DISPERSIÓN DECLARADA';
+ const ESTADO_DECL={COINCIDE:'Coincide',POR_CONFIRMAR:'Confirmar diferencia',YA_REGISTRADO:'Ya registrado',FUERA_FOTOGRAFIA:'Fuera de la fotografía',DUPLICADO:'Repetido en el Excel',
+  IDENTIDAD_AMBIGUA:'Número repetido en la fotografía',CHEQUE_VIGENTE:'Tiene cheque vigente',PAGO_PREVIO_DISTINTO:'Ya tiene otro pago'};
+ const sinAcento=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+ const COLS_NETO=[/^NETO A PAGAR$/,/^NETO A TRANSFERIR$/,/^NETO DE PROYECCION$/,/^A DISPERSAR( POR IMSS)?$/];
+ // Hojas de pago de la corrida («PAGO dd-mm-aaaa», «PARTE k dd-mm-aaaa») o el Excel de dispersión por parte del conciliador.
+ function leerProyeccionPagada(hojas,{obra='',ejercicio=null}={}){
+  const res=[];
+  for(const {nombre,matriz} of hojas||[]){
+   const m=matriz||[];let h=-1;
+   for(let i=0;i<Math.min(m.length,15);i++){const r=(m[i]||[]).map(sinAcento);if(r.some(c=>c==='NO.'||c==='NO')&&r.some(c=>/^NOMBRE/.test(c))){h=i;break;}}
+   if(h<0)continue;
+   const cab=(m[h]||[]).map(sinAcento),col=re=>cab.findIndex(c=>re.test(c));
+   let ci=-1;for(const re of COLS_NETO){ci=col(re);if(ci>=0)break;}
+   if(ci<0)continue;
+   const c={num:cab.findIndex(x=>x==='NO.'||x==='NO'),nom:col(/^NOMBRE/),centro:col(/^CENTRO$/),cuenta:col(/^CUENTA$/),clabe:col(/^CLABE$/),banco:col(/^BANCO$/),forma:col(/^FORMA DE PAGO$/)};
+   const titulo=sinAcento(m.slice(0,h).map(r=>(r||[]).find(x=>String(x??'').trim())??'').join(' · ')),hn=sinAcento(nombre);
+   const fm=titulo.match(/PAGO (\d{2})\/(\d{2})\/(\d{4})/)||hn.match(/(\d{2})-(\d{2})-(\d{4})/),pm=titulo.match(/PARTE (\d) DE \d/)||hn.match(/^PARTE (\d)/),em=titulo.match(/AGUINALDO (\d{4})/);
+   if(!fm||/CONCENTRADO/.test(titulo+' '+hn))continue;// el concentrado suma ambas partes: no es la hoja de un pago
+   const hoja={nombre,fecha:`${fm[3]}-${fm[2]}-${fm[1]}`,parte:pm?Number(pm[1]):1,parte_titulo:!!pm,ejercicio:em?Number(em[1]):null,interna:/PROYECCION INTERNA/.test(titulo),
+    filas:[],excluidos:{cheque:0,por_definir:0,otro_centro:0},subtotal:null,suma:0,errores:[]};
+   let seccion='';
+   for(let i=h+1;i<m.length;i++){
+    const r=m[i]||[],a=sinAcento(r[0]);
+    if(/^AGUINALDO POR TRANSFERENCIA/.test(a)){seccion='TRANSFERENCIA';continue;}
+    if(/^AGUINALDO POR CHEQUE/.test(a)){seccion='CHEQUE';continue;}
+    if(/^SIN CUENTA/.test(a)){seccion='POR DEFINIR';continue;}
+    if(/^SUBTOTAL AGUINALDO POR TRANSFERENCIA/.test(a)){if(typeof r[ci]==='number'&&Number.isFinite(r[ci]))hoja.subtotal=r2(r[ci]);continue;}
+    if(/^(SUB)?TOTAL/.test(a)||/^TOTAL/.test(sinAcento(r[c.nom])))continue;
+    const numero=String(r[c.num]??'').trim();if(!/^\d{1,9}$/.test(numero))continue;
+    const forma=c.forma>=0?sinAcento(r[c.forma]):seccion||'TRANSFERENCIA';
+    if(forma!=='TRANSFERENCIA'){hoja.excluidos[forma==='CHEQUE'?'cheque':'por_definir']++;continue;}
+    const v=typeof r[ci]==='number'?r[ci]:Number(String(r[ci]??'').replace(/[$,\s]/g,''));
+    if(!Number.isFinite(v)||v<=0){hoja.errores.push(`Renglón ${i+1} (#${numero}): neto inválido`);continue;}
+    hoja.suma=r2(hoja.suma+v);
+    const centro=c.centro>=0?sinAcento(String(r[c.centro]??'').split(' · ')[0]):'';
+    if(centro&&obra&&centro!==sinAcento(obra)){hoja.excluidos.otro_centro++;continue;}
+    const dig=x=>String(x??'').replace(/\D/g,''),clabe=c.clabe>=0?dig(r[c.clabe]):'',cuenta=c.cuenta>=0?dig(r[c.cuenta]):'';
+    hoja.filas.push({linea:i+1,numero,nombre:String(r[c.nom]??'').trim().slice(0,200),cuenta_mask:(clabe.length>=10?clabe:cuenta.length>=6?cuenta:'').slice(-4),
+     banco:c.banco>=0?String(r[c.banco]??'').trim().slice(0,40):'',importe:r2(v).toFixed(2)});
+   }
+   if(hoja.subtotal!=null&&hoja.subtotal!==hoja.suma)hoja.errores.push(`El subtotal de transferencias del Excel ($${money(hoja.subtotal)}) no coincide con la suma de sus renglones ($${money(hoja.suma)}): el archivo pudo modificarse.`);
+   if(ejercicio&&hoja.ejercicio&&hoja.ejercicio!==Number(ejercicio))hoja.errores.push(`La proyección es del aguinaldo ${hoja.ejercicio} y el expediente del ${ejercicio}.`);
+   if(!hoja.filas.length&&!hoja.errores.length)hoja.errores.push('La hoja no tiene transferencias de este centro.');
+   res.push(hoja);
+  }
+  if(!res.length)throw Error('El Excel no tiene una hoja de proyección de pago (encabezados NO., NOMBRE y NETO A PAGAR o NETO A TRANSFERIR).');
+  return res;
+ }
+ function panelDeclarada(u){
+  const d=u.d,lect=d.solo_lectura,z=u.decl,aprobar=!!d.permisos?.aprobar;
+  // La marca «declarada» es una columna que sólo escribe su flujo (la propuesta del flujo general la escribe el cliente).
+  const nro=v=>Number.isFinite(Number(v))?Number(v):0;
+  // Cada intento: el vigente (archivo APLICADO) y los anulados que quedaron en el historial al volver a cargar el mismo Excel.
+  const intentos=(d.archivos||[]).filter(a=>a.declarada===true&&a.etapa===2).flatMap(a=>[...(Array.isArray(a.propuesta?.intentos)?a.propuesta.intentos:[]).map((p,k)=>({a,p:p||{},k:k+1,historial:true})),
+   ...(a.estado==='APLICADO'?[{a,p:a.propuesta||{},k:(Array.isArray(a.propuesta?.intentos)?a.propuesta.intentos.length:0)+1,historial:false}]:[])]);
+  if(lect&&!intentos.length)return '';
+  const hechas=intentos.filter(x=>!x.historial);
+  const situacionDecl=({a,p,k,historial})=>{const an=p.anulada;if(an)return 'Anulada'+(nro(an.sustituidos)?' · '+nro(an.sustituidos)+' ya sustituido(s) por comprobante BBVA':'')+'<br><small>'+esc(an.motivo||'')+'</small>';
+   const ps=(u.d.pagos||[]).filter(x=>x.archivo_id===a.id&&x.declaracion&&String(x.declaracion.intento??1)===String(k)),vig=ps.filter(x=>x.estado==='EXITOSO').length,
+    su=ps.filter(x=>x.declaracion.sustituido).length,rb=ps.filter(x=>x.declaracion.rechazado_banco).length;
+   const extra=(su?' · '+su+' sustituido(s) por comprobante BBVA':'')+(rb?' · '+rb+' rechazado(s) por el banco':'');
+   return vig?'Vigente · '+vig+' sin comprobante bancario'+extra:(su||rb)?'Resuelta con comprobantes BBVA'+extra:'Vigente';};
+  const lista=intentos.length?tabla(['Pago','Parte','Pagos','Importe','Declaró','Motivo','Situación',''],intentos.map(x=>{const {a,p}=x,dc=p.declaracion||{},vig=(u.d.pagos||[]).some(y=>y.archivo_id===a.id&&y.declaracion&&y.estado==='EXITOSO');
+   return `<tr><td>${esc(fmtD(p.fecha))}${intentos.filter(y=>y.a.id===a.id).length>1?'<br><small>intento '+x.k+'</small>':''}</td><td>${esc(p.parte)}</td><td>${Array.isArray(p.pagos)?p.pagos.length:0}</td><td>${$m(nro(p.totales?.importe_registrar))}</td><td>${esc(dc.declarado_email||'')}<br><small>${esc(fmtD(String(dc.declarado_en||'').slice(0,10)))}</small></td><td><small>${esc(dc.motivo||'')}</small></td>
+    <td>${situacionDecl(x)}</td><td>${!lect&&aprobar&&!x.historial&&!p.anulada&&vig?boton('Anular','decl-anular',`data-id="${esc(a.id)}"`):''}</td></tr>`;})):'';
+  return `<details ${z?'open':''} style="margin:12px 0;padding:10px;border:1px dashed var(--amber);border-radius:8px"><summary><b>¿Se pagó y no tienes el comprobante del banco? Registrar dispersión declarada</b>${hechas.length?' · '+hechas.length+' registrada(s)':''}</summary>
+   <p class="fhint">Para una dispersión que ya se pagó tal cual la proyección y de la que no se tiene el comprobante bancario. Carga el Excel de la proyección pagada (hoja «PAGO dd-mm-aaaa» o «PARTE k dd-mm-aaaa»): cada transferencia se compara contra esta fotografía por número, nombre, cuenta y neto. Los pagos quedan marcados «declarada sin comprobante bancario», con quien declara y su motivo, y el finiquito los resta como aguinaldo pagado. Si después llega el comprobante BBVA, al registrarlo sustituye al pago declarado de la misma persona e importe (con la fecha del banco), sin duplicarlo.</p>
+   ${lista}
+   ${lect?'':aprobar?'<label>Proyección pagada · Excel</label><input type="file" id="cag-decl" accept=".xlsx,.xls">':'<p class="fhint">Declarar una dispersión sin comprobante requiere administración o contabilidad.</p>'}
+   ${z?vistaDeclarada(u):''}</details>`;
+ }
+ function vistaDeclarada(u){
+  const z=u.decl,h=z.hojas[z.k],v=z.v,caja=x=>`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0">${x}</div>`;
+  const ex=h.excluidos,exc=[ex.cheque?ex.cheque+' por cheque':'',ex.por_definir?ex.por_definir+' sin cuenta':'',ex.otro_centro?ex.otro_centro+' de otro centro':''].filter(Boolean).join(', ');
+  const sel=z.hojas.length>1?`<label>Hoja del Excel</label><select id="cag-decl-hoja">${z.hojas.map((x,i)=>`<option value="${i}" ${i===z.k?'selected':''}>${esc(x.nombre)} · ${x.filas.length} transferencia(s)</option>`).join('')}</select>`:'';
+  const dos=u.d.expediente.snapshot.partes===2,fs=u.d.expediente.snapshot.fechas||[];
+  const selParte=dos?`<label>Parte que se pagó con esta dispersión</label><select id="cag-decl-parte">${[1,2].map(k=>`<option value="${k}" ${z.parte===k?'selected':''}>Parte ${k} · programada el ${esc(fmtD(fs[k-1]))}</option>`).join('')}</select>`:'';
+  const cab=caja(`<b>${esc(z.nombre)}</b> · hoja ${esc(h.nombre)} · ${h.filas.length} transferencia(s) de este centro por $${money(h.filas.reduce((s,f)=>r2(s+Number(f.importe)),0))} · ${dos?'parte '+z.parte:'pago único'}${h.interna?' · proyección interna (sus netos deben ser los de la fotografía fiscal)':''}`
+   +(exc?`<br><span class="fhint">No se declaran aquí: ${exc}.</span>`:'')+(h.errores.length?`<br><span style="color:var(--red)">${h.errores.map(esc).join(' · ')}</span>`:'')+(z.error?`<br><span style="color:var(--red)">${esc(z.error)}</span>`:''));
+  const fecha=`<label>Fecha en que se pagó la dispersión</label><input type="date" id="cag-decl-fecha" value="${esc(z.fecha)}" max="${esc(today())}">`;
+  if(!v)return sel+cab+selParte+fecha;
+  const t=v.totales,fuera=v.filas.filter(f=>f.estado==='FUERA_FOTOGRAFIA'),bajas=fuera.filter(f=>f.ficha?.estatus==='BAJA');
+  const stats=`<div class="stats"><div class="stat g"><div class="n">$${money(t.importe_registrar)}</div><div class="l">Por registrar · ${t.registrar} pago(s)</div></div><div class="stat"><div class="n">${t.ya_registrados}</div><div class="l">Ya registrados</div></div>
+   <div class="stat a"><div class="n">${t.por_confirmar}</div><div class="l">Diferencias por confirmar</div></div><div class="stat${t.bloqueados?' r':''}"><div class="n">${t.bloqueados}</div><div class="l">Bloquean el registro</div></div></div>`;
+  const filas=v.filas.map(f=>`<tr><td>${f.linea}</td><td>#${esc(f.numero)} ${esc(f.nombre)}${f.nombre_fotografia&&f.nombre_coincide===false?'<br><small>Fotografía: '+esc(f.nombre_fotografia)+'</small>':''}</td><td>${f.cuenta_mask?'…'+esc(f.cuenta_mask):'—'}</td><td>$${money(f.importe)}</td><td>${$m(f.esperado)}</td>
+   <td><b style="color:${f.bloquea?'var(--red)':f.requiere_confirmacion?'var(--amber)':'inherit'}">${esc(ESTADO_DECL[f.estado]||f.estado)}</b>${f.observaciones.length?'<br><small>'+f.observaciones.map(esc).join('; ')+'</small>':''}</td>
+   <td>${f.registrar&&f.requiere_confirmacion?`<label style="font-weight:400"><input type="checkbox" data-cag-decl-conf="${f.linea}" ${z.confirmar.has(f.linea)?'checked':''} style="width:auto"> Confirmo que se pagó así</label>`:''}</td></tr>`);
+  const sin=v.sin_proyeccion.length?`<p class="fhint"><b>${v.sin_proyeccion.length} persona(s) de la fotografía por transferencia no vienen en la proyección</b> y quedan pendientes: ${v.sin_proyeccion.map(s=>'#'+esc(s.numero??'')+' '+esc(s.nombre)+' ('+$m(s.esperado)+')').join('; ')}.</p>`:'';
+  const ayuda=fuera.length?caja(`<b>${fuera.length} persona(s) de la proyección no están en la fotografía.</b> Si siguen activas, envía de nuevo la corrida a conciliación (Nómina → PTU / Aguinaldo → paso 4) y vuelve a cargar este Excel.`
+   +(bajas.length&&!u.d.solo_lectura&&u.d.permisos.aprobar?`<br>${bajas.length} son bajas: se pueden agregar a la fotografía «en finiquito» con lo pagado.<div class="cg-toolbar" style="margin-top:6px">${boton('Agregar '+bajas.length+' baja(s) pagada(s) a la fotografía','decl-bajas')}</div>`:'')):'';
+  const avisoFecha=v.fecha_distinta?caja(`<b>La parte ${esc(v.parte)} estaba programada el ${esc(fmtD(v.fecha_programada))} y se declara pagada el ${esc(fmtD(v.fecha))}.</b> La fecha decide qué finiquitos restan este aguinaldo.`
+   +(v.ok&&v.puede_confirmar?`<label style="font-weight:400;display:block;margin-top:6px"><input type="checkbox" id="cag-decl-fecha-ok" ${z.fechaOk?'checked':''} style="width:auto"> Confirmo que se pagó el ${esc(fmtD(v.fecha))}.</label>`:'')):'';
+  const pie=v.ok&&v.puede_confirmar?`<label>Motivo · por qué no hay comprobante bancario</label><textarea id="cag-decl-motivo" rows="2" maxlength="500" placeholder="Ej. Se dispersó desde la banca en línea y no se descargó el comprobante del lote">${esc(z.motivo)}</textarea>
+    <label style="font-weight:400;display:block;margin-top:6px"><input type="checkbox" id="cag-decl-acepto" ${z.acepto?'checked':''} style="width:auto"> Declaro que esta dispersión se pagó tal cual esta proyección el ${fmtD(v.fecha)} y que no se tiene el comprobante bancario.</label>
+    <div class="cg-toolbar" style="margin-top:8px">${boton(`Registrar ${t.registrar} pago(s) declarados · $${money(t.importe_registrar)}`,'decl-confirmar','',false,true)}${boton('Descartar','decl-cancelar')}</div>`
+   :`<p class="fhint">${v.ok?'Registrar requiere administración o contabilidad.':t.registrar||t.bloqueados?'Corrige los renglones que bloquean el registro.':'No hay pagos por declarar: todo está registrado.'}</p><div class="cg-toolbar">${boton('Descartar','decl-cancelar')}</div>`;
+  return sel+cab+selParte+fecha+avisoFecha+stats+tabla(['Renglón','No. / nombre en el Excel','Cuenta','Pagado','Fotografía','Situación',''],filas)+sin+ayuda+pie;
+ }
+ async function cargarDeclarada(u,file){
+  $a('msg').textContent='Leyendo '+file.name+'…';
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array'}),hojas=wb.SheetNames.map(nombre=>({nombre,matriz:XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,defval:'',raw:true,blankrows:true})}));
+  const lect=leerProyeccionPagada(hojas,{obra:OBRA?.nombre||'',ejercicio:u.d.expediente.ejercicio});
+  $a('msg').textContent='Archivando '+file.name+'…';
+  const {a}=await subir(u,file,2,d=>rpcDecl('INICIAR',d));if(!vigente(u))return;
+  if(a.estado==='APLICADO'){u.decl=null;toast('Esa proyección ya se declaró en este expediente.','ok');return recargar(u,2);}
+  const k=Math.max(0,lect.findIndex(h=>h.filas.length&&!h.errores.length));
+  u.decl={archivo:a,nombre:file.name,hojas:lect,k,fecha:lect[k].fecha||'',parte:parteDeHoja(u,lect[k]),v:null,error:'',confirmar:new Set(),acepto:false,motivo:''};
+  return previsualizarDeclarada(u);
+ }
+ // Dos partes: la del título («PARTE k DE 2»); si la hoja es «PAGO dd-mm-aaaa», la parte programada en esa fecha (o la más cercana).
+ function parteDeHoja(u,h){
+  const s=u.d.expediente.snapshot;if(s.partes!==2)return 1;if(h.parte_titulo)return h.parte;
+  const fs=s.fechas||[],i=fs.indexOf(h.fecha);if(i>=0)return i+1;
+  const dist=f=>Math.abs(new Date(f)-new Date(h.fecha));return h.fecha&&fs.length===2&&dist(fs[1])<dist(fs[0])?2:1;
+ }
+ async function previsualizarDeclarada(u){
+  const z=u.decl;if(!z)return;const h=z.hojas[z.k];z.v=null;z.error='';z.confirmar=new Set();z.acepto=false;z.fechaOk=false;
+  if(h.errores.length||!h.filas.length||!z.fecha){if(!z.fecha)z.error='Indica la fecha en que se pagó la dispersión.';return pintar(u);}
+  try{const v=await rpcDecl('PREVISUALIZAR',{expediente_id:u.id,archivo_id:z.archivo.id,hoja:h.nombre,parte:z.parte,fecha:z.fecha,filas:h.filas});if(!vigente(u)||u.decl!==z)return;
+   // Otra sesión ya la registró o la anuló mientras se revisaba: se recarga en lugar de comparar.
+   if(v?.aplicado){u.decl=null;toast(v.anulada?'Esa declaración se anuló en otra sesión: vuelve a cargar el Excel para declararla de nuevo.':'Esa proyección ya se declaró en este expediente.','ok');return recargar(u,2);}
+   z.v=v;}
+  catch(x){if(u.decl!==z)return;z.error=x.message;}
+  pintar(u);
+  if(z.v)$a('msg').textContent=`${h.nombre}: ${z.v.totales.registrar} pago(s) por registrar, ${z.v.totales.ya_registrados} ya registrados, ${z.v.totales.bloqueados} bloquean y ${z.v.totales.por_confirmar} por confirmar.`;
+ }
+ async function confirmarDeclarada(u){
+  const z=u.decl,v=z?.v;if(!v)return;const h=z.hojas[z.k];
+  if(!v.ok)throw Error('La comparación tiene renglones que bloquean el registro.');
+  z.motivo=String($a('decl-motivo')?.value??z.motivo).trim();z.acepto=!!$a('decl-acepto')?.checked;
+  if(z.motivo.length<15)throw Error('Escribe por qué no hay comprobante bancario (mínimo 15 caracteres).');
+  if(!z.acepto)throw Error('Marca la declaración de que la dispersión se pagó tal cual la proyección.');
+  if(v.fecha_distinta&&!(z.fechaOk=!!$a('decl-fecha-ok')?.checked))throw Error(`Confirma que la parte ${v.parte} se pagó el ${fmtD(v.fecha)} (estaba programada el ${fmtD(v.fecha_programada)}).`);
+  const falta=v.filas.filter(f=>f.registrar&&f.requiere_confirmacion&&!z.confirmar.has(f.linea));
+  if(falta.length)throw Error('Confirma los renglones con diferencias: '+falta.map(f=>'#'+f.numero).join(', ')+'.');
+  if(!confirm(`Registrar ${v.totales.registrar} pago(s) por $${money(v.totales.importe_registrar)} como dispersión declarada sin comprobante bancario (pago del ${fmtD(v.fecha)})?\n\nQuedan a tu nombre con el motivo; el finiquito de esas personas resta este aguinaldo como pagado.`))return;
+  const r=await rpcDecl('CONFIRMAR',{expediente_id:u.id,archivo_id:z.archivo.id,hoja:h.nombre,parte:z.parte,fecha:z.fecha,filas:h.filas.map(f=>({...f,confirmar:z.confirmar.has(f.linea)})),
+   huella:v.huella,declaracion:FRASE_DECL,motivo:z.motivo,confirmar_fecha:!!(v.fecha_distinta&&z.fechaOk)});
+  toast(r.repetido?'La dispersión ya estaba declarada.':`${r.registrados} pago(s) declarados por $${money(r.importe)}${Number(r.ya_registrados)?' · '+r.ya_registrados+' ya estaban registrados':''}.`,'ok');
+  u.decl=null;return recargar(u,2);
+ }
+ async function anularDeclarada(u,id){
+  const motivo=prompt('Motivo para anular la dispersión declarada (mínimo 15 caracteres). Sus pagos vuelven a quedar pendientes; los que ya sustituyó su comprobante BBVA siguen pagados. El mismo Excel puede declararse otra vez:');if(motivo==null)return;
+  if(!confirm('¿Anular la dispersión declarada? El aguinaldo de esas personas vuelve a calcularse en sus finiquitos. Los pagos no se borran: quedan rechazados con el motivo.'))return;
+  const r=await rpcDecl('ANULAR',{expediente_id:u.id,archivo_id:id,confirmacion:FRASE_ANULAR_DECL,motivo:motivo.trim()});
+  toast(`${r.anulados} pago(s) declarados anulados${r.sustituidos?' · '+r.sustituidos+' ya sustituidos por su comprobante BBVA (ésos siguen pagados)':''}.`,'ok');return recargar(u,2);
+ }
+ async function bajasDeclaradas(u){
+  const z=u.decl,xs=(z?.v?.filas||[]).filter(f=>f.estado==='FUERA_FOTOGRAFIA'&&f.ficha?.estatus==='BAJA');if(!xs.length)return;
+  const datos={expediente_id:u.id,revision:u.d.expediente.revision,filas:xs.map(f=>({trabajador_id:f.ficha.trabajador_id,importe:Number(f.importe).toFixed(2),fecha:z.fecha}))};
+  const v=await rpcBajas('PREVISUALIZAR',datos);
+  if(v.errores)throw Error('No se pueden agregar: '+v.filas.filter(f=>f.estado==='ERROR').map(f=>'#'+(f.numero??'?')+' '+f.motivo).join('; '));
+  if(!v.puede_confirmar)throw Error('Agregar personas a la fotografía requiere administración o contabilidad.');
+  if(!confirm(`Agregar a la fotografía ${xs.length} baja(s) que cobraron su aguinaldo (${v.filas.map(f=>'#'+f.numero+' $'+money(f.importe)).join(', ')})? Quedan «en finiquito»; si ya había NOI guardado se vuelve a cargar.`))return;
+  await rpcBajas('CONFIRMAR',{...datos,huella:v.huella});toast(xs.length+' baja(s) agregadas a la fotografía.','ok');
+  const d=await api('ABRIR',{expediente_id:u.id});if(!vigente(u))return;u.d=d;return previsualizarDeclarada(u);
+ }
+
  /* ---------- Acciones ---------- */
  async function cambio(e){
   const u=U;if(!vigente(u))return;const t=e.target;
   if(t.id==='cag-noi'&&t.files?.[0])return cargarNOI(u,t.files[0]);
   if(t.id==='cag-banco'&&t.files?.length)return cargarBanco(u,[...t.files]);
   if(t.id==='cag-cfdi'&&t.files?.length)return cargarCFDI(u,[...t.files]);
+  if(t.id==='cag-decl'&&t.files?.[0])return cargarDeclarada(u,t.files[0]);
+  if(t.id==='cag-decl-hoja'&&u.decl){u.decl.k=Number(t.value);u.decl.fecha=u.decl.hojas[u.decl.k].fecha||u.decl.fecha;u.decl.parte=parteDeHoja(u,u.decl.hojas[u.decl.k]);return previsualizarDeclarada(u);}
+  if(t.id==='cag-decl-parte'&&u.decl){u.decl.parte=Number(t.value)===2?2:1;return previsualizarDeclarada(u);}
+  if(t.id==='cag-decl-fecha'&&u.decl){u.decl.fecha=t.value;return previsualizarDeclarada(u);}
+  if(t.id==='cag-decl-motivo'&&u.decl){u.decl.motivo=t.value;return;}
+  if(t.id==='cag-decl-acepto'&&u.decl){u.decl.acepto=t.checked;return;}
+  if(t.id==='cag-decl-fecha-ok'&&u.decl){u.decl.fechaOk=t.checked;return;}
+  if(t.dataset.cagDeclConf!=null&&u.decl){const l=Number(t.dataset.cagDeclConf);if(t.checked)u.decl.confirmar.add(l);else u.decl.confirmar.delete(l);return;}
   if(t.dataset.cagRec!=null){u.banco.lectura.records[Number(t.dataset.cagRec)].seleccionado=t.checked;return;}
   if(t.dataset.cagIdent!=null){u.banco.lectura.records[Number(t.dataset.cagIdent)].confirmar_identidad=t.checked;return;}
   if(t.dataset.cagParte!=null){u.banco.lectura.records[Number(t.dataset.cagParte)].parte=Number(t.value);pintar(u);return;}
@@ -246,6 +432,8 @@
    if(a.estado==='APLICADO'){toast(file.name+': ya registrado.','ok');continue;}
    const texto=await pdfBytesToText(new Uint8Array(buf)),ex=u.d.expediente.snapshot;
    const lectura=leerBanco(texto,ex.items,WORKERS,ex.fechas),previa=Array.isArray(a.propuesta?.records)?a.propuesta.records:[],ya=previa.filter(r=>r.registrado).length;
+   // Un rechazo bancario de un pago declarado se preselecciona: registrarlo retira la declaración (el aguinaldo queda pendiente).
+   lectura.records=lectura.records.map(r=>r.estado==='RECHAZADO'&&r.asociacion?.estado==='COINCIDE'&&declaradoDe(u,r)?{...r,seleccionado:true}:r);
    if(ya)lectura.records=conservarRegistrados(previa,lectura.records);
    const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:a.id,revision:a.revision,propuesta:lectura});
    if(!vigente(u))return;u.banco={archivo:g,nombre:file.name,lectura};pintar(u);
@@ -261,8 +449,18 @@
    throw Error('Este comprobante ya tiene operaciones registradas y la nueva lectura no coincide renglón por renglón; no se vuelve a leer.');
   return nuevos.map((r,i)=>previa[i].registrado?previa[i]:r);
  }
+ // Pago declarado sin comprobante (vigente) de la misma persona, parte e importe: el comprobante lo sustituye en el servidor.
+ // Si el banco la RECHAZÓ en la fecha declarada o después, al registrarla se retira la declaración (el servidor decide igual).
+ function declaradoDe(u,r){
+  if(!r?.trabajador_id||!['EXITOSO','RECHAZADO'].includes(r.estado))return null;
+  return (u.d.pagos||[]).find(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&Number(p.parte)===Number(r.parte||1)&&Number(p.importe).toFixed(2)===Number(r.importe).toFixed(2)
+   &&(r.estado==='EXITOSO'||String(r.fecha||'').slice(0,10)>=String(p.fecha_pago).slice(0,10)))||null;
+ }
  async function importarBanco(u){
   const b=u.banco;if(!b)return;
+  // Con la misma fecha el conciliador lo vería como posible duplicado: aquí no lo es, es el comprobante del pago declarado.
+  b.lectura.records=b.lectura.records.map(r=>{if(r.registrado||!r.seleccionado||r.estado!=='EXITOSO')return r;const dz=declaradoDe(u,r);
+   return dz?{...r,confirmar_pago_distinto:String(dz.fecha_pago).slice(0,10)===String(r.fecha||'').slice(0,10)||r.confirmar_pago_distinto===true,sustituye_declarado:dz.id}:r;});
   const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:b.archivo.id,revision:b.archivo.revision,propuesta:b.lectura});
   const r=await api('IMPORTAR_BANCO',{expediente_id:u.id,archivo_id:g.id,revision:g.revision,confirmar:true});
   toast(r.repetido?'El comprobante ya estaba registrado.':`${r.importados} pago(s) registrados${r.reutilizados?' · '+r.reutilizados+' vinculados a existentes':''}.`,'ok');
@@ -295,6 +493,10 @@
   if(a==='guardar-noi'){const n=u.noi;if(!n)return;const r=await api('GUARDAR_NOI',{expediente_id:u.id,archivo_id:n.archivo.id,revision:n.archivo.revision});
    toast(r.cero?'Conciliación NOI guardada: cero diferencias.':`NOI guardado con ${r.diferencias} diferencia(s).`,r.cero?'ok':'err');u.noi=null;return recargar(u,1);}
   if(a==='importar-banco')return importarBanco(u);
+  if(a==='decl-confirmar')return confirmarDeclarada(u);
+  if(a==='decl-cancelar'){u.decl=null;return pintar(u);}
+  if(a==='decl-anular')return anularDeclarada(u,b.dataset.id);
+  if(a==='decl-bajas')return bajasDeclaradas(u);
   if(a==='agregar-bajas'){const b=u.banco,xs=b?b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id):[];if(!xs.length)return;
    const datos={expediente_id:u.id,revision:u.d.expediente.revision,filas:xs.map(r=>({trabajador_id:r.baja_fuera.trabajador_id,importe:Number(r.importe).toFixed(2),fecha:String(r.fecha).slice(0,10)}))};
    const v=await rpcBajas('PREVISUALIZAR',datos);
@@ -321,7 +523,8 @@
   if(a==='entregar'){await api('ENTREGAR_CHEQUE',{cheque_id:b.dataset.id});return recargar(u,4);}
   if(a==='cancelar-cheque'){const motivo=prompt('Motivo de la cancelación (queda en la bitácora):');if(motivo==null)return;await api('CANCELAR_CHEQUE',{cheque_id:b.dataset.id,motivo:motivo.trim()});toast('Cheque cancelado; su folio queda ocupado.','ok');u.candidatos=null;return recargar(u,4);}
   if(a==='anular-timbrado'){const motivo=prompt('Motivo para anular el CFDI registrado:');if(motivo==null)return;await api('ANULAR_TIMBRADO',{expediente_id:u.id,timbrado_id:b.dataset.id,motivo:motivo.trim()});return recargar(u,3);}
-  if(a==='cerrar'){if(!confirm('¿Cerrar el expediente como conciliado? Quedará de consulta.'))return;await api('CERRAR',{expediente_id:u.id});toast('Expediente de aguinaldo conciliado.','ok');return recargar(u,4);}
+  if(a==='cerrar'){const dc=(u.d.pagos||[]).filter(p=>p.declaracion&&p.estado==='EXITOSO');
+   if(!confirm('¿Cerrar el expediente como conciliado? Quedará de consulta.'+(dc.length?`\n\n${dc.length} pago(s) por $${money(dc.reduce((s,p)=>r2(s+Number(p.importe)),0))} son dispersión declarada sin comprobante bancario: al cerrar quedan así y ya no se pueden anular ni sustituir por su comprobante.`:'')))return;await api('CERRAR',{expediente_id:u.id});toast('Expediente de aguinaldo conciliado.','ok');return recargar(u,4);}
   if(a==='cancelar-expediente'){const motivo=prompt('Motivo para cancelar el expediente (sólo sin pagos, timbrados ni cheques):');if(motivo==null)return;
    const r=await sb.rpc('control_conciliador_aguinaldo_cancelar',{p_expediente:u.id,p_motivo:motivo.trim()});if(r.error)throw Error(r.error.message);toast('Expediente cancelado.','ok');return abrir();}
  }
@@ -414,5 +617,5 @@
   XLSX.utils.book_append_sheet(wb,ws,'PARTE '+(k+1));XLSX.writeFile(wb,`AGUINALDO_${ex.ejercicio}_FOLIO_${ex.folio}_PARTE_${k+1}_${String(fecha).split('-').reverse().join('-')}.xlsx`);
  }
  window.PLATINUM_CONCILIADOR_AGUINALDO=Object.freeze({abrir:()=>abrir().catch(e=>toast(e.message,'err')),abrirExpediente,enviar,
-  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,excelParte,estado:()=>U})});
+  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U)})});
 })();

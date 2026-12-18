@@ -137,3 +137,6 @@ supabase/migrations/*_aguinaldo_bajas_pagadas_fotografia.sql
 supabase/migrations/*_leyenda_interna*.sql
 supabase/migrations/*_actas_*.sql
 supabase/migrations/*_aguinaldo_integro_*.sql
+
+# Aguinaldo: dispersión declarada sin comprobante bancario 18/12/2026 (privada)
+supabase/migrations/*_aguinaldo_dispersion_declarada*.sql

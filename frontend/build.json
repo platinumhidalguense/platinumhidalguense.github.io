@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-17.2",
-  "entry": "assets/platinum-app.1f251b5e915deb27.js",
-  "sha256": "1f251b5e915deb2765eb6e850f3ae2becc490110e8d5231a28b84c13f06f2b06",
-  "integrity": "sha384-5Csx8jlMUzxwvr8o1dTt2YEqM6/FQUTVNqX+uI2YfiMPboOPI/RK3Dz7HfGKwFa4",
+  "version": "2026-12-18.1",
+  "entry": "assets/platinum-app.318a172154224fe3.js",
+  "sha256": "318a172154224fe3f6b2a217acc7a1607ca5dadfb27314e49c9c211d6587a071",
+  "integrity": "sha384-KqSKwQC/J6mSxbkTZk4ooOBKqjh7YKH4k87Byh21qcwG4gWh9mEj+HLS/OwQ9eBQ",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "ddab827f9637d5c6f8f53dfc7ec8939b731fdf79c97353c46daedefda3c7b9a5"
+      "sha256": "d269ff14bacff69fda00c3d28149454f7e942c5483e13d26645c5df2254491a1"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -138,7 +138,7 @@
     },
     {
       "path": "frontend/modulos/33-finiquitos.js",
-      "sha256": "dc4bc49ca27cd6c9cbad05d713e6d6f728ef89ffc67397ebb0a81836af0fe42a"
+      "sha256": "d964e8e4aaf2947178fad751e1f42e1dc7fa7c853521a63f2878756b6097d89a"
     },
     {
       "path": "frontend/modulos/34-dashboard-respaldos.js",
@@ -322,7 +322,7 @@
     },
     {
       "path": "frontend/modulos/88-conciliador-aguinaldo.js",
-      "sha256": "a8acda98295dd62f5f975b9fa6cfb171069712389b5e549c6883270e395e8e5c"
+      "sha256": "8b2973c39b770c04408c0ccd561f2eca7da4d8d733916f9f7db6809e90b6f3ad"
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",

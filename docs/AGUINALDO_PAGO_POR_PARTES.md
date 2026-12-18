@@ -44,9 +44,39 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
    Después se registra su pago y «Actualizar finiquitos» deja el aguinaldo del finiquito en $0 si ya cobró completo. El
    excedente no se descuenta de otros conceptos.
 
+7. **Dispersión pagada sin comprobante bancario** (paso 2, «Registrar dispersión declarada»). Si una dispersión se pagó
+   tal cual la proyección y no se tiene el comprobante del banco, administración o contabilidad carga el Excel de la
+   proyección pagada (hoja «PAGO dd-mm-aaaa» o «PARTE k dd-mm-aaaa»; el concentrado de dos partes no se lee):
+   - solo se declaran las transferencias del centro; las de cheque, sin cuenta o de otro centro quedan fuera;
+   - si el subtotal de transferencias del Excel no cuadra con sus renglones, o es de otro ejercicio, no se registra;
+   - cada renglón se compara contra la fotografía por número, nombre, últimos 4 de la cuenta y neto. Un número repetido,
+     una persona que no está en la fotografía, un cheque vigente o un pago distinto ya registrado bloquean el registro. Las
+     diferencias de nombre, cuenta, forma de pago o neto se confirman renglón por renglón;
+   - se pide la fecha del pago, el motivo (mínimo 15 caracteres) y la declaración de quien registra;
+   - los pagos quedan como transferencias exitosas marcadas «declarada sin comprobante bancario», con quien declaró, cuándo
+     y por qué. El finiquito los resta como aguinaldo pagado y su referencia lo indica;
+   - la fecha del pago debe quedar del lado de su parte; si no es la fecha programada, se confirma. Una transferencia que el
+     banco rechazó para esa persona se confirma renglón por renglón;
+   - si después llega el comprobante BBVA, al registrarlo sustituye al pago declarado de la misma persona, parte e importe,
+     aunque la fecha del banco sea otra. El declarado queda rechazado con la referencia del pago bancario y no se duplica.
+     Si el comprobante muestra esa transferencia RECHAZADA en la fecha declarada o después, se preselecciona; al
+     registrarla se retira la declaración y el aguinaldo de esa persona vuelve a quedar pendiente;
+   - «Anular» devuelve los pagos declarados a pendientes, con motivo. Los que ya sustituyó su comprobante siguen pagados. El
+     mismo Excel puede volver a declararse, por ejemplo con la fecha corregida, y el intento anterior queda en el historial;
+   - solo este flujo marca un archivo como dispersión declarada. El flujo general de comprobantes no puede imitarla,
+     sobrescribirla ni vincular un comprobante a un pago declarado;
+   - en un expediente de dos partes se elige la parte; por omisión, la del título de la hoja o la programada en su fecha;
+   - la lista conserva cada intento, incluso los anulados, con quién declaró, por qué y su situación;
+   - al cerrar el expediente se avisa cuántos pagos siguen declarados sin comprobante.
+
 ## Pruebas
 
 - `scripts/test_conciliador_aguinaldo_ui.cjs`: registro de pagos con NOI pendiente y panel de finiquitos.
 - `scripts/test_conciliador_aguinaldo_segunda_parte_ui.cjs`: vista previa, confirmación, NOI con bajas «en finiquito»,
   dispersión de la parte 2, bloqueos y bajas pagadas fuera de la fotografía.
 - Escenario PostgreSQL de servidor en el sandbox local, con datos sintéticos. No se publica.
+- `scripts/test_aguinaldo_dispersion_declarada_ui.cjs`: lector de la proyección pagada (corrida fiscal e interna, pago
+  único y dos partes, formato anterior, subtotal alterado, otro ejercicio y otro centro) y, con las definiciones privadas,
+  el flujo completo en la interfaz con datos ficticios.
+- `scripts/test_aguinaldo_dispersion_declarada_pg.cjs`: escenario PostgreSQL de la dispersión declarada con datos
+  ficticios. Requiere las definiciones privadas.
