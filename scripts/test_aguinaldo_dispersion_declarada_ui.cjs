@@ -246,7 +246,19 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
     'lector: miles con espacio o espacio duro');
    eq([g(resumen({cifra:'1,234.567'})).faltan,g(resumen({cifra:'6,000'})).faltan],[['la cifra de control'],['la cifra de control']],'lector: una cifra sin dos decimales exactos no se lee');
    eq([g(r0).detalle,g(resumen({extra:'0123451111 PEREZ LOPEZ ANA 100.00 0123452222 DIAZ SOTO CARLA 100.00'})).detalle],[false,true],'lector: importes por persona (sin MXN) = detalle');
-   eq(g(resumen({estado:''})).faltan,['el estado'],'lector: «Estado: Detalle de firmas» no es un estado');}
+   eq(g(resumen({estado:''})).faltan,['el estado'],'lector: «Estado: Detalle de firmas» no es un estado');
+   // Revisión 7: porcentajes y montos del resumen con su etiqueta no son detalle; un detalle de una sola operación sí; registros
+   // con miles; una sola etiqueta «Folio:» (pegada a un número también); el estado no toma la etiqueta siguiente.
+   eq([g(resumen({extra:'Comisión: 15.00 IVA: 2.40 Porcentaje: 100.00% Avance 100.00 %'})).detalle,g(r0.replace('Cifra de control: ','Cifra de control ')).detalle,
+     g(r0.replace('Cifra de control: ','Cifra de control ')).campos.cifra_control],[false,false,total.toFixed(2)],'lector (C-2): porcentajes, comisión, IVA y la cifra sin «:» no son detalle');
+   eq([g(resumen({extra:'0123451111 PEREZ LOPEZ ANA 100.00'})).detalle,g(resumen({extra:'Importe: $100.00'})).detalle],[true,true],'lector (C-3): un detalle de una sola operación es detalle');
+   eq([g(resumen({registros:'1,024'})).campos.registros,g(resumen({registros:'1,02'})).faltan],['1024',['el número de registros']],'lector (C-4): registros con separador de miles');
+   eq([g(r0.replace('Folio: 999001','Folio: 999001 Folio: 999555')).faltan,g(r0.replace('Folio: 999001','Folio: 999001 Folio: 999001')).campos.folio,
+     g(r0.replace(' Folio: 999001','Folio: 999001')).campos.folio],[['el folio'],'999001','999001'],'lector (C-5): folios distintos no se adivinan; el mismo repetido o pegado a un número sí');
+   eq([g(resumen({estado:'Enviado Fecha de envío 14/12/2026'})).campos.estado,g(resumen({estado:'ENVIADO'})).campos.estado,g(resumen({estado:'Folio 1'})).faltan],
+    ['Enviado','ENVIADO',['el estado']],'lector (C-6): el estado es la palabra, sin la etiqueta siguiente');
+   eq([g(r0.replace(/Folio único: (IPF\d+) Estado operación/,'Folio único: $1estado operación')).campos.folio_unico,g(r0.replace(/Folio único: (IPF\d+) Estado operación/,'Folio único: IPF000ABC123Porcentaje')).campos.folio_unico],
+    ['IPF0000000000000000000000000001','IPF000ABC123'],'lector (R7C-5): sólo se quita la mayúscula de una etiqueta pegada conocida');}
   uid=ADMIN;await CA.abrirExpediente(E2,2);await tick();
   // R6-1 (espejo de ag_disp_alcance): en un pago único, la declarada con fecha posterior a la programada alcanza toda operación.
   {const fs1=P.estado().d.expediente.snapshot.fechas;eq(fs1.length,1,'el expediente de prueba es de pago único');
@@ -265,6 +277,7 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
   eq([S.decl.fecha,S.decl.v.ok,S.decl.v.comprobante.ok],['2026-12-14',false,false],'la fecha pasa a la de aplicación; no coincide');
   ok(/ampara 3 registro\(s\) y la proyección trae 2/.test(panel())&&panel().includes('El comprobante general no coincide con la proyección')&&!document.querySelector('[data-cag="decl-confirmar"]'),'diferencia visible y sin botón de registro');
   click(document.querySelector('[data-cag="decl-comp-quitar"]'));await tick(20);S=P.estado();ok(!S.decl.comp&&S.decl.v.ok&&!S.decl.v.comprobante&&$('cag-decl-comp'),'quitar el comprobante');
+  eq([S.decl.fecha,S.decl.fechaHoja],['2026-12-11',null],'C-1: al quitar el comprobante vuelve la fecha de la hoja');
   await subirA('cag-decl-comp',[archivo('AGUINALDO_OBRA_14_DICIEMBRE.pdf',enc(resumen()))]);await tick(20);S=P.estado();
   eq([S.decl.fecha,S.decl.v.ok,S.decl.v.comprobante.ok,S.decl.v.comprobante.folio,S.decl.v.fecha_distinta],['2026-12-14',true,true,'999001',true],'comprobante correcto: coincide; la fecha de pago es la de aplicación');
   ok(panel().includes('✓ Coincide con la proyección')&&panel().includes('la hoja dice 11/12/2026')&&panel().includes('como lo ampara el comprobante general BBVA folio 999001'),'se explica la fecha y la declaración cita el folio');
@@ -272,6 +285,10 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
   click(document.querySelector('[data-cag="decl-confirmar"]'));await tick(30);ok(/2 pago\(s\) declarados/.test(ultimo()),'registrado con comprobante general → '+ultimo());
   const cgs=(await db.query("select declaracion->'comprobante_general'->>'folio' f,fecha_pago::text d from public.control_aguinaldo_pagos where expediente_id=$1 order by linea",[E2])).rows;
   eq(cgs.map(r=>[r.f,r.d]),[['999001','2026-12-14'],['999001','2026-12-14']],'cada pago con el folio y la fecha de aplicación');
+  // NEW-2 (espejo del servidor): pago único declarado el 14/12 (programado el 11/12): un rechazo desde el 11/12 puede ser el de
+  // la declaración; uno anterior al 11/12 es otro intento.
+  {const rech=f=>P.conflicto({trabajador_id:A.id,estado:'RECHAZADO',fecha:f,parte:1,importe:tr(A).toFixed(2)});
+   eq([!!rech('2026-12-12'),!!rech('2026-12-11'),!!rech('2026-12-14'),!!rech('2026-12-10')],[true,true,true,false],'rechazo desde la fecha programada alcanza el pago único declarado tarde');}
   ok(panel().includes('Comprobante general BBVA folio 999001')&&panel().includes('comprobante general sin detalle por persona')&&panel().includes('Declarada · comprobante general BBVA folio 999001'),'lista, pagos por persona y operaciones lo indican');
   // El resumen cargado como comprobante BBVA se orienta a la dispersión declarada (no se lee como lote vacío).
   await subirA('cag-banco',[archivo('OTRO_RESUMEN.pdf',enc(resumen({folio:'999003'})))]);await tick(20);

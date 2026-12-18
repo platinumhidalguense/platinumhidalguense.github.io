@@ -56,7 +56,8 @@
  // Comprobantes BBVA: lector por roles del Conciliador; asociación contra las personas de la fotografía.
  // Comprobante general BBVA Net Cash «Nómina dispersión · Operación autorizada»: resumen del lote (cifra de control, número de
  // registros, fecha de aplicación y folio) sin detalle por persona. null si el texto no es ese resumen; detalle=true si trae
- // importes de operaciones (más de dos montos: el resumen sólo tiene la cifra de control), aunque no digan MXN.
+ // algún importe de operación, aunque no diga MXN: todo monto con dos decimales que no sea un porcentaje ni un monto del
+ // resumen con su etiqueta (cifra de control, comisión, IVA, total, saldo); un detalle de una sola operación también cuenta.
  function leerComprobanteGeneral(texto){
   const t=String(texto||'').replace(/\s+/g,' ').trim();
   if(!/N[oó]mina\s+dispersi[oó]n/i.test(t)||!/Cifra de control/i.test(t)||!/N[uú]mero de registros/i.test(t))return null;
@@ -64,18 +65,23 @@
   const fecha=v=>{const x=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);return x?`${x[3]}-${x[2].padStart(2,'0')}-${x[1].padStart(2,'0')}`:'';};
   // Cifra con dos decimales; miles con coma o espacio («123,456.78», «123 456.78»); «1,234.567» no es una cifra.
   const cifra=m(/Cifra de control\s*:?\s*\$?\s*((?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2})(?![\d.,])/i).replace(/[, ]/g,'');
-  // Folio: sólo dígitos (no la etiqueta siguiente ni el texto pegado); folio único hasta el cambio a minúsculas de la etiqueta
-  // pegada («IPF…Estado» → «IPF…»).
-  const fu=/[Ff]olio\s+[uúUÚ]nico\s*:\s*([A-Z0-9-]{6,61})([a-zñáéíóú]?)/.exec(t),folioUnico=fu?(fu[2]?fu[1].slice(0,-1):fu[1]):'';
-  const montos=(t.match(/(?:^|[^\d.,])(?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2}(?!\d)/g)||[]).length;
-  const campos={folio:m(/\bFolio\s*:\s*([0-9][0-9-]{2,39})(?![0-9-])/i),folio_unico:folioUnico.length>=6&&folioUnico.length<=60?folioUnico:'',
-   cifra_control:cifra?Number(cifra).toFixed(2):'',registros:m(/N[uú]mero de registros\s*:?\s*(\d{1,5})(?!\d)/i),
+  // Folio: sólo dígitos (no la etiqueta siguiente ni el texto pegado); folio único sin la etiqueta pegada («IPF…Estado» → «IPF…»;
+  // sólo se quita la mayúscula final si con las minúsculas que siguen forma una etiqueta conocida).
+  const fu=/[Ff]olio\s+[uúUÚ]nico\s*:\s*([A-Z0-9-]{6,61})([a-zñáéíóú]*)/.exec(t),
+   etqPegada=/^(?:Estado|Porcentaje|Fecha|Folio|Instrumento|Descripci[oó]n|Detalle|Operaci[oó]n|Usuario|Contrato|N[uú]mero|Cifra|Datos)$/,
+   folioUnico=fu?(fu[2]&&etqPegada.test(fu[1].slice(-1)+fu[2])?fu[1].slice(0,-1):fu[1]):'';
+  const resumenEtq=/\b(?:Cifra de control|Comisi[oó]n(?:es)?|IVA|Sub ?total|Total|Saldo|L[ií]mite)\s*:?\s*\$?\s*$/i,montoRe=/(^|[^\d.,])((?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2})(?!\d|\s*%)/g;
+  let montos=0;for(let x;(x=montoRe.exec(t));)if(!resumenEtq.test(t.slice(Math.max(0,x.index-40),x.index+x[1].length)))montos++;
+  // Folio: una sola etiqueta «Folio:» (con valores distintos no se adivina), aunque venga pegada a un número.
+  const folios=[...new Set([...t.matchAll(/(?:^|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ])Folio\s*:\s*([0-9][0-9-]{2,39})(?![0-9-])/gi)].map(x=>x[1]))];
+  const campos={folio:folios.length===1?folios[0]:'',folio_unico:folioUnico.length>=6&&folioUnico.length<=60?folioUnico:'',
+   cifra_control:cifra?Number(cifra).toFixed(2):'',registros:m(/N[uú]mero de registros\s*:?\s*(\d{1,3}(?:,\d{3})+|\d{1,5})(?!\d|,\d)/i).replace(/,/g,''),
    fecha_aplicacion:fecha(m(/Fecha de aplicaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),fecha_creacion:fecha(m(/Fecha de creaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),
    descripcion:limpio(m(/Descripci[oó]n\s*:\s*(.+?)\s+(?:Cifra de control|Fecha de creaci[oó]n|N[uú]mero de registros|Fecha de aplicaci[oó]n)/i)),
-   estado:limpio(m(/\bEstado\s*:\s*(?!Detalle de firmas|Acci[oó]n\b)([A-Za-zÁÉÍÓÚáéíóúÑñ][A-Za-zÁÉÍÓÚáéíóúÑñ ]{2,39}?)\s*(?:Detalle de firmas|Acci[oó]n\b|$)/i)),
+   estado:limpio(m(/\b(?:Estado|ESTADO|estado)\s*:\s*(?!(?:Detalle|Acci[oó]n|Fecha|Folio|Contrato|BBVA|P[aá]gina|Usuario)(?![A-Za-zÁÉÍÓÚáéíóúÑñ]))([A-Za-zÁÉÍÓÚáéíóúÑñ]{3,30}(?:\s[a-záéíóúñ]{2,15}){0,2})(?![A-Za-zÁÉÍÓÚáéíóúÑñ])/)),
    operacion:/Operaci[oó]n autorizada/i.test(t)?'Operación autorizada':''};
   const faltan=[['folio','el folio'],['cifra_control','la cifra de control'],['registros','el número de registros'],['fecha_aplicacion','la fecha de aplicación'],['estado','el estado']].filter(([k])=>!campos[k]).map(([,n])=>n);
-  return {campos,faltan,texto:t,detalle:montos>2};
+  return {campos,faltan,texto:t,detalle:montos>0};
  }
  function leerBanco(texto,items,workers,fechas){
   const lectura=window.PLATINUM_CONCILIADOR_CORE.leerTradicional(texto,{});
@@ -418,7 +424,7 @@
   const {a}=await subir(u,file,2);if(!vigente(u)||u.decl!==z)return;
   if(a.estado==='APLICADO'&&a.propuesta?.tipo!=='COMPROBANTE_GENERAL')throw Error(file.name+' ya se registró como comprobante bancario con operaciones.');
   z.comp={archivo_id:a.id,nombre:file.name,campos:lect.campos};
-  if(lect.campos.fecha_aplicacion&&z.fecha!==lect.campos.fecha_aplicacion){z.fechaHoja=z.fecha;z.fecha=lect.campos.fecha_aplicacion;}
+  if(lect.campos.fecha_aplicacion&&z.fecha!==lect.campos.fecha_aplicacion){if(z.fechaHoja==null)z.fechaHoja=z.fecha;z.fecha=lect.campos.fecha_aplicacion;}
   return previsualizarDeclarada(u);
  }
  const compDecl=z=>z.comp?{comprobante:{archivo_id:z.comp.archivo_id,campos:z.comp.campos}}:{};
@@ -479,7 +485,7 @@
   if(t.id==='cag-cfdi'&&t.files?.length)return cargarCFDI(u,[...t.files]);
   if(t.id==='cag-decl'&&t.files?.[0])return cargarDeclarada(u,t.files[0]);
   if(t.id==='cag-decl-comp'&&t.files?.[0]&&u.decl)return cargarComprobanteGeneral(u,t.files[0]);
-  if(t.id==='cag-decl-hoja'&&u.decl){u.decl.k=Number(t.value);u.decl.fecha=u.decl.hojas[u.decl.k].fecha||u.decl.fecha;u.decl.parte=parteDeHoja(u,u.decl.hojas[u.decl.k]);return previsualizarDeclarada(u);}
+  if(t.id==='cag-decl-hoja'&&u.decl){const z=u.decl;z.k=Number(t.value);const fh=z.hojas[z.k].fecha;if(z.comp){if(fh)z.fechaHoja=fh;}else z.fecha=fh||z.fecha;z.parte=parteDeHoja(u,z.hojas[z.k]);return previsualizarDeclarada(u);}
   if(t.id==='cag-decl-parte'&&u.decl){u.decl.parte=Number(t.value)===2?2:1;return previsualizarDeclarada(u);}
   if(t.id==='cag-decl-fecha'&&u.decl){u.decl.fecha=t.value;return previsualizarDeclarada(u);}
   if(t.id==='cag-decl-motivo'&&u.decl){u.decl.motivo=t.value;return;}
@@ -529,11 +535,13 @@
    throw Error('Este comprobante ya tiene operaciones registradas y la nueva lectura no coincide renglón por renglón; no se vuelve a leer.');
   return nuevos.map((r,i)=>previa[i].registrado?previa[i]:r);
  }
- // Pagos declarados sin comprobante vigentes de la persona del renglón (un rechazo sólo puede retirar los de su fecha o anteriores).
+ // Pagos declarados sin comprobante vigentes de la persona del renglón (un rechazo sólo puede retirar los de su fecha o anteriores;
+ // en un pago único declarado después de la fecha programada, desde esa fecha: el banco pudo aplicarlo desde entonces).
  const dia=v=>String(v||'').slice(0,10),cent=v=>Number(v).toFixed(2);
  function declaradosDe(u,r){
   if(!r?.trabajador_id||!['EXITOSO','RECHAZADO'].includes(r.estado))return [];
-  return (u.d.pagos||[]).filter(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&(r.estado==='EXITOSO'||dia(r.fecha)>=dia(p.fecha_pago)));
+  const fs=(u.d.expediente?.snapshot?.fechas||[]).map(dia),desde=p=>fs.length===1&&dia(p.fecha_pago)>fs[0]?fs[0]:dia(p.fecha_pago);
+  return (u.d.pagos||[]).filter(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&(r.estado==='EXITOSO'||dia(r.fecha)>=desde(p)));
  }
  // ¿La operación del renglón puede ser la misma que el pago declarado? (misma regla que el servidor) Misma
  // fecha en cualquier parte; pago único: la declarada es ese pago: toda operación en o antes de la fecha programada y, si se
@@ -627,7 +635,7 @@
   if(a==='importar-banco')return importarBanco(u);
   if(a==='decl-confirmar')return confirmarDeclarada(u);
   if(a==='decl-cancelar'){u.decl=null;return pintar(u);}
-  if(a==='decl-comp-quitar'&&u.decl){u.decl.comp=null;return previsualizarDeclarada(u);}
+  if(a==='decl-comp-quitar'&&u.decl){const z=u.decl;z.comp=null;if(z.fechaHoja!=null){z.fecha=z.fechaHoja;z.fechaHoja=null;}return previsualizarDeclarada(u);}
   if(a==='decl-anular')return anularDeclarada(u,b.dataset.id);
   if(a==='decl-bajas')return bajasDeclaradas(u);
   if(a==='agregar-bajas'){const b=u.banco,xs=b?b.lectura.records.filter(r=>r.baja_fuera&&!r.trabajador_id):[];if(!xs.length)return;

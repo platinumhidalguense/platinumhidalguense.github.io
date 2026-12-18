@@ -18,6 +18,8 @@
 //    «otra operación» sólo si la registró el disparador y frente a su parte; sustituto del lado de su fecha. Revisión 6: en un
 //    pago único la declaración es ese pago (cualquier fecha) y la segunda parte se registra; ANULAR por parte con importe; el
 //    comprobante general: folio único entre declaraciones vigentes, estado permitido, PDF sin renglones y fechas coherentes.
+//    Revisión 7: rechazos en un pago único declarado tarde, segunda parte después de la declarada, finiquito desde la fecha
+//    programada (y aviso de bajas anteriores) y folio libre al anular.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'supabase/migrations');
 const SOPORTE=require('./soporte_aguinaldo_dispersion_pg.cjs'),mig=SOPORTE.MIG,base=SOPORTE.BASE;
@@ -48,6 +50,15 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
  eq(await md5Seg(),'a045cc26edcd714416ee70ac511ba1f0','segunda parte local = producción (md5 al 18/12/2026)');
  const sql=fs.readFileSync(path.join(dir,mig),'utf8');await db.exec(sql);const md5Ajustada=await md5Seg();await db.exec(sql);ok(true,'migración reaplicable');
  eq(await md5Seg(),md5Ajustada,'reaplicar no vuelve a ajustar la segunda parte');
+ // R7C-1: una segunda parte ajustada por una versión anterior de esta migración (sin la regla de la fecha de la segunda parte)
+ // recibe sólo el fragmento que le falta y queda igual que la ajustada desde producción.
+ {const def=async()=>(await db.query("select pg_get_functiondef('public.control_conciliador_aguinaldo_segunda_parte'::regproc) d")).rows[0].d,d0=await def();
+  const sinR7=d0.replace(/\n if reubicar and exists\(select 1 from public\.control_aguinaldo_pagos where expediente_id=e\.id and estado='EXITOSO' and parte=1 and fecha_pago>=f2[\s\S]*?declaracion is not null\);end if;/,'');
+  ok(sinR7!==d0&&!sinR7.includes('después de la dispersión declarada')&&sinR7.includes('ag_disp_lado(control_aguinaldo_pagos,f1)'),'simulada la segunda parte de una versión anterior');
+  await db.exec(sinR7);ok(await md5Seg()!==md5Ajustada,'versión anterior instalada');
+  await db.exec(sql);eq(await md5Seg(),md5Ajustada,'R7C-1: reaplicar sobre una versión anterior agrega lo que falta (igual que desde producción)');}
+ ok((await db.query("select pg_get_functiondef('public.control_conciliador_aguinaldo_dispersion'::regproc) d")).rows[0].d.includes("'AGUINALDO_CG_FOLIO:'"),
+  'R7C-6: confirmar con comprobante general espera a otra confirmación del mismo folio');
  ok(/ag_disp_lado\(control_aguinaldo_pagos,f1\)/.test((await db.query("select pg_get_functiondef('public.control_conciliador_aguinaldo_segunda_parte'::regproc) d")).rows[0].d),'la segunda parte usa el lado del pago declarado');
  await db.query(`insert into public.usuarios_prueba values($1,'ADMIN',true,true,$6),($2,'CONTADOR',true,false,$6),($3,'OPERADOR',true,false,$6),($4,'CONSULTA',false,false,$6),($5,'CONTADOR',true,false,$7)`,[ADMIN,CONTA,ESCRIBE,CONSULTA,AJENO,[OBRA,OTRA],[OTRA]]);
  await db.query(`insert into public.obras values($1,'OBRA FICTICIA','JIRE'),($2,'OTRA OBRA','JIRE')`,[OBRA,OTRA]);
@@ -552,7 +563,8 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    const a=await archivo(E19,'d7'.padEnd(64,'0')),v=await rpc(ADMIN,'PREVISUALIZAR',{expediente_id:E19,archivo_id:a.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-14',
     filas:[fila(43,'SOTO LIMA SARA','4343',5),fila(44,'TAPIA ROA TOMAS','4444',6),fila(45,'VEGA LUNA VERO','4545',7)]});
    eq([v.ok,v.filas.map(f=>f.estado),v.totales.registrar],[true,['YA_REGISTRADO','YA_REGISTRADO','POR_CONFIRMAR'],1],'S (11/12) y T (14/12) ya registrados; V (13/12) se confirma');
-   ok(/registrado el 13\/12\/2026, después del pago único del 11\/12\/2026 \(puede ser la segunda parte\)/.test(v.filas[2].observaciones.join(' ')),'V: se explica que puede ser la segunda parte');}
+   ok(/registrado el 13\/12\/2026, después del pago único del 11\/12\/2026 \(puede ser la segunda parte\)/.test(v.filas[2].observaciones.join(' ')),'V: se explica que puede ser la segunda parte');
+   ok(/si esta proyección es la segunda parte, regístrala primero desde la corrida y declárala como parte 2/.test(v.filas[0].observaciones.join(' ')),'R7 (NEW-5): «ya registrado» avisa cómo declarar una segunda parte');}
   // R6-2: la parte 2 declarada por error a una baja que la fotografía cerró «en finiquito» con $0 en esa parte sí se anula; la
   // parte 1 (la que su finiquito da por pagada) no.
   {const E20=await expFechas(O20,['2026-12-11'],[u3(X20,46,'XOLO PAZ XIMENA','4646'),u3(W20,47,'WALLE RIO WILMA','4747')]);
@@ -576,7 +588,7 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    const a22=await archivo(E22,'e3'.padEnd(64,'0')),c22=await pdfEn(E22,'e4'.padEnd(64,'0'));
    const d22=x=>({expediente_id:E22,archivo_id:a22.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-14',filas:[fila(49,'ZEA MORA ZAIRA','4949',5)],comprobante:{archivo_id:c22.id,campos:uno(x)}});
    await falla(rpc,ADMIN,'PREVISUALIZAR',d22(),/El folio 900020 del comprobante general ya respalda otra dispersión declarada vigente/,'R6-3: otra descarga (otra huella) del mismo folio no respalda otra declaración');
-   await falla(rpc,ADMIN,'PREVISUALIZAR',d22({folio:'900021'}),/ya respalda otra dispersión declarada vigente/,'R6-3: ni con el mismo folio único');
+   await falla(rpc,ADMIN,'PREVISUALIZAR',d22({folio:'900021'}),/^El folio único IPF000PRUEBA20 del comprobante general ya respalda otra dispersión declarada vigente/,'R6-3: ni con el mismo folio único (R7C-3: el aviso lo nombra)');
    ok((await rpc(ADMIN,'PREVISUALIZAR',d22({folio:'900021',folio_unico:'IPF000PRUEBA21'}))).ok,'otro folio sí');
    // R6-4: estado de una lista permitida.
    for(const est of ['Vencida','No autorizada','En proceso','Programada','Parcialmente aplicada','Expirada','R-E-C-H-A-Z-A-D-A','Detalle de firmas','Autorizada']){
@@ -604,6 +616,51 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    eq((await rpc(ADMIN,'ANULAR',{expediente_id:E21,archivo_id:a21.id,confirmacion:FRASE_ANULAR,motivo:'Se declaró en el expediente equivocado'})).anulados,1,'E21 anulada');
    const v22=await rpc(ADMIN,'PREVISUALIZAR',d22());ok(v22.ok,'R6-3: el folio de una declaración anulada vuelve a respaldar');
    eq((await rpc(ADMIN,'CONFIRMAR',{...d22(),huella:v22.huella,declaracion:FRASE,motivo:motivoG,confirmar_fecha:true})).registrados,1,'E22 declarada con el folio 900020');}
+  // Revisión 7: obras y personas ficticias.
+  const O23=u(80),A23=u(81),B23=u(82),O24=u(83),C24=u(84),D24=u(85),O25=u(86),E25=u(87),F25=u(88),O26=u(89),G26=u(90);
+  await db.query('update public.usuarios_prueba set obras=obras||$1::uuid[] where uid=any($2)',[[O23,O24,O25,O26],[ADMIN,CONTA,ESCRIBE,CONSULTA]]);
+  await db.query(`insert into public.obras values($1,'OBRA VEINTITRES','JIRE'),($2,'OBRA VEINTICUATRO','JIRE'),($3,'OBRA VEINTICINCO','JIRE'),($4,'OBRA VEINTISEIS','JIRE')`,[O23,O24,O25,O26]);
+  for(const [id,o,no,nom] of [[A23,O23,50,'ARCE LUZ ALMA'],[B23,O23,51,'BELTRAN OSO BETO'],[C24,O24,52,'CORTES RIOS CIRO'],[D24,O24,53,'DELGADO PAZ DORA'],[E25,O25,54,'ESPINO MAR ELSA'],
+   [F25,O25,55,'FLORES ROA FIDEL'],[G26,O26,56,'GOMEZ LARA GALA']])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres) values($1,$2,$3,$4)',[id,o,no,nom]);
+  const declaraEn=async(Ex,sha,filas,fecha,x={})=>{const a=await archivo(Ex,sha),d={expediente_id:Ex,archivo_id:a.id,hoja:'PAGO 11-12-2026',parte:1,fecha,filas,...x},v=await rpc(ADMIN,'PREVISUALIZAR',d);
+   return {a,v,c:v.ok?await rpc(ADMIN,'CONFIRMAR',{...d,filas:filas.map(f=>({...f,confirmar:true})),huella:v.huella,declaracion:FRASE,motivo:motivoG,confirmar_fecha:true}):null};};
+  // NEW-1 y NEW-3: pago único del 11/12 declarado el 14/12. El finiquito acredita lo declarado desde la fecha programada; una
+  // baja anterior a la dispersión se confirma al declarar; la segunda parte va después de la dispersión declarada.
+  {await db.query("update public.trabajadores set estatus='BAJA',fecha_baja='2026-12-10' where id=$1",[B23]);
+   const E23=await expFechas(O23,['2026-12-11'],[u3(A23,50,'ARCE LUZ ALMA','5050'),u3(B23,51,'BELTRAN OSO BETO','5151')]);
+   const r=await declaraEn(E23,'f1'.padEnd(64,'0'),[fila(50,'ARCE LUZ ALMA','5050',5),fila(51,'BELTRAN OSO BETO','5151',6)],'2026-12-14');
+   eq([r.v.filas.map(f=>f.estado),r.c&&r.c.registrados],[['COINCIDE','POR_CONFIRMAR'],2],'R7 (NEW-3): la baja del 10/12 se confirma al declarar');
+   ok(/Baja el 10\/12\/2026, antes de la dispersión del 11\/12\/2026: su finiquito no restará este pago/.test(r.v.filas[1].observaciones.join(' ')),'se explica que su finiquito no lo resta');
+   eq([(await ext(A23,'2026-12-12')).a.neto,(await ext(A23,'2026-12-11')).a.neto,(await ext(A23,'2026-12-10')).a.neto].map(Number),[3000,3000,0],
+    'R7 (NEW-3): el finiquito con baja del 11 o 12/12 resta lo declarado el 14/12 (es la dispersión del 11/12); antes, no');
+   eq((await ext(A23,'2026-12-12')).a.pagos.map(p=>p.fecha_pago),['2026-12-14'],'conserva la fecha declarada');
+   await falla(async()=>segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-14',6000)],'2026-12-14'),null,null,null,
+    /La segunda parte debe pagarse después de la dispersión declarada de la primera parte \(14\/12\/2026\)/,'R7 (NEW-1): la segunda parte no puede ser del día de la dispersión declarada');
+   await falla(async()=>segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-13',6000)],'2026-12-13'),null,null,null,/después de la dispersión declarada/,'ni anterior');
+   const g=await segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-17',6000)],'2026-12-17');ok(g&&!g.error,'la segunda parte del 17/12 se registra');}
+  // NEW-2: pago único del 11/12 declarado el 14/12; el rechazo del 11/12 de esa persona puede ser el de la declaración.
+  {const E24=await expFechas(O24,['2026-12-11'],[u3(C24,52,'CORTES RIOS CIRO','5252'),u3(D24,53,'DELGADO PAZ DORA','5353')]);
+   eq((await declaraEn(E24,'f2'.padEnd(64,'0'),[fila(52,'CORTES RIOS CIRO','5252',5),fila(53,'DELGADO PAZ DORA','5353',6)],'2026-12-14')).c.registrados,2,'declarada el 14/12');
+   await bancoFalla(E24,'f3'.padEnd(64,'0'),[rb(C24,'CORTES RIOS CIRO','5252',{fecha:'2026-12-11',estado:'RECHAZADO'})],ESCRIBE,/lo registra administración o contabilidad, que decide si retira la declaración/,
+    'R7 (NEW-2): un operador no registra el rechazo del 11/12 de una persona declarada el 14/12');
+   eq((await bancoEn(E24,'f3'.padEnd(64,'0'),[rb(C24,'CORTES RIOS CIRO','5252',{fecha:'2026-12-11',estado:'RECHAZADO',sustituye_declarado:await declDe(E24,C24)})],ADMIN)).importados,1,
+    'administración lo marca: retira la declaración');
+   eq((await db.query("select estado,declaracion ? 'rechazado_banco' r from public.control_aguinaldo_pagos where expediente_id=$1 and trabajador_id=$2 and declaracion is not null",[E24,C24])).rows[0],{estado:'RECHAZADO',r:true},'la declaración de C queda retirada');
+   eq((await bancoEn(E24,'f4'.padEnd(64,'0'),[rb(D24,'DELGADO PAZ DORA','5353',{fecha:'2026-12-10',estado:'RECHAZADO'})])).importados,1,'un rechazo anterior a la fecha programada es otro intento: lo registra el operador');
+   await bancoFalla(E24,'f5'.padEnd(64,'0'),[rb(D24,'DELGADO PAZ DORA','5353',{fecha:'2026-12-09',estado:'RECHAZADO',sustituye_declarado:await declDe(E24,D24)})],ADMIN,/es anterior al pago declarado del 14\/12\/2026: es otro intento/,
+    'y no retira la declaración aunque se marque');}
+  // NEW-4: anulada la declaración (con un pago ya sustituido por su comprobante BBVA), su folio queda libre.
+  {const E25x=await expFechas(O25,['2026-12-11'],[u3(E25,54,'ESPINO MAR ELSA','5454'),u3(F25,55,'FLORES ROA FIDEL','5555')]),E26=await expFechas(O26,['2026-12-11'],[u3(G26,56,'GOMEZ LARA GALA','5656')]);
+   const c25=await pdfEn(E25x,'f6'.padEnd(64,'0'));
+   const r=await declaraEn(E25x,'f7'.padEnd(64,'0'),[fila(54,'ESPINO MAR ELSA','5454',5),fila(55,'FLORES ROA FIDEL','5555',6)],'2026-12-14',
+    {comprobante:{archivo_id:c25.id,campos:gen({folio:'900030',folio_unico:'IPF000PRUEBA30',cifra_control:'6000.00',registros:'2'})}});eq(r.c.registrados,2,'declarada con el folio 900030');
+   eq((await bancoEn(E25x,'f8'.padEnd(64,'0'),[rb(E25,'ESPINO MAR ELSA','5454',{fecha:'2026-12-14',sustituye_declarado:await declDe(E25x,E25),confirmar_pago_distinto:true})],ADMIN)).importados,1,'E sustituida por su comprobante');
+   const c26=await pdfEn(E26,'f9'.padEnd(64,'0')),a26=await archivo(E26,'fa'.padEnd(64,'0'));
+   const d26={expediente_id:E26,archivo_id:a26.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-14',filas:[fila(56,'GOMEZ LARA GALA','5656',5)],
+    comprobante:{archivo_id:c26.id,campos:gen({folio:'900030',folio_unico:'',cifra_control:'3000.00',registros:'1'})}};
+   await falla(rpc,ADMIN,'PREVISUALIZAR',d26,/El folio 900030 del comprobante general ya respalda otra dispersión declarada vigente/,'vigente (con un pago sustituido): el folio no se reutiliza');
+   eq((await rpc(ADMIN,'ANULAR',{expediente_id:E25x,archivo_id:r.a.id,confirmacion:FRASE_ANULAR,motivo:'El comprobante general era de otro lote'})).anulados,1,'anulada (E ya estaba sustituida)');
+   ok((await rpc(ADMIN,'PREVISUALIZAR',d26)).ok,'R7 (NEW-4): anulada la declaración, su folio queda libre aunque un pago ya se hubiera sustituido');}
  }
  // 8) Expediente cerrado o cancelado: consulta.
  await db.query("update public.control_aguinaldo_expedientes set estado='CONCILIADO' where id=$1",[E]);
