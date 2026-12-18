@@ -236,12 +236,30 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
    descripcion:'AGUINALDO OBRA',estado:'Enviado',operacion:'Operación autorizada'},'lector: cifra de control, registros, fecha de aplicación, folios y estado del resumen');
   eq(P.leerComprobanteGeneral(resumen({sinEstado:true})).faltan,['el estado'],'lector: avisa lo que no pudo leer');
   ok(P.leerComprobanteGeneral('BBVA Net Cash Datos de la operación Importe: $1,000.00')===null,'lector: un comprobante individual no es comprobante general');
+  // Revisión 6 (R6-5): folio sólo con dígitos y sin texto pegado; cifra con dos decimales y miles con coma o espacio; un detalle
+  // sin «MXN» (más de dos importes) no es el resumen; «Detalle de firmas» no es un estado.
+  {const g=t=>P.leerComprobanteGeneral(t),r0=resumen();
+   eq(g(resumen({folio:''})).faltan,['el folio'],'lector: «Folio: Folio único: …» no lee la etiqueta como folio');
+   const pegado=g(r0.replace(/Folio: 999001 Folio único: (IPF\d+) Estado operación/,'Folio:999001Folio único:$1Estado operación')).campos;
+   eq([pegado.folio,pegado.folio_unico],['999001','IPF0000000000000000000000000001'],'lector: folio y folio único pegados a la etiqueta siguiente');
+   eq([g(resumen({cifra:'123 456.78'})).campos.cifra_control,g(resumen({cifra:'123\u00a0456.78'})).campos.cifra_control,g(resumen({cifra:'6000.00'})).campos.cifra_control],['123456.78','123456.78','6000.00'],
+    'lector: miles con espacio o espacio duro');
+   eq([g(resumen({cifra:'1,234.567'})).faltan,g(resumen({cifra:'6,000'})).faltan],[['la cifra de control'],['la cifra de control']],'lector: una cifra sin dos decimales exactos no se lee');
+   eq([g(r0).detalle,g(resumen({extra:'0123451111 PEREZ LOPEZ ANA 100.00 0123452222 DIAZ SOTO CARLA 100.00'})).detalle],[false,true],'lector: importes por persona (sin MXN) = detalle');
+   eq(g(resumen({estado:''})).faltan,['el estado'],'lector: «Estado: Detalle de firmas» no es un estado');}
   uid=ADMIN;await CA.abrirExpediente(E2,2);await tick();
+  // R6-1 (espejo de ag_disp_alcance): en un pago único, la declarada con fecha posterior a la programada alcanza toda operación.
+  {const fs1=P.estado().d.expediente.snapshot.fechas;eq(fs1.length,1,'el expediente de prueba es de pago único');
+   const f1=fs1[0],al=(df,nf)=>P.alcance({fecha_pago:df,parte:1},{fecha:nf,parte:1}),antes='2026-12-01',despues='2026-12-17',tarde='2026-12-14';
+   eq([al(tarde,f1),al(tarde,antes),al(tarde,despues),al(tarde,tarde),al(f1,antes),al(f1,despues),al(antes,f1)],[true,true,true,true,true,false,true],
+    'alcance: declarada tarde (14/12) → cualquier operación; declarada en o antes de la programada → posterior puede ser la segunda parte');}
   await subirA('cag-decl',[archivo('PAGO_AGUINALDO_2026.xlsx',libroOK)]);await tick(20);S=P.estado();eq([S.decl.v.ok,S.decl.fecha],[true,'2026-12-11'],'proyección cargada con la fecha de la hoja');
   ok($('cag-decl-comp')&&panel().includes('Comprobante general BBVA'),'se ofrece cargar el comprobante general');
   // Un comprobante con detalle por persona se carga como comprobante BBVA, no como general.
   await subirA('cag-decl-comp',[archivo('DETALLE.pdf',enc(resumen({folio:'999009',extra:'11/12/2026 0123451111 PEREZ LOPEZ ANA EXITOSO $'+fmt(tr(A))+' MXN'})))]);await tick(20);
   ok(/trae el detalle por persona/.test(ultimo())&&!P.estado().decl.comp,'con detalle por persona no es comprobante general → '+ultimo());
+  await subirA('cag-decl-comp',[archivo('DETALLE2.pdf',enc(resumen({folio:'999008',extra:'0123451111 PEREZ LOPEZ ANA 100.00 0123452222 DIAZ SOTO CARLA 100.00'})))]);await tick(20);
+  ok(/trae el detalle por persona/.test(ultimo())&&!P.estado().decl.comp,'R6-5: un detalle sin «MXN» tampoco es comprobante general → '+ultimo());
   // Uno que no coincide: se muestra la diferencia y no se registra; se quita y se carga el correcto.
   await subirA('cag-decl-comp',[archivo('MAL.pdf',enc(resumen({registros:3,folio:'999002'})))]);await tick(20);S=P.estado();
   eq([S.decl.fecha,S.decl.v.ok,S.decl.v.comprobante.ok],['2026-12-14',false,false],'la fecha pasa a la de aplicación; no coincide');
@@ -257,7 +275,12 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
   ok(panel().includes('Comprobante general BBVA folio 999001')&&panel().includes('comprobante general sin detalle por persona')&&panel().includes('Declarada · comprobante general BBVA folio 999001'),'lista, pagos por persona y operaciones lo indican');
   // El resumen cargado como comprobante BBVA se orienta a la dispersión declarada (no se lee como lote vacío).
   await subirA('cag-banco',[archivo('OTRO_RESUMEN.pdf',enc(resumen({folio:'999003'})))]);await tick(20);
-  ok(/es el comprobante general .*Registrar dispersión declarada/.test(ultimo())&&!P.estado().banco,'en «Comprobantes BBVA» se avisa → '+ultimo());}
+  ok(/es el comprobante general .*Registrar dispersión declarada/.test(ultimo())&&!P.estado().banco,'en «Comprobantes BBVA» se avisa → '+ultimo());
+  // R6-5 (d): un detalle sin «MXN» no se acepta como comprobante general ni se orienta a la dispersión declarada.
+  const sinMxn=enc(resumen({folio:'999004',extra:'0123451111 PEREZ LOPEZ ANA 100.00 0123452222 DIAZ SOTO CARLA 100.00'}));
+  await CA.abrirExpediente(E2,2);await tick();
+  const n0=toasts.length;await subirA('cag-banco',[archivo('DETALLE_SIN_MXN.pdf',sinMxn)]);await tick(20);
+  ok(!toasts.slice(n0).some(x=>/es el comprobante general/.test(x.s)),'en «Comprobantes BBVA» un detalle sin MXN no se confunde con el resumen');}
  // Cerrar avisa de los pagos declarados sin comprobante que queden.
  {const src=fs.readFileSync('frontend/modulos/88-conciliador-aguinaldo.js','utf8');ok(/son dispersión declarada sin comprobante bancario: al cerrar quedan así/.test(src),'el cierre avisa de pagos declarados vigentes');}
  // Finiquito: la referencia del aguinaldo acreditado indica la dispersión declarada.

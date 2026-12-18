@@ -55,21 +55,27 @@
  }
  // Comprobantes BBVA: lector por roles del Conciliador; asociación contra las personas de la fotografía.
  // Comprobante general BBVA Net Cash «Nómina dispersión · Operación autorizada»: resumen del lote (cifra de control, número de
- // registros, fecha de aplicación y folio) sin detalle por persona. null si el texto no es ese resumen.
+ // registros, fecha de aplicación y folio) sin detalle por persona. null si el texto no es ese resumen; detalle=true si trae
+ // importes de operaciones (más de dos montos: el resumen sólo tiene la cifra de control), aunque no digan MXN.
  function leerComprobanteGeneral(texto){
   const t=String(texto||'').replace(/\s+/g,' ').trim();
   if(!/N[oó]mina\s+dispersi[oó]n/i.test(t)||!/Cifra de control/i.test(t)||!/N[uú]mero de registros/i.test(t))return null;
   const m=re=>(t.match(re)||[])[1]||'',limpio=v=>v.replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ .,/#()-]/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
   const fecha=v=>{const x=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);return x?`${x[3]}-${x[2].padStart(2,'0')}-${x[1].padStart(2,'0')}`:'';};
-  const cifra=m(/Cifra de control\s*:?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)/i).replace(/,/g,'');
-  const campos={folio:m(/\bFolio\s*:\s*([A-Za-z0-9-]{3,40})(?![A-Za-z0-9-])/i),folio_unico:m(/Folio\s+[uú]nico\s*:\s*([A-Za-z0-9-]{6,60})(?![A-Za-z0-9-])/i),
+  // Cifra con dos decimales; miles con coma o espacio («123,456.78», «123 456.78»); «1,234.567» no es una cifra.
+  const cifra=m(/Cifra de control\s*:?\s*\$?\s*((?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2})(?![\d.,])/i).replace(/[, ]/g,'');
+  // Folio: sólo dígitos (no la etiqueta siguiente ni el texto pegado); folio único hasta el cambio a minúsculas de la etiqueta
+  // pegada («IPF…Estado» → «IPF…»).
+  const fu=/[Ff]olio\s+[uúUÚ]nico\s*:\s*([A-Z0-9-]{6,61})([a-zñáéíóú]?)/.exec(t),folioUnico=fu?(fu[2]?fu[1].slice(0,-1):fu[1]):'';
+  const montos=(t.match(/(?:^|[^\d.,])(?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2}(?!\d)/g)||[]).length;
+  const campos={folio:m(/\bFolio\s*:\s*([0-9][0-9-]{2,39})(?![0-9-])/i),folio_unico:folioUnico.length>=6&&folioUnico.length<=60?folioUnico:'',
    cifra_control:cifra?Number(cifra).toFixed(2):'',registros:m(/N[uú]mero de registros\s*:?\s*(\d{1,5})(?!\d)/i),
    fecha_aplicacion:fecha(m(/Fecha de aplicaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),fecha_creacion:fecha(m(/Fecha de creaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),
    descripcion:limpio(m(/Descripci[oó]n\s*:\s*(.+?)\s+(?:Cifra de control|Fecha de creaci[oó]n|N[uú]mero de registros|Fecha de aplicaci[oó]n)/i)),
-   estado:limpio(m(/\bEstado\s*:\s*([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,40}?)\s*(?:Detalle de firmas|Acci[oó]n\b|$)/i)),
+   estado:limpio(m(/\bEstado\s*:\s*(?!Detalle de firmas|Acci[oó]n\b)([A-Za-zÁÉÍÓÚáéíóúÑñ][A-Za-zÁÉÍÓÚáéíóúÑñ ]{2,39}?)\s*(?:Detalle de firmas|Acci[oó]n\b|$)/i)),
    operacion:/Operaci[oó]n autorizada/i.test(t)?'Operación autorizada':''};
   const faltan=[['folio','el folio'],['cifra_control','la cifra de control'],['registros','el número de registros'],['fecha_aplicacion','la fecha de aplicación'],['estado','el estado']].filter(([k])=>!campos[k]).map(([,n])=>n);
-  return {campos,faltan,texto:t};
+  return {campos,faltan,texto:t,detalle:montos>2};
  }
  function leerBanco(texto,items,workers,fechas){
   const lectura=window.PLATINUM_CONCILIADOR_CORE.leerTradicional(texto,{});
@@ -213,9 +219,10 @@
   const b=u.banco,s=u.d.expediente.snapshot,rs=b.lectura.records.filter(r=>!r.registrado);
   const fuera=rs.filter(r=>r.fuera_fotografia&&!r.trabajador_id),lista=fuera.map(r=>'#'+esc(r.fuera_fotografia.numero??'')+' '+esc(r.fuera_fotografia.nombre)+(r.fuera_fotografia.alta?' (alta '+fmtD(r.fuera_fotografia.alta)+')':'')+' · $'+money(r.importe)).join('; ');
   // Sólo las operaciones marcadas como comprobante de un pago declarado lo sustituyen con la fecha del banco; las demás
-  // posteriores al pago único se tratan como segunda parte (no se deduce por persona e importe).
+  // posteriores al pago único se tratan como segunda parte (no se deduce por persona e importe), salvo las que pueden ser un
+  // pago declarado (p. ej. declarado con la fecha de aplicación del comprobante general): ésas se deciden en su renglón.
   const tardias=s.partes!==2?b.lectura.records.filter(r=>r.estado==='EXITOSO'&&r.fecha&&String(r.fecha).slice(0,10)>s.fechas[0]):[],decl=tardias.filter(r=>r.sustituye_declarado);
-  const posteriores=[...new Set(tardias.filter(r=>!r.sustituye_declarado).map(r=>String(r.fecha).slice(0,10)))].sort();
+  const posteriores=[...new Set(tardias.filter(r=>!r.sustituye_declarado&&(r.otra_operacion===true||!conflictoDeclarado(u,r))).map(r=>String(r.fecha).slice(0,10)))].sort();
   const caja=h=>`<div class="cg-alerta" style="padding:10px;border:1px solid var(--amber);border-radius:8px;margin:8px 0">${h}</div>`;
   const notaDecl=decl.length?`<p class="fhint">${decl.length} operación(es) del ${[...new Set(decl.map(r=>fmtD(String(r.fecha).slice(0,10))))].join(', ')} están marcadas como comprobante de la dispersión declarada sin comprobante: al registrarlas la sustituyen con la fecha del banco.</p>`:'';
   if(posteriores.length)return notaDecl+caja(`<b>Pagos del ${posteriores.map(fmtD).join(', ')}: posteriores al pago único del ${fmtD(s.fechas[0])} de esta fotografía</b> (por la fecha, es la segunda parte del aguinaldo).`
@@ -406,7 +413,7 @@
   const lect=leerComprobanteGeneral(await pdfBytesToText(new Uint8Array(await file.arrayBuffer())));
   if(!lect)throw Error(file.name+' no es el comprobante general de BBVA Net Cash («Nómina dispersión» con cifra de control, número de registros y fecha de aplicación).');
   if(lect.faltan.length)throw Error(file.name+': no se leyó '+lect.faltan.join(', ')+' del comprobante general.');
-  {const ex=u.d.expediente.snapshot;if(leerBanco(lect.texto,ex.items,WORKERS,ex.fechas).records.length)throw Error(file.name+' trae el detalle por persona: cárgalo en «Comprobantes BBVA» (cada operación sustituye a su pago declarado).');}
+  {const ex=u.d.expediente.snapshot;if(lect.detalle||leerBanco(lect.texto,ex.items,WORKERS,ex.fechas).records.length)throw Error(file.name+' trae el detalle por persona: cárgalo en «Comprobantes BBVA» (cada operación sustituye a su pago declarado).');}
   $a('msg').textContent='Archivando '+file.name+'…';
   const {a}=await subir(u,file,2);if(!vigente(u)||u.decl!==z)return;
   if(a.estado==='APLICADO'&&a.propuesta?.tipo!=='COMPROBANTE_GENERAL')throw Error(file.name+' ya se registró como comprobante bancario con operaciones.');
@@ -505,7 +512,7 @@
    if(a.estado==='APLICADO'){toast(file.name+': ya registrado.','ok');continue;}
    const texto=await pdfBytesToText(new Uint8Array(buf)),ex=u.d.expediente.snapshot;
    const lectura=leerBanco(texto,ex.items,WORKERS,ex.fechas),previa=Array.isArray(a.propuesta?.records)?a.propuesta.records:[],ya=previa.filter(r=>r.registrado).length;
-   if(!lectura.records.length&&leerComprobanteGeneral(texto)){toast(file.name+' es el comprobante general (resumen del lote, sin detalle por persona): cárgalo en «Registrar dispersión declarada», junto con la proyección pagada.','err');continue;}
+   if(!lectura.records.length&&leerComprobanteGeneral(texto)?.detalle===false){toast(file.name+' es el comprobante general (resumen del lote, sin detalle por persona): cárgalo en «Registrar dispersión declarada», junto con la proyección pagada.','err');continue;}
    marcarDeclarados(u,lectura);
    if(ya)lectura.records=conservarRegistrados(previa,lectura.records);
    const g=await api('PROPUESTA',{expediente_id:u.id,archivo_id:a.id,revision:a.revision,propuesta:lectura});
@@ -528,12 +535,13 @@
   if(!r?.trabajador_id||!['EXITOSO','RECHAZADO'].includes(r.estado))return [];
   return (u.d.pagos||[]).filter(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&(r.estado==='EXITOSO'||dia(r.fecha)>=dia(p.fecha_pago)));
  }
- // ¿La operación del renglón puede ser la misma que el pago declarado? (misma regla que el servidor) Misma fecha en
- // cualquier parte; pago único: del mismo lado de la fecha programada (la posterior puede ser la segunda parte); dos partes: la
- // misma parte, o la fecha en la ventana de la parte declarada (el banco pudo ejecutarla tarde o temprano).
+ // ¿La operación del renglón puede ser la misma que el pago declarado? (misma regla que el servidor) Misma
+ // fecha en cualquier parte; pago único: la declarada es ese pago: toda operación en o antes de la fecha programada y, si se
+ // declaró después de esa fecha (el banco la aplicó tarde), cualquiera; dos partes: la misma parte, o la fecha en la ventana
+ // de la parte declarada (el banco pudo ejecutarla tarde o temprano).
  function alcanceDeclarado(u,p,r){
   const fs=(u.d.expediente.snapshot.fechas||[]).map(dia),df=dia(p.fecha_pago),nf=dia(r.fecha),dp=Number(p.parte),np=Number(r.parte||1);
-  if(df===nf)return true;if(fs.length===1)return (df<=fs[0])===(nf<=fs[0]);
+  if(df===nf)return true;if(fs.length===1)return nf<=fs[0]||df>fs[0];
   return dp===np||(dp===1&&!!fs[1]&&nf<fs[1])||(dp===2&&!!fs[0]&&nf>fs[0]);
  }
  // Candidato que se ofrece en el renglón: el marcado, el de misma fecha e importe, el que el servidor detendría (el mismo que
@@ -742,5 +750,5 @@
   XLSX.utils.book_append_sheet(wb,ws,'PARTE '+(k+1));XLSX.writeFile(wb,`AGUINALDO_${ex.ejercicio}_FOLIO_${ex.folio}_PARTE_${k+1}_${String(fecha).split('-').reverse().join('-')}.xlsx`);
  }
  window.PLATINUM_CONCILIADOR_AGUINALDO=Object.freeze({abrir:()=>abrir().catch(e=>toast(e.message,'err')),abrirExpediente,enviar,
-  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerComprobanteGeneral,leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U),marcarDeclarados:l=>U&&marcarDeclarados(U,l),conflicto:r=>U&&conflictoDeclarado(U,r),candidato:(r,recs)=>U&&declaradoCandidato(U,r,recs)})});
+  _pruebas:Object.freeze({fotografias,leerNOI,leerBanco,leerComprobanteGeneral,alcance:(p,r)=>U&&alcanceDeclarado(U,p,r),leerCFDI,uuidDePDF,excelParte,leerProyeccionPagada,estado:()=>U,pintar:()=>U&&pintar(U),marcarDeclarados:l=>U&&marcarDeclarados(U,l),conflicto:r=>U&&conflictoDeclarado(U,r),candidato:(r,recs)=>U&&declaradoCandidato(U,r,recs)})});
 })();

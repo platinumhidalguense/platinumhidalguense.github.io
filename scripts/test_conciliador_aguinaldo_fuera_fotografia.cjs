@@ -38,7 +38,7 @@ const itemA={trabajador_id:A.id,numero:1,nombre:'PEREZ JUAN',pago:'TRANSFERENCIA
 const itemA2={...itemA,partes:[{parte:1,fecha:'2026-12-04',transferir:500},{parte:2,fecha:'2026-12-11',transferir:500}]};
 let expediente,archivo=null;
 const abrirResp=()=>({expediente,resumen:{noi:{cero:false,guardado:false,diferencias:0},personas:expediente.snapshot.items.map(i=>({...i,pagado:0,pagado_partes:[0,0],estado_pago:'PENDIENTE',estado_timbrado:'SIN_TIMBRAR',cfdi:[],cheques:[]})),
- totales:{personas:expediente.snapshot.items.length,transferir:0,isr:0,pagado:0,pagados:0,timbrados_coinciden:0}},pagos:[],archivos:[],timbrados:[],cheques:[],permisos:{aprobar:true},solo_lectura:false});
+ totales:{personas:expediente.snapshot.items.length,transferir:0,isr:0,pagado:0,pagados:0,timbrados_coinciden:0}},pagos:respuestas.pagos||[],archivos:[],timbrados:[],cheques:[],permisos:{aprobar:true},solo_lectura:false});
 box.sb={rpc:async(fn,args)=>{const acc=args.p_accion||'';llamadas.push(fn+(acc?'/'+acc:''));
  if(fn==='control_conciliador_aguinaldo_conflictos')return {data:respuestas.conflictos,error:null};
  if(fn==='control_conciliador_aguinaldo'&&acc==='ABRIR')return {data:abrirResp(),error:null};
@@ -105,6 +105,13 @@ const abrirCon=async snapshot=>{expediente={id:'exp1',folio:1,ejercicio:2026,rev
  await abrirCon({partes:1,fechas:['2026-12-04'],items:[itemA]});await cargar('A.pdf',banco([['04/12/2026','7890','PEREZ JUAN',1000]]));
  panel=$('cag-panel').textContent;
  ok(!panel.includes('posteriores al pago único')&&!panel.includes('no están en esta fotografía'),'comprobante normal: sin avisos');
+ // 5b) Pago único declarado con fecha posterior a la programada (p. ej. la de aplicación del comprobante general): el comprobante
+ // de esa persona no se anuncia como segunda parte; su renglón pide indicar si lo sustituye o si es otra operación.
+ respuestas={pagos:[{id:u(90),trabajador_id:A.id,parte:1,medio:'TRANSFERENCIA',estado:'EXITOSO',fecha_pago:'2026-12-08',importe:1000,archivo_id:u(91),declaracion:{tipo:'DISPERSION_DECLARADA'}}]};
+ await abrirCon({partes:1,fechas:['2026-12-04'],items:[itemA]});await cargar('B.pdf',banco([['11/12/2026','7890','PEREZ JUAN',1000]]));
+ panel=$('cag-panel').textContent;
+ ok(!panel.includes('posteriores al pago único')&&panel.includes('que puede ser esta misma operación'),'declarado el 08/12 (pago único del 04/12): el comprobante del 11/12 se decide en su renglón, no como segunda parte');
+ respuestas={};
 
  // 6) Vista previa de la segunda parte: avisa cuántos pagos ya registrados de esa fecha pasan a la parte 2.
  const entrada={ejercicio:2026,salario_base:400,dias_pactados:15,corte:'2026-12-31',hoy:'2026-12-10',tramos:[{desde:'2026-01-01',hasta:null}],ausencias:{digitales:[],rangos:[],historicas:[]},
