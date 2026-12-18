@@ -33,7 +33,17 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
  // Copia de la versión vigente de pagos extraordinarios para comprobar que la salida sin declaración no cambia.
  await db.exec(sqlBase.slice(sqlBase.indexOf('CREATE OR REPLACE FUNCTION platinum_internal.aguinaldo_extraordinaria_pagos'),sqlBase.indexOf('$function$;',sqlBase.indexOf('CREATE OR REPLACE FUNCTION platinum_internal.aguinaldo_extraordinaria_pagos'))+11)
   .replace('platinum_internal.aguinaldo_extraordinaria_pagos(','platinum_internal.aguinaldo_extraordinaria_pagos_antes('));
- const sql=fs.readFileSync(path.join(dir,mig),'utf8');await db.exec(sql);await db.exec(sql);ok(true,'migración reaplicable');
+ // Segunda parte de producción (20261214 sin su guarda + 20261215): la migración la ajusta para el comprobante que sustituyó.
+ const SEG=path.join(dir,'20261214140000_aguinaldo_segunda_parte.sql'),INT=path.join(dir,'20261215101000_aguinaldo_integro_segunda_parte.sql');
+ if(!fs.existsSync(SEG)||!fs.existsSync(INT)){console.log('ALCANCE PÚBLICO: faltan las definiciones privadas de la segunda parte; no se cuenta como ejecutada.');process.exit(0);}
+ if(!(await db.query("select 1 from pg_proc where proname='ag_concil_validar'")).rows.length)
+  await db.exec("create function platinum_internal.ag_concil_validar(s jsonb,o uuid,emp text,ej integer) returns void language sql as $$select null::void$$;");
+ await db.exec(fs.readFileSync(SEG,'utf8').replace(/do \$guarda\$[\s\S]*?end \$guarda\$;/,''));await db.exec(fs.readFileSync(INT,'utf8'));
+ const md5Seg=async()=>(await db.query("select md5(pg_get_functiondef('public.control_conciliador_aguinaldo_segunda_parte'::regproc)) m")).rows[0].m;
+ eq(await md5Seg(),'a045cc26edcd714416ee70ac511ba1f0','segunda parte local = producción (md5 al 18/12/2026)');
+ const sql=fs.readFileSync(path.join(dir,mig),'utf8');await db.exec(sql);const md5Ajustada=await md5Seg();await db.exec(sql);ok(true,'migración reaplicable');
+ eq(await md5Seg(),md5Ajustada,'reaplicar no vuelve a ajustar la segunda parte');
+ ok(/ag_disp_lado\(control_aguinaldo_pagos,f1\)/.test((await db.query("select pg_get_functiondef('public.control_conciliador_aguinaldo_segunda_parte'::regproc) d")).rows[0].d),'la segunda parte usa el lado del pago declarado');
  await db.query(`insert into public.usuarios_prueba values($1,'ADMIN',true,true,$6),($2,'CONTADOR',true,false,$6),($3,'OPERADOR',true,false,$6),($4,'CONSULTA',false,false,$6),($5,'CONTADOR',true,false,$7)`,[ADMIN,CONTA,ESCRIBE,CONSULTA,AJENO,[OBRA,OTRA],[OTRA]]);
  await db.query(`insert into public.obras values($1,'OBRA FICTICIA','JIRE'),($2,'OTRA OBRA','JIRE')`,[OBRA,OTRA]);
  for(const [id,o,no,nom] of [[A,OBRA,1,'PÉREZ LÓPEZ ANA'],[B,OBRA,2,'GÓMEZ RUIZ BETO'],[C,OBRA,3,'DÍAZ SOTO CARLA'],[D,OBRA,4,'NÚÑEZ PAZ DORA'],[E5,OBRA,5,'ESTRADA VEGA ELI'],[X,OTRA,6,'XIMENA OTRA']])
@@ -258,7 +268,8 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
   const declX=async()=>(await db.query("select estado,declaracion ? 'rechazado_banco' rb from public.control_aguinaldo_pagos where expediente_id=$1 and declaracion is not null",[E2])).rows[0];
   eq((await rechazo('7'.repeat(64),'2026-12-03')).importados,1,'rechazo anterior registrado');eq(await declX(),{estado:'EXITOSO',rb:false},'un rechazo anterior a la fecha declarada es otro intento: la declaración sigue');
   await rechazoFalla('c'.repeat(64),'2026-12-03',{sustituye_declarado:await pagoX(),confirmar_pago_distinto:true},ADMIN,/es anterior al pago declarado del 04\/12\/2026/,'ni aunque el renglón lo indique');
-  eq((await rechazo('9'.repeat(64),'2026-12-04')).importados,1,'rechazo sin indicación registrado');eq(await declX(),{estado:'EXITOSO',rb:false},'un rechazo sin indicación no retira la declaración (puede ser otra transferencia)');
+  await rechazoFalla('9'.repeat(64),'2026-12-04',{},ESCRIBE,/lo registra administración o contabilidad, que decide si retira la declaración/,'un rechazo de la fecha declarada (o posterior) no lo registra un operador');
+  eq((await rechazo('9'.repeat(64),'2026-12-04',{},ADMIN)).importados,1,'rechazo sin indicación registrado por administración');eq(await declX(),{estado:'EXITOSO',rb:false},'un rechazo sin indicación no retira la declaración (puede ser otra transferencia)');
   await rechazoFalla('8'.repeat(64),'2026-12-04',{sustituye_declarado:await pagoX(),confirmar_pago_distinto:true},ESCRIBE,/requiere administración o contabilidad/,'un operador no retira la declaración');
   eq((await rechazo('8'.repeat(64),'2026-12-04',{sustituye_declarado:await pagoX(),confirmar_pago_distinto:true},ADMIN)).importados,1,'rechazo indicado por administración registrado');
   eq(await declX(),{estado:'RECHAZADO',rb:true},'el banco rechazó la transferencia declarada: se retira');
@@ -267,12 +278,7 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
   let a7=await rpc(ADMIN,'INICIAR',{expediente_id:E2,nombre:'p2.xlsx',sha256:'5'.repeat(64)});await db.query("insert into storage.objects values('conciliacion-nomina',$1)",[a7.ruta]);a7=await main(ADMIN,'ARCHIVO_FINALIZAR',{expediente_id:E2,archivo_id:a7.id});
   const v7=await rpc(ADMIN,'PREVISUALIZAR',{...d6(),archivo_id:a7.id});eq([v7.filas[0].estado,v7.filas[0].observaciones.length],['POR_CONFIRMAR',3],'declararla de nuevo exige confirmar cada rechazo del banco');}
  // 9) Pago único (revisión 18/12, N1): la segunda parte pagada después no sustituye ni retira la primera parte declarada.
- {const SEG=path.join(dir,'20261214140000_aguinaldo_segunda_parte.sql'),hay=fs.existsSync(SEG);
-  if(hay){if(!(await db.query("select 1 from pg_proc where proname='ag_concil_validar'")).rows.length)
-    await db.exec("create function platinum_internal.ag_concil_validar(s jsonb,o uuid,emp text,ej integer) returns void language sql as $$select null::void$$;");
-   await db.exec(fs.readFileSync(SEG,'utf8').replace(/do \$guarda\$[\s\S]*?end \$guarda\$;/,''));
-   const INT=path.join(dir,'20261215101000_aguinaldo_integro_segunda_parte.sql');if(fs.existsSync(INT))await db.exec(fs.readFileSync(INT,'utf8'));
-   eq((await db.query("select md5(pg_get_functiondef('public.control_conciliador_aguinaldo_segunda_parte'::regproc)) m")).rows[0].m,'a045cc26edcd714416ee70ac511ba1f0','segunda parte local = producción (md5 al 18/12/2026)');}
+ {const hay=true;
   const O3=u(12),O4=u(13),P=u(30),Q=u(31),R=u(32);
   await db.query('update public.usuarios_prueba set obras=obras||$1::uuid[] where uid=any($2)',[[O3,O4],[ADMIN,CONTA,ESCRIBE,CONSULTA]]);
   await db.query(`insert into public.obras values($1,'OBRA TRES','JIRE'),($2,'OBRA CUATRO','JIRE')`,[O3,O4]);
@@ -288,8 +294,8 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    b=await main(uid,'ARCHIVO_FINALIZAR',{expediente_id:Ex,archivo_id:b.id});b=await main(uid,'PROPUESTA',{expediente_id:Ex,archivo_id:b.id,revision:b.revision,propuesta:{tipo:'INDIVIDUAL',validacion:{ok:true},records:recs}});
    return main(uid,'IMPORTAR_BANCO',{expediente_id:Ex,archivo_id:b.id,revision:b.revision,confirmar:true});};
   const rb=(t,nom,mask,o)=>({titular:nom,mask,estado:'EXITOSO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:t,importe:'3000.00',fecha:'2026-12-18',...o});
-  const segunda=async(Ex,items)=>{const rev=(await db.query('select revision from public.control_aguinaldo_expedientes where id=$1',[Ex])).rows[0].revision;
-   const sn={...snap,partes:1,fechas:['2026-12-18'],items},d={expediente_id:Ex,revision:rev,fecha:'2026-12-18',snapshot:sn};
+  const segunda=async(Ex,items,f2='2026-12-18')=>{const rev=(await db.query('select revision from public.control_aguinaldo_expedientes where id=$1',[Ex])).rows[0].revision;
+   const sn={...snap,partes:1,fechas:[f2],items},d={expediente_id:Ex,revision:rev,fecha:f2,snapshot:sn};
    const pv=await (async()=>{await como(ADMIN);return (await db.query('select public.control_conciliador_aguinaldo_segunda_parte($1,$2::jsonb) r',['PREVISUALIZAR',JSON.stringify(d)])).rows[0].r;})();
    await como(ADMIN);return (await db.query('select public.control_conciliador_aguinaldo_segunda_parte($1,$2::jsonb) r',['CONFIRMAR',JSON.stringify({...d,huella:pv.huella})])).rows[0].r;};
   const E3=await expediente(O3,[iP,iQ]),a9=await archivo(E3,'91'.padEnd(64,'0'));
@@ -328,7 +334,7 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    const v=await rpc(ADMIN,'PREVISUALIZAR',d);eq((await rpc(ADMIN,'CONFIRMAR',{...d,huella:v.huella,declaracion:FRASE,motivo:'Parte 1 pagada sin comprobante del banco'})).registrados,2,'parte 1 de S y T declarada el 04/12');}
   const r5=(t,nom,m,o)=>({titular:nom,mask:m,estado:'EXITOSO',banco:'BBVA',asociacion:{estado:'COINCIDE'},seleccionado:true,trabajador_id:t,importe:'3000.00',fecha:'2026-12-05',...o});
   const bancoFalla=async(Ex,sha,recs,uid,re,m)=>{let e=null;try{await bancoEn(Ex,sha,recs,uid);}catch(x){e=x;}ok(e&&re.test(e.message),m+' → '+(e&&e.message));};
-  await bancoFalla(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010')],ESCRIBE,/pago declarado sin comprobante en esa parte \(del 04\/12\/2026 por \$3,000\.00\): indica si lo sustituye o si es otra operación/,'dos partes: el comprobante del 05/12 sin indicar no se suma');
+  await bancoFalla(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010')],ESCRIBE,/pago declarado sin comprobante que puede ser esta misma operación \(del 04\/12\/2026 por \$3,000\.00, parte 1\): indica si lo sustituye o si es otra operación/,'dos partes: el comprobante del 05/12 sin indicar no se suma');
   await bancoFalla(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010',{otra_operacion:true})],ESCRIBE,/requiere administración o contabilidad/,'«otra operación» sólo la indica administración o contabilidad');
   eq((await bancoEn(E5,'97'.padEnd(64,'0'),[r5(S5,'SOSA DIAZ SARA','1010',{otra_operacion:true}),r5(T5,'TAPIA ORO TOMAS','1111',{sustituye_declarado:(await db.query('select id from public.control_aguinaldo_pagos where expediente_id=$1 and trabajador_id=$2',[E5,T5])).rows[0].id})],ADMIN)).importados,2,
    'administración: S es otra operación (se suma) y T sustituye a su declarado');
@@ -338,8 +344,77 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
   // Pago único: del mismo lado de la fecha programada (10/12 ≤ 11/12) se detiene; del otro (12/12) puede ser la segunda parte.
   const E6=await expediente(O6,[item(V6,12,'VEGA LUNA VICTOR','TRANSFERENCIA','1212',[parte(1,'2026-12-11',3000,3000,0)])]);
   const a12=await archivo(E6,'98'.padEnd(64,'0'));eq((await declara(E6,a12,[fila(12,'VEGA LUNA VICTOR','1212',5)])).c.registrados,1,'V declarado el 11/12');
-  await bancoFalla(E6,'99'.padEnd(64,'0'),[rb(V6,'VEGA LUNA VICTOR','1212',{fecha:'2026-12-10'})],ADMIN,/en esa parte \(del 11\/12\/2026/,'pago único: el 10/12 sin indicar no se suma');
+  await bancoFalla(E6,'99'.padEnd(64,'0'),[rb(V6,'VEGA LUNA VICTOR','1212',{fecha:'2026-12-10'})],ADMIN,/que puede ser esta misma operación \(del 11\/12\/2026/,'pago único: el 10/12 sin indicar no se suma');
   eq((await bancoEn(E6,'9a'.padEnd(64,'0'),[rb(V6,'VEGA LUNA VICTOR','1212',{fecha:'2026-12-12'})],ESCRIBE)).importados,1,'pago único: el 12/12 se registra aparte (puede ser la segunda parte)');
+  // Ronda 4 (S-F1/CLI-1/CLI-3): dos partes. El comprobante del mismo día capturado en otra parte, o el de la ventana de la parte
+  // declarada que la cercanía asigna a la otra, no se suma sin indicarlo; un rechazo así sólo lo registra administración.
+  const O7=u(16),O8=u(17),O9=u(18),O10=u(19),O11=u(43),W7=u(36),Y7=u(37),Z8=u(38),A9=u(39),B9=u(40),C10=u(41),D10=u(42),Z11=u(44);
+  await db.query('update public.usuarios_prueba set obras=obras||$1::uuid[] where uid=any($2)',[[O7,O8,O9,O10,O11],[ADMIN,CONTA,ESCRIBE,CONSULTA]]);
+  await db.query(`insert into public.obras values($1,'OBRA SIETE','JIRE'),($2,'OBRA OCHO','JIRE'),($3,'OBRA NUEVE','JIRE'),($4,'OBRA DIEZ','JIRE'),($5,'OBRA ONCE','JIRE')`,[O7,O8,O9,O10,O11]);
+  for(const [id,o,no,nom] of [[W7,O7,13,'WONG MAR WENDY'],[Y7,O7,14,'YAÑEZ SOL YOLANDA'],[Z8,O8,15,'ZAVALA REY ZOE'],[A9,O9,16,'ARIAS PINO ABEL'],[B9,O9,17,'BRAVO CRUZ BRUNO'],
+   [C10,O10,18,'CANO MIRA CELIA'],[D10,O10,19,'DURAN VELA DIEGO'],[Z11,O11,20,'ZUÑIGA ALBA ZAIRA']])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres) values($1,$2,$3,$4)',[id,o,no,nom]);
+  const E7=(await db.query(`insert into public.control_aguinaldo_expedientes(obra_id,empresa_codigo,ejercicio,folio,snapshot,snapshot_sha256) values($1,'JIRE',2026,3,$2::jsonb,'f7') returning id`,
+   [O7,JSON.stringify({...snap,obra_id:O7,partes:2,fechas:['2026-12-04','2026-12-11'],items:[dos(W7,13,'WONG MAR WENDY','1313'),dos(Y7,14,'YAÑEZ SOL YOLANDA','1414')]})])).rows[0].id;
+  {const a13=await archivo(E7,'9b'.padEnd(64,'0')),d={expediente_id:E7,archivo_id:a13.id,hoja:'PARTE 1 04-12-2026',parte:1,fecha:'2026-12-04',filas:[{linea:4,numero:13,nombre:'WONG MAR WENDY',cuenta_mask:'1313',importe:'3000.00'}]};
+   const v=await rpc(ADMIN,'PREVISUALIZAR',d);eq((await rpc(ADMIN,'CONFIRMAR',{...d,huella:v.huella,declaracion:FRASE,motivo:'Parte 1 pagada sin comprobante del banco'})).registrados,1,'parte 1 de W declarada el 04/12');}
+  const w7=o=>r5(W7,'WONG MAR WENDY','1313',o);
+  await bancoFalla(E7,'9c'.padEnd(64,'0'),[w7({fecha:'2026-12-04',parte:2,confirmar_pago_distinto:true})],ESCRIBE,/mismo día que un pago declarado sin comprobante de esa persona por \$3,000\.00/,'el comprobante del mismo día capturado como parte 2 no se suma');
+  await bancoFalla(E7,'9d'.padEnd(64,'0'),[w7({fecha:'2026-12-08'})],ESCRIBE,/que puede ser esta misma operación \(del 04\/12\/2026 por \$3,000\.00, parte 1\)/,'el del 08/12 (parte 2 por cercanía) puede ser la parte 1 ejecutada tarde: no se suma sin indicarlo');
+  await bancoFalla(E7,'9e'.padEnd(64,'0'),[w7({estado:'RECHAZADO',fecha:'2026-12-05',parte:1})],ESCRIBE,/lo registra administración o contabilidad, que decide si retira la declaración/,'un operador no registra un rechazo que puede ser el del pago declarado');
+  eq((await bancoEn(E7,'9f'.padEnd(64,'0'),[w7({estado:'RECHAZADO',fecha:'2026-12-03',parte:1})])).importados,1,'el rechazo anterior al declarado es otro intento: lo registra el operador');
+  eq((await bancoEn(E7,'a0'.padEnd(64,'0'),[w7({fecha:'2026-12-11'})])).importados,1,'la parte 2 del 11/12 se registra (fuera del alcance del declarado)');
+  {const ab=await main(CONSULTA,'ABRIR',{expediente_id:E7});eq(ab.resumen.personas.find(p=>p.trabajador_id===W7).pagado_partes,[3000,3000],'W: una vez cada parte');}
+  eq((await bancoEn(E7,'a1'.padEnd(64,'0'),[r5(Y7,'YAÑEZ SOL YOLANDA','1414',{fecha:'2026-12-08'})])).importados,1,'Y: comprobante del 08/12 (parte 2 por cercanía, sin declaración)');
+  {const a14=await archivo(E7,'a2'.padEnd(64,'0')),v=await rpc(ADMIN,'PREVISUALIZAR',{expediente_id:E7,archivo_id:a14.id,hoja:'PARTE 1 04-12-2026',parte:1,fecha:'2026-12-04',filas:[{linea:4,numero:14,nombre:'YAÑEZ SOL YOLANDA',cuenta_mask:'1414',importe:'3000.00'}]});
+   eq([v.ok,v.filas[0].estado],[true,'POR_CONFIRMAR'],'declarar la parte 1 de Y se confirma');
+   ok(/registrado el 08\/12\/2026 en la parte 2: confirma que no es esta misma dispersión/.test(v.filas[0].observaciones.join(' ')),'se explica el pago de la otra parte que puede ser esta dispersión');}
+  // Ronda 4 (CLI-4/S-F2): pago único. El comprobante BBVA que el banco ejecutó después de la fecha programada y sustituye al
+  // pago declarado sigue siendo la primera parte: la segunda parte se registra y no lo reubica.
+  const E8=await expediente(O8,[item(Z8,15,'ZAVALA REY ZOE','TRANSFERENCIA','1515',[parte(1,'2026-12-11',3000,3000,0)])]);
+  {const a15=await archivo(E8,'a3'.padEnd(64,'0'));eq((await declara(E8,a15,[fila(15,'ZAVALA REY ZOE','1515',5)])).c.registrados,1,'Z declarado el 11/12');}
+  const declDe=async(Ex,t)=>(await db.query('select id from public.control_aguinaldo_pagos where expediente_id=$1 and trabajador_id=$2 and declaracion is not null order by created_at desc limit 1',[Ex,t])).rows[0].id;
+  eq((await bancoEn(E8,'a4'.padEnd(64,'0'),[rb(Z8,'ZAVALA REY ZOE','1515',{fecha:'2026-12-12',sustituye_declarado:await declDe(E8,Z8)})],ADMIN)).importados,1,'el comprobante del 12/12 sustituye al declarado');
+  {const a16=await archivo(E8,'a5'.padEnd(64,'0')),v=await rpc(ADMIN,'PREVISUALIZAR',{expediente_id:E8,archivo_id:a16.id,hoja:'PAGO 18-12-2026',parte:1,fecha:'2026-12-18',filas:[fila(15,'ZAVALA REY ZOE','1515',5)]});
+   ok(/registrado el 12\/12\/2026 \(comprobante BBVA que sustituyó al pago declarado del 11\/12\/2026\)/.test(v.filas[0].observaciones.join(' ')),'la observación dice que ese pago sustituyó al declarado → '+v.filas[0].observaciones.join(' | '));}
+  if(hay){const g=await segunda(E8,[item(Z8,15,'ZAVALA REY ZOE','TRANSFERENCIA','1515',[parte(1,'2026-12-18',6000,6000,0)])]);ok(g&&!g.error,'la segunda parte se registra (el comprobante del 12/12 es la primera parte)');
+   eq((await db.query("select parte,estado,fecha_pago::text f,declaracion is not null d from public.control_aguinaldo_pagos where expediente_id=$1 order by created_at",[E8])).rows.map(p=>[p.parte,p.estado,p.f,p.d]),
+    [[1,'RECHAZADO','2026-12-11',true],[1,'EXITOSO','2026-12-12',false]],'el comprobante sigue en la parte 1');
+   const ab=await main(CONSULTA,'ABRIR',{expediente_id:E8});eq([ab.resumen.personas[0].pagado_partes,ab.resumen.personas[0].transferir],[[3000,0],6000],'debe sólo la segunda parte');
+   // Segunda parte en la misma fecha del comprobante que sustituyó: tampoco se reubica.
+   const E11=await expediente(O11,[item(Z11,20,'ZUÑIGA ALBA ZAIRA','TRANSFERENCIA','2020',[parte(1,'2026-12-11',3000,3000,0)])]);
+   {const a19=await archivo(E11,'a9'.padEnd(64,'0'));eq((await declara(E11,a19,[fila(20,'ZUÑIGA ALBA ZAIRA','2020',5)])).c.registrados,1,'Z11 declarada el 11/12');}
+   eq((await bancoEn(E11,'aa'.padEnd(64,'0'),[rb(Z11,'ZUÑIGA ALBA ZAIRA','2020',{fecha:'2026-12-12',sustituye_declarado:await declDe(E11,Z11)})],ADMIN)).importados,1,'sustituida con el comprobante del 12/12');
+   const g2=await segunda(E11,[item(Z11,20,'ZUÑIGA ALBA ZAIRA','TRANSFERENCIA','2020',[parte(1,'2026-12-12',6000,6000,0)])],'2026-12-12');
+   eq([!!g2&&!g2.error,g2.pagos_segunda_parte],[true,0],'segunda parte del 12/12: el comprobante que sustituyó no cuenta como segunda parte');
+   eq((await db.query("select parte from public.control_aguinaldo_pagos where expediente_id=$1 and estado='EXITOSO'",[E11])).rows.map(p=>p.parte),[1],'ni se reubica');
+   eq((await db.query("select r->>'parte' p from public.control_aguinaldo_archivos x,jsonb_array_elements(x.propuesta->'records') r where x.expediente_id=$1 and not x.declarada",[E11])).rows.map(r=>r.p),['1'],'su renglón conserva la parte 1');}
+  // Ronda 4 (S-F3): volver a declarar el mismo Excel tras anular. El comprobante BBVA que sustituyó a un declarado con otro
+  // importe lo cubre («ya registrado»); la «otra operación» no cuenta como lo pagado de la dispersión (se confirma).
+  const E9=await expediente(O9,[item(A9,16,'ARIAS PINO ABEL','TRANSFERENCIA','1616',[parte(1,'2026-12-11',3000,3000,0)]),item(B9,17,'BRAVO CRUZ BRUNO','TRANSFERENCIA','1717',[parte(1,'2026-12-11',3000,3000,0)])]);
+  const sha9='a6'.padEnd(64,'0'),a17=await archivo(E9,sha9),f9=[fila(16,'ARIAS PINO ABEL','1616',5),fila(17,'BRAVO CRUZ BRUNO','1717',6)];
+  eq((await declara(E9,a17,f9)).c.registrados,2,'A y B declarados el 11/12');
+  eq((await bancoEn(E9,'a7'.padEnd(64,'0'),[rb(A9,'ARIAS PINO ABEL','1616',{fecha:'2026-12-11',importe:'2999.50',sustituye_declarado:await declDe(E9,A9)}),
+   rb(B9,'BRAVO CRUZ BRUNO','1717',{fecha:'2026-12-11',importe:'500.00',otra_operacion:true})],ADMIN)).importados,2,'A sustituido con otro importe; B con otra operación');
+  eq((await rpc(ADMIN,'ANULAR',{expediente_id:E9,archivo_id:a17.id,confirmacion:FRASE_ANULAR,motivo:'Se declaró con la fecha equivocada'})).anulados,1,'declaración anulada');
+  {const re9=await rpc(ADMIN,'INICIAR',{expediente_id:E9,nombre:'proy.xlsx',sha256:sha9});
+   const v9=await rpc(ADMIN,'PREVISUALIZAR',{expediente_id:E9,archivo_id:re9.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-11',filas:f9});
+   eq([v9.ok,v9.filas.map(f=>f.estado),v9.totales.registrar],[true,['YA_REGISTRADO','POR_CONFIRMAR'],1],'el mismo Excel vuelve a declararse: A ya cubierto, B se confirma');
+   ok(/Ya lo cubre el comprobante BBVA que sustituyó a su pago declarado \(\$2,999\.50\)/.test(v9.filas[0].observaciones.join(' ')),'A: lo cubre su comprobante');
+   ok(/Tiene además \$500\.00 registrado el 11\/12\/2026 como otra operación/.test(v9.filas[1].observaciones.join(' ')),'B: la otra operación se confirma');}
+  // Ronda 4 (S-F4): si la segunda parte ya cerró con estos pagos el aguinaldo de una baja (va a su finiquito), no se anulan.
+  if(hay){const E10=await expediente(O10,[item(C10,18,'CANO MIRA CELIA','TRANSFERENCIA','1818',[parte(1,'2026-12-11',3000,3000,0)]),item(D10,19,'DURAN VELA DIEGO','TRANSFERENCIA','1919',[parte(1,'2026-12-11',3000,3000,0)])]);
+   const a18=await archivo(E10,'a8'.padEnd(64,'0'));eq((await declara(E10,a18,[fila(18,'CANO MIRA CELIA','1818',5),fila(19,'DURAN VELA DIEGO','1919',6)])).c.registrados,2,'C y D declarados');
+   await db.query("update public.trabajadores set estatus='BAJA' where id=$1",[D10]);
+   const g=await segunda(E10,[item(C10,18,'CANO MIRA CELIA','TRANSFERENCIA','1818',[parte(1,'2026-12-18',6000,6000,0)])]);ok(g&&!g.error,'segunda parte con D como baja');
+   await falla(rpc,ADMIN,'ANULAR',{expediente_id:E10,archivo_id:a18.id,confirmacion:FRASE_ANULAR,motivo:'Prueba de anulación tras la segunda parte'},/la segunda parte ya cerró el aguinaldo de 1 persona\(s\) dada\(s\) de baja/,'no se anula la base de una baja ya liquidada');}
+  // Ronda 4 (S-F5): un cheque cancelado no se describe como transferencia rechazada.
+  {const CH=u(45);await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres) values($1,$2,21,$3)',[CH,O9,'CHAVEZ LUZ CARMEN']);
+   const E12=E9;await db.query("update public.control_aguinaldo_expedientes set snapshot=jsonb_set(snapshot,'{items}',snapshot->'items'||$2::jsonb) where id=$1",[E12,JSON.stringify([item(CH,21,'CHAVEZ LUZ CARMEN','TRANSFERENCIA','2121',[parte(1,'2026-12-11',3000,3000,0)])])]);
+   let falta=null;try{const q=(await db.query("insert into public.control_aguinaldo_cheques(expediente_id,obra_id,trabajador_id,parte,importe,estatus,motivo_cancelacion) values($1,$2,$3,1,900,'CANCELADO','Se pagará por transferencia') returning id",[E12,O9,CH])).rows[0].id;
+    await db.query("insert into public.control_aguinaldo_pagos(expediente_id,obra_id,trabajador_id,parte,medio,importe,estado,fecha_pago,cheque_id) values($1,$2,$3,1,'CHEQUE',900,'RECHAZADO','2026-12-11',$4)",[E12,O9,CH,q]);}catch(x){falta=x.message;}
+   if(!falta){const a20=await archivo(E12,'ab'.padEnd(64,'0')),v=await rpc(ADMIN,'PREVISUALIZAR',{expediente_id:E12,archivo_id:a20.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-11',filas:[fila(21,'CHAVEZ LUZ CARMEN','2121',5)]});
+    const o=v.filas[0].observaciones.join(' ');ok(/Se canceló un cheque de aguinaldo del 11\/12\/2026 por \$900\.00/.test(o)&&!/rechazó una transferencia/.test(o),'cheque cancelado → '+o);}
+   else throw Error('cheque de prueba: '+falta);}
  }
  // 8) Expediente cerrado o cancelado: consulta.
  await db.query("update public.control_aguinaldo_expedientes set estado='CONCILIADO' where id=$1",[E]);

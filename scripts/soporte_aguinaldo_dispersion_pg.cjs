@@ -4,7 +4,8 @@ const fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'supabase/migrations');
 const MIG=fs.existsSync(dir)&&fs.readdirSync(dir).filter(n=>n.endsWith('_aguinaldo_dispersion_declarada.sql')).sort().pop();
 const BASE=path.join(root,'work','aguinaldo_dispersion_declarada_base.sql');
-const disponible=()=>!!MIG&&fs.existsSync(BASE);
+const SEG=path.join(dir,'20261214140000_aguinaldo_segunda_parte.sql'),INT=path.join(dir,'20261215101000_aguinaldo_integro_segunda_parte.sql');
+const disponible=()=>!!MIG&&fs.existsSync(BASE)&&fs.existsSync(SEG)&&fs.existsSync(INT);
 async function esquema(db){
   await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;create schema platinum_internal;
  create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
@@ -32,5 +33,12 @@ async function esquema(db){
  create table platinum_internal.lecturas_fiscales_documentos(documento_id uuid,hash text);`);
 }
 async function base(db){await db.exec(fs.readFileSync(BASE,'utf8'));}
-async function migracion(db){await db.exec(fs.readFileSync(path.join(dir,MIG),'utf8'));}
-module.exports={disponible,esquema,base,migracion,BASE,MIG};
+// Segunda parte de producción (20261214 sin su guarda + 20261215, md5 a045cc26…): la migración la ajusta.
+async function segunda(db){
+  if(!(await db.query("select 1 from pg_proc where proname='ag_concil_validar'")).rows.length)
+   await db.exec("create function platinum_internal.ag_concil_validar(s jsonb,o uuid,emp text,ej integer) returns void language sql as $$select null::void$$;");
+  await db.exec(fs.readFileSync(SEG,'utf8').replace(/do \$guarda\$[\s\S]*?end \$guarda\$;/,''));await db.exec(fs.readFileSync(INT,'utf8'));}
+async function migracion(db){
+  if(!(await db.query("select 1 from pg_proc where proname='control_conciliador_aguinaldo_segunda_parte'")).rows.length)await segunda(db);
+  await db.exec(fs.readFileSync(path.join(dir,MIG),'utf8'));}
+module.exports={disponible,esquema,base,segunda,migracion,BASE,MIG,SEG,INT};

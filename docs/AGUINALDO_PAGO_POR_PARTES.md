@@ -62,21 +62,34 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
      importe queda marcada sola; con otra fecha u otro importe se pregunta renglón por renglón. En un pago único, una
      operación posterior a la fecha programada puede ser la segunda parte: no se marca sola y conserva el aviso de
      segunda parte. Al registrarla, el declarado queda rechazado con la referencia del pago bancario y no se duplica;
-   - una operación exitosa de una persona con pago declarado vigente en esa parte no se registra sin indicar si lo sustituye
-     o si es «otra operación» (que se suma al declarado, con bitácora). Solo administración o contabilidad lo indica; a un
-     operador esos renglones se le quitan de la selección. En dos partes aplica a cualquier fecha; en un pago único, solo
-     del mismo lado de la fecha programada (lo posterior puede ser la segunda parte). Si el comprobante trae el rechazo y el
-     reintento exitoso del mismo día, se marca el exitoso;
+   - una operación exitosa que puede ser la de un pago declarado vigente no se registra sin indicar si lo sustituye o si es
+     «otra operación» (que se suma al declarado, con bitácora). Puede serlo si es del mismo día, en cualquier parte; en un
+     pago único, si queda del mismo lado de la fecha programada (lo posterior puede ser la segunda parte); en dos partes, si
+     es de la misma parte o cae en la ventana de la parte declarada (la parte 1 antes de la fecha de la parte 2; la parte 2
+     después de la de la parte 1), porque el banco pudo ejecutarla tarde y la parte del comprobante se asigna por cercanía.
+     Solo administración o contabilidad lo indica; a un operador esos renglones se le quitan de la selección. Si el
+     comprobante trae el rechazo y el reintento exitoso del mismo día, se marca el exitoso. Al marcar que sustituye a un
+     declarado de otra parte, la operación pasa a esa parte;
    - si el comprobante muestra esa transferencia RECHAZADA en la fecha declarada o después y se marca (la de misma fecha e
      importe se marca y selecciona sola), al registrarla se retira la declaración y el aguinaldo vuelve a quedar pendiente.
-     Un rechazo sin marcar se registra sin tocar la declaración (puede ser otra transferencia, p. ej. la segunda parte);
+     Un rechazo sin marcar se registra sin tocar la declaración (puede ser otra transferencia, p. ej. la segunda parte).
+     Si ese rechazo es de la fecha del declarado o posterior y a su alcance, solo administración o contabilidad lo
+     registra (decide si retira la declaración); uno anterior al declarado es otro intento y lo registra cualquiera;
    - en un pago único, al declarar, lo ya registrado del otro lado de la fecha programada no cuenta como «ya registrado»
-     (puede ser la segunda parte, aún sin registrar): el renglón se confirma con la explicación. El comprobante que
-     sustituyó a un pago declarado cuenta del lado del declarado;
+     (puede ser la segunda parte, aún sin registrar): el renglón se confirma con la explicación. En dos partes, un pago de
+     la otra parte que puede ser esta dispersión también se confirma. El comprobante que sustituyó a un pago declarado
+     cuenta del lado del declarado, también al registrar la segunda parte: si el banco ejecutó la primera días después,
+     ese comprobante sigue siendo la primera parte y no se reubica;
    - «Anular» devuelve los pagos declarados a pendientes, con motivo. Los que ya sustituyó su comprobante siguen pagados.
      También se anula una declaración que el banco rechazó por completo («Retirada»). El mismo Excel puede volver a
      declararse, por ejemplo con la fecha corregida, y el intento anterior queda en el historial. Un rechazo bancario del
-     mismo día e importe que un pago declarado anulado o retirado se registra sin pedir vincularlo;
+     mismo día e importe que un pago declarado anulado o retirado se registra sin pedir vincularlo. Al volver a declarar,
+     a quien ya cubre el comprobante que sustituyó su declarado (aunque el banco pagara otro importe) no se le duplica, y
+     una «otra operación» no cuenta como lo pagado de la dispersión (se confirma). No se anula una declaración de la
+     primera parte con la que la segunda parte ya cerró el aguinaldo de una baja (lo restante va en su finiquito). Si en
+     ese caso el banco rechaza la transferencia declarada y se marca, la declaración se retira (el finiquito vuelve a
+     calcular el aguinaldo completo); el expediente no cierra mientras esa baja figure sin pago, salvo que la segunda
+     parte se vuelva a registrar antes de que tenga pagos, timbrados o cheques;
    - solo este flujo marca un archivo como dispersión declarada. El flujo general de comprobantes no puede imitarla,
      sobrescribirla ni vincular un comprobante a un pago declarado;
    - en un expediente de dos partes se elige la parte; por omisión, la del título de la hoja o la programada en su fecha;
