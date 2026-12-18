@@ -637,7 +637,9 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    await falla(async()=>segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-14',6000)],'2026-12-14'),null,null,null,
     /La segunda parte debe pagarse después de la dispersión declarada de la primera parte \(14\/12\/2026\)/,'R7 (NEW-1): la segunda parte no puede ser del día de la dispersión declarada');
    await falla(async()=>segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-13',6000)],'2026-12-13'),null,null,null,/después de la dispersión declarada/,'ni anterior');
-   const g=await segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-17',6000)],'2026-12-17');ok(g&&!g.error,'la segunda parte del 17/12 se registra');}
+   const g=await segunda(E23,[u3(A23,50,'ARCE LUZ ALMA','5050','2026-12-17',6000)],'2026-12-17');ok(g&&!g.error,'la segunda parte del 17/12 se registra');
+   await bancoFalla(E23,'fb'.padEnd(64,'0'),[rb(A23,'ARCE LUZ ALMA','5050',{fecha:'2026-12-12',estado:'RECHAZADO',parte:1})],ESCRIBE,/lo registra administración o contabilidad/,
+    'R8-1: con la segunda parte registrada, el rechazo del 12/12 aún alcanza al pago declarado el 14/12 (parte 1 del 11/12)');}
   // NEW-2: pago único del 11/12 declarado el 14/12; el rechazo del 11/12 de esa persona puede ser el de la declaración.
   {const E24=await expFechas(O24,['2026-12-11'],[u3(C24,52,'CORTES RIOS CIRO','5252'),u3(D24,53,'DELGADO PAZ DORA','5353')]);
    eq((await declaraEn(E24,'f2'.padEnd(64,'0'),[fila(52,'CORTES RIOS CIRO','5252',5),fila(53,'DELGADO PAZ DORA','5353',6)],'2026-12-14')).c.registrados,2,'declarada el 14/12');
@@ -649,6 +651,21 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
    eq((await bancoEn(E24,'f4'.padEnd(64,'0'),[rb(D24,'DELGADO PAZ DORA','5353',{fecha:'2026-12-10',estado:'RECHAZADO'})])).importados,1,'un rechazo anterior a la fecha programada es otro intento: lo registra el operador');
    await bancoFalla(E24,'f5'.padEnd(64,'0'),[rb(D24,'DELGADO PAZ DORA','5353',{fecha:'2026-12-09',estado:'RECHAZADO',sustituye_declarado:await declDe(E24,D24)})],ADMIN,/es anterior al pago declarado del 14\/12\/2026: es otro intento/,
     'y no retira la declaración aunque se marque');}
+  // R8-1 (dos partes): la parte 1 del 04/12 declarada el 07/12; un rechazo desde el 04/12 puede ser el de la declaración.
+  {const O27=u(91),H27=u(92),I27=u(93);
+   await db.query('update public.usuarios_prueba set obras=obras||$1::uuid[] where uid=any($2)',[[O27],[ADMIN,CONTA,ESCRIBE,CONSULTA]]);
+   await db.query(`insert into public.obras values($1,'OBRA VEINTISIETE','JIRE')`,[O27]);
+   for(const [id,no,nom] of [[H27,57,'HERRERA SOL HUGO'],[I27,58,'IBARRA LUNA INES']])await db.query('insert into public.trabajadores(id,obra_id,no_trab,nombres) values($1,$2,$3,$4)',[id,O27,no,nom]);
+   const E27=(await db.query(`insert into public.control_aguinaldo_expedientes(obra_id,empresa_codigo,ejercicio,folio,snapshot,snapshot_sha256) values($1,'JIRE',2026,7,$2::jsonb,md5($2::text)) returning id`,
+    [O27,JSON.stringify({...snap,obra_id:O27,partes:2,fechas:['2026-12-04','2026-12-11'],items:[dos(H27,57,'HERRERA SOL HUGO','5757'),dos(I27,58,'IBARRA LUNA INES','5858')]})])).rows[0].id;
+   const r=await declaraEn(E27,'fc'.padEnd(64,'0'),[fila(57,'HERRERA SOL HUGO','5757',5),fila(58,'IBARRA LUNA INES','5858',6)],'2026-12-07',{hoja:'PARTE 1 04-12-2026',parte:1});
+   eq(r.c&&r.c.registrados,2,'parte 1 declarada el 07/12');
+   await bancoFalla(E27,'fd'.padEnd(64,'0'),[rb(H27,'HERRERA SOL HUGO','5757',{fecha:'2026-12-05',estado:'RECHAZADO',parte:1})],ESCRIBE,/lo registra administración o contabilidad/,
+    'R8-1: un operador no registra el rechazo del 05/12 de la parte 1 declarada el 07/12');
+   eq((await bancoEn(E27,'fd'.padEnd(64,'0'),[rb(H27,'HERRERA SOL HUGO','5757',{fecha:'2026-12-05',estado:'RECHAZADO',parte:1,sustituye_declarado:await declDe(E27,H27)})],ADMIN)).importados,1,
+    'administración lo marca y retira la declaración');
+   eq((await db.query("select estado from public.control_aguinaldo_pagos where expediente_id=$1 and trabajador_id=$2 and declaracion is not null",[E27,H27])).rows[0].estado,'RECHAZADO','declaración de H retirada');
+   eq((await bancoEn(E27,'fe'.padEnd(64,'0'),[rb(I27,'IBARRA LUNA INES','5858',{fecha:'2026-12-03',estado:'RECHAZADO',parte:1})])).importados,1,'un rechazo anterior a la fecha programada es otro intento');}
   // NEW-4: anulada la declaración (con un pago ya sustituido por su comprobante BBVA), su folio queda libre.
   {const E25x=await expFechas(O25,['2026-12-11'],[u3(E25,54,'ESPINO MAR ELSA','5454'),u3(F25,55,'FLORES ROA FIDEL','5555')]),E26=await expFechas(O26,['2026-12-11'],[u3(G26,56,'GOMEZ LARA GALA','5656')]);
    const c25=await pdfEn(E25x,'f6'.padEnd(64,'0'));
@@ -660,7 +677,12 @@ const FRASE='DECLARO QUE ESTA DISPERSIÓN SE PAGÓ',FRASE_ANULAR='ANULAR DISPERS
     comprobante:{archivo_id:c26.id,campos:gen({folio:'900030',folio_unico:'',cifra_control:'3000.00',registros:'1'})}};
    await falla(rpc,ADMIN,'PREVISUALIZAR',d26,/El folio 900030 del comprobante general ya respalda otra dispersión declarada vigente/,'vigente (con un pago sustituido): el folio no se reutiliza');
    eq((await rpc(ADMIN,'ANULAR',{expediente_id:E25x,archivo_id:r.a.id,confirmacion:FRASE_ANULAR,motivo:'El comprobante general era de otro lote'})).anulados,1,'anulada (E ya estaba sustituida)');
-   ok((await rpc(ADMIN,'PREVISUALIZAR',d26)).ok,'R7 (NEW-4): anulada la declaración, su folio queda libre aunque un pago ya se hubiera sustituido');}
+   ok((await rpc(ADMIN,'PREVISUALIZAR',d26)).ok,'R7 (NEW-4): anulada la declaración, su folio queda libre aunque un pago ya se hubiera sustituido');
+   // R8-4: el mismo PDF (misma huella) sigue ligado a la declaración anulada; el aviso indica descargarlo de nuevo.
+   const a25b=await archivo(E25x,'ff'.padEnd(64,'0'));
+   await falla(rpc,ADMIN,'PREVISUALIZAR',{expediente_id:E25x,archivo_id:a25b.id,hoja:'PAGO 11-12-2026',parte:1,fecha:'2026-12-14',filas:[fila(55,'FLORES ROA FIDEL','5555',5)],
+    comprobante:{archivo_id:c25.id,campos:gen({folio:'900030',folio_unico:'IPF000PRUEBA30',cifra_control:'3000.00',registros:'1'})}},/quedó ligado a una dispersión declarada anulada .*descarga de nuevo/,
+    'R8-4: el PDF de una declaración anulada no respalda otra proyección y se explica cómo seguir');}
  }
  // 8) Expediente cerrado o cancelado: consulta.
  await db.query("update public.control_aguinaldo_expedientes set estado='CONCILIADO' where id=$1",[E]);

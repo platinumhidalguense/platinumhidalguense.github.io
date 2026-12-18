@@ -56,8 +56,9 @@
  // Comprobantes BBVA: lector por roles del Conciliador; asociación contra las personas de la fotografía.
  // Comprobante general BBVA Net Cash «Nómina dispersión · Operación autorizada»: resumen del lote (cifra de control, número de
  // registros, fecha de aplicación y folio) sin detalle por persona. null si el texto no es ese resumen; detalle=true si trae
- // algún importe de operación, aunque no diga MXN: todo monto con dos decimales que no sea un porcentaje ni un monto del
- // resumen con su etiqueta (cifra de control, comisión, IVA, total, saldo); un detalle de una sola operación también cuenta.
+ // algún importe de operación, aunque no diga MXN: todo monto con dos decimales fuera de la descripción que no sea un
+ // porcentaje, una fecha con puntos, una hora («10:40:23.12») ni un monto del resumen con su etiqueta (cifra de control,
+ // comisión, IVA, total, saldo, poder, porcentaje); un detalle de una sola operación también cuenta.
  function leerComprobanteGeneral(texto){
   const t=String(texto||'').replace(/\s+/g,' ').trim();
   if(!/N[oó]mina\s+dispersi[oó]n/i.test(t)||!/Cifra de control/i.test(t)||!/N[uú]mero de registros/i.test(t))return null;
@@ -67,18 +68,23 @@
   const cifra=m(/Cifra de control\s*:?\s*\$?\s*((?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2})(?![\d.,])/i).replace(/[, ]/g,'');
   // Folio: sólo dígitos (no la etiqueta siguiente ni el texto pegado); folio único sin la etiqueta pegada («IPF…Estado» → «IPF…»;
   // sólo se quita la mayúscula final si con las minúsculas que siguen forma una etiqueta conocida).
+  const etqSiguiente=/^(?:Detalle|Acci[oó]n|Fecha|Folio|Usuario|Contrato|BBVA|P[aá]gina|Porcentaje|Instrumento|Descripci[oó]n|Datos|CREO|FIRMO|ENVIO|AUTORIZO|Nombre|Cifra|N[uú]mero|Estado|Poder)$/i;
   const fu=/[Ff]olio\s+[uúUÚ]nico\s*:\s*([A-Z0-9-]{6,61})([a-zñáéíóú]*)/.exec(t),
    etqPegada=/^(?:Estado|Porcentaje|Fecha|Folio|Instrumento|Descripci[oó]n|Detalle|Operaci[oó]n|Usuario|Contrato|N[uú]mero|Cifra|Datos)$/,
    folioUnico=fu?(fu[2]&&etqPegada.test(fu[1].slice(-1)+fu[2])?fu[1].slice(0,-1):fu[1]):'';
-  const resumenEtq=/\b(?:Cifra de control|Comisi[oó]n(?:es)?|IVA|Sub ?total|Total|Saldo|L[ií]mite)\s*:?\s*\$?\s*$/i,montoRe=/(^|[^\d.,])((?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2})(?!\d|\s*%)/g;
-  let montos=0;for(let x;(x=montoRe.exec(t));)if(!resumenEtq.test(t.slice(Math.max(0,x.index-40),x.index+x[1].length)))montos++;
+  const etqResumen=a=>{const b=a.replace(/\s*:?\s*\$?\s*$/,'');return [b,b.replace(/(?:\s+[a-záéíóúñ]+){1,2}$/,'')]
+    .some(c=>/\b(?:Cifra de control|Comisi[oó]n(?:es)?|IVA|Sub ?total|Total|Saldo|L[ií]mite|Poder|Porcentaje)$/i.test(c));},
+   montoRe=/(^|[^\d.,])((?:\d{1,3}(?:[, ]\d{3})+|\d+)\.\d{2})(?!\d|[.,]\d|\s*%)/g,
+   sinDesc=t.replace(/(Descripci[oó]n\s*:\s*).+?\s+(?=Cifra de control|Fecha de creaci[oó]n|N[uú]mero de registros|Fecha de aplicaci[oó]n)/i,'$1 ');
+  let montos=0;for(let x;(x=montoRe.exec(sinDesc));){const antes=sinDesc.slice(Math.max(0,x.index-48),x.index+x[1].length);if(!etqResumen(antes)&&!/\d:$/.test(antes))montos++;}
   // Folio: una sola etiqueta «Folio:» (con valores distintos no se adivina), aunque venga pegada a un número.
   const folios=[...new Set([...t.matchAll(/(?:^|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ])Folio\s*:\s*([0-9][0-9-]{2,39})(?![0-9-])/gi)].map(x=>x[1]))];
   const campos={folio:folios.length===1?folios[0]:'',folio_unico:folioUnico.length>=6&&folioUnico.length<=60?folioUnico:'',
    cifra_control:cifra?Number(cifra).toFixed(2):'',registros:m(/N[uú]mero de registros\s*:?\s*(\d{1,3}(?:,\d{3})+|\d{1,5})(?!\d|,\d)/i).replace(/,/g,''),
    fecha_aplicacion:fecha(m(/Fecha de aplicaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),fecha_creacion:fecha(m(/Fecha de creaci[oó]n\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)),
    descripcion:limpio(m(/Descripci[oó]n\s*:\s*(.+?)\s+(?:Cifra de control|Fecha de creaci[oó]n|N[uú]mero de registros|Fecha de aplicaci[oó]n)/i)),
-   estado:limpio(m(/\b(?:Estado|ESTADO|estado)\s*:\s*(?!(?:Detalle|Acci[oó]n|Fecha|Folio|Contrato|BBVA|P[aá]gina|Usuario)(?![A-Za-zÁÉÍÓÚáéíóúÑñ]))([A-Za-zÁÉÍÓÚáéíóúÑñ]{3,30}(?:\s[a-záéíóúñ]{2,15}){0,2})(?![A-Za-zÁÉÍÓÚáéíóúÑñ])/)),
+   estado:limpio([...t.matchAll(/\b(?:Estado|ESTADO|estado)\s*:\s*([A-Za-zÁÉÍÓÚáéíóúÑñ]{3,30}(?:\s+[A-Za-zÁÉÍÓÚáéíóúÑñ]{1,20}){0,5})(?![A-Za-zÁÉÍÓÚáéíóúÑñ])/g)]
+    .map(x=>{const w=x[1].split(/\s+/),i=w.findIndex(v=>etqSiguiente.test(v));return (i<0?w:w.slice(0,i)).join(' ');}).find(Boolean)||''),
    operacion:/Operaci[oó]n autorizada/i.test(t)?'Operación autorizada':''};
   const faltan=[['folio','el folio'],['cifra_control','la cifra de control'],['registros','el número de registros'],['fecha_aplicacion','la fecha de aplicación'],['estado','el estado']].filter(([k])=>!campos[k]).map(([,n])=>n);
   return {campos,faltan,texto:t,detalle:montos>0};
@@ -536,11 +542,11 @@
   return nuevos.map((r,i)=>previa[i].registrado?previa[i]:r);
  }
  // Pagos declarados sin comprobante vigentes de la persona del renglón (un rechazo sólo puede retirar los de su fecha o anteriores;
- // en un pago único declarado después de la fecha programada, desde esa fecha: el banco pudo aplicarlo desde entonces).
+ // si se declaró después de la fecha programada de su parte, desde esa fecha: el banco pudo aplicarlo desde entonces).
  const dia=v=>String(v||'').slice(0,10),cent=v=>Number(v).toFixed(2);
  function declaradosDe(u,r){
   if(!r?.trabajador_id||!['EXITOSO','RECHAZADO'].includes(r.estado))return [];
-  const fs=(u.d.expediente?.snapshot?.fechas||[]).map(dia),desde=p=>fs.length===1&&dia(p.fecha_pago)>fs[0]?fs[0]:dia(p.fecha_pago);
+  const fs=(u.d.expediente?.snapshot?.fechas||[]).map(dia),desde=p=>{const fp=fs[Number(p.parte)-1];return fp&&dia(p.fecha_pago)>fp?fp:dia(p.fecha_pago);};
   return (u.d.pagos||[]).filter(p=>p.declaracion&&p.estado==='EXITOSO'&&p.trabajador_id===r.trabajador_id&&(r.estado==='EXITOSO'||dia(r.fecha)>=desde(p)));
  }
  // ¿La operación del renglón puede ser la misma que el pago declarado? (misma regla que el servidor) Misma

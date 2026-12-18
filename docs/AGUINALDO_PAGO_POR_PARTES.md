@@ -59,17 +59,20 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
      vuelve la fecha de la hoja). Debe coincidir con la
      proyección en número de registros, total y fecha de pago, y su estado debe ser de operación ejecutada (Enviado,
      Aplicado, Procesado, Liquidado, Pagado, Ejecutado, Operado, Completado, Depositado o Abonado; cualquier otro, como
-     «En proceso», «Programada», «Vencida» o «No autorizada», no ampara el pago). Si no coincide no se registra (se
+     «En proceso», «Programada», «Vencida» o «No autorizada», o con calificativo, como «Enviada parcialmente», no ampara
+     el pago). Si no coincide no se registra (se
      corrige, se carga el correcto o se quita). La fecha de creación, si se lee, no puede ser posterior a la de aplicación
      ni de más de 60 días antes. Queda archivado con su huella, ligado a cada pago, a la bitácora y a la referencia del
      finiquito («con comprobante general BBVA folio …»), y el flujo general de comprobantes ya no lo lee ni lo modifica.
-     Respalda una sola declaración (también al volver a declararla tras anular), y su folio (o folio único) tampoco puede
+     Respalda una sola proyección (también al volver a declararla tras anular; para respaldar otra proyección tras
+     anular, se descarga de nuevo del banco), y su folio (o folio único) tampoco puede
      respaldar otra declaración vigente de la empresa aunque el PDF se descargue otra vez o se registre al mismo tiempo en
      otro expediente; el aviso nombra el folio o el folio único que ya está en uso. Anulada esa declaración (aunque el
      banco ya hubiera sustituido alguno de sus pagos), el folio queda libre. Si el PDF trae dos folios distintos, no se
      adivina cuál es. Si ese PDF trae el detalle por persona (algún importe de operación, aunque sea de una sola persona
-     y no diga «MXN»; los porcentajes y los montos del resumen con su etiqueta, como cifra de control, comisión, IVA,
-     total o saldo, no cuentan), o ya se leyó con operaciones como comprobante BBVA, se carga como comprobante BBVA.
+     y no diga «MXN»; no cuentan los porcentajes, fechas, horas, la descripción ni los montos del resumen con su
+     etiqueta, como cifra de control, comisión, IVA, total o saldo), o ya se leyó con operaciones como comprobante BBVA,
+     se carga como comprobante BBVA.
      Cargado por error en «Comprobantes BBVA», el resumen se avisa que va en la dispersión declarada;
    - los pagos quedan como transferencias exitosas marcadas «declarada sin comprobante bancario», con quien declaró, cuándo
      y por qué. El finiquito los resta como aguinaldo pagado y su referencia lo indica. A una baja con fecha igual o
@@ -101,9 +104,10 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
      importe se marca y selecciona sola), al registrarla se retira la declaración y el aguinaldo vuelve a quedar pendiente.
      Un rechazo sin marcar se registra sin tocar la declaración (puede ser otra transferencia, p. ej. la segunda parte).
      Si ese rechazo es de la fecha del declarado o posterior y a su alcance, solo administración o contabilidad lo
-     registra (decide si retira la declaración); uno anterior al declarado es otro intento y lo registra cualquiera. En
-     un pago único declarado después de la fecha programada, esto aplica desde la fecha programada (el banco pudo
-     rechazarla desde entonces), y un rechazo anterior a esa fecha es otro intento;
+     registra (decide si retira la declaración); uno anterior al declarado es otro intento y lo registra cualquiera. Si
+     el pago se declaró después de la fecha programada de su parte (pago único o dos partes, también ya registrada la
+     segunda parte), esto aplica desde esa fecha programada (el banco pudo rechazarla desde entonces), y un rechazo
+     anterior a esa fecha es otro intento;
    - en un pago único, al declarar, cuenta como «ya registrado» lo registrado en o antes de la fecha programada, lo de la
      misma fecha que se declara, otro pago declarado y el comprobante que sustituyó a un pago declarado. Lo demás,
      posterior a la fecha programada, puede ser la segunda parte (aún sin registrar): no cuenta como «ya registrado» y el

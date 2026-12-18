@@ -1,8 +1,8 @@
 {
   "version": "2026-12-18.1",
-  "entry": "assets/platinum-app.38ded7528e17610a.js",
-  "sha256": "38ded7528e17610af7538c995c8ec77db7375dd446f710a61b8b8193f7e819eb",
-  "integrity": "sha384-LfI7FfCZYPV08YRTLWaMZWIDttOkjGPbc3eciipTcJgL8urs+Ov8MYgdnSHbSsnM",
+  "entry": "assets/platinum-app.d7cd5b446070b7cf.js",
+  "sha256": "d7cd5b446070b7cfe7e406d290fd595411bdebcfa50284a32aa09f943235bba4",
+  "integrity": "sha384-mZ5lFZ8Kj1b2Ue6D7qwXuMAOSVLetq/2dvf/XrI1Nobcjj/X7ABwQ4emDP2GoZH+",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -322,7 +322,7 @@
     },
     {
       "path": "frontend/modulos/88-conciliador-aguinaldo.js",
-      "sha256": "6abeffad5e6d7bfaeb74db73ad6974c2128922be8ef07ff044c6bfa687d566aa"
+      "sha256": "e5639eeb9d8b708ef628e6ea611989e7d01d689d11ddd05b7178d21e3189b2b4"
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",

@@ -258,7 +258,17 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
    eq([g(resumen({estado:'Enviado Fecha de envío 14/12/2026'})).campos.estado,g(resumen({estado:'ENVIADO'})).campos.estado,g(resumen({estado:'Folio 1'})).faltan],
     ['Enviado','ENVIADO',['el estado']],'lector (C-6): el estado es la palabra, sin la etiqueta siguiente');
    eq([g(r0.replace(/Folio único: (IPF\d+) Estado operación/,'Folio único: $1estado operación')).campos.folio_unico,g(r0.replace(/Folio único: (IPF\d+) Estado operación/,'Folio único: IPF000ABC123Porcentaje')).campos.folio_unico],
-    ['IPF0000000000000000000000000001','IPF000ABC123'],'lector (R7C-5): sólo se quita la mayúscula de una etiqueta pegada conocida');}
+    ['IPF0000000000000000000000000001','IPF000ABC123'],'lector (R7C-5): sólo se quita la mayúscula de una etiqueta pegada conocida');
+   eq([g(resumen({extra:'Página 1 de 1 10:40:23.12'})).detalle,g(resumen({estado:'DETALLE DE FIRMAS'})).faltan,g(r0.replace('Estado operación','Estado: Detalle')).campos.estado],
+    [false,['el estado'],'Enviado'],'lector: una hora con centésimas no es importe; «DETALLE» no es estado; se toma el primer estado que no es etiqueta');
+   // R8-2: el estado con calificativo llega entero (la lista permitida del servidor lo rechaza).
+   eq(['ENVIADA PARCIALMENTE','Aplicada Parcialmente','APLICADA CON RECHAZOS','Enviado con errores'].map(e=>g(resumen({estado:e})).campos.estado),
+    ['ENVIADA PARCIALMENTE','Aplicada Parcialmente','APLICADA CON RECHAZOS','Enviado con errores'],'lector (R8-2): el estado con calificativo no se recorta');
+   // R8-3: fechas con puntos, decimales de la descripción y montos del resumen con etiqueta larga no son detalle.
+   eq([g(r0.replace('AGUINALDO OBRA','AGUINALDO 11.12.2026')).detalle,g(r0.replace('AGUINALDO OBRA','AGUINALDO PAGO 1.50')).detalle,g(r0.replace('AGUINALDO OBRA','AGUINALDO PAGO 1.50')).campos.descripcion,
+     g(resumen({extra:'Fecha de consulta 14.12.2026'})).detalle,g(resumen({extra:'Poder: 100.00'})).detalle,g(resumen({extra:'Total cargado: 9,000.00'})).detalle,
+     g(resumen({extra:'0123451111 PEREZ LOPEZ ANA 3,000.00 Aplicado'})).detalle],[false,false,'AGUINALDO PAGO 1.50',false,false,false,true],
+    'lector (R8-3): sólo los importes de operación son detalle');}
   uid=ADMIN;await CA.abrirExpediente(E2,2);await tick();
   // R6-1 (espejo de ag_disp_alcance): en un pago único, la declarada con fecha posterior a la programada alcanza toda operación.
   {const fs1=P.estado().d.expediente.snapshot.fechas;eq(fs1.length,1,'el expediente de prueba es de pago único');
@@ -288,7 +298,10 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
   // NEW-2 (espejo del servidor): pago único declarado el 14/12 (programado el 11/12): un rechazo desde el 11/12 puede ser el de
   // la declaración; uno anterior al 11/12 es otro intento.
   {const rech=f=>P.conflicto({trabajador_id:A.id,estado:'RECHAZADO',fecha:f,parte:1,importe:tr(A).toFixed(2)});
-   eq([!!rech('2026-12-12'),!!rech('2026-12-11'),!!rech('2026-12-14'),!!rech('2026-12-10')],[true,true,true,false],'rechazo desde la fecha programada alcanza el pago único declarado tarde');}
+   eq([!!rech('2026-12-12'),!!rech('2026-12-11'),!!rech('2026-12-14'),!!rech('2026-12-10')],[true,true,true,false],'rechazo desde la fecha programada alcanza el pago único declarado tarde');
+   // R8-1: igual con dos fechas (p. ej. tras registrar la segunda parte): desde la fecha programada de la parte del declarado.
+   const sn=P.estado().d.expediente.snapshot,fs0=sn.fechas;sn.fechas=['2026-12-11','2026-12-17'];
+   try{eq([!!rech('2026-12-12'),!!rech('2026-12-10')],[true,false],'R8-1: con dos fechas, el rechazo desde la fecha de su parte alcanza al declarado tarde');}finally{sn.fechas=fs0;}}
   ok(panel().includes('Comprobante general BBVA folio 999001')&&panel().includes('comprobante general sin detalle por persona')&&panel().includes('Declarada · comprobante general BBVA folio 999001'),'lista, pagos por persona y operaciones lo indican');
   // El resumen cargado como comprobante BBVA se orienta a la dispersión declarada (no se lee como lote vacío).
   await subirA('cag-banco',[archivo('OTRO_RESUMEN.pdf',enc(resumen({folio:'999003'})))]);await tick(20);
