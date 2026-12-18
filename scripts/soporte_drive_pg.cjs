@@ -6,6 +6,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {PGlite,ALCANCE,como,USUARIOS}=require('./soporte_rendimiento_pg.cjs');
 const raiz=path.resolve(__dirname,'..');
 const MIGRACION=path.join(raiz,'supabase/migrations/20261217120000_drive_documental_solo_lectura.sql');
+const MIGRACIONES_POSTERIORES=['20261218010000_drive_indice_propuestas.sql'].map(n=>path.join(raiz,'supabase/migrations',n));
 const O={o1:'20000000-0000-4000-8000-0000000000d1',o2:'20000000-0000-4000-8000-0000000000d2',o3:'20000000-0000-4000-8000-0000000000d3'};
 const W={w1:'30000000-0000-4000-8000-0000000000d1',w2:'30000000-0000-4000-8000-0000000000d2',w3:'30000000-0000-4000-8000-0000000000d3',
  w5a:'30000000-0000-4000-8000-0000000000d5',w5b:'30000000-0000-4000-8000-0000000000d6'};
@@ -67,6 +68,7 @@ async function crearBase({conDatos=true}={}){
  const db=new (PGlite())();
  await db.exec(ESQUEMA);
  await db.exec(fs.readFileSync(MIGRACION,'utf8'));
+ for(const m of MIGRACIONES_POSTERIORES)await db.exec(fs.readFileSync(m,'utf8'));
  if(conDatos)await db.exec(DATOS);
  await db.query(`insert into public.app_usuarios(user_id,activo,rol,full_access,puede_escribir,solo_contratos,empresas_permitidas,obras_permitidas) values
   ($1,true,'ADMIN',true,true,false,'{PLATINUM,JIRE}','{}'),($2,true,'CONTADOR',false,true,false,'{PLATINUM,JIRE}','{}'),

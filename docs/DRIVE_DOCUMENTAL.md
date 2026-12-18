@@ -173,13 +173,15 @@ Todas usan datos ficticios y un Drive simulado. Ninguna toca una carpeta real.
 
 ## Despliegue
 
-1. Aplica la migración `20261217120000_drive_documental_solo_lectura.sql`.
+1. Aplica las migraciones `20261217120000_drive_documental_solo_lectura.sql` y `20261218010000_drive_indice_propuestas.sql` (índice que cubre la llave de propuestas hacia su archivo).
 2. Registra la conexión (carpeta raíz, razón social y centro) en `platinum_internal.drive_conexiones`. El identificador de la carpeta sólo vive en la base.
 3. Despliega la función `drive-lectura` con `verify_jwt = false`. La función valida por su cuenta:
    - la firma de `drive_programar` con el secreto de la conexión;
    - el JWT del usuario, para «Verificar» y «Sincronizar»;
    - los avisos de Drive: identificador de canal, formato del token y encabezados. Lo que no cumple recibe 204 sin tocar la base.
-4. Programa `drive_programar` cada minuto con `pg_cron`. Sin credencial, la conexión queda «Sin autorización» y se vuelve a comprobar cada 6 horas.
+4. Programa `drive_programar` cada minuto con `pg_cron` (tarea `platinum-drive-lectura`). Sin credencial, la conexión queda «Sin autorización» y se vuelve a comprobar cada 6 horas.
+
+Estado en producción (18/12/2026): migraciones aplicadas, función desplegada, tarea programada y una conexión registrada para la razón social PLATINUM, sin centro asignado (sólo la ven usuarios con alcance de razón social hasta confirmar el centro). Sin el secreto `DRIVE_SA_JSON`, la primera pasada firmada registró «Sin credenciales» sin llamar a Google.
 
 ## Acción mínima para conectar
 
