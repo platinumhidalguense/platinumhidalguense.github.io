@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-18.1",
-  "entry": "assets/platinum-app.d7cd5b446070b7cf.js",
-  "sha256": "d7cd5b446070b7cfe7e406d290fd595411bdebcfa50284a32aa09f943235bba4",
-  "integrity": "sha384-mZ5lFZ8Kj1b2Ue6D7qwXuMAOSVLetq/2dvf/XrI1Nobcjj/X7ABwQ4emDP2GoZH+",
+  "version": "2026-12-19.1",
+  "entry": "assets/platinum-app.bcab8623bbedc79d.js",
+  "sha256": "bcab8623bbedc79d09e7f2b265dbc2743db298e69030183e7e3bd0c75e2dd360",
+  "integrity": "sha384-xzHvgaX0WRZIqZ8S35DZTO/cevQzD14BZBGvYcsIzVONrOmdM6oFc8MGgeSeYSDV",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "d269ff14bacff69fda00c3d28149454f7e942c5483e13d26645c5df2254491a1"
+      "sha256": "090c608c14a960d4d050624864362b92e07b36a14a2cebfd35a77d25eac00853"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -94,7 +94,7 @@
     },
     {
       "path": "frontend/modulos/22-asistencia-directorio.js",
-      "sha256": "79dd71a4dd8af8c7b239c54b8c6e26675bc7d290a8dc91fe4f0d6652c075442b"
+      "sha256": "1cfb63a2b9274d97b16901ca9f19b6a035ae1842f29af90194acb9b4e54ed031"
     },
     {
       "path": "frontend/modulos/23-vacaciones.js",

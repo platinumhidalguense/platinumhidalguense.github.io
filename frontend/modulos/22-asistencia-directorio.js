@@ -41,6 +41,7 @@ function asFaltantes(lst,d1,d2){
 }
 function asUpdateStat(){
   const d1=$('as-d1')?$('as-d1').value:'', d2=$('as-d2')?$('as-d2').value:'';
+  asPintarExcluir(d1,d2);   // casillas «Excluir días» del rango vigente
   const lst=asActivosSemana(d1,d2), pend=lst.filter(w=>w.estatus==='PENDIENTE').length;
   if($('as-stat-n'))$('as-stat-n').textContent=lst.length;
   if($('as-stat-l'))$('as-stat-l').innerHTML=`En la lista de esa semana → ${asPaginas(asGruposCuadrilla(lst)).length} hojas${pend?` · incluye <b>${pend}</b> sin expediente completo (ya están asistiendo)`:''}`;
@@ -58,7 +59,7 @@ function openAsistencia(){
   modal(`
     <div class="m-head"><h2>📝 Listas de asistencia · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Genera el Excel con hojas ajustadas a cada cuadrilla (hasta 11 trabajadores), más las hojas de <b>NUEVO INGRESO</b> en blanco que pidas, y el <b>directorio alfabético para vigilancia</b>. Incluye solo a quienes tuvieron vigencia en la semana elegida, incluso pendientes que ya ingresaron; excluye altas y reingresos de semanas futuras y casos confirmados sin servicio. Cada hoja va <b>ordenada por número de trabajador</b> dentro de su cuadrilla.</p>
+      <p style="color:var(--mut);margin-bottom:14px">Genera el Excel con hojas ajustadas a cada cuadrilla (hasta 11 trabajadores), más las hojas de <b>NUEVO INGRESO</b> en blanco que pidas, y el <b>directorio alfabético para vigilancia</b>. Incluye solo a quienes tuvieron vigencia en la semana elegida, incluso pendientes que ya ingresaron; excluye altas y reingresos de semanas futuras y casos confirmados sin servicio. Cada hoja va <b>ordenada por número de trabajador</b> dentro de su cuadrilla. Los días que marques en <b>Excluir días</b> (p. ej. un descanso obligatorio) no llevan columna de firma.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
         ${window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.campo('as',{obra:OBRA,cb:'asUpdateStat'}):`<div><label>No. de semana</label><input id="as-sem" type="number" value="${semObra()}" oninput="semSincroniza('as-sem','as-d1','as-d2');asUpdateStat()"></div>`}
         <div><label>Del (lunes)</label><input id="as-d1" type="date" value="${d1}" onchange="asUpdateStat()"></div>
@@ -70,6 +71,11 @@ function openAsistencia(){
         <div><label>Salida L-V</label><input id="as-h2" value="17:00"></div>
         <div><label>Entrada sábado</label><input id="as-h3" value="9:00"></div>
         <div><label>Salida sábado</label><input id="as-h4" value="13:00"></div>
+      </div>
+      <div style="margin-top:12px">
+        <label>Excluir días (descanso obligatorio u otro día sin labores)</label>
+        <div id="as-excluir" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px"></div>
+        <p class="fhint" id="as-excluir-nota" style="margin-top:4px"></p>
       </div>
       <div style="display:flex;gap:10px;margin-top:16px">
         <div class="stat g" style="flex:1"><div class="n" id="as-stat-n">${lst.length}</div><div class="l" id="as-stat-l">En la lista de esa semana → ${asPaginas(asGruposCuadrilla(lst)).length} hojas</div></div>
@@ -84,6 +90,7 @@ function openAsistencia(){
       <button class="btn dark" onclick="exportAsistencia()">⬇ Generar listas + directorio</button>
     </div>`,'md');
   asUpdateStat();   // deja armada la comprobación de "ningún ACTIVO se quedó fuera"
+  asRecargarExcluidos();   // días excluidos compartidos al día (otro usuario o pestaña pudo cambiarlos)
 }
 const AS={
   t:{font:{bold:true,sz:13,color:{rgb:'FFFFFF'},name:'Calibri'},fill:{fgColor:{rgb:'1F3864'}},alignment:{horizontal:'center',vertical:'center'}},
@@ -127,21 +134,194 @@ function asAncho(valores,min,max,holgura){
 }
 /* Días de firma del rango elegido (2026-11-18): del día inicial al final, con
    su nombre real y sin domingo (nunca tuvo columna). Si el rango empieza en
-   martes, la primera columna es MARTES; los días no elegidos no aparecen. */
-function asDiasRango(d1,d2){
+   martes, la primera columna es MARTES; los días no elegidos no aparecen.
+   Días excluidos (2026-12-19): las fechas de `excluir` (p. ej. el viernes 25 de
+   diciembre, descanso obligatorio) tampoco llevan columna; los demás días del
+   rango conservan su nombre y su horario. */
+function asIso(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function asDiasRango(d1,d2,excluir){
   const out=[];if(!/^\d{4}-\d\d-\d\d$/.test(d1||''))return out;
+  const fuera=new Set(excluir||[]);
   const base=new Date(d1+'T12:00'),fin=/^\d{4}-\d\d-\d\d$/.test(d2||'')?new Date(d2+'T12:00'):null;
   for(let i=0;i<7&&out.length<6;i++){
     const d=new Date(base);d.setDate(base.getDate()+i);
     if(fin?d>fin:i>5)break;
-    if(d.getDay()!==0)out.push(d);
+    if(d.getDay()!==0&&!fuera.has(asIso(d)))out.push(d);
   }
   return out;
 }
-function asDias(d1,d2){
+function asDias(d1,d2,excluir){
   const DN=['DOMINGO','LUNES','MARTES','MIÉ.','JUEVES','VIERNES','SÁBADO'];
   const M3=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
-  return asDiasRango(d1,d2).map(d=>`${DN[d.getDay()]}\n${d.getDate()}/${M3[d.getMonth()]}`);
+  return asDiasRango(d1,d2,excluir).map(d=>`${DN[d.getDay()]}\n${d.getDate()}/${M3[d.getMonth()]}`);
+}
+/* Día corto para avisos y encabezados: «VIE 25/DIC». */
+function asDiaCorto(d){
+  const DN=['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB'],M3=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
+  return `${DN[d.getDay()]} ${d.getDate()}/${M3[d.getMonth()]}`;
+}
+/* Letra (pt) para que un texto en negritas y mayúsculas quepa en la celda que une
+   las columnas `anchos` (unidades de Excel): `max` mientras quepa; si no, baja de
+   medio en medio punto hasta 8. Excel pinta cada columna de trunc((ancho+0.78)·7) px
+   y deja ~6 px de relleno en la celda; Calibri negrita en mayúsculas promedia
+   ~7.4 px por carácter a 12 pt y aquí se cuentan 7.6 para dejar margen (letras
+   anchas como M, N, V). xlsx-js-style no escribe «reducir hasta ajustar», así que
+   el tamaño se decide aquí. */
+function asLetraQueCabe(texto,anchos,max){
+  const n=String(texto||'').length,m=max||12;
+  const ws=(Array.isArray(anchos)?anchos:[anchos]).map(Number).filter(w=>w>0);
+  if(!n||!ws.length)return m;
+  const px=ws.reduce((a,w)=>a+Math.floor((w+0.78)*7),0)-6;
+  return Math.max(8,Math.min(m,Math.floor(12*px/(n*7.6)*2)/2));
+}
+/* Texto del encabezado PERÍODO cuando se excluyeron días: «NO LABORABLE: VIE 25/DIC». */
+function asNoLaborable(fechas){
+  const xs=(fechas||[]).filter(f=>/^\d{4}-\d\d-\d\d$/.test(f)).slice().sort();
+  return xs.length?'NO LABORABLE: '+xs.map(f=>asDiaCorto(new Date(f+'T12:00'))).join(', '):'';
+}
+/* Días excluidos de las listas (2026-12-19). Se guardan por FECHA (sólo la fecha,
+   ningún dato de personal) en la configuración compartida, clave
+   'asistencia_dias_excluidos' = {fechas:[…]}: valen para todos los centros, razones
+   sociales, usuarios y equipos. La marca se aplica al instante en este navegador
+   (anulación local por fecha) y se sube en segundo plano; cuando la base la acepta,
+   la anulación local se quita y manda la compartida. Quien no puede escribir en la
+   configuración, o si falla el guardado, conserva su marca sólo en este navegador.
+   Todo se vuelve a leer en cada consulta (otra pestaña puede haber cambiado algo) y
+   la compartida se recarga al abrir el generador. */
+const AS_EXCLUIR_CFG='asistencia_dias_excluidos';
+const AS_EXCLUIR_CLAVE='platinum_asistencia_dias_excluidos';
+let AS_EXCLUIR_MEM=null;          // copia en memoria si el navegador no deja guardar
+let AS_EXCLUIR_COLA=Promise.resolve();
+let AS_EXCLUIR_PENDIENTES=0;
+function asFechaOk(f){return typeof f==='string'&&/^\d{4}-\d\d-\d\d$/.test(f);}
+function asExcluidosCompartidos(valor){
+  const v=arguments.length?valor:((typeof CFGEMP==='object'&&CFGEMP)?CFGEMP[AS_EXCLUIR_CFG]:null);
+  return new Set((v&&Array.isArray(v.fechas)?v.fechas:[]).filter(asFechaOk));
+}
+/* Anulaciones de este navegador: {fecha: true (excluir) | false (sí se labora)}. */
+function asExcluidosLocales(){
+  if(AS_EXCLUIR_MEM)return {...AS_EXCLUIR_MEM};
+  const out={};
+  try{const v=JSON.parse(localStorage.getItem(AS_EXCLUIR_CLAVE)||'{}');
+    if(v&&typeof v==='object'&&!Array.isArray(v))Object.keys(v).forEach(f=>{if(asFechaOk(f)&&typeof v[f]==='boolean')out[f]=v[f];});}catch(e){}
+  return out;
+}
+function asGuardarLocal(fecha,valor){   // valor true/false, o null para quitar la anulación
+  const m=asExcluidosLocales();
+  if(valor===null)delete m[fecha];else m[fecha]=!!valor;
+  const o={};Object.keys(m).sort().slice(-60).forEach(k=>{o[k]=m[k];});
+  try{localStorage.setItem(AS_EXCLUIR_CLAVE,JSON.stringify(o));AS_EXCLUIR_MEM=null;}catch(e){AS_EXCLUIR_MEM=o;}
+}
+function asExcluidosTodos(){
+  const s=asExcluidosCompartidos(),loc=asExcluidosLocales();
+  Object.keys(loc).forEach(f=>{if(loc[f])s.add(f);else s.delete(f);});
+  return s;
+}
+function asPuedeGuardarCompartido(){
+  try{return typeof sb!=='undefined'&&!!sb&&typeof USER!=='undefined'&&!!USER&&typeof puedeEditarTrabajador==='function'&&puedeEditarTrabajador();}
+  catch(e){return false;}
+}
+function asRefrescarNotaExcluir(repintar){
+  const c=typeof $==='function'?$('as-excluir'):null;if(!c)return;
+  if(repintar)c.dataset.rango='';
+  try{asUpdateStat();}catch(e){}
+}
+/* Marca o desmarca un día. Devuelve una promesa que se cumple con true si quedó en
+   la configuración compartida y con false si sólo quedó en este navegador. Los
+   guardados de esta pestaña van en fila; cada uno relee la fila de la base, cambia
+   SOLO esa fecha, guarda y vuelve a leer para comprobar: si otra persona guardó en
+   el mismo instante y su escritura borró esta fecha, se repite (hasta 3 veces). */
+function asExcluirDia(fecha,excluir){
+  if(!asFechaOk(fecha))return Promise.resolve(false);
+  excluir=!!excluir;
+  asGuardarLocal(fecha,excluir);
+  if(!asPuedeGuardarCompartido())return Promise.resolve(false);
+  AS_EXCLUIR_PENDIENTES++;
+  const leer=async()=>{
+    const r=await sb.from('config').select('valor').eq('clave',AS_EXCLUIR_CFG).maybeSingle();
+    if(!r||r.error)throw (r&&r.error)||Error('sin respuesta');
+    return r.data?r.data.valor:null;
+  };
+  const paso=AS_EXCLUIR_COLA.then(async()=>{
+    try{
+      for(let intento=0;intento<3;intento++){
+        const s=asExcluidosCompartidos(await leer());
+        if(excluir)s.add(fecha);else s.delete(fecha);
+        const r=await sb.from('config').upsert({clave:AS_EXCLUIR_CFG,valor:{fechas:[...s].sort().slice(-120)},actualizado_por:USER.email});
+        if(r&&r.error)throw r.error;
+        const quedo=await leer();
+        if(asExcluidosCompartidos(quedo).has(fecha)!==excluir)continue;
+        if(typeof CFGEMP==='object'&&CFGEMP)CFGEMP[AS_EXCLUIR_CFG]=quedo;
+        if(asExcluidosLocales()[fecha]===excluir)asGuardarLocal(fecha,null);   // ya manda la compartida
+        return true;
+      }
+      return false;
+    }catch(e){return false;}
+  });
+  AS_EXCLUIR_COLA=paso.catch(()=>false);
+  return paso.then(ok=>{AS_EXCLUIR_PENDIENTES--;asRefrescarNotaExcluir(false);return ok;});
+}
+/* Relee de la base los días excluidos compartidos (al abrir el generador). */
+function asRecargarExcluidos(){
+  if(typeof sb==='undefined'||!sb)return Promise.resolve(false);
+  const paso=AS_EXCLUIR_COLA.then(async()=>{
+    try{
+      const r=await sb.from('config').select('valor').eq('clave',AS_EXCLUIR_CFG).maybeSingle();
+      if(!r||r.error||typeof CFGEMP!=='object'||!CFGEMP)return false;
+      if(r.data)CFGEMP[AS_EXCLUIR_CFG]=r.data.valor;else delete CFGEMP[AS_EXCLUIR_CFG];
+      // Anulaciones locales que ya coinciden con la compartida: sobran.
+      const s=asExcluidosCompartidos(),loc=asExcluidosLocales();
+      Object.keys(loc).forEach(f=>{if(loc[f]===s.has(f))asGuardarLocal(f,null);});
+      return true;
+    }catch(e){return false;}
+  });
+  AS_EXCLUIR_COLA=paso.catch(()=>false);
+  return paso.then(ok=>{if(ok)asRefrescarNotaExcluir(true);return ok;});
+}
+/* Fechas excluidas que caen en el rango (sólo lunes a sábado: el domingo nunca tuvo columna). */
+function asExcluidosEn(d1,d2){
+  const s=asExcluidosTodos();
+  return asDiasRango(d1,d2).map(asIso).filter(f=>s.has(f));
+}
+/* Casillas «Excluir días» del generador: una por día del rango (lunes a sábado).
+   Se vuelven a pintar sólo cuando cambia el rango, para no perder el foco al marcar;
+   el aviso de abajo se actualiza siempre. Marca los descansos obligatorios del
+   art. 74 LFT como referencia, sin excluirlos por sí sola. */
+function asPintarExcluir(d1,d2){
+  const caja=$('as-excluir');if(!caja)return;
+  const dias=asDiasRango(d1,d2),s=asExcluidosTodos();
+  const clave=(d1||'')+'|'+(d2||'');
+  if(caja.dataset.rango!==clave){
+    caja.dataset.rango=clave;
+    const festivos=new Map();
+    try{
+      const J=typeof window!=='undefined'?window.PLATINUM_JORNADA:null;
+      if(J&&typeof J.descansosObligatorios==='function')
+        new Set(dias.map(d=>d.getFullYear())).forEach(a=>J.descansosObligatorios(a).forEach(x=>festivos.set(x.fecha,x)));
+    }catch(e){}
+    caja.innerHTML=dias.length?dias.map(d=>{
+      const f=asIso(d),fx=festivos.get(f);
+      return `<label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:500;text-transform:none;letter-spacing:0;cursor:pointer">`
+        +`<input type="checkbox" data-as-excluir="${f}" ${s.has(f)?'checked':''} onchange="asExcluirDia(this.dataset.asExcluir,this.checked);asUpdateStat()" style="width:auto;margin:0">`
+        +`${esc(asDiaCorto(d))}${fx?` <span style="color:var(--red);font-size:11px" title="${esc(fx.fundamento||'')}">· descanso obligatorio</span>`:''}</label>`;
+    }).join(''):'<span style="color:var(--mut);font-size:12px">El rango elegido no tiene días de lunes a sábado.</span>';
+  }
+  const nota=$('as-excluir-nota');if(!nota)return;
+  const fuera=asExcluidosEn(d1,d2),quedan=asDiasRango(d1,d2,fuera);
+  if(!dias.length){nota.innerHTML='';return;}
+  /* Dónde quedó guardado: días del rango cuya marca local difiere de la compartida. */
+  const comp=asExcluidosCompartidos(),loc=asExcluidosLocales();
+  const soloAqui=dias.map(asIso).filter(f=>f in loc&&loc[f]!==comp.has(f));
+  const fs=soloAqui.map(f=>asDiaCorto(new Date(f+'T12:00'))).map(esc).join(', ');
+  const donde=!soloAqui.length
+    ?' Vale para todos los centros, razones sociales y usuarios.'
+    :AS_EXCLUIR_PENDIENTES>0&&asPuedeGuardarCompartido()
+      ?' Guardando para todos los usuarios…'
+      :` <b style="color:var(--red)">Lo que marcaste en ${fs} quedó sólo en este navegador</b> (${asPuedeGuardarCompartido()?'no se pudo guardar en la base; vuelve a marcarlo cuando haya conexión':'tu usuario no puede cambiar la configuración compartida; pídeselo a quien sí pueda'}): los demás usuarios no lo ven.`;
+  if(!fuera.length){nota.innerHTML='Marca un día que no se labora para quitar su columna de firma de todas las hojas.'+(soloAqui.length?donde:'');return;}
+  nota.innerHTML=quedan.length
+    ?`Las listas llevarán ${quedan.length} día(s): <b>${quedan.map(asDiaCorto).map(esc).join(', ')}</b>. El encabezado dirá «${esc(asNoLaborable(fuera))}».${donde}`
+    :'<b style="color:var(--red)">Excluiste todos los días del rango: no queda ningún día para firmar.</b>'+(soloAqui.length?donde:'');
 }
 function asSheet(grupo,cfg,blanco){
   // blanco (nuevo ingreso): solo NOMBRE + EMPRESA/CONTRATISTA + 12 columnas de días = 14
@@ -149,10 +329,10 @@ function asSheet(grupo,cfg,blanco){
   /* Columnas de datos: la lista normal lleva 3 (No., nombre, NSS) y la de nuevo
      ingreso solo 2 (nombre y puesto). Las 12 restantes son las de firma. */
   const base=blanco?2:3;
-  const fechas=asDiasRango(cfg.d1,cfg.d2),nd=fechas.length;
+  const fechas=asDiasRango(cfg.d1,cfg.d2,cfg.excluir),nd=fechas.length;
   const nc=base+nd*2;
   const rows=[],styles=[],hs=[];
-  const dias=asDias(cfg.d1,cfg.d2);
+  const dias=asDias(cfg.d1,cfg.d2,cfg.excluir);
   const mrow=(arr)=>{while(arr.length<nc)arr.push('');return arr;};
   /* ENCABEZADO (2026-08-27): se quitaron EMPRESA, R. PATRONAL y NO. SIROC —el que
      recibe la hoja en obra no los usa y le robaban dos renglones al espacio útil.
@@ -234,6 +414,11 @@ function asSheet(grupo,cfg,blanco){
   const sobra=Math.max(0,ANCHO_UTIL-widths.reduce((a,b)=>a+b,0));
   const wFirma=Math.max(5.8,Math.round((sobra/Math.max(1,nd*2))*10)/10);
   while(widths.length<nc)widths.push(wFirma);
+  /* PERÍODO con días excluidos («… | NO LABORABLE: VIE 25/DIC»): si no cabe a 12 pt
+     en su renglón (de la columna C a la última), la letra de ese renglón baja lo
+     necesario para que no se corte. Sin días excluidos queda igual que siempre. */
+  const szPer=asLetraQueCabe(cfg.periodo,widths.slice(2),12);
+  if(szPer<12)styles[2]=[AS.lb2,AS.lb2].concat(new Array(nc-2).fill({...AS.lv2,font:{...AS.lv2.font,sz:szPer}}));
   const ws=buildSheet(rows,styles,widths,merges,hs);
   // Margen superior amplio: baja todo el contenido para dejar el espacio en
   // blanco arriba (lado del encabezado) y poder perforar SIN tocar el encabezado.
@@ -255,10 +440,12 @@ function exportAsistencia(){
   const grupos=asGruposCuadrilla(asActivosSemana(d1,d2));
   const act=grupos.flatMap(g=>g.gente);
   if(!act.length){toast('No hay trabajadores activos ni altas programadas para esa semana.','err');return;}
-  if(!asDiasRango(d1,d2).length){toast('El rango elegido no incluye días laborables (lunes a sábado).','err');return;}
+  // Días excluidos del rango (descanso obligatorio u otro día sin labores): sin columna de firma.
+  const excluir=asExcluidosEn(d1,d2),noLab=asNoLaborable(excluir);
+  if(!asDiasRango(d1,d2,excluir).length){toast(excluir.length?'Excluiste todos los días del rango: no queda ningún día para firmar.':'El rango elegido no incluye días laborables (lunes a sábado).','err');return;}
   // El encabezado ya no lleva empresa, registro patronal ni SIROC.
   const cfg={obra:OBRA.ubicacion||OBRA.nombre,
-    periodo:`${rangoTexto(d1,d2)}   |   SEMANA ${sem}`, d1, d2,
+    periodo:`${rangoTexto(d1,d2)}   |   SEMANA ${sem}${noLab?'   |   '+noLab:''}`, d1, d2, excluir,
     h1:$('as-h1').value||'8:00', h2:$('as-h2').value||'17:00', h3:$('as-h3').value||'9:00', h4:$('as-h4').value||'13:00'};
   const wb=XLSX.utils.book_new(); const usados=new Set();
   wb.__asistencia=true;
@@ -275,7 +462,7 @@ function exportAsistencia(){
   dl(wb,`LISTA_DE_ASISTENCIA_SEMANA_${sem}.xlsx`);
   const nCu=grupos.filter(g=>g.cuadrilla).length;
   const nPend=act.filter(w=>w.estatus==='PENDIENTE').length;
-  toast(`Listas generadas: ${paginas.length} hojas (${grupos.length} grupo(s)${nCu?`, ${nCu} con cuadrilla`:''}) + ${extra} de nuevo ingreso${nPend?` · incluye ${nPend} sin expediente completo`:''}. Imprimir HORIZONTAL. Generando directorio...`,'ok');
+  toast(`Listas generadas: ${paginas.length} hojas (${grupos.length} grupo(s)${nCu?`, ${nCu} con cuadrilla`:''}) + ${extra} de nuevo ingreso${nPend?` · incluye ${nPend} sin expediente completo`:''}${noLab?` · ${noLab}`:''}. Imprimir HORIZONTAL. Generando directorio...`,'ok');
   setTimeout(exportDirectorioExcel,600);
   setTimeout(exportDirectorio,1400);
 }
@@ -382,12 +569,14 @@ function openRevisarFirmas(){
   const d1=$('as-d1')?$('as-d1').value:weekBounds()[0],d2=$('as-d2')?$('as-d2').value:weekBounds()[1];
   const paginas=asPaginas(asGruposCuadrilla(asActivosSemana(d1,d2)));
   const act=paginas.flatMap(p=>p.gente);
-  window._RF={corners:[],nRows:paginas[0]?Math.max(6,paginas[0].gente.length):10,nDias:asDiasRango(d1,d2).length||6,cut:120,thr:0.03,pag:0,d1,d2,paginas,actAll:act,workers:paginas[0]?paginas[0].gente:[]};
+  // Mismos días que la hoja impresa: sin domingo ni los días excluidos.
+  const excl=asExcluidosEn(d1,d2),diasRF=asDiasRango(d1,d2,excl);
+  window._RF={corners:[],nRows:paginas[0]?Math.max(6,paginas[0].gente.length):10,nDias:diasRF.length||6,etiquetas:diasRF.map(asDiaCorto),cut:120,thr:0.03,pag:0,d1,d2,paginas,actAll:act,workers:paginas[0]?paginas[0].gente:[]};
   const opts=paginas.map((p,i)=>`<option value="${i}">HOJA ${p.numero} — ${esc(p.grupo.contratista)}${p.grupo.cuadrilla?' · '+esc(p.grupo.cuadrilla):''}</option>`);
   modal(`
     <div class="m-head"><h2>🖊️ Revisar firmas de lista escaneada · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Sube la <b>foto de UNA hoja</b> de la lista de asistencia de ${esc(fmtD(d1))} a ${esc(fmtD(d2))}. Elige el mismo número de hoja que aparece impreso; solo detecta en qué celdas hay firma y en cuáles no. Ajusta la sensibilidad si hace falta; la cuadrícula azul muestra dónde está midiendo.</p>
+      <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Sube la <b>foto de UNA hoja</b> de la lista de asistencia de ${esc(fmtD(d1))} a ${esc(fmtD(d2))}${excl.length?` (${esc(asNoLaborable(excl).toLowerCase())})`:''}. Elige el mismo número de hoja que aparece impreso; solo detecta en qué celdas hay firma y en cuáles no. Ajusta la sensibilidad si hace falta; la cuadrícula azul muestra dónde está midiendo.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
         <div><label>¿Qué hoja es?</label><select id="rf-pag" onchange="rfSetPag()">${opts.join('')}</select></div>
         <div><label>Días en la hoja</label><input id="rf-dias" type="number" min="1" max="7" value="${window._RF.nDias}" onchange="window._RF.nDias=Math.max(1,Math.min(7,parseInt(this.value)||6));rfRedraw()"></div>
@@ -469,7 +658,10 @@ function rfAnalizar(){
   if(!window._RF.data){toast('Sube primero la foto de la hoja.','err');return;}
   if(window._RF.corners.length!==4){toast('Marca las 4 esquinas del bloque de firmas.','err');return;}
   const R=window._RF.nRows,nD=window._RF.nDias,C=nD*2,ws=window._RF.workers,thr=window._RF.thr;
-  const DN=['LUN','MAR','MIÉ','JUE','VIE','SÁB','DOM'].slice(0,nD);
+  /* Encabezados con los días reales de la hoja (sin domingo ni días excluidos). Si se
+     cambió a mano el número de días, no se adivina cuál es cuál: «DÍA 1», «DÍA 2»… */
+  const et=window._RF.etiquetas||[];
+  const DN=et.length===nD?et.slice():Array.from({length:nD},(_,i)=>'DÍA '+(i+1));
   const faltan=DN.map(()=>[]);
   let body='';
   for(let r=0;r<R;r++){
