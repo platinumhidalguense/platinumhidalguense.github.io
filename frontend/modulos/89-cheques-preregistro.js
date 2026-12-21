@@ -1,7 +1,7 @@
 /* Cheques: servicio de operaciones (sólo RPC), creación controlada y consulta de pagos pendientes con prerregistro.
    Contratos 07/12/2026: control_cheques_listar, control_cheque_operar (PERMISOS, CAPTURAR_FOLIOS, EXPEDIR, ENTREGAR,
    ELIMINAR), control_cheque_crear (PREPARAR/CONFIRMAR) y control_pagos_sabado (PENDIENTES/PRERREGISTRAR/
-   CANCELAR_PRERREGISTRO). La versión es el texto `version` del servidor (listar/PERMISOS/resumen), no se reconstruye.
+   CANCELAR_PRERREGISTRO); 21/12/2026: control_cheque_escaneo (MARCAR escaneado/sin marca). La versión es el texto `version` del servidor (listar/PERMISOS/resumen), no se reconstruye.
    El cliente nunca inserta ni actualiza cheques: el servidor decide importe, obligación, permisos e idempotencia. */
 (function(root){
  'use strict';
@@ -101,7 +101,36 @@
   // Prerregistro: la clave de idempotencia del servidor es clave_idempotencia (se envía también como operacion_id).
   function prerregistrar(datos){return unaVez(['PRERREGISTRAR',datos.obra_id,datos.semana,[...datos.ids].sort().join(',')].join('|'),op=>sabado('PRERREGISTRAR',{...datos,concepto:'NOMINA',clave_idempotencia:op,operacion_id:op}));}
   function cancelarPrerregistro(datos){return unaVez(['CANCELAR_PRERREGISTRO',datos.obra_id,datos.semana,datos.prerregistro_id].join('|'),op=>sabado('CANCELAR_PRERREGISTRO',{obra_id:datos.obra_id,semana:datos.semana,ids:[datos.prerregistro_id],motivo:datos.motivo,clave_idempotencia:op,operacion_id:op}));}
-  return Object.freeze({listar,operar,permisos,capturarFolios,expedir,entregar,eliminar,crear,confirmarCreacion,sabado,prerregistrar,cancelarPrerregistro});
+  // 21/12/2026: marca de cheques escaneados (control_cheque_escaneo MARCAR). Lotes de 500; el servidor es idempotente y
+  // responde un resultado por cheque. Si un lote falla, el error lleva en `parcial` lo que ya confirmó el servidor.
+  // `cheques`: filas {id, num_cheque, consecutivo} tal como las ve el usuario (o ids sólo para quitar la marca). Al marcar
+  // se envían esos folios sin recortar (el servidor recorta ambos lados igual): si el cheque cambió desde la consulta,
+  // el servidor lo rechaza (FOLIO_CAMBIADO) sin escribir.
+  async function marcarEscaneo(cheques,escaneado,nota='',progreso=null){
+   if(typeof escaneado!=='boolean')throw Error('Indica si se marca o se quita la marca de escaneado.');
+   const porId=new Map();
+   for(const x of cheques||[]){const id=String((x&&typeof x==='object'?x.id:x)??'').trim().toLowerCase();if(id&&!porId.has(id))porId.set(id,x&&typeof x==='object'?x:null);}
+   const lista=[...porId.keys()];
+   if(!lista.length)throw Error('Selecciona al menos un cheque.');
+   if(escaneado&&lista.some(id=>!porId.get(id)))throw Error('Para marcar se necesitan los folios de cada cheque. Actualiza la lista.');
+   const texto=String(nota??'').trim();if(texto.length>200)throw Error('La nota admite hasta 200 caracteres.');
+   const out={escaneado,resultados:[],marcados:0,quitados:0,sin_cambio:0,rechazados:0};
+   for(let i=0;i<lista.length;i+=500){
+    const lote=lista.slice(i,i+500);
+    const esperados=escaneado?Object.fromEntries(lote.map(id=>{const f=porId.get(id);return [id,{num_cheque:String(f.num_cheque??''),consecutivo:String(f.consecutivo??'')}];})):null;
+    progreso?.(`${escaneado?'Marcando':'Quitando marca'}: ${Math.min(lista.length,i+lote.length)} de ${lista.length}…`);
+    let r;
+    try{
+     r=await rpc('control_cheque_escaneo',{p_accion:'MARCAR',p_datos:{cheque_ids:lote,escaneado,...(esperados?{esperados}:{}),...(texto?{nota:texto}:{})}});
+     const vistos=new Set((Array.isArray(r.resultados)?r.resultados:[]).map(x=>String(x?.id||'').toLowerCase()));
+     if(r.escaneado!==escaneado||!Array.isArray(r.resultados)||lote.some(id=>!vistos.has(id.toLowerCase())))throw Error('El servidor no confirmó la marca de escaneo. Actualiza la lista.');
+    }catch(e){if(out.resultados.length)e.parcial=out;throw e;}
+    out.resultados.push(...r.resultados);
+    for(const k of ['marcados','quitados','sin_cambio','rechazados'])out[k]+=Number(r[k])||0;
+   }
+   return out;
+  }
+  return Object.freeze({listar,operar,permisos,capturarFolios,expedir,entregar,eliminar,crear,confirmarCreacion,sabado,prerregistrar,cancelarPrerregistro,marcarEscaneo});
  }
  let servicio=null;
  const obtener=()=>servicio||(servicio=crearServicio({rpc:(...a)=>sb.rpc(...a),uuid:()=>crypto.randomUUID()}));

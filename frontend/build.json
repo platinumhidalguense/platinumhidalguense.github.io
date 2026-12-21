@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-19.1",
-  "entry": "assets/platinum-app.bcab8623bbedc79d.js",
-  "sha256": "bcab8623bbedc79d09e7f2b265dbc2743db298e69030183e7e3bd0c75e2dd360",
-  "integrity": "sha384-xzHvgaX0WRZIqZ8S35DZTO/cevQzD14BZBGvYcsIzVONrOmdM6oFc8MGgeSeYSDV",
+  "version": "2026-12-21.1",
+  "entry": "assets/platinum-app.de9d5a148c7de3a1.js",
+  "sha256": "de9d5a148c7de3a15ebfeb1c8e3887e88742cb562e9a5426c377cd1f8f7262b6",
+  "integrity": "sha384-roI/rzl7cHlNqo4kQDuSVVEU1ATijKXyXZrOdSuO2/Z+RdsExIB9TJAxNrcTBgFk",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "090c608c14a960d4d050624864362b92e07b36a14a2cebfd35a77d25eac00853"
+      "sha256": "35015cf1d1b263da07dcde8b8d75457001ec7a2bd7e4c18ca7ae77b38fa0c953"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": "frontend/modulos/19-cheques.js",
-      "sha256": "57a101bbbc81fc19c749fc72819508e7f2ccef9a31ac0512683e9c709b5cca37"
+      "sha256": "abf543d78c900dfb43f1b4b7f8bbf7dd14cc2f4505ea465a43b364ff7f7f462b"
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
@@ -258,7 +258,7 @@
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
-      "sha256": "7ff7449231e9d0fc5f5cfed1939296d1603b97fc6d1b684a6f7c9688d062c8fb"
+      "sha256": "a7cf5b56a3605fb9c2bb2846c9ee385f97023add8ee77d96704baaf417c6e548"
     },
     {
       "path": "frontend/modulos/64-datos-centro-en-vivo.js",
@@ -362,7 +362,7 @@
     },
     {
       "path": "frontend/modulos/89-cheques-preregistro.js",
-      "sha256": "af5cb6c8bbc89d5e545b74d96cf8e609fb539119635596f89c8411a6f9e405b3"
+      "sha256": "74cb1db17904adb7c7490d324272eb74d2d608294294280a09014ac06068c9fa"
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",

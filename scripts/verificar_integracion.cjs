@@ -149,6 +149,8 @@ suites.push('test_rendimiento_conciliador_cache','test_rendimiento_conciliador_s
 // Flujo de cheques (07/12/2026): interfaz y obligaciones siempre; PostgreSQL y extremo a extremo con el paquete privado
 // (sin él imprimen «ALCANCE PÚBLICO» y salen con 0).
 suites.push('test_cheques_interfaz_ui','test_cheques_obligaciones_ui');
+// Cheques escaneados (21/12/2026): marcador, filtros, rango y Excel siempre; PostgreSQL con la migración privada.
+suites.push('test_cheques_escaneo_ui','test_cheques_escaneo_pg');
 suites.push('test_cheques_entorno_pg','test_cheques_integridad_pg','test_cheques_obligaciones_pg','test_cheques_e2e');
 suites.push('test_recibos_lectura_interrumpida','test_recibos_lectura_conservada_pg','test_recibos_nss_apoyo','test_recibos_nss_documento_pg');
 suites.push('test_banco_carga_pendientes','test_banco_pendientes_pg','test_banco_previo_calendario_pg');

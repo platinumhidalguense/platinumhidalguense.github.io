@@ -431,16 +431,21 @@ async function doEliminarCheque(id){
 function exportCheques(filas=null){
   const rows_=Array.isArray(filas)?filas:chqFiltered();
   if(!rows_.length){toast('No hay cheques con los filtros actuales.','err');return;}
-  const rows=[],styles=[];
+  // 21/12/2026: con filas de Gestión de Cheques (traen `escaneo` del servidor) se agregan ESCANEADO y FECHA DE ESCANEO.
+  const conEsc=rows_.some(c=>c&&c.escaneo&&typeof c.escaneo==='object'&&c.escaneo.estado);
+  const ESC={ESCANEADO:'SÍ',REVISAR:'VOLVER A ESCANEAR',POR_ESCANEAR:'NO',NO_APLICA:'SIN FOLIOS'};
+  const fEsc=v=>{const d=v?new Date(v):null;return d&&!isNaN(d.getTime())?d.toLocaleDateString('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric'}):'';};
+  const extra=c=>conEsc?[c.escaneo?.estado==='NO_APLICA'&&c.eliminado?'EN PAPELERA':ESC[c.escaneo?.estado]||'',c.escaneo?.estado==='ESCANEADO'||c.escaneo?.estado==='REVISAR'?fEsc(c.escaneo.en):'']:[];
+  const rows=[],styles=[],n=conEsc?14:12;
   rows.push([`CONTROL DE CHEQUES — ${OBRA.nombre} — ${new Date().toLocaleDateString('es-MX')}`]); styles.push(ST.title);
-  rows.push(['NO. TRAB.','CONTRATISTA','NOMBRE COMPLETO','PUESTO','CURP','SEMANA','PERIODO','IMPORTE','TIPO PAGO','NÚMERO DE CHEQUE','CONSECUTIVO','ESTATUS']); styles.push(ST.head);
-  const rs=[ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cellC,ST.cellC,ST.cellC,ST.cellC];
-  const rsP=[ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.finMoney,ST.fin,ST.fin,ST.fin,ST.fin];
-  rows_.forEach(c=>{rows.push([c.no_trab??'',c.contratista,c.nombre,c.puesto,c.curp,c.semana,c.periodo,Number(c.importe)||0,c.tipo_pago,c.num_cheque,c.consecutivo,c.estatus]);
+  rows.push(['NO. TRAB.','CONTRATISTA','NOMBRE COMPLETO','PUESTO','CURP','SEMANA','PERIODO','IMPORTE','TIPO PAGO','NÚMERO DE CHEQUE','CONSECUTIVO','ESTATUS',...(conEsc?['ESCANEADO','FECHA DE ESCANEO']:[])]); styles.push(ST.head);
+  const rs=[ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cellC,ST.cellC,ST.cellC,ST.cellC,...(conEsc?[ST.cellC,ST.cellC]:[])];
+  const rsP=[ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.finMoney,ST.fin,ST.fin,ST.fin,ST.fin,...(conEsc?[ST.fin,ST.fin]:[])];
+  rows_.forEach(c=>{rows.push([c.no_trab??'',c.contratista,c.nombre,c.puesto,c.curp,c.semana,c.periodo,Number(c.importe)||0,c.tipo_pago,c.num_cheque,c.consecutivo,c.estatus,...extra(c)]);
     styles.push(c.estatus==='PENDIENTE'?rsP:rs);});
   const tot=rows_.reduce((s,c)=>s+(Number(c.importe)||0),0);
-  rows.push(['','','','','','','TOTAL',tot,'','','','']); styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total,ST.total,ST.total,ST.total]);
-  const ws=buildSheet(rows,styles,[9,14,36,24,20,8,16,12,12,16,13,12],[{s:{r:0,c:0},e:{r:0,c:11}}],[{hpt:26},{hpt:24}]);
+  rows.push(['','','','','','','TOTAL',tot,'','','','',...(conEsc?['','']:[])]); styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total,ST.total,ST.total,ST.total,...(conEsc?[ST.total,ST.total]:[])]);
+  const ws=buildSheet(rows,styles,[9,14,36,24,20,8,16,12,12,16,13,12,...(conEsc?[18,16]:[])],[{s:{r:0,c:0},e:{r:0,c:n-1}}],[{hpt:26},{hpt:24}]);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'CHEQUES');
   dl(wb,`CHEQUES_${OBRA.nombre.slice(0,20).replace(/\s+/g,'_')}_${today()}.xlsx`);
