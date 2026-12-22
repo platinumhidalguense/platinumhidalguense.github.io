@@ -24,6 +24,9 @@
    const actual=d.archivos?.find(x=>x.id===a.id);
    if(!actual||actual.sha256!==a.sha256||actual.propuesta?.hash!==st.hash||actual.propuesta?.snapshot_sha256!==c.snapshot_sha256||!igual(actual.propuesta.rows,st.rows))throw Error('Otro usuario cambió la propuesta seleccionada. Retoma el original para revisarla.');
    if(!recuperado){
+    // completar: semana pasada; sólo se guarda la conciliación que falta, nunca se sustituye una existente.
+    if(captura.completar&&(d.cierre.archivo_noi_sha256||d.resumen?.noi?.guardado))throw Error('Esta semana ya tiene una conciliación NOI guardada; desde una semana pasada no se sustituye. Pulsa Actualizar para verla.');
+    if(captura.completar&&captura.vistos&&d.archivos.some(x=>x.etapa===1&&!captura.vistos.includes(x.id)))throw Error('Se importó otro reporte NOI mientras confirmabas. No se guardó: revisa cuál es el correcto y vuelve a pulsar Guardar.');
     if(!['BORRADOR','REVISADO'].includes(d.cierre.estado))throw Error('El periodo está protegido; solicita reapertura antes de sustituir el reporte.');
     cfg.estado?.('Conciliación guardándose…');
     try{respuesta=await cfg.importar(st,c);exigir();if(!respuesta||Number(respuesta.filas)!==st.rows.length||!respuesta.diagnostico)throw Error('El servidor no confirmó las filas y el diagnóstico del guardado.');}

@@ -31,6 +31,10 @@ let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;},read=()=>box.ctrlLeerArc
  ok(r.tipo_calculo==='FINIQUITO'&&r.monto_platinum===null,'Finiquito cero respaldado exige incluirse en fotografía, no se confunde con nómina');
  ok(elements['noi-preview'].innerHTML.includes('id="noi-foto"'),'Acción explícita para preparar sin borrar el cierre');
  ok(box.window._CTRLNOI.finiquitosFuera[0]==='w','Recuerda qué finiquito falta incorporar');
+ await box.ctrlLeerArchivoNOI({files:[file],pasado:true});let pas=elements['noi-preview'].innerHTML;
+ ok(!pas.includes('noi-foto')&&pas.includes('no se actualiza desde aquí')&&pas.includes('id="noi-save"'),'Periodo pasado: no ofrece preparar la fotografía y dice qué pasará');
+ ok(!pas.includes('sábado 12:00')&&!pas.includes('PAGO PENDIENTE')&&pas.includes('los pagos registrados no cambian'),'Periodo pasado: sin instrucciones de la semana en curso');
+ ok(box.window._CTRLNOI.porRevisar===1,'Cuenta las diferencias que se confirman al guardar');await read();
  const st=box.window._CTRLNOI;let prepared=0;
  box.window.PLATINUM_FLOWS={abrirCierre:async()=>{},preparar:async()=>{prepared++;},call:async()=>({cierre:c})};
  confirmed=false;await box.ctrlActualizarFotoNOI();ok(prepared===0,'Cancelar no prepara');confirmed=true;

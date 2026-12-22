@@ -55,6 +55,7 @@ supabase/migrations/*_aguinaldo_ciclo_vigente_y_contexto_acotado.sql
 supabase/migrations/*_aguinaldo_ciclo_nuevo*.sql
 # Concepto de recibos por el pago de su semana: SQL operativo privado.
 supabase/migrations/*_recibos_concepto_pago_semana.sql
+supabase/migrations/*_recibos_contexto_conjunto.sql
 
 # Fuente fiscal privada de prestaciones.
 supabase/migrations/*_prestaciones_exento_desde_cfdi_verificado.sql

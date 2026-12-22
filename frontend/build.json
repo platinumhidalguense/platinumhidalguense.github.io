@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-22.1",
-  "entry": "assets/platinum-app.5eaf449110e10ab5.js",
-  "sha256": "5eaf449110e10ab5f8e23828d0362c3263414318d01a745acb2018dcfe900cf5",
-  "integrity": "sha384-iPpeKtIEPOc95D62yq67yH9Up6lbyxllHvgL6Ct3QoNPDsVaWRx5Ba34yTH4OVY9",
+  "version": "2026-12-22.2",
+  "entry": "assets/platinum-app.529ee1484d1ca090.js",
+  "sha256": "529ee1484d1ca090783389861e8e33b82ca46df305ede62b8abc8a6d15d56901",
+  "integrity": "sha384-mUdahwlRl/biwHx+BSY/65Gc9dVdRrlf5YKF2v5zt20akhgqoTFqf358nFJo64jp",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "8ca22780629c9b61fd6f0d89072870502d6817eca02c5d62c76f9fae57282121"
+      "sha256": "f59b6c7f4c6314614cb33beb1721ebcdc857d53cd26794f72a00b7ad24dbe58c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -146,7 +146,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "4fb3a9b3f50afd9058ee72c60fd83662abc572379e538bb949dbfe12648f0566"
+      "sha256": "f743939d4544ebbb22821da740840221d242bdf27b2ccc1c7e1dafdc1d674495"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -242,11 +242,11 @@
     },
     {
       "path": "frontend/modulos/59-conciliador-persistencia.js",
-      "sha256": "1071790f7a2ca2a7e1e693b10a024466fa9f946295493409cbe5ad7495300b76"
+      "sha256": "95b5fa44f21669fac52224bb6b73bf4587aff6e4b870f7ed0c14b9bfa1908c47"
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "87385034c0baa095a0f8b117a2c14d8ae1efdcc48fe2c73e3b30864be18923c4"
+      "sha256": "7767b1ee0f4bc78fae682a275899fbe9aeabc19633f7ea85b3332cbfd5be73e1"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
@@ -254,7 +254,7 @@
     },
     {
       "path": "frontend/modulos/62-conciliador-semanal-interfaz.js",
-      "sha256": "8f5687c90d3267a2a46ba24f50a8cee91d54021e73e79d0148774813f072fa79"
+      "sha256": "dd6ba6cb6ab5378145b1d0bc9305a40db0939b7672a33841fea6cfb0d01c1374"
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
@@ -394,7 +394,7 @@
     },
     {
       "path": "frontend/modulos/97-conciliador-noi-guardado.js",
-      "sha256": "97df1f70058dca80b34a339669d29871dcf87b70416f27e962112b5a18fcbfa0"
+      "sha256": "e38eec9dee0552d3ed5c6573300f2b9b4483351eaa59a599e758e3f9e23596ea"
     },
     {
       "path": "frontend/modulos/98-periodos-noi.js",

@@ -3,15 +3,17 @@
 // semana por el neto exacto (conciliación NOI con archivo o cheque físico no cancelado), el criterio de concepto_fiscal_contexto.
 // Sólo el XML timbrado se resuelve por el pago (el PDF toma el de su XML en el cliente); con pago para el RFC, un error de
 // identidad, UUID o emisor sale con su motivo real, y la marca de CONTEXTO coincide con el resolvedor (nunca se repite).
-// PostgreSQL WASM local con datos ficticios; requiere la migración privada 20261222120000 y las copias privadas de las
+// La lista del periodo (CONTEXTO) calcula marcas y evidencia fiscal en conjunto (20261222150000): mismo resultado por original.
+// PostgreSQL WASM local con datos ficticios; requiere las migraciones privadas 20261222120000/150000 y las copias privadas de las
 // funciones de producción (si faltan: ALCANCE PÚBLICO y sale con 0).
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const raiz=path.resolve(__dirname,'..');
 const mig=path.join(raiz,'supabase/migrations/20261222120000_recibos_concepto_pago_semana.sql');
+const mig2=path.join(raiz,'supabase/migrations/20261222150000_recibos_contexto_conjunto.sql');
 const fx=path.join(raiz,'work/fixtures_privadas/concepto_pago');
 const FIX=['cfc','sintimbre','percontexto','legado','validar','validar_cierre','rectificar','libre'];
-if(!fs.existsSync(mig)||FIX.some(x=>!fs.existsSync(path.join(fx,x+'.sql')))){
- console.log('ALCANCE PÚBLICO concepto por pago de la semana: requiere la migración privada 20261222120000 y las copias privadas de las funciones.');process.exit(0);}
+if(!fs.existsSync(mig)||!fs.existsSync(mig2)||FIX.some(x=>!fs.existsSync(path.join(fx,x+'.sql')))){
+ console.log('ALCANCE PÚBLICO concepto por pago de la semana: requiere las migraciones privadas 20261222120000/150000 y las copias privadas de las funciones.');process.exit(0);}
 let PGlite;try{({PGlite}=require('@electric-sql/pglite'));}catch{({PGlite}=require(path.join(raiz,'scripts/node_modules/@electric-sql/pglite')));}
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};
 const U='10000000-0000-4000-8000-000000000001',O1='20000000-0000-4000-8000-000000000001',O2='20000000-0000-4000-8000-000000000002';
@@ -21,7 +23,7 @@ const EMP='EMP900101AA1',EMPJ='JIR900101BB2';
 const RFC=i=>'PRUE9001'+String(i).padStart(2,'0')+'AB1';
 const S38={semana:'38',desde:'2026-12-14',hasta:'2026-12-20',periodicidad:'SEMANAL',empresa_codigo:'PLATINUM'};
 const PROD={libre:'2cc7bc8af01351360ac41e601c455aca',rect:'c7ba6050de6ec2d3bb9d81e29f06d9a0',validar:'077b06082c12ba94f996f5e426559bd9'};
-const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)','platinum_internal.recibo_concepto_por_pago(uuid,uuid,jsonb,jsonb)','platinum_internal.recibo_concepto_vigente(uuid,jsonb)',
+const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)','platinum_internal.recibo_conceptos_por_pago(uuid,jsonb,jsonb)','platinum_internal.recibo_concepto_vigente(uuid,jsonb)',
  'platinum_internal.recibo_concepto_sin_pago(jsonb)','platinum_internal.recibo_concepto_pago(uuid,uuid,integer,numeric)','platinum_internal.recibo_concepto_pago_rfc(uuid,text,integer,numeric)'];
 (async()=>{
  const db=new PGlite();
@@ -69,10 +71,19 @@ const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)
  await db.exec(fs.readFileSync(mig,'utf8'));
  ok(h1.libre!==PROD.libre&&h1.rect!==PROD.rect,'migración aplicada a ambas funciones');
  eq({libre:await md5('platinum_internal.control_recibo_libre(text,jsonb)'),rect:await md5('platinum_internal.periodos_rectificar_archivos(uuid,jsonb)')},h1,'reaplicar no cambia nada');
+ // Comprobación por original (primera versión): se conserva fuera de producción para comparar la lista en conjunto fila por fila.
+ const UNO='recibo_concepto_por_pago(uuid,uuid,jsonb,jsonb)';
+ await db.exec((await db.query(`select pg_get_functiondef('platinum_internal.${UNO}'::regprocedure) d`)).rows[0].d.replace('platinum_internal.recibo_concepto_por_pago(','base.recibo_concepto_por_pago('));
+ await db.exec(fs.readFileSync(mig2,'utf8'));
+ const h2={libre:await md5('platinum_internal.control_recibo_libre(text,jsonb)'),concepto:await md5('platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)')};
+ await db.exec(fs.readFileSync(mig2,'utf8'));
+ eq({libre:await md5('platinum_internal.control_recibo_libre(text,jsonb)'),concepto:await md5('platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)')},h2,'reaplicar la lista en conjunto no cambia nada');
+ ok(h2.libre!==h1.libre,'CONTEXTO ajustado');Object.assign(h1,{libre:h2.libre});
+ eq((await db.query(`select to_regprocedure('platinum_internal.${UNO}') f`)).rows[0].f,null,'la comprobación por original ya no existe en el servidor');
  ok(await md5('platinum_internal.recibo_libre_validar(uuid,jsonb,jsonb)')===PROD.validar,'el validador vigente no se modifica');
  const defLibre=(await db.query(`select pg_get_functiondef('platinum_internal.control_recibo_libre(text,jsonb)'::regprocedure) d`)).rows[0].d;
  eq((defLibre.match(/recibo_libre_validar_concepto\(/g)||[]).length,2,'LECTURA y REGISTRAR usan el validador con concepto por pago');
- ok(/case when a\.formato='XML' and a\.documento_id is null then platinum_internal\.recibo_concepto_por_pago\(a\.obra_id,/.test(defLibre)&&!/recibo_concepto_por_pago\(a\)/.test(defLibre),'CONTEXTO pasa columnas (no lee el historial de cada original) y sólo para XML sin registrar');
+ ok((defLibre.match(/recibo_conceptos_por_pago\(/g)||[]).length===1&&!/revisiones/.test(defLibre.slice(defLibre.indexOf('with base as'),defLibre.indexOf("return jsonb_build_object('contexto',ctx"))),'CONTEXTO calcula las marcas una vez y no lee el historial de cada original');
  ok(!/recibo_libre_validar\(o,ctx,d\)/.test(defLibre),'ninguna llamada directa al validador anterior en control_recibo_libre');
  for(const f of NUEVAS)
   for(const rol of ['authenticated','anon'])ok(!(await db.query(`select has_function_privilege($1,$2,'execute') p`,[rol,f])).rows[0].p,'sin ejecución directa para '+rol+': '+f);
@@ -122,6 +133,12 @@ const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)
   concepto_regla:'2026-12-15',concepto_detalle:'TipoNomina O · 001 VACACIONES 1004.91 · 021 PRIMA VACACIONAL 251.23',...extra});
  const leer=async(id,l,o=O1,ctx=S38)=>rpc('LECTURA',{contexto:ctx,archivo_id:id,lectura:l},o);
  const base=async(id,l,o=O1,legible)=>{await db.exec('begin');try{return await rpc('LECTURA',{archivo_id:id,lectura:legible?{...l,concepto:'NOMINA'}:l},o,'base.control_recibo_libre');}finally{await db.exec('rollback');}};
+ // La lista en conjunto da, original por original, lo mismo que la comprobación individual y la evidencia fiscal de cada documento.
+ const mismas=async(ctx,donde)=>{const uno=(await db.query(`select a.id,case when a.formato='XML' and a.documento_id is null then base.recibo_concepto_por_pago(a.obra_id,a.trabajador_id,a.contexto,a.datos) else false end marca,
+   (a.formato='XML' and a.documento_id is not null and a.uuid_fiscal is not null and exists(select 1 from platinum_internal.documentos_fiscales x where x.id=a.documento_id and x.categoria='CFDI_NOMINA' and not coalesce(x.anulado,false)
+    and (x.nomina_tipo is null or x.cfdi_total is null))) fiscal from platinum_internal.archivo_recibo_periodo a where a.id=any($1::uuid[])`,[ctx.archivos.map(a=>a.id)])).rows;
+  eq(ctx.archivos.map(a=>[a.id,a.concepto_por_pago,a.fiscal_pendiente]).sort(),uno.map(u=>[u.id,u.marca,u.fiscal]).sort(),'lista en conjunto = comprobación individual: '+donde);
+  return uno;};
  const leerError=async(id,l)=>{const r=await leer(id,l);return r.motivo;};
 
  // 1. Finiquito timbrado como nómina ordinaria: XML y PDF del mismo UUID se resuelven por la conciliación NOI.
@@ -142,6 +159,7 @@ const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)
  eq([r1p.estado,r1p.concepto_resuelto],['VALIDO',undefined],'PDF con el concepto de su XML (respaldo del cliente): válido como hasta hoy');
  // Registro y vínculo con el cierre: el concepto guardado coincide con la obligación de la fotografía.
  const g1=await rpc('REGISTRAR',{archivo_id:x1,confirmado:true});eq(g1.estado,'ARCHIVADO','XML registrado');
+ ok((await mismas(await rpc('CONTEXTO',{}),'XML registrado sin verificar')).some(u=>u.fiscal),'el XML registrado sin evidencia fiscal se marca para verificar');
  // Como hoy: el PDF espera la verificación fiscal de su XML (que también resuelve el concepto por contexto).
  const g0p=await rpc('REGISTRAR',{archivo_id:p1,confirmado:true});eq([g0p.estado,g0p.fiscal_pendiente],['CONFLICTO',true],'PDF antes de verificar su XML: espera la evidencia fiscal');
  await db.query(`update public.documentos set nomina_tipo='FINIQUITO',cfdi_total=1234.56 where upper(cfdi_uuid)=$1`,[UU(1)]);
@@ -246,6 +264,7 @@ const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)
   eq([r.estado,r.motivo,r.concepto_resuelto?.concepto],['CONFLICTO','UUID con datos distintos al CFDI ya registrado; original conservado.','FINIQUITO'],'conflicto de UUID visible');
   const n0=(await fila(id)).revisiones.length;for(let k=0;k<3;k++)eq((await rpc('REGISTRAR',{archivo_id:id,confirmado:true,concepto:'FINIQUITO'})).estado,'CONFLICTO','registrar con conflicto no registra');
   eq((await fila(id)).revisiones.length,n0,'registrar sin cambios no agrega revisiones');}
+ ok((await mismas(await rpc('CONTEXTO',{}),'pago que cambió, fuentes contradictorias y cheques')).length>10,'lista completa comparada');
  // 10. Centro JIRE (validador vigente con ciclo documental).
  {const J={...S38,empresa_codigo:'JIRE'};const id=await subir('XML',O2,J);
   const r=await leer(id,{...lect(11,'1200.00',{uuid:UU(11),emisor:EMPJ}),formato:'XML'},O2,J);
@@ -266,6 +285,7 @@ const NUEVAS=['platinum_internal.recibo_libre_validar_concepto(uuid,jsonb,jsonb)
    [{...lect(1,'1234.56',{uuid:UU(34)}),emisor:'OTR900101AA1'},false],[lect(12,'515.15',{uuid:UU(32)}),true],[lect(2,'500.00',{uuid:UU(35)}),null],[lect(15,'640.00',{uuid:UU(36)}),null]];
   const ids=[];for(const [l] of casos){const id=await subir('XML');await rpc('LECTURA',{archivo_id:id,lectura:{...l,formato:'XML'}},O1,'base.control_recibo_libre');ids.push(id);}
   const ctx=await rpc('CONTEXTO',{}),marca=id=>ctx.archivos.find(a=>a.id===id).concepto_por_pago;
+  await mismas(ctx,'casos de la marca');
   eq(ids.map(marca),casos.map(([,x])=>x!==null),'marca: con pago para el RFC (resoluble o con otro motivo); sin pago o sólo cheque cancelado, no');
   const marcadas=ctx.archivos.filter(a=>a.concepto_por_pago);
   ok(marcadas.length>=5,'hay filas marcadas para revalidar ('+marcadas.length+')');
