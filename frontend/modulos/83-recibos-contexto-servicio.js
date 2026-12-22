@@ -33,7 +33,8 @@
    const d=f?.datos||{};if(CONCEPTOS.includes(d.concepto))return null;
    const xml=(estado?.archivos||[]).filter(x=>x!==f&&(!f.id||x.id!==f.id)&&formatoDe(x)==='XML'&&x.datos);
    if(formatoDe(f)==='PDF'&&d.uuid){
-    const xs=xml.filter(x=>mismo(d,x.datos,'uuid',true)&&CONCEPTOS.includes(x.datos.concepto)&&firme(x)&&['rfc','emisor','desde','hasta'].every(k=>mismo(d,x.datos,k))
+    // Un XML marcado por el servidor (concepto del pago por revalidar) no respalda hasta revalidarse.
+    const xs=xml.filter(x=>mismo(d,x.datos,'uuid',true)&&CONCEPTOS.includes(x.datos.concepto)&&firme(x)&&!(x.concepto_por_pago===true&&!x.recuperado)&&['rfc','emisor','desde','hasta'].every(k=>mismo(d,x.datos,k))
      &&(d.neto==null||x.datos.neto==null||Number(d.neto)===Number(x.datos.neto)));
     if(new Set(xs.map(x=>x.datos.concepto)).size===1)return {concepto:xs[0].datos.concepto,concepto_fundamento:'Concepto del XML timbrado con el mismo UUID',
      concepto_fuente:{metodo:'XML_RESPALDO',archivo_id:xs[0].id||null,uuid:String(d.uuid).toUpperCase()}};
@@ -67,7 +68,8 @@
     if(d?.percepciones!=null&&d?.deducciones!=null&&Math.round((d.percepciones+(d.otros_pagos||0)-d.deducciones)*100)!==Math.round(d.neto*100))errores.push('La suma de conceptos no coincide con el neto');
     const respaldo=conceptoContexto(f);if(respaldo)f.datos={...f.datos,...respaldo};
     const propuesta={...f.datos,transcripciones:f.transcripciones||[],evidencia_hibrida:f.lectura?.evidencia_hibrida||[],avisos_hibridos:f.lectura?.avisos_hibridos||[],...(avisosLectura.length?{avisos_lectura:avisosLectura}:{}),...(errores.length?{neto:null,errores}:{})};
-    Object.assign(f,await rpc('LECTURA',{archivo_id:f.id,lectura:propuesta,...(f.contexto?{contexto:f.contexto}:{})}));f.lectura_interrumpida=false;
+    const v=await rpc('LECTURA',{archivo_id:f.id,lectura:propuesta,...(f.contexto?{contexto:f.contexto}:{})});Object.assign(f,v);f.lectura_interrumpida=false;
+    f.datos=sinRespaldoRechazado(v?.concepto_resuelto?{...f.datos,...v.concepto_resuelto}:sinConceptoPago(f.datos),v);
     if(avisosLectura.length&&!f.datos?.avisos_lectura)f.datos={...(f.datos||{}),avisos_lectura:avisosLectura};
     if(errores.length)f.motivo=errores.join(' · ');
    emitir();return f;
@@ -134,18 +136,44 @@
   const conceptoSinLeer=f=>!f.documento_id&&!!f.id&&/Concepto pendiente de lectura/.test(f.datos?.resultado?.motivo||f.motivo||'');
   const conceptoPrevio=f=>conceptoSinLeer(f)&&!!reglaConcepto()&&f.datos?.concepto_regla!==reglaConcepto();
   const conceptoRespaldado=f=>conceptoSinLeer(f)&&!conceptoPrevio(f)&&!!conceptoContexto(f);
+  // 22/12/2026: XML detenidos sólo por un concepto que el original no declara (p. ej. finiquito que NOI timbró como nómina
+  // ordinaria con sólo vacaciones y prima vacacional) con pago de su semana por el neto exacto según el servidor (conciliación
+  // NOI o cheque físico no cancelado): se revalidan con su lectura guardada, sin descargar; quedan resueltos o con su motivo
+  // real. Su PDF toma después el concepto del XML (respaldo XML_RESPALDO).
+  // También los XML cuyo concepto tomado del pago ya no da el pago vigente (corregido o retirado): quedan al día.
+  const conceptoPorPago=f=>!f.documento_id&&!!f.id&&f.concepto_por_pago===true&&((conceptoSinLeer(f)&&!conceptoPrevio(f))||f.datos?.concepto_fuente?.metodo==='PAGO_DE_LA_SEMANA');
+  // El concepto tomado del pago no es una lectura del original: el servidor lo vuelve a resolver en cada lectura; si ya no lo
+  // resuelve, la lectura local vuelve a quedar sin concepto (igual que la guardada).
+  const sinConceptoPago=d=>{if(d?.concepto_fuente?.metodo!=='PAGO_DE_LA_SEMANA')return d;const {concepto_fuente,concepto_fundamento,...x}=d;
+   const leido=concepto_fuente.concepto_leido;return {...x,concepto:leido&&!CONCEPTOS.includes(leido)?leido:'POR_CLASIFICAR'};};
+  // PDF cuyo concepto tomó de su XML (XML_RESPALDO) cuando ese XML está por revalidarse (marcado) o ya trae otro concepto
+  // (su concepto salió del pago de su semana y el pago cambió): no está listo; se revalida después de su XML.
+  const xmlRespaldo=f=>formatoDe(f)==='PDF'&&f.datos?.concepto_fuente?.metodo==='XML_RESPALDO'&&f.datos.concepto_fuente.archivo_id
+   ?(estado?.archivos||[]).find(x=>x.id===f.datos.concepto_fuente.archivo_id)||null:null;
+  const respaldoVencido=f=>{if(f.documento_id||!f.id)return false;const x=xmlRespaldo(f);
+   return !!x&&((x.concepto_por_pago===true&&!x.recuperado)||x.datos?.concepto!==f.datos.concepto);};
+  // El PDF sigue a su XML cuando el concepto de éste salió del pago de su semana: sin el XML registrado (o con otro concepto)
+  // no se registra con un concepto que el servidor ya no sostiene.
+  const ESPERA_XML='Su XML (concepto por el pago de su semana) no está registrado o cambió de concepto; confírmalo primero';
+  const esperaXml=f=>{const x=xmlRespaldo(f);return !!x&&!x.documento_id&&(respaldoVencido(f)||x.datos?.concepto_fuente?.metodo==='PAGO_DE_LA_SEMANA');};
+  const sinRespaldo=d=>{const {concepto_fuente,concepto_fundamento,...x}=d;return {...x,concepto:'POR_CLASIFICAR'};};
+  // El servidor sólo acepta el concepto tomado del XML mientras un XML del mismo UUID lo sostiene; si no, guarda sin concepto.
+  const sinRespaldoRechazado=(d,v)=>d?.concepto_fuente?.metodo==='XML_RESPALDO'&&/^Concepto pendiente de lectura/.test(v?.motivo||'')?sinRespaldo(d):d;
   const ordenLectura=f=>formatoDe(f)==='XML'?(f.datos?.uuid?0:1):2;
   function pendientesRecuperacion(){
    const a=estado?.archivos||[];
    return{fiscal:a.filter(f=>f.fiscal_pendiente&&f.documento_id&&!f.recuperado),
     relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f)||soloApoyo(f)||conceptoPrevio(f))&&!f.recuperado).sort((x,y)=>ordenLectura(x)-ordenLectura(y)),
-    revalidar:a.filter(f=>!f.documento_id&&f.id&&(evidenciaPendiente(f.datos?.resultado)||nssIncompleto(f)||conceptoRespaldado(f))&&!f.recuperado)};
+    revalidar:a.filter(f=>!f.documento_id&&f.id&&(evidenciaPendiente(f.datos?.resultado)||nssIncompleto(f)||conceptoRespaldado(f)||conceptoPorPago(f)||respaldoVencido(f))&&!f.recuperado)
+     .sort((x,y)=>ordenLectura(x)-ordenLectura(y))};
   }
   // Revalida con su lectura guardada (sin descargar el original); si otro original del periodo ya respalda su concepto, lo incorpora.
   async function revalidar(f,g){
-   const {resultado,...lectura}=f.datos||{},respaldo=conceptoSinLeer(f)?conceptoContexto(f):null;
+   const vencido=respaldoVencido(f),{resultado,...guardada}=f.datos||{},lectura=vencido?sinRespaldo(guardada):guardada;
+   const respaldo=vencido?conceptoContexto({...f,datos:lectura}):conceptoSinLeer(f)?conceptoContexto(f):null;
    const v=await conReintento(()=>rpc('LECTURA',{archivo_id:f.id,lectura:{...lectura,...(respaldo||{})},...(f.contexto?{contexto:f.contexto}:{})}),g);
-   f.datos={...f.datos,...(respaldo||{}),resultado:v};if(v?.trabajador_id)f.trabajador_id=v.trabajador_id;
+   // El servidor devuelve el concepto que resolvió por el pago de la semana: la lectura local queda igual a la guardada.
+   f.datos=sinRespaldoRechazado({...(v?.concepto_resuelto?lectura:sinConceptoPago(lectura)),...(respaldo||{}),...(v?.concepto_resuelto||{}),resultado:v},v);if(v?.trabajador_id)f.trabajador_id=v.trabajador_id;
    if(f.estado==='REVISAR'&&v?.estado){f.estado=v.estado;f.motivo=v.motivo||'';}
    return v;
   }
@@ -174,23 +202,35 @@
     for(const f of p.relectura){if(!valido(g))break;f.recuperado=true;try{await conReintento(()=>releer(f.id,g),g);if(f.estado==='VALIDO')r.releidos++;else anotar(f,f.motivo||'Relectura pendiente de revisión');}catch(e){anotar(f,e.message);}r.procesados++;emitir();}
     // Originales que quedaron respaldados por lo que se acaba de releer (p. ej. el PDF tras su XML).
     const extra=(estado.archivos||[]).filter(f=>conceptoRespaldado(f)&&!f.recuperado&&!p.revalidar.includes(f));r.total+=extra.length;
-    for(const f of [...p.revalidar,...extra]){
-     if(!valido(g))break;f.recuperado=true;
-     try{
-      const v=await revalidar(f,g);
-      if(v?.estado==='VALIDO')r.revalidados++;else anotar(f,v?.motivo||'Revisión pendiente');
-     }catch(e){anotar(f,e.message);}
-     r.procesados++;emitir();
+    // Hasta punto fijo: lo revalidado puede respaldar a otros originales (el PDF tras su XML resuelto por el pago de su semana,
+    // la constancia en cero tras su finiquito), también los que se releyeron antes en esta recuperación. Cada original se
+    // revalida una sola vez por recuperación.
+    const hechos=new Set();
+    for(let cola=[...p.revalidar,...extra];cola.length&&valido(g);){
+     for(const f of cola){
+      if(!valido(g))break;f.recuperado=true;hechos.add(f);
+      // Lo anotado al releerlo en esta misma recuperación queda sustituido por esta revalidación.
+      r.pendientes=r.pendientes.filter(x=>x.id!==f.id);
+      try{
+       const v=await revalidar(f,g);
+       if(v?.estado==='VALIDO')r.revalidados++;else anotar(f,v?.motivo||'Revisión pendiente');
+      }catch(e){anotar(f,e.message);}
+      r.procesados++;emitir();
+     }
+     cola=(estado.archivos||[]).filter(f=>(conceptoRespaldado(f)||respaldoVencido(f))&&!hechos.has(f));r.total+=cola.length;
     }
    }finally{r.en_curso=false;emitir();}
    return r;
   }
   // Registro documental de un original: misma llamada y validaciones de servidor para la confirmación individual y la global.
-  async function registrar(f){const r=await rpc('REGISTRAR',{archivo_id:f.id,confirmado:true,...(f.contexto?{contexto:f.contexto}:{})});Object.assign(f,r);
+  async function registrar(f){const r=await rpc('REGISTRAR',{archivo_id:f.id,confirmado:true,concepto:f.datos?.concepto||null,...(f.contexto?{contexto:f.contexto}:{})});Object.assign(f,r);
+   // Concepto resuelto (o cambiado) por el pago de su semana al registrar: la lectura local queda igual a la guardada.
+   if(r?.concepto_resuelto)f.datos={...f.datos,...r.concepto_resuelto};
    // La ficha del trabajador vuelve a consultar su expediente canónico (incluye este registro).
    if(f.documento_id)root.PLATINUM_FICHA?.documentosCambiaron?.([f.trabajador_id,r?.trabajador_id]);return r;}
   async function confirmar(id){return ejecutar(async()=>{
    const f=estado.archivos.find(x=>x.id===id);if(!f)throw Error('Archivo no disponible.');
+   if(!f.documento_id&&esperaXml(f))throw Error(ESPERA_XML+'.');
    await registrar(f);
    // XML sin timbre con neto 0: constancia sin efecto fiscal; no hay timbre que verificar.
    if(f.documento_id&&!f.datos?.sin_timbre)await verificar(f);emitir();return f;
@@ -203,6 +243,7 @@
    const r=f.datos?.resultado,motivo=f.motivo||r?.motivo||f.datos?.motivo;
    if(f.estado==='FALLO')return{categoria:'ERROR',motivo:motivo||'No se completó'};
    if(!f.id||['RECIBIENDO','PENDIENTE'].includes(f.estado))return{categoria:'LECTURA',motivo:motivo||'Lectura pendiente'};
+   if(respaldoVencido(f))return{categoria:'LECTURA',motivo:'Su concepto venía de su XML, que se está revalidando o cambió; usa «Recuperar lecturas»'};
    if(f.estado==='VALIDO'||(f.estado==='CONFLICTO'&&r?.estado==='VALIDO'))return{categoria:'LISTO'};
    if((f.lectura?.pendientes||[]).length||(f.estado==='CONFLICTO'&&!r))return{categoria:'LECTURA',motivo:motivo||'Lectura pendiente'};
    return{categoria:'DISCREPANCIA',motivo:motivo||'Revisión pendiente'};
@@ -273,6 +314,7 @@
     const cola=grupos.filter(gr=>gr.length);
     const procesar=async id=>{
      const f=estado.archivos.find(x=>x.id===id),fila=l.filas[id];fila.estado='PROCESANDO';emitir();
+     if(esperaXml(f)){Object.assign(fila,{estado:'PENDIENTE',motivo:ESPERA_XML});return;}
      try{
       let intentos=0;const r=await conReintento(()=>{intentos++;return registrar(f);},g);
       if(!f.documento_id)Object.assign(fila,{estado:'PENDIENTE',motivo:r.motivo||'El servidor no lo consideró listo ('+(r.estado||'sin estado')+')'});

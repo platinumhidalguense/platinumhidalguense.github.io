@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-21.2",
-  "entry": "assets/platinum-app.c8f72236d2e6f13c.js",
-  "sha256": "c8f72236d2e6f13cfed10f79391bfdfa5f1fee4b4122033b13434ef5d9209072",
-  "integrity": "sha384-kUa/Dw/X5FJrnYNul8q9BluLZz0uluR262uiET3DUSGb/ulsz4+6qm4mune3DGXD",
+  "version": "2026-12-22.1",
+  "entry": "assets/platinum-app.5eaf449110e10ab5.js",
+  "sha256": "5eaf449110e10ab5f8e23828d0362c3263414318d01a745acb2018dcfe900cf5",
+  "integrity": "sha384-iPpeKtIEPOc95D62yq67yH9Up6lbyxllHvgL6Ct3QoNPDsVaWRx5Ba34yTH4OVY9",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "856328f6bf28de021523b33a3e276686c8c45cad6c4f7b2fc2e88297e4808bef"
+      "sha256": "8ca22780629c9b61fd6f0d89072870502d6817eca02c5d62c76f9fae57282121"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -346,11 +346,11 @@
     },
     {
       "path": "frontend/modulos/83-recibos-contexto-servicio.js",
-      "sha256": "2a9391fd252a9472fd09d2bcf97d3160ef1e100df58aab2ca60edf6dc1622407"
+      "sha256": "e9012630a56fcf19d1a24373780ce6ad7e04607105e3d2606f560cb632d892aa"
     },
     {
       "path": "frontend/modulos/84-recibos-contexto-interfaz.js",
-      "sha256": "e0de9fff13cee87e1d78f5e09ff44be5c722041696eb5b94ecaf9dfcb914c3de"
+      "sha256": "0ef4fbc14957328ca5ac15f0b06a4eedbab082ab9efa771891638bd411908127"
     },
     {
       "path": "frontend/modulos/85-lectura-asistida.js",

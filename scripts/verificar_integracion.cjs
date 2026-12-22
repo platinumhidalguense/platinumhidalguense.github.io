@@ -153,6 +153,8 @@ suites.push('test_cheques_interfaz_ui','test_cheques_obligaciones_ui');
 suites.push('test_cheques_escaneo_ui','test_cheques_escaneo_pg');
 // Aguinaldo de ciclo nuevo (21/12/2026): altas y reingresos posteriores al pago van en otro folio; finiquito acredita sólo su ciclo.
 suites.push('test_conciliador_aguinaldo_ciclo_nuevo_ui','test_aguinaldo_ciclo_nuevo_pg');
+// Concepto de recibos por el pago de su semana (22/12/2026): finiquitos que NOI timbró como nómina ordinaria.
+suites.push('test_recibos_concepto_pago_semana_ui','test_recibos_concepto_pago_semana_pg');
 suites.push('test_cheques_entorno_pg','test_cheques_integridad_pg','test_cheques_obligaciones_pg','test_cheques_e2e');
 suites.push('test_recibos_lectura_interrumpida','test_recibos_lectura_conservada_pg','test_recibos_nss_apoyo','test_recibos_nss_documento_pg');
 suites.push('test_banco_carga_pendientes','test_banco_pendientes_pg','test_banco_previo_calendario_pg');
