@@ -9,11 +9,27 @@ import {EXPORTAR,ErrorDrive} from './drive-api.js';
 
 const extension=n=>{const m=/\.([A-Za-z0-9]{1,10})$/.exec(n||'');return m?m[1].toLowerCase():null;};
 async function sha256(b){const d=new Uint8Array(await crypto.subtle.digest('SHA-256',b));return Array.from(d,x=>x.toString(16).padStart(2,'0')).join('');}
+// Procesador que suele pedir la lectura de un archivo (ms), por tipo y tamaño, medido con 700 archivos reales de obra (22/12/2026).
+// Sólo sirve para decidir ANTES de descargar si cabe en lo que queda de la pasada; lo que de verdad cuesta se mide al leer.
+export function costoEstimado(f){
+ const kb=Number(f?.tamano||0)/1024,x=String(f?.extension||'').toLowerCase();
+ if(x==='pdf')return kb<=30?12:kb<=60?50:kb<=120?90:450;
+ if(x==='xlsx'||x==='xlsm')return kb<=30?110:240;
+ // El Excel 97-2003 se recorre completo (unos 200 ms por MB); un paquete ZIP cuesta lo que traiga dentro, hasta su propio tope.
+ if(x==='xls')return Math.max(50,Math.round(kb*0.2));
+ if(x==='zip')return kb<=60?50:kb<=250?180:600;
+ if(x==='docx')return 50;
+ if(f?.tipo==='WORKSPACE')return 150;
+ return x==='xml'?6:15;
+}
 const CARPETA='application/vnd.google-apps.folder',ATAJO='application/vnd.google-apps.shortcut';
 
-export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.now(),presupuestoMs=45000,tamPagina=1000,tamCambios=500,lote=1,direccionAvisos=null,nuevoId=()=>crypto.randomUUID(),renovarCadaMs=15000}){
+export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.now(),presupuestoMs=45000,tamPagina=1000,tamCambios=500,lote=1,direccionAvisos=null,nuevoId=()=>crypto.randomUUID(),renovarCadaMs=15000,
+ // Límite de procesador del servidor por ejecución: 2 s (la espera de red no cuenta). Cada pasada usa como máximo la mitad y
+ // el resto de la cola sigue en la siguiente; un archivo pesado se lee solo, al inicio de una pasada.
+ cpuMs=950,maxArchivos=25,cpuPorArchivoMs=14,medir=()=>(globalThis.performance?.now?.()??Date.now())}){
  const inicio=reloj(),queda=()=>presupuestoMs-(reloj()-inicio);
- const resumen={inventario:0,cambios:0,leidos:0,errores:0,rechazados:0,verificada:false,avisos:null,carpetas_perdidas:0,cambiaron_al_leer:0};
+ const resumen={inventario:0,cambios:0,leidos:0,errores:0,rechazados:0,verificada:false,avisos:null,carpetas_perdidas:0,cambiaron_al_leer:0,devueltos:0,cpu_ms:0};
  // Bloqueo de la conexión: plazo holgado (una descarga con reintentos puede tardar más que el presupuesto) y renovación periódica.
  const PLAZO=Math.ceil(presupuestoMs/1000)+130;let bloqueo=null,renovado=0;
  async function renovar(con){
@@ -175,7 +191,9 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
  }
 
  async function procesar(con,arbol){
-  while(queda()>10000){
+  // Lo que ya gastaron el inventario y los cambios de esta pasada (aprox. 0.03 ms por elemento guardado).
+  let cpu=Math.min(cpuMs,(resumen.inventario+resumen.cambios)*0.03),tomados=0;
+  while(queda()>10000&&tomados<maxArchivos&&cpu<cpuMs){
    await renovar(con);
    // De uno en uno: sólo el archivo en lectura queda tomado (un archivo que tumba la lectura no castiga a otros).
    const t=await servicio('TOMAR',{conexion:con.id,n:lote});
@@ -183,6 +201,13 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
    for(const f of t.filas){
     if(queda()<6000)return; // el plazo vencido devuelve lo tomado a la cola
     const ctx={conexion:con.id,lote:t.lote,file_id:f.file_id,version:f.version};
+    // Si no cabe en lo que queda de procesador, vuelve a la cola sin contar intento y abre la siguiente pasada. Lo que ya se
+    // interrumpió antes (tiempo o memoria del servidor) se trata como pesado: se lee solo, para que no lo tumbe el gasto de otros archivos.
+    // Un reintento por otra causa (contenido, red) no corta la pasada.
+    if(tomados>0&&(f.interrumpido===true||cpu+costoEstimado(f)+cpuPorArchivoMs>cpuMs)){
+     await servicio('DEVOLVER',ctx);resumen.devueltos++;resumen.cpu_ms=Math.round(cpu);return;
+    }
+    tomados++;cpu+=cpuPorArchivoMs;
     try{
      // Vuelve a confirmar versión y pertenencia (en vivo, toda la cadena hasta la raíz) antes de leer el contenido.
      const m=await drive.metadatos(f.file_id);
@@ -207,7 +232,9 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
      const huella=await sha256(bytes);
      if(f.tipo==='ARCHIVO'&&m.sha256Checksum&&String(m.sha256Checksum).toLowerCase()!==huella){
       await servicio('ERROR',{...ctx,error:'La huella leída no coincide con la de Drive',definitivo:false});resumen.errores++;continue;}
-     const r=await clasificador.clasificar({meta:{nombre:f.nombre,ruta:f.ruta,extension:f.extension,mime:f.mime},bytes,mime:f.tipo==='WORKSPACE'?f.exportar_como:f.mime});
+     const antes=medir();let r;
+     try{r=await clasificador.clasificar({meta:{nombre:f.nombre,ruta:f.ruta,extension:f.extension,mime:f.mime},bytes,mime:f.tipo==='WORKSPACE'?f.exportar_como:f.mime});}
+     finally{cpu+=Math.max(0,medir()-antes);resumen.cpu_ms=Math.round(cpu);}
      await servicio('RESULTADO',{...ctx,sha256:huella,lectura:r.lectura,motivo:r.motivo,categoria:r.categoria,clasificacion:r.clasificacion,campos:r.campos});
      resumen.leidos++;
     }catch(e){
@@ -287,6 +314,9 @@ export function crearSincronizador({drive,servicio,clasificador,reloj=()=>Date.n
    }
    await servicio('CONCILIAR',{conexion:con.id});
    await procesar(con,arbol);
+   // Vínculos al día (sólo base de datos), aparte y después de leer: si falla o se agota su tiempo, no detiene la lectura.
+   try{const t=await servicio('REEMPAREJAR',{conexion:con.id});if(t?.archivos?.length)resumen.emparejados=(await servicio('REEMPAREJAR',{conexion:con.id,archivos:t.archivos}))?.emparejados||0;}
+   catch(e){resumen.errores++;resumen.emparejar_fallo=String(e?.code||e?.message||e).slice(0,80);}
    [con]=await servicio('CONEXIONES',{conexion:conexionId});
    await avisos(con);
    const cola=await servicio('COLA',{conexion:con.id});

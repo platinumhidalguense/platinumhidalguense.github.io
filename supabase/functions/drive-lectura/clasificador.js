@@ -4,12 +4,16 @@
 //   PLATINUM_CAMPOS_RECIBO.leer (módulo 68: regiones con página y coordenadas), o .parsear (módulo 44) sin líneas.
 // - Cada campo lleva archivo+versión (los añade el servidor), página/sección, fragmento, método, lector, confianza y validación.
 // - Escaneos e imágenes quedan «REQUIERE_VLM»: la lectura visual (y Gemini como último recurso) es un paso autorizado aparte.
+// - Los formatos conocidos por su estructura (NOI, SAT, BBVA, SUA, IDSE, SIROC, pólizas, FONACOT…) están en formatos.js y se
+//   prueban antes que las reglas por palabra clave (22/12/2026).
 // Sin red ni escrituras: funciones puras sobre los bytes que entrega el servidor.
+import {crearFormatos,IMPRESO} from './formatos.js';
 
-export const VERSION='drive-clasificador-2026-12-18';
+export const VERSION='drive-clasificador-2026-12-22';
 export const CATEGORIAS=['CFDI_NOMINA_XML','RECIBO_NOMINA_PDF','NOMINA_REPORTE','COMPROBANTE_BANCARIO_INDIVIDUAL','COMPROBANTE_BANCARIO_GLOBAL','CHEQUE_EVIDENCIA',
  'SUA_ARCHIVO','CEDULA_CUOTAS_IMSS','PAGO_CUOTAS','INFONAVIT_AVISO','FONACOT_CEDULA','ACUSE_IDSE','INCAPACIDAD_ST','CONTRATO_LABORAL','IDENTIFICACION_PERSONAL',
- 'FINIQUITO_DOCUMENTO','ACTA_ADMINISTRATIVA','CONTRATO_OBRA_REPSE','FACTURA_CFDI','ADMIN_OBRA_OTRO','PENDIENTE_CLASIFICACION'];
+ 'FINIQUITO_DOCUMENTO','ACTA_ADMINISTRATIVA','CONTRATO_OBRA_REPSE','FACTURA_CFDI','ADMIN_OBRA_OTRO',
+ 'CFDI_RELACION','POLIZA_CONTABLE','BALANZA_COMPROBACION','PAGO_REFERENCIADO','SIROC_OBRA','CUMPLIMIENTO_FISCAL','PENDIENTE_CLASIFICACION'];
 const N=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ');
 const RFC_PERSONA=/\b([A-ZÑ&]{4}\d{6}[A-Z0-9]{3})\b/;
 const CURP=/\b([A-Z][AEIOUX][A-Z]{2}\d{6}[HM][A-Z]{5}[A-Z0-9]\d)\b/;
@@ -70,7 +74,7 @@ const REGLAS_TEXTO=[
  {categoria:'ACTA_ADMINISTRATIVA',re:/ACTA ADMINISTRATIVA|NOM-035/},
  {categoria:'IDENTIFICACION_PERSONAL',re:/INSTITUTO NACIONAL ELECTORAL|CLAVE UNICA DE REGISTRO DE POBLACION|CONSTANCIA DE SITUACION FISCAL|ACTA DE NACIMIENTO|COMPROBANTE DE DOMICILIO/},
  {categoria:'CHEQUE_EVIDENCIA',re:/POLIZA DE CHEQUE|PAGUESE (POR ESTE CHEQUE )?A LA ORDEN DE/},
- {categoria:'CONTRATO_OBRA_REPSE',re:/\bREPSE\b|\bSIROC\b|CONTRATO DE OBRA|SERVICIOS ESPECIALIZADOS/},
+ {categoria:'CONTRATO_OBRA_REPSE',re:/\bREPSE\b|\bSIROC\b|CONTRATO DE OBRA|SERVICIOS ESPECIALIZADOS/,y:/CLAUSULA|CONTRATANTE|CONTRATISTA|OBJETO DEL CONTRATO|AVISO DE REGISTRO|SECRETARIA DEL TRABAJO|\bSTPS\b|REGISTRO PATRONAL|FOLIO/},
  {categoria:'ADMIN_OBRA_OTRO',re:/CATALOGO DE CONCEPTOS|BITACORA DE OBRA|ESTIMACION NO|PRESUPUESTO DE OBRA|PLANO ARQUITECTONICO/},
 ];
 // Banca: la clave de rastreo cuenta sólo si trae al menos un dígito (evita tomar el encabezado de una tabla como clave).
@@ -82,17 +86,18 @@ const MARCA_NOMINA=/RECIBO DE NOMINA|NOMINA ?12|PERCEPCIONES|DEDUCCIONES|DIAS PA
 const MARCA_FACTURA=/USO (DEL )?CFDI|FORMA DE PAGO|METODO DE PAGO|TIPO DE COMPROBANTE|RECIBO ELECTRONICO DE PAGO|COMPLEMENTO DE PAGO|RECIBO DE HONORARIOS/;
 const valores=(texto,re,ok=()=>true)=>{const g=new RegExp(re.source,'g'),out=new Set();let m;while((m=g.exec(texto)))if(ok(m[1]))out.add(m[1]);return out;};
 // Lectura parcial (límite de páginas o de filas): los conteos y totales no representan el archivo completo.
-const AGREGADOS=new Set(['personas','operaciones','total_neto']);
+// (los totales impresos por el propio documento en sus últimas páginas sí representan al archivo completo).
+const AGREGADOS=new Set(['personas','operaciones','total_neto','uuids']);
 function marcarParcial(r,motivo){
  if(!motivo||!r)return r;
- for(const c of r.campos||[])if(AGREGADOS.has(c.campo)){c.validacion='SIN_VALIDAR';c.validacion_detalle=motivo;c.confianza=Math.min(c.confianza,0.4);}
+ for(const c of r.campos||[])if(AGREGADOS.has(c.campo)&&!c[IMPRESO]){c.validacion='SIN_VALIDAR';c.validacion_detalle=motivo;c.confianza=Math.min(c.confianza,0.4);}
  r.motivo=(r.motivo?r.motivo+' · '+motivo:motivo).slice(0,280);r.clasificacion.senales.push(motivo);
  return r;
 }
 
 function porNombre(meta){
  const t=N((meta.ruta||'')+' '+(meta.nombre||''));
- const pistas=[[/RECIBO|CFDI|NOMINA/,'RECIBO_NOMINA_PDF'],[/\bSUA\b/,'SUA_ARCHIVO'],[/CEDULA|EMA|EBA/,'CEDULA_CUOTAS_IMSS'],[/SIPARE|PAGO IMSS/,'PAGO_CUOTAS'],
+ const pistas=[[/\bCHEQUES?\b/,'CHEQUE_EVIDENCIA'],[/RECIBO|CFDI|NOMINA/,'RECIBO_NOMINA_PDF'],[/\bSUA\b/,'SUA_ARCHIVO'],[/CEDULA|EMA|EBA/,'CEDULA_CUOTAS_IMSS'],[/SIPARE|PAGO IMSS/,'PAGO_CUOTAS'],
   [/IDSE|ACUSE/,'ACUSE_IDSE'],[/FONACOT/,'FONACOT_CEDULA'],[/INFONAVIT/,'INFONAVIT_AVISO'],[/COMPROBANTE|SPEI|TRANSFER/,'COMPROBANTE_BANCARIO_INDIVIDUAL'],
   [/CONTRATO/,'CONTRATO_LABORAL'],[/FINIQUITO/,'FINIQUITO_DOCUMENTO'],[/\bINE\b|CURP|ACTA DE NAC/,'IDENTIFICACION_PERSONAL']];
  const p=pistas.find(([re])=>re.test(t));return p?p[1]:null;
@@ -100,7 +105,12 @@ function porNombre(meta){
 const resultado=(categoria,confianza,senales,campos,{lectura='LEIDO',motivo=null,sugerencia=null,metodo}={})=>({lectura,categoria,motivo,
  clasificacion:{confianza,senales,metodo,version:VERSION,...(sugerencia?{sugerencia}:{})},campos});
 
-export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHoja,leerDocx}){
+const formatos=crearFormatos({campo,resultado,VERSION});
+// Topes de lectura de un paquete ZIP completo (no por pieza): páginas de PDF y milisegundos de procesador.
+const MAX_PAGINAS=40,PAQUETE_MS=600;
+const medir=()=>globalThis.performance?.now?.()??Date.now();
+
+export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHoja,leerDocx,leerZip=null}){
  if(!lector?.extraerXML||!lector?.parsear)throw new Error('Falta el lector de recibos de PLATINUM');
  function xml(meta,texto){
   if(/<!DOCTYPE|<!ENTITY/i.test(texto))return resultado('PENDIENTE_CLASIFICACION',0,['XML con entidades: no se procesa'],[],{lectura:'NO_LEIBLE',motivo:'XML con DOCTYPE/ENTITY no permitido',metodo:'XML_CFDI'});
@@ -124,7 +134,7 @@ export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHo
    const tipo=/TipoDeComprobante\s*=\s*"([IEPT])"/.exec(texto)?.[1];
    const at=(nodo,a)=>new RegExp('<([a-z0-9]+:)?'+nodo+'\\b[^>]*\\b'+a+'\\s*=\\s*"([^"]+)"','i').exec(texto)?.[2]||null;
    const campos=[];const add=(k,v,sec)=>{if(v)campos.push(campo(k,v,{seccion:sec,metodo:'XML_CFDI',lector:VERSION,confianza:1}));};
-   add('cfdi_uuid',at('TimbreFiscalDigital','UUID')?.toUpperCase(),'tfd:TimbreFiscalDigital/@UUID');add('rfc_emisor',at('Emisor','Rfc')?.toUpperCase(),'cfdi:Emisor/@Rfc');
+   add('cfdi_uuid',at('TimbreFiscalDigital','UUID')?.toUpperCase(),'tfd:TimbreFiscalDigital/@UUID');add('rfc_emisor',at('Emisor','Rfc')?.toUpperCase(),'cfdi:Emisor/@Rfc');add('rfc_receptor',at('Receptor','Rfc')?.toUpperCase(),'cfdi:Receptor/@Rfc');
    const tot=at('Comprobante','Total');if(tot&&/^\d+(\.\d+)?$/.test(tot))add('importe_total',Number(tot),'cfdi:Comprobante/@Total');
    add('fecha',at('Comprobante','Fecha')?.slice(0,10),'cfdi:Comprobante/@Fecha');
    return resultado('FACTURA_CFDI',0.95,['CFDI '+(tipo||'?')],campos,{metodo:'XML_CFDI'});
@@ -166,8 +176,14 @@ export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHo
  function factura(paginas,metodo,todo){
   const campos=[],add=c=>{if(c)campos.push(c);};
   add(buscar(paginas,UUID,'cfdi_uuid',{metodo,confianza:0.9}));
-  add(buscar(paginas,/(?:RFC (?:DEL )?EMISOR|EMISOR[^:]{0,40}RFC)\s*:?\s*([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})\b/,'rfc_emisor',{metodo}));
-  add(buscar(paginas,new RegExp('(?:\\bTOTAL\\b)\\s*:?\\s*'+IMPORTE.source),'importe_total',{transformar:importe,metodo,confianza:0.7}));
+  // Con líneas del PDF se busca en el orden de lectura (el texto de la página puede traer las etiquetas separadas de sus valores).
+  const pl=paginas.map(p=>Array.isArray(p.lineas)&&p.lineas.length?{numero:p.numero,texto:p.lineas.map(l=>l.texto).join(' ')}:p),R='([A-ZÑ&]{3,4}\\d{6}[A-Z0-9]{3})\\b';
+  const emisor=buscar(pl,new RegExp('RFC (?:DEL )?EMISOR\\s*:?\\s*'+R),'rfc_emisor',{metodo})||buscar(pl,new RegExp('\\bEMISOR\\b.{0,220}?\\bR\\.?F\\.?C\\.?\\s*:?\\s*'+R),'rfc_emisor',{metodo,confianza:0.75});
+  const receptor=buscar(pl,new RegExp('RFC (?:DEL )?RECEPTOR\\s*:?\\s*'+R),'rfc_receptor',{metodo})||buscar(pl,new RegExp('\\bRECEPTOR\\b.{0,260}?\\bR\\.?F\\.?C\\.?\\s*:?\\s*'+R),'rfc_receptor',{metodo,confianza:0.75});
+  // Emisor y receptor nunca son el mismo RFC: si la lectura los confunde, no se afirma ninguno.
+  if(emisor&&receptor&&emisor.valor===receptor.valor){/* ambiguo */}else{add(emisor);add(receptor);}
+  add(buscar(pl,/\bTOTAL\s*:?\s*\$?\s*([0-9]{1,3}(?:,[0-9]{3})+\.[0-9]{2}|[0-9]+\.[0-9]{2})(?![0-9])/,'importe_total',{transformar:importe,metodo,confianza:0.75}));
+  add(buscar(pl,/\b(20\d{2}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}/,'fecha',{metodo,confianza:0.75}));
   const tipo=/RECIBO ELECTRONICO DE PAGO|COMPLEMENTO DE PAGO/.test(todo)?'P':/\bEGRESO\b|NOTA DE CREDITO/.test(todo)?'E':'I';
   return resultado('FACTURA_CFDI',0.85,['CFDI impreso con folio fiscal y sello del SAT','Sin marcas de nómina','CFDI '+tipo],campos,{metodo});
  }
@@ -197,6 +213,8 @@ export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHo
  function textoCompleto(meta,paginas,metodo){
   const todo=N(paginas.map(p=>p.texto).join(' '));
   const senales=[],campos=[];
+  // Formatos conocidos por su estructura: título propio más una segunda señal del contenido.
+  const conocido=formatos.texto(paginas,metodo);if(conocido)return conocido;
   // CFDI impreso: recibo de nómina con los lectores existentes (módulo 68 con coordenadas; si no hay líneas, módulo 44),
   // o factura si trae los campos fiscales y ninguna marca de nómina.
   const timbrado=UUID.test(todo)&&/SELLO DIGITAL DEL SAT/.test(todo);
@@ -268,12 +286,13 @@ export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHo
   }
   return resultado(cat,regla?0.85:0.8,senales,campos,{metodo});
  }
- function hojas(meta,libro){
-  const recortada=libro.slice(0,10).some(h=>h.truncado||(h.filas||[]).length>2000),masHojas=(libro.total_hojas||libro.length)>10;
+ const parcialHojas=libro=>{const recortada=libro.slice(0,10).some(h=>h.truncado||(h.filas||[]).length>2000),masHojas=(libro.total_hojas||libro.length)>10;
   const parcial=recortada||masHojas?'Lectura parcial: '+[recortada?'primeras 2000 filas por hoja':null,masHojas?'primeras 10 hojas':null].filter(Boolean).join(' y '):null;
-  return marcarParcial(hojasCompleto(meta,libro),parcial);
- }
+  return parcial;};
+ const parcialPdf=pdf=>pdf.truncado?`Lectura parcial: ${pdf.paginas.length} de ${pdf.total} páginas (primeras y últimas)`:null;
+ const hojas=(meta,libro)=>marcarParcial(hojasCompleto(meta,libro),parcialHojas(libro));
  function hojasCompleto(meta,libro){
+  const conocido=formatos.hojas(libro);if(conocido)return conocido;
   const senales=[];
   for(const h of libro.slice(0,10)){
    const filas=(h.filas||[]).slice(0,2000);
@@ -295,6 +314,46 @@ export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHo
   const sug=porNombre(meta);
   return resultado('PENDIENTE_CLASIFICACION',0,sug?[...senales,'Sólo el nombre o la ruta sugieren '+sug]:senales,[],{metodo:'HOJA',sugerencia:sug});
  }
+ // Texto de ancho fijo del SUA/IDSE (txt, .SUA, bitácora): si no es un formato conocido, se lee como texto normal.
+ const decodifica=b=>{const t=new TextDecoder().decode(b);return t.includes('\ufffd')?new TextDecoder('windows-1252').decode(b):t;};
+ // ZIP de la emisión del IMSS u otros paquetes: se clasifica por lo que trae dentro, nunca por su nombre. Todas las piezas
+ // reconocidas deben ser de la misma categoría y del mismo registro patronal; si no, queda pendiente.
+ async function paquete(meta,bytes){
+  // El límite de procesador es por archivo de Drive, no por pieza: entre todas se leen como máximo 40 páginas y unos 600 ms; lo que no
+  // cabe se declara como no leído.
+  const zip=await noLegible(()=>leerZip(bytes)),{piezas,total}=zip,leidas=[],t0=medir();let omitidas=zip.omitidas,paginas=MAX_PAGINAS;
+  for(const p of piezas){
+   const esPdf=/\.pdf$/i.test(p.nombre);
+   if(medir()-t0>PAQUETE_MS||(esPdf&&paginas<=0)){omitidas++;continue;}
+   let r=null;const b=await noLegible(()=>p.leer());
+   try{
+    if(/\.(txt|sua|log)$/i.test(p.nombre))r=formatos.plano(decodifica(b),'Dentro del ZIP: '+p.nombre.slice(-80),p.nombre);
+    else if(esPdf){const pdf=await leerPdf(b,{maxPaginas:paginas});paginas-=pdf.paginas.length;r=marcarParcial(formatos.texto(pdf.paginas,'PDF_TEXTO'),parcialPdf(pdf));}
+    else if(/\.xlsx?$/i.test(p.nombre)){const l=await leerHoja(b,'');r=marcarParcial(formatos.hojas(l),parcialHojas(l));}
+   }catch{r=null;omitidas++;}
+   if(r)leidas.push({p,r});
+  }
+  const cats=[...new Set(leidas.map(x=>x.r.categoria))],valor=k=>[...new Set(leidas.map(x=>x.r.campos.find(c=>c.campo===k)?.valor).filter(v=>v!=null))];
+  const base=total+' archivo(s) dentro del ZIP';
+  if(cats.length!==1||valor('registro_patronal').length>1)
+   return resultado('PENDIENTE_CLASIFICACION',0,[base,cats.length>1?'El paquete mezcla categorías: '+cats.join(', '):cats.length?'El paquete mezcla registros patronales':'Sin formatos conocidos dentro'],[],{metodo:'METADATOS',sugerencia:cats[0]||porNombre(meta),motivo:omitidas?omitidas+' archivo(s) del paquete no se leyeron':null});
+  // La pieza con más datos manda; de las demás se completan los campos que le falten si sólo tienen un valor posible.
+  leidas.sort((a,b)=>b.r.campos.length-a.r.campos.length);
+  const r=leidas[0].r,tiene=new Set(r.campos.map(c=>c.campo));
+  for(const {r:q} of leidas.slice(1))for(const c of q.campos)if(!tiene.has(c.campo)&&['registro_patronal','rfc_emisor','periodo_inicio','periodo_fin','personas','emision'].includes(c.campo)&&valor(c.campo).length===1){tiene.add(c.campo);r.campos.push(c);}
+  // Lo que cambia de una pieza a otra (periodo, emisión, importe, folio, personas) no es del paquete: sólo se conserva si es único. El
+  // periodo también vale si el de una pieza abarca al de todas (p. ej. la emisión bimestral y las dos mensuales).
+  const ini=valor('periodo_inicio').sort(),fin=valor('periodo_fin').sort(),abarca=leidas.some(({r:q})=>{const v=k=>q.campos.find(c=>c.campo===k)?.valor;return v('periodo_inicio')===ini[0]&&v('periodo_fin')===fin.at(-1);});
+  const varios=new Set(['emision','bimestre','importe_total','total_neto','folio','folio_sua','personas','linea_captura','fecha','fecha_operacion'].filter(k=>valor(k).length>1)),periodos=ini.length>1||fin.length>1;
+  if(periodos&&!abarca){varios.add('periodo_inicio');varios.add('periodo_fin');}
+  r.campos=r.campos.filter(c=>!varios.has(c.campo));
+  if(periodos&&abarca)for(const c of r.campos){if(c.campo==='periodo_inicio')c.valor=ini[0];if(c.campo==='periodo_fin')c.valor=fin.at(-1);}
+  for(const c of r.campos){c.pagina=null;c.seccion=('Dentro del ZIP: '+leidas[0].p.nombre).slice(0,120);}
+  r.clasificacion.senales=[base,...r.clasificacion.senales,...(periodos?['El paquete trae varios periodos']:[])];
+  const parciales=leidas.map(x=>x.r.motivo).filter(Boolean);
+  r.motivo=[omitidas?omitidas+' archivo(s) del paquete no se leyeron':null,parciales[0]||null].filter(Boolean).join(' · ').slice(0,280)||null;
+  return r;
+ }
  // Un error definitivo de contenido (p. ej. ZIP que se infla por encima del límite) se informa como resultado «no legible»
  // con su motivo: no se reintenta ni consume intentos de la cola.
  class NoLegible extends Error{}
@@ -310,13 +369,17 @@ export function crearClasificador({lector,contexto=null,DOMParser,leerPdf,leerHo
   // Ojo: los MIME de Office («openxmlformats») contienen «xml»; sólo XML real va al lector de CFDI.
   if(/^(text|application)\/xml$/.test(m)||(ext==='xml'&&!/openxmlformats/.test(m)))return xml(meta,new TextDecoder().decode(bytes));
   if(m==='application/pdf'||ext==='pdf'){
-   const pdf=await leerPdf(bytes);
+   const pdf=await noLegible(()=>leerPdf(bytes));
    if(!pdf.paginas.some(p=>N(p.texto).replace(/[^A-Z0-9]/g,'').length>=40))
     return resultado('PENDIENTE_CLASIFICACION',0,['PDF sin capa de texto (escaneo)'],[],{lectura:'REQUIERE_VLM',motivo:'PDF escaneado: requiere lectura visual autorizada (VLM/OCR)',metodo:'PDF_TEXTO',sugerencia:porNombre(meta)});
-   return texto(meta,pdf.paginas,'PDF_TEXTO',pdf.truncado?`Lectura parcial: ${pdf.paginas.length} de ${pdf.total} páginas`:null);
+   return texto(meta,pdf.paginas,'PDF_TEXTO',parcialPdf(pdf));
   }
   if(/spreadsheetml|ms-excel|text\/csv/.test(m)||['xlsx','xls','csv'].includes(ext))return hojas(meta,await noLegible(()=>leerHoja(bytes,m)));
-  if(m.startsWith('text/plain')||ext==='txt')return texto(meta,[{numero:1,texto:new TextDecoder().decode(bytes).slice(0,400000)}],'TEXTO_EXPORTADO');
+  if(m.startsWith('text/plain')||['txt','sua','log'].includes(ext)){
+   const t=decodifica(bytes).slice(0,4_000_000),r=formatos.plano(t,null,meta.nombre);
+   return r||texto(meta,[{numero:1,texto:t.slice(0,400000)}],'TEXTO_EXPORTADO');
+  }
+  if(leerZip&&(ext==='zip'||/^application\/(zip|x-zip(-compressed)?)$/.test(m)))return paquete(meta,bytes);
   if(/wordprocessingml/.test(m)||ext==='docx')return texto(meta,[{numero:1,texto:(await noLegible(()=>leerDocx(bytes))).slice(0,400000)}],'TEXTO_EXPORTADO');
   if(m.startsWith('image/'))return resultado('PENDIENTE_CLASIFICACION',0,['Imagen'],[],{lectura:'REQUIERE_VLM',motivo:'Imagen: requiere lectura visual autorizada (VLM/OCR)',metodo:'METADATOS',sugerencia:porNombre(meta)});
   return resultado('PENDIENTE_CLASIFICACION',0,['Formato sin lector: '+(ext||m||'desconocido')],[],{lectura:'NO_LEIBLE',motivo:'Formato sin lector en PLATINUM',metodo:'METADATOS',sugerencia:porNombre(meta)});

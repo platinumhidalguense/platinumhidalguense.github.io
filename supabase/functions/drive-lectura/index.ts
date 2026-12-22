@@ -43,9 +43,9 @@ function credenciales() {
   catch { return null; }
 }
 
-// Lectores de contenido (sin red): PDF por páginas con líneas y coordenadas (módulo 68), hojas y Word.
-const { leerPdf, leerHoja, leerDocx } = crearLectoresContenido({ getDocumentProxy, XLSX, JSZip, contexto });
-const clasificador = crearClasificador({ lector, contexto, DOMParser, leerPdf, leerHoja, leerDocx });
+// Lectores de contenido (sin red): PDF por páginas con líneas y coordenadas (módulo 68), hojas, Word y paquetes ZIP.
+const { leerPdf, leerHoja, leerDocx, leerZip } = crearLectoresContenido({ getDocumentProxy, XLSX, JSZip, contexto });
+const clasificador = crearClasificador({ lector, contexto, DOMParser, leerPdf, leerHoja, leerDocx, leerZip });
 
 async function correr(conexion: string, opciones: { verificarSiempre?: boolean } = {}) {
   const cred = credenciales();

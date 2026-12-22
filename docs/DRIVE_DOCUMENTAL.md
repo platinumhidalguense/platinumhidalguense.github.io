@@ -1,6 +1,6 @@
 # Documentos de Drive en sólo lectura
 
-Fecha: 17/12/2026, actualizado el 18/12/2026 tras la revisión adversarial. Este documento describe cómo PLATINUM lee una carpeta de Google Drive sin modificarla. El identificador de la carpeta, la cuenta de servicio y su llave no están en este repositorio.
+Fecha: 17/12/2026, actualizado el 22/12/2026 (dos carpetas y varias razones sociales). Este documento describe cómo PLATINUM lee las carpetas autorizadas de Google Drive sin modificarlas. El identificador de la carpeta, la cuenta de servicio y su llave no están en este repositorio.
 
 ## Regla inviolable
 
@@ -62,9 +62,25 @@ La categoría se decide por el **contenido**. El nombre o la ruta sólo dejan un
 | Expedientes y contratos | Finiquito | Trabajador | Baja y finiquito (existente) | Finiquito, renuncia o convenio de terminación. |
 | Expedientes y contratos | Acta administrativa | Trabajador | Actas (existente) | Acta administrativa o NOM-035. |
 | Obra y administración | Contrato de obra o REPSE | Obra, razón social | Centros de trabajo (existente) | REPSE, SIROC, contrato de obra o servicios especializados. |
+| Nómina y CFDI | Relación de CFDI de nómina | Razón social, periodo | Recibos de nómina (existente) | Hoja descargada del SAT con una fila por folio fiscal. |
+| Pagos y conciliación | Pago referenciado | Razón social | Documentos de Drive (nuevo) | Pago de convenio CIE a una institución distinta de IMSS, INFONAVIT o FONACOT. |
+| Obligaciones patronales | Cumplimiento fiscal | Razón social | Expediente de cumplimiento (existente) | Opinión de cumplimiento (SAT, IMSS, INFONAVIT), ISN, ICSOE o SISUB. |
+| Obra y administración | Registro de obra SIROC | Obra, registro patronal | Centros de trabajo (existente) | Acuse del IMSS de obra de construcción o vinculación de trabajadores por registro. |
+| Obra y administración | Póliza contable | Razón social | Documentos de Drive (nuevo) | Póliza de egresos, ingresos o diario con debe y haber. |
+| Obra y administración | Balanza de comprobación | Razón social, periodo | Documentos de Drive (nuevo) | Saldos inicial y final por cuenta. |
 | Obra y administración | Factura CFDI | Razón social | Documentos de Drive (nuevo) | CFDI de tipo I, E o P. |
 | Obra y administración | Otro documento de obra | Obra | Documentos de Drive (nuevo) | Catálogo de conceptos, bitácora, estimación o presupuesto. |
 | Pendientes | Pendiente de clasificación | — | Documentos de Drive (nuevo) | Sin señales suficientes en el contenido. |
+
+### Formatos conocidos
+
+`formatos.js` reconoce por su estructura los documentos que las reglas por palabra clave no distinguen: reporte de nómina de NOI, póliza y balanza de COI, resumen y comprobantes de BBVA, SUA, SIPARE, emisión del IMSS, FONACOT, SIROC, cumplimiento fiscal, relación del SAT y archivos planos del SUA e IDSE. Se prueban antes que las reglas generales. Cada formato exige dos señales propias del contenido; el nombre y la ruta nunca deciden. 
+
+Un paquete ZIP se lee por dentro:
+
+- Los límites son del paquete completo, no de cada pieza: hasta 20 piezas, 40 páginas de PDF y unos 600 ms de procesador. Lo que no se leyó se declara en el motivo.
+- Todas las piezas reconocidas deben ser de la misma categoría y del mismo registro patronal; si no, queda pendiente.
+- El importe, el folio, la emisión y el número de personas sólo se conservan si son únicos en el paquete. El periodo, si es único o si una pieza abarca al de todas.
 
 ### Orden de decisión del clasificador
 
@@ -72,7 +88,7 @@ La categoría se decide por el **contenido**. El nombre o la ruta sólo dejan un
 2. **Título.** Las primeras cuatro líneas se leen de una en una. La primera línea que coincide con alguna regla decide, sólo si todas sus coincidencias son de una misma categoría. Así un finiquito o un acta que citan «el contrato individual de trabajo» siguen siendo finiquito o acta.
 3. **Operación bancaria.** Es **global** si hay más de una clave de rastreo distinta, más de una persona (RFC o CURP), la palabra «dispersión», o una tabla con el encabezado «clave de rastreo» y varios importes. Es **individual** sólo con exactamente una clave de rastreo válida. Un comprobante bancario cuyo concepto menciona un finiquito sigue siendo comprobante.
 4. **Cuerpo.** Si el contenido coincide con varias categorías, queda «Pendiente de clasificación» con la primera como sugerencia; con una sola categoría, se usa ésa.
-5. **Lectura parcial.** Un PDF de más de 80 páginas, una hoja con más de 2000 filas o un libro con más de 10 hojas se marca «Lectura parcial: …». Sus totales (personas, operaciones, neto) quedan *sin validar* y con confianza baja, así nunca se vinculan como si fueran completos.
+5. **Lectura parcial.** De un PDF de más de 40 páginas se leen las primeras 30 y las últimas 10, donde NOI y el banco imprimen los totales. Ese PDF, una hoja con más de 2000 filas o un libro con más de 10 hojas se marca «Lectura parcial: …». Sus totales (personas, operaciones, neto) quedan *sin validar* y con confianza baja, así nunca se vinculan como si fueran completos. La misma regla vale para un PDF o una hoja dentro de un ZIP. La excepción es un total que el propio documento imprime: representa al archivo completo.
 
 Los documentos patronales se vinculan al registro patronal o a la razón social, nunca a una persona. La matriz completa, con los datos extraíbles y las validaciones, está en `platinum_internal.drive_taxonomia` y en la pestaña «Matriz de clasificación».
 
@@ -91,7 +107,7 @@ Los documentos patronales se vinculan al registro patronal o a la razón social,
 
 ## Vínculos sin doble carga
 
-El orden de emparejamiento es: huella SHA-256 contra documentos y pagos, después UUID del CFDI, después identidad (RFC, CURP o NSS) dentro de la razón social y el centro, y por último el registro patronal.
+El orden de emparejamiento es: razón social del documento, huella SHA-256 contra documentos y pagos, folio del banco, UUID del CFDI, identidad (RFC, CURP o NSS) dentro de la razón social y el centro, y por último registro patronal, SIROC y RFC de la empresa.
 
 - Sólo se vincula con una coincidencia **única**. Una coincidencia ambigua queda como propuesta con fichas candidatas, y una persona autorizada elige la ficha.
 - El mismo UUID en PDF y XML no se duplica, y genera una sola propuesta de alta.
@@ -101,10 +117,27 @@ El orden de emparejamiento es: huella SHA-256 contra documentos y pagos, despué
 - **Varias personas:** si la huella, el UUID y la identidad no apuntan a la misma persona, o el documento menciona varias CURP, RFC o NSS, no se vincula a nadie. Queda como propuesta con todas las fichas candidatas.
 - **Recálculo:** cada lectura recalcula los vínculos automáticos y cierra los que ya no se sostienen. Un vínculo elegido a mano se conserva mientras el contenido no cambie; con contenido nuevo se cierra y se recalcula.
 - **Elegir la ficha:** para un mismo contenido sólo se puede elegir una persona. Al elegirla, las demás propuestas de persona de ese archivo quedan resueltas en la bitácora. Una segunda elección distinta se rechaza («Ya se eligió otra ficha para este archivo»).
-- **Contexto del archivo** (quién lo puede ver): se recalcula con los vínculos vigentes. Con un solo centro queda en ese centro; con vínculos de registro patronal o razón social, o con fichas de varios centros, queda en la razón social de la conexión.
+- **Contexto del archivo** (quién lo puede ver): se recalcula con los vínculos vigentes. Con un solo centro queda en ese centro; con vínculos de registro patronal o razón social, o con fichas de varios centros, queda en la razón social de esos vínculos. Si son de varias razones sociales queda en todas («A+B») y sólo lo ve quien las tiene completas.
 - **Fallo en un emparejamiento:** no deshace la lectura. Queda en la auditoría como `EMPAREJAMIENTO_FALLIDO`.
 - Una nueva versión del archivo cierra los vínculos anteriores («reemplazada») y deja el cambio en la bitácora `drive_reparaciones`, que no admite cambios ni borrados.
 - Lo que falta o no coincide con PLATINUM se registra como **propuesta**: dato faltante, discrepancia, alta al expediente o revisión de clasificación. Las propuestas no cambian salarios, pagos, cuentas, incidencias, motores, cierres, créditos ni estados legales; esos datos se corrigen en el flujo autorizado de cada módulo.
+
+### Varias razones sociales y terceros
+
+- Una conexión tiene una razón social principal (`empresa_codigo`) y puede tener otras (`empresas_adicionales`).
+- La razón social de cada documento sale de su contenido: el RFC de la empresa; si no aparece, el registro patronal dado de alta en un centro o la razón social en la que PLATINUM ya guarda ese mismo original, lote o CFDI. Con dos razones sociales en la carpeta y sin esos datos, el documento queda sin atribuir; no se supone la principal.
+- Una factura es de quien la recibe.
+- **Tercero:** si el RFC no es de una razón social propia, el documento queda señalado como de un tercero (por ejemplo, un contratista). No se vincula a fichas, registros patronales ni centros, y no genera propuestas.
+- Si el documento es de una razón social propia que la carpeta no tiene dada de alta, no se vincula y se propone revisarlo.
+
+### Banco, SIROC y SAT
+
+- **Folio del banco.** Un comprobante global se vincula por su folio de lote a todos los pagos que lo tienen. Uno individual exige folio, importe y fecha iguales. Si el número de operaciones exitosas (o el importe, cuando no hubo rechazos) no coincide con PLATINUM, queda una discrepancia; si el folio no existe, una propuesta de importar. Un lote con pagos sin registrar queda en la razón social, no en un centro. Un pago registrado dos veces en PLATINUM no se reporta como diferencia del banco.
+- **Operación no concluida.** Un comprobante rechazado, cancelado, pendiente, en proceso o firmado a medias no confirma un pago ni se propone importarlo.
+- **SIROC.** El registro de obra se vincula al centro que lo tiene. Si lo comparten varios centros, queda en la razón social con la lista de centros.
+- **Relación del SAT.** Compara los folios fiscales: los que PLATINUM no tiene y los cancelados ante el SAT que siguen activos quedan como propuesta.
+- **Copias.** El mismo dato repetido en varios archivos genera una sola propuesta. Entre dos carpetas, sólo si quien consulta una también puede ver la otra. Si el archivo que tiene la propuesta sale de Drive, la toma la copia que queda. Renombrar o mover un archivo no revive lo que ya se revisó o descartó.
+- **Vínculos al día.** PLATINUM puede importar el documento, el pago, la ficha o el registro después de la lectura. Lo que sigue sin resolver se vuelve a emparejar cada 12 horas y todo lo demás cada 7 días, sin descargarlo otra vez (`REEMPAREJAR`). Es un paso aparte, después de leer y con unos 2 segundos por pasada: si falla, la lectura sigue.
 
 ## Sincronización incremental
 
@@ -132,13 +165,18 @@ El orden de emparejamiento es: huella SHA-256 contra documentos y pagos, despué
    - Un error afecta sólo a su archivo. Una descarga restringida por el propietario, o un archivo que excede los límites, queda «No legible» sin reintentos.
    - Un administrador puede pausar y reanudar. Mientras la conexión está en pausa no se autoriza ninguna sincronización (código `55000`).
 8. **Bloqueo de la pasada.** Una sola pasada por conexión. El bloqueo se renueva cada 15 segundos; si otra pasada lo toma, ésta se detiene.
-9. **Límites de lectura.** Antes de descomprimir un XLSX o DOCX se revisa el directorio del ZIP: 64 MB en total, 40 MB por parte y 8 MB para el texto de Word. No se admite ZIP64. Un archivo «bomba» se rechaza sin descomprimirse.
+9. **Presupuesto de procesador.** El servidor corta cada ejecución a los 2 segundos de procesador. Cada pasada usa como máximo la mitad y hasta 25 archivos. El que no cabe vuelve a la cola sin contar intento (`DEVOLVER`) y abre la siguiente pasada. El que el servidor ya interrumpió antes (`drive_cola.interrupciones`) se lee solo; un reintento por otra causa no corta la pasada.
+10. **Límites de lectura.** Antes de descomprimir un XLSX o DOCX se revisa el directorio del ZIP: 64 MB en total, 40 MB por parte y 8 MB para el texto de Word. No se admite ZIP64. Un archivo «bomba» se rechaza sin descomprimirse.
+    - El tamaño lo declara el propio archivo: la descompresión de Word y de los paquetes se corta en cuanto rebasa lo declarado.
+    - Un Excel 97-2003 (XLS) de más de 6 MB no se lee: ese formato se recorre completo aunque se pidan pocas filas.
+    - Un archivo dañado o con contraseña queda «No legible» sin gastar reintentos.
 
 ## Permisos
 
 - Las RPC de la interfaz exigen un usuario registrado y activo. Los usuarios del portal de contratos no ven nada.
 - Cada elemento se filtra por su contexto (centro o razón social). Las fichas de otros centros no se muestran.
-- Un archivo sin vincular que puede ser de una persona (sin clasificar, pendiente o de nivel persona) sólo lo ve quien tiene alcance sobre toda la razón social; no se asume el centro de la conexión. Los usuarios de un solo centro lo ven cuando se vincula a una ficha de su centro.
+- Una carpeta con varias razones sociales sólo la abre quien tiene acceso a todas ellas. En una carpeta de una sola razón social, un documento de otra no se muestra a quien no la tiene.
+- Un archivo sin vincular que puede ser de una persona (sin clasificar, pendiente o de nivel persona), o que es de toda la razón social (póliza, balanza, cuotas, relación del SAT), sólo lo ve quien tiene alcance sobre toda la razón social; no se asume el centro de la conexión. Los usuarios de un solo centro lo ven cuando se vincula a una ficha de su centro.
 - El detalle de un elemento exige primero ver la conexión; sin ese acceso no se muestra ni el detalle ni la lista.
 - En una propuesta de vínculo ambiguo, quien no es administrador sólo ve las fichas candidatas de su alcance y no ve huellas, UUID ni pagos ajenos.
 - Fuera de administración, el detalle no muestra identificadores de Drive (padres, carpeta, unidad ni destino de accesos directos). La bitácora de reparaciones sólo muestra los registros de fichas y centros visibles.
@@ -171,9 +209,15 @@ Todas usan datos ficticios y un Drive simulado. Ninguna toca una carpeta real.
   - enlace ajeno a Drive, 404 con acceso devuelto y avisos rechazados;
   - clasificación por contenido (dispersión y tablas globales, SPEI individual, finiquito y acta que citan el contrato, factura y honorarios, cuerpo mixto) y lectura parcial de PDF y hojas.
 
+- `scripts/test_drive_dos_carpetas.cjs` cubre lo del 22/12/2026:
+  - formatos conocidos, ZIP, PDF largo y razón social por contenido;
+  - terceros, folio del banco, SIROC, relación del SAT y copias sin repetir;
+  - permisos por razón social, panel por grupo, presupuesto de procesador y vínculos al día;
+  - cada hallazgo de la segunda revisión independiente: documentos ajenos por registro, original o lote; operaciones no concluidas; copias, papelera y renombrado; paquetes con varios periodos; archivos dañados.
+
 ## Despliegue
 
-1. Aplica las migraciones `20261217120000_drive_documental_solo_lectura.sql` y `20261218010000_drive_indice_propuestas.sql` (índice que cubre la llave de propuestas hacia su archivo).
+1. Aplica las migraciones `20261217120000_drive_documental_solo_lectura.sql` y `20261218010000_drive_indice_propuestas.sql` (índice que cubre la llave de propuestas hacia su archivo) y `20261222190000_drive_dos_carpetas_multiempresa.sql` (varias razones sociales, folio del banco, SIROC, relación del SAT y permisos por contexto).
 2. Registra la conexión (carpeta raíz, razón social y centro) en `platinum_internal.drive_conexiones`. El identificador de la carpeta sólo vive en la base.
 3. Despliega la función `drive-lectura` con `verify_jwt = false`. La función valida por su cuenta:
    - la firma de `drive_programar` con el secreto de la conexión;
@@ -181,11 +225,11 @@ Todas usan datos ficticios y un Drive simulado. Ninguna toca una carpeta real.
    - los avisos de Drive: identificador de canal, formato del token y encabezados. Lo que no cumple recibe 204 sin tocar la base.
 4. Programa `drive_programar` cada minuto con `pg_cron` (tarea `platinum-drive-lectura`). Sin credencial, la conexión queda «Sin autorización» y se vuelve a comprobar cada 6 horas.
 
-Estado en producción (18/12/2026): migraciones aplicadas, función desplegada, tarea programada y una conexión registrada para la razón social PLATINUM, sin centro asignado (sólo la ven usuarios con alcance de razón social hasta confirmar el centro). Sin el secreto `DRIVE_SA_JSON`, la primera pasada firmada registró «Sin credenciales» sin llamar a Google.
+Estado en producción (22/12/2026): migraciones aplicadas, función desplegada, tarea programada y dos conexiones registradas (INFONAVIT y Jardines de San Cristóbal). Ambas esperan la cuenta de servicio de sólo lectura; sin el secreto `DRIVE_SA_JSON` no hay ninguna llamada a Google.
 
 ## Acción mínima para conectar
 
 1. En Google Cloud, crea una cuenta de servicio, habilita la API de Google Drive y genera una llave JSON.
-2. Comparte la carpeta con el correo de la cuenta de servicio como **Lector**.
+2. El propietario comparte **cada carpeta** con el correo de la cuenta de servicio como **Lector**. Compartirla con una cuenta personal no autoriza al servidor.
 3. Guarda la llave como secreto `DRIVE_SA_JSON` de la función `drive-lectura` en Supabase.
-4. En PLATINUM, pulsa «Verificar acceso». Nunca se solicitan permisos de escritura.
+4. En PLATINUM, elige cada carpeta y pulsa «Verificar acceso». Nunca se solicitan permisos de escritura.

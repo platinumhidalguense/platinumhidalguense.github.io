@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-22.2",
-  "entry": "assets/platinum-app.529ee1484d1ca090.js",
-  "sha256": "529ee1484d1ca090783389861e8e33b82ca46df305ede62b8abc8a6d15d56901",
-  "integrity": "sha384-mUdahwlRl/biwHx+BSY/65Gc9dVdRrlf5YKF2v5zt20akhgqoTFqf358nFJo64jp",
+  "version": "2026-12-22.3",
+  "entry": "assets/platinum-app.f9f2554fc525f277.js",
+  "sha256": "f9f2554fc525f2774b1c510647833622774bef6ced4312f1e4740cb1cb7ff527",
+  "integrity": "sha384-ceXtSqWhngLjByPV4lPHQDE8o6hU19ofDOSMdMDUWU3qYWj2ezTei29nN2t4+JFJ",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "f59b6c7f4c6314614cb33beb1721ebcdc857d53cd26794f72a00b7ad24dbe58c"
+      "sha256": "2e94a7ede5de8c68e02a6921fac3a4d5eabeb98e9452b33c9caa6c3e1a650875"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -430,7 +430,7 @@
     },
     {
       "path": "frontend/modulos/106-documentos-drive.js",
-      "sha256": "e2709fa236feb281237ba2250c0032191ffe9c1f7edce1904a73ca558bd2a9a2"
+      "sha256": "ee3d50521cdce42c445150ccf65335b85713e7628cd5958c7ecc0245485d93c4"
     }
   ]
 }

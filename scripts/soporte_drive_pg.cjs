@@ -6,7 +6,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {PGlite,ALCANCE,como,USUARIOS}=require('./soporte_rendimiento_pg.cjs');
 const raiz=path.resolve(__dirname,'..');
 const MIGRACION=path.join(raiz,'supabase/migrations/20261217120000_drive_documental_solo_lectura.sql');
-const MIGRACIONES_POSTERIORES=['20261218010000_drive_indice_propuestas.sql'].map(n=>path.join(raiz,'supabase/migrations',n));
+const MIGRACIONES_POSTERIORES=['20261218010000_drive_indice_propuestas.sql','20261222190000_drive_dos_carpetas_multiempresa.sql'].map(n=>path.join(raiz,'supabase/migrations',n));
 const O={o1:'20000000-0000-4000-8000-0000000000d1',o2:'20000000-0000-4000-8000-0000000000d2',o3:'20000000-0000-4000-8000-0000000000d3'};
 const W={w1:'30000000-0000-4000-8000-0000000000d1',w2:'30000000-0000-4000-8000-0000000000d2',w3:'30000000-0000-4000-8000-0000000000d3',
  w5a:'30000000-0000-4000-8000-0000000000d5',w5b:'30000000-0000-4000-8000-0000000000d6'};
@@ -21,14 +21,15 @@ end $$;
 create schema if not exists auth; create schema if not exists platinum_internal;
 create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub','')::uuid $$;
 grant usage on schema auth,platinum_internal,public to anon,authenticated,service_role;
-create table public.obras(id uuid primary key,nombre text,empresa_codigo text,registro_patronal text,activa boolean default true);
+create table public.obras(id uuid primary key,nombre text,empresa_codigo text,registro_patronal text,activa boolean default true,registro_siroc text,sirocs jsonb not null default '[]'::jsonb);
+create table public.config(clave text primary key,valor jsonb,actualizado_por text,updated_at timestamptz default now());
 create table public.app_usuarios(user_id uuid primary key,email text,nombre text,rol text,activo boolean,full_access boolean,puede_escribir boolean,puede_eliminar boolean default false,
  solo_contratos boolean default false,empresas_permitidas text[] default '{}',obras_permitidas uuid[] default '{}',areas_permitidas text[] default '{}');
 create table public.trabajadores(id uuid primary key,obra_id uuid,no_trab int,primer_apellido text,segundo_apellido text,nombres text,rfc text,curp text,nss text,eliminado boolean default false);
 create table public.documentos(id uuid primary key default gen_random_uuid(),trabajador_id uuid not null,obra_id uuid,categoria text,semana text,archivo text,nombre_archivo text,
  hash text,anulado boolean default false,cfdi_uuid text,periodo_inicio date,periodo_fin date,nomina_neto numeric,mime_type text,created_at timestamptz default now());
 create table public.pagos(id uuid primary key default gen_random_uuid(),obra_id uuid,trabajador_id uuid,semana text,medio text not null default 'TRANSFERENCIA',importe numeric,estado text,
- fecha_pago date,hash text,origen text,created_at timestamptz default now());
+ fecha_pago date,hash text,origen text,created_at timestamptz default now(),folio_lote text);
 create table public.archivos_conciliacion_nomina(id uuid primary key default gen_random_uuid(),obra_id uuid not null,sha256 text not null);
 create table public.control_aguinaldo_archivos(id uuid primary key default gen_random_uuid(),expediente_id uuid,obra_id uuid not null,sha256 text not null);
 create table public.control_obligaciones_pago(id uuid primary key default gen_random_uuid(),obra_id uuid not null,trabajador_id uuid not null,semana int not null,tipo text not null default 'NOMINA',importe numeric,
@@ -41,6 +42,7 @@ create or replace function public.app_puede_escribir() returns boolean language 
 grant select on public.obras,public.app_usuarios,public.trabajadores to authenticated;
 `;
 const DATOS=`
+insert into public.config(clave,valor) values ('empresa_PLATINUM','{"rfc":"EPL010101AA1"}'),('empresa_JIRE','{"rfc":"EJI020202BB2"}'),('otra_cosa','{"rfc":"XXX010101AA1"}');
 insert into public.obras values ('${O.o1}','CENTRO UNO','PLATINUM','Y1234567-10-1'),('${O.o2}','CENTRO DOS','PLATINUM','Y7654321109'),('${O.o3}','CENTRO TRES','JIRE','Z1111111111');
 insert into public.trabajadores values
  ('${W.w1}','${O.o1}',1,'PRUEBA','UNO','ANA','PUAA800101AB1','PUAA800101MDFXXX01','12345678901',false),

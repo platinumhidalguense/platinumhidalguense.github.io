@@ -153,7 +153,7 @@ const campo=(c,v,x={})=>({campo:c,valor:v,metodo:'XML_CFDI',lector:'prueba',conf
  e=await uno(`select ctx_obra,ctx_empresa from platinum_internal.drive_elementos where file_id='SUA_0123456789abcdefg'`);
  ok(!e.ctx_obra&&e.ctx_empresa==='PLATINUM','contexto patronal');
  r=await mk('SUAOTRO_0123456789abc',h('9'),'SUA_ARCHIVO',[campo('registro_patronal','Z1111111111',{metodo:'PDF_TEXTO'})]);
- ok((await uno(`select destino from platinum_internal.drive_propuestas where file_id='SUAOTRO_0123456789abc'`)).destino==='obras.registro_patronal','RP de otra razón social: discrepancia');
+ ok((await uno(`select destino from platinum_internal.drive_propuestas where file_id='SUAOTRO_0123456789abc'`)).destino==='drive_conexiones.empresas'&&(await uno(`select empresa_documento x from platinum_internal.drive_elementos where file_id='SUAOTRO_0123456789abc'`)).x==='JIRE','RP de otra razón social propia: el documento es de ella y no se vincula');
  r=await mk('RARO_0123456789abcdef',h('b'),'PENDIENTE_CLASIFICACION');
  ok((await uno(`select tipo from platinum_internal.drive_propuestas where file_id='RARO_0123456789abcdef'`)).tipo==='REVISION_CLASIFICACION','pendiente de clasificación');
 

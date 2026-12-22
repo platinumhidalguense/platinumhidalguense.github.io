@@ -154,6 +154,56 @@ const esperar=async(cond,m)=>{for(let i=0;i<200;i++){if(await cond())return;awai
  ok(/En pausa/.test(texto(A)),'estado de pausa visible');
  sel(A,'[data-dd-op="REANUDAR"]').onclick();await esperar(async()=>(await q('select pausada from platinum_internal.drive_conexiones'))[0].pausada===false,'reanudar');n++;
 
+ // ── Dos carpetas: selector, razones sociales, propuestas por asunto, documento de un tercero y listas largas acortadas.
+ const con2=(await q(`insert into platinum_internal.drive_conexiones(nombre,carpeta_raiz,empresa_codigo,empresas_adicionales) values ('Segunda <i>carpeta</i>','RAIZDOS_0123456789abcdef','PLATINUM','{JIRE}') returning id`))[0].id;
+ {
+  const srv=(a,x)=>servicio(db,a,{conexion:con2,...x}),campo=(c,v)=>({campo:c,valor:v,metodo:'HOJA',lector:'prueba',confianza:0.95,validacion:'VALIDADO',pagina:null,seccion:'Hoja',fragmento:'f'});
+  await srv('VERIFICADA',{identidad:'lector@prueba-ficticia.iam.gserviceaccount.com',unidad_tipo:'MI_UNIDAD'});await srv('INVENTARIO_INICIO',{corrida:'x',cursor:'c'});
+  await srv('INVENTARIO_PAGINA',{carpeta:'RAIZDOS_0123456789abcdef',token:null,elementos:[]});await srv('INVENTARIO_FIN',{});
+  const uuids=Array.from({length:12},(_,i)=>`${String(i).padStart(8,'0')}-AAAA-4BBB-8CCC-DDDDDDDDDDDD`);
+  for(const [fid,cat,campos,s] of [['RELACION_0123456789abcdef','CFDI_RELACION',{rfc_emisor:'EPL010101AA1',uuids},'d'],['TERCERO_0123456789abcdefg','SUA_ARCHIVO',{rfc_emisor:'TER030303CC3'},'e'],
+   ['LOTE_0123456789abcdefghij','COMPROBANTE_BANCARIO_GLOBAL',{folio_lote:'A1B2C3D4E5F60718293A4B5C6D7E8F90',operaciones:3,exitosas:3,importe_total:10},'f']]){
+   await srv('CAMBIOS',{cambios:[{file_id:fid,tipo:'EN_ARBOL',elemento:{file_id:fid,padre_arbol:'RAIZDOS_0123456789abcdef',ruta:fid,profundidad:1,nombre:fid,tipo:'ARCHIVO',mime:'application/pdf',extension:'pdf',tamano:10,version:1,padres:[],sha256:s.repeat(64)}}]});
+   const l=await srv('TOMAR',{});await srv('RESULTADO',{lote:l.lote,file_id:fid,version:1,sha256:s.repeat(64),categoria:cat,campos:Object.entries(campos).map(([k,v])=>campo(k,v))});}
+ }
+ const D2=navegador(USUARIOS.contador);await D2.PLATINUM_DRIVE_DOCUMENTAL.abrir();
+ const elegir=v=>{const s=sel(D2,'#dd-con');Object.defineProperty(s,'value',{value:v,configurable:true});s.onchange();};
+ ok(todos(D2,'#dd-con option').length===2&&!sel(D2,'#dd-con i'),'selector con las dos carpetas (nombre escapado)');
+ elegir(con2);t=texto(D2);
+ ok(/PLATINUM\s*JIRE/.test(t)&&/Elementos\s*3(?!\d)/.test(t),'razones sociales de la carpeta y su propia cobertura');
+ ok(/CFDI del SAT que no están en PLATINUM\s*1(?!\d)/.test(t)&&/Pagos del banco que no están en PLATINUM\s*1(?!\d)/.test(t),'propuestas por asunto');
+ todos(D2,'[data-dd-grupo]').find(x=>x.getAttribute('data-dd-grupo')==='CFDI_FALTANTES').onclick({preventDefault(){}});
+ await esperar(()=>todos(D2,'[data-dd-file]').length===1,'filtro por asunto');
+ ok(sel(D2,'[data-dd-file]').getAttribute('data-dd-file')==='RELACION_0123456789abcdef'&&sel(D2,'#dd-grupo option[selected]').getAttribute('value')==='CFDI_FALTANTES','la lista muestra sólo ese asunto y el filtro queda elegido');
+ sel(D2,'[data-dd-file]').onclick();await esperar(()=>sel(D2,'[data-dd-detalle]'),'detalle relación');
+ t=texto(D2);const folios=sel(D2,'[data-dd-folios] textarea');
+ ok(/… \(12 en total\)/.test(t)&&/12 folio\(s\) fiscal\(es\)/.test(t)&&!/se muestran/.test(t)&&folios.textContent.trim().split('\n').length===12&&folios.textContent.includes('00000009-AAAA'),'campo acortado con su total; la propuesta trae todos los folios para copiar');
+ ok(/Recibos y CFDI/.test(t)&&/CFDI del SAT que no están en PLATINUM/.test(t)&&!/documentos\.cfdi_uuid/.test(t),'asunto y destino en palabras de la oficina');
+ // Más folios que los guardados: se dice cuántos se muestran.
+ await q(`update platinum_internal.drive_propuestas set valor_drive=jsonb_set(valor_drive,'{faltan}','2500') where conexion_id=$1 and destino='documentos.cfdi_uuid'`,[con2]);
+ // Marcar revisada: los contadores bajan sin perder la lista ni el filtro.
+ const antesP=D2.PLATINUM_DRIVE_DOCUMENTAL._estado().con.propuestas;sel(D2,'[data-dd-revisar]').onclick();
+ await esperar(()=>D2.PLATINUM_DRIVE_DOCUMENTAL._estado().con.propuestas===antesP-1,'contadores');n++;
+ await esperar(()=>/se muestran 12 de 2,500/.test(texto(D2)),'detalle recargado con el total real');n++;
+ ok(D2.PLATINUM_DRIVE_DOCUMENTAL._estado().vista==='archivos'&&todos(D2,'[data-dd-detalle]').length===1,'sigue en la lista y con un solo detalle');
+ await esperar(()=>sel(D2,'[data-dd-estado="vacio"]'),'sin archivos con ese asunto');ok(/Ningún archivo con estos filtros/.test(texto(D2)),'lista vacía explicada');
+ D2.closeModal2();sel(D2,'[data-dd-limpiar]').onclick();await esperar(()=>todos(D2,'[data-dd-file]').length===3,'quitar filtros');n++;
+ // Error del servidor: se dice y se puede reintentar.
+ const rpcReal=D2.sb.rpc;D2.sb.rpc=async(f,a)=>f==='drive_elementos_listar'?{data:null,error:{message:'tiempo agotado'}}:rpcReal(f,a);
+ sel(D2,'[data-dd-buscar]').onclick();ok(sel(D2,'[data-dd-estado="cargando"]'),'mientras consulta dice «Cargando»');
+ await esperar(()=>sel(D2,'[data-dd-estado="error"]'),'error');ok(/No se pudo consultar la lista: tiempo agotado/.test(texto(D2)),'error visible, no una lista vacía');
+ D2.sb.rpc=rpcReal;sel(D2,'[data-dd-reintentar-lista]').onclick();await esperar(()=>todos(D2,'[data-dd-file]').length===3,'reintento');n++;
+ // Dos clics y cambio de carpeta con el detalle en camino: una sola ventana, y ninguna de la carpeta anterior.
+ let soltar=[];D2.sb.rpc=async(f,a)=>{if(f==='drive_elemento_detalle')await new Promise(z=>soltar.push(z));return rpcReal(f,a);};
+ const f0=todos(D2,'[data-dd-file]')[0];f0.onclick();f0.onclick();await esperar(()=>soltar.length===2,'dos consultas');soltar.forEach(z=>z());
+ await esperar(()=>sel(D2,'[data-dd-detalle]'),'detalle');await new Promise(z=>setTimeout(z,60));ok(todos(D2,'[data-dd-detalle]').length===1,'dos clics: una ventana');D2.closeModal2();
+ soltar=[];todos(D2,'[data-dd-file]')[0].onclick();await esperar(()=>soltar.length===1,'consulta');sel(D2,'#dd-grupo option[value="PAGO_SIN_REGISTRAR"]').toggleAttribute('selected',true);
+ D2.PLATINUM_DRIVE_DOCUMENTAL._estado().filtros={propuesta:'PAGO_SIN_REGISTRAR'};elegir(con);soltar.forEach(z=>z());await new Promise(z=>setTimeout(z,60));
+ ok(!sel(D2,'[data-dd-detalle]')&&Object.keys(D2.PLATINUM_DRIVE_DOCUMENTAL._estado().filtros).length===0,'al cambiar de carpeta no aparece el detalle de la anterior ni quedan sus filtros');D2.sb.rpc=rpcReal;
+ D2.closeModal();await D2.PLATINUM_DRIVE_DOCUMENTAL.abrir();elegir(con2);sel(D2,'[data-dd-vista="archivos"]').onclick();await esperar(()=>todos(D2,'[data-dd-file]').length===3,'lista segunda carpeta');
+ todos(D2,'[data-dd-file]').find(x=>x.getAttribute('data-dd-file')==='TERCERO_0123456789abcdefg').onclick();await esperar(()=>sel(D2,'[data-dd-detalle]'),'detalle tercero');
+ ok(/Documento de un tercero · RFC TER030303CC3/.test(texto(D2)),'documento de un contratista señalado');
+
  // ── Sin autorización: guía con la acción mínima (Lector + secreto), nunca escritura.
  await q(`update platinum_internal.drive_conexiones set estado='SIN_AUTORIZACION',ultimo_error='Falta la cuenta de servicio de sólo lectura'`);
  await A.PLATINUM_DRIVE_DOCUMENTAL.abrir();
@@ -168,5 +218,5 @@ const esperar=async(cond,m)=>{for(let i=0;i<200;i++){if(await cond())return;awai
  ok(d.instantanea()===antes,'el Drive no cambia por usar la interfaz');
  ok(!/fetch\(|googleapis|localStorage|sessionStorage/.test(fuente),'el módulo no llama a Drive ni guarda en el navegador');
  }finally{await db.close();}
- console.log(`PASS Documentos de Drive (interfaz): ${n} controles (resumen, cobertura, matriz, lista paginada en servidor, filtros, procedencia, propuestas, vínculo ambiguo, permisos por rol y centro, autorización mínima de sólo lectura).`);
+ console.log(`PASS Documentos de Drive (interfaz): ${n} controles (dos carpetas, resumen, cobertura, matriz, lista paginada en servidor, filtros, procedencia, propuestas, vínculo ambiguo, permisos por rol y centro, autorización mínima de sólo lectura).`);
 })().catch(e=>{console.error('FAIL',e.message);process.exit(1);});

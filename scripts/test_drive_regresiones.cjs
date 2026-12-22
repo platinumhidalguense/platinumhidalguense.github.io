@@ -397,7 +397,7 @@ async function conector(){
   ok(await cat('h.pdf',['RECIBO DE HONORARIOS','RFC EMISOR: PUTC820303CC3','FOLIO FISCAL: 11111111-2222-3333-4444-555555555556','METODO DE PAGO: PUE','TOTAL: 5,000.00','SELLO DIGITAL DEL SAT: abc'])==='FACTURA_CFDI','honorarios: no es recibo de nómina');
   ok(await cat('m.pdf',['DOCUMENTO','se adjunta contrato individual de trabajo y finiquito','CURP PUTC820303MDFXXX03'])==='PENDIENTE_CLASIFICACION','cuerpo con varias categorías: pendiente');
   const sua=await cl('sua.pdf',Array.from({length:120},(_,i)=>['SISTEMA UNICO DE AUTODETERMINACION','REGISTRO PATRONAL: Y12-34567-10-1','NSS 1234567890'+i%10]));
-  ok(/Lectura parcial: 80 de 120 páginas/.test(sua.motivo||''),'PDF largo: lectura parcial señalada');
+  ok(/Lectura parcial: 40 de 120 páginas/.test(sua.motivo||''),'PDF largo: lectura parcial señalada');
   const ws=XLSX.utils.aoa_to_sheet([['NOMBRE','PERCEPCIONES','DEDUCCIONES','NETO'],...Array.from({length:2500},(_,i)=>['P'+i,'120','20','100'])]);
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Nomina');
   const MX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
