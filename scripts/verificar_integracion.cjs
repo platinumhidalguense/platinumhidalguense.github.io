@@ -140,6 +140,8 @@ suites.push('test_tablero_modelo','test_tablero_vista','test_tablero_ui','test_r
 if(tableroPrivate)suites.push('test_tablero_pg');
 if(respaldoPrivate)suites.push('test_respaldo_pg');
 if(!tableroPrivate||!respaldoPrivate)console.log('ALCANCE PÚBLICO TABLERO/RESPALDO: modelo, vista, interfaz y exportación se prueban; las comprobaciones PostgreSQL requieren las migraciones privadas y no se cuentan.');
+// Faltas e incapacidades para NOI (23/12/2026): plantilla oficial de importación de Aspel NOI 11.
+suites.push('test_exportacion_faltas_noi');
 // Rendimiento y timeouts (05/12/2026): recorridos medidos con presupuesto (navegador), lotes de aguinaldo, sondeo de pagos y
 // pruebas PostgreSQL de las migraciones privadas *_rendimiento_* (se omiten con exit 0 sin el paquete privado).
 suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_sondeo','test_rendimiento_realtime','test_rendimiento_recorridos');
