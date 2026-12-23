@@ -63,7 +63,7 @@ async function pdfBytesToImgs(bytes,scale){
 
 /* Fila de impresión: [{tid, sem, cid}] en el orden EXACTO en que se capturó. cid es el cheque: la misma persona puede
    tener en una semana su cheque de nómina y el de finiquito, y cada uno lleva su importe y sus documentos. */
-function lgFila(){ return (window._LGQ=window._LGQ||[]); }
+function lgFila(){const f=window._LGQ=window._LGQ||{};return f[OBRA.id]=f[OBRA.id]||[];} // una fila por centro
 function lgClave(r){return r.tid+'|'+r.sem+'|'+(r.cid||'');}
 function lgCheques(tid,sem){
   return (CHEQUES||[]).filter(c=>!c.eliminado&&c.trabajador_id&&(!tid||c.trabajador_id===tid)
@@ -121,7 +121,6 @@ function lgResuelve(txt){
 }
 
 function openLegajos(){
-  window._LGQ=window._LGQ||[];
   const hoy=semObra();
   const sems=[]; for(let s=hoy;s>=1;s--)sems.push(s);
   // Quincenas de oficina (2701…) y claves NOI mayores a la vigente: se ofrecen las que ya tienen cheque.
@@ -201,7 +200,7 @@ function lgQuitar(i){ lgFila().splice(i,1); lgPinta(); }
 function lgVaciar(){
   if(!lgFila().length)return;
   if(!confirm('¿Vaciar la fila completa? Se pierde el orden que ya armaste.'))return;
-  window._LGQ=[]; lgPinta();
+  window._LGQ={...window._LGQ,[OBRA.id]:[]}; lgPinta();
 }
 
 function lgPinta(){

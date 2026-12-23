@@ -144,7 +144,7 @@ function openNomForm(){
     <div class="m-body">
       <div class="grid" style="grid-template-columns:1fr 1fr">
         <div class="c2" style="grid-column:span 2"><label>Trabajador *</label><input id="nm-trab" list="dl-trab-nom">
-          <datalist id="dl-trab-nom">${WORKERS.filter(w=>w.estatus==='ACTIVO').map(x=>`<option>${esc(fullName(x))}</option>`).join('')}</datalist></div>
+          <datalist id="dl-trab-nom">${WORKERS.filter(w=>w.estatus==='ACTIVO').map(x=>`<option value="${esc(nomPersona(x))}"></option>`).join('')}</datalist></div>
         <div class="c2" style="grid-column:span 2"><label>Guía aplicada</label><select id="nm-guia" onchange="nmCalc()">${Object.keys(NOM_GUIAS).map(g=>`<option ${g===sugerida?'selected':''}>${g}</option>`).join('')}</select></div>
         <div><label>Fecha de aplicación</label><input id="nm-fecha" type="date" value="${today()}" max="${today()}"></div>
         <div id="nm-punt-box"><label>Puntaje total *</label><input id="nm-punt" type="number" min="0" step="1" oninput="nmCalc()"></div>
@@ -170,10 +170,13 @@ function nmCalc(){
   if(conPuntaje){res.value=nomNivel($('nm-guia').value,$('nm-punt').value);$('nm-at').value=['ALTO','MUY ALTO'].includes(res.value)?'SI':'NO';}
   $('nm-hint').textContent=conPuntaje?`${g.corto}: ${nomRangos(g)}. Con nivel alto o muy alto se marca que requiere atención; puedes cambiarlo.`:'La Guía I detecta acontecimientos traumáticos severos (accidente grave, asalto, muerte de un compañero). No lleva puntaje: indica si la persona requiere valoración clínica.';
 }
+function nomPersona(x){return `#${x.no_trab??'—'} · ${fullName(x)}`;}
 async function saveNom(){
   const nom=$('nm-trab').value.trim().toUpperCase();
-  const w=WORKERS.find(x=>fullName(x).toUpperCase()===nom);
+  // Dos personas pueden llamarse igual, o una tener otra ficha dada de baja: se guarda en la activa y, si hay duda, se pregunta.
+  const hay=WORKERS.filter(x=>[nomPersona(x),fullName(x)].some(t=>t.toUpperCase()===nom)),activas=hay.filter(x=>x.estatus==='ACTIVO'),ms=activas.length?activas:hay,w=ms[0];
   if(!w){toast('Selecciona un trabajador válido.','err');return;}
+  if(ms.length>1){toast(`Hay ${ms.length} personas con ese nombre: elígela de la lista con su número.`,'err');return;}
   const guia=$('nm-guia').value,g=nomGuia(guia),punt=$('nm-punt').value.trim(),fecha=$('nm-fecha').value,btn=$('nm-guardar');
   if(!fecha||fecha>today()){toast('Revisa la fecha de aplicación: no puede quedar vacía ni ser futura.','err');return;}
   if(g.cortes&&(punt===''||!Number.isInteger(Number(punt))||Number(punt)<0||Number(punt)>g.max)){toast(`Escribe el puntaje total de la ${g.corto}: un número entero de 0 a ${g.max}.`,'err');return;}

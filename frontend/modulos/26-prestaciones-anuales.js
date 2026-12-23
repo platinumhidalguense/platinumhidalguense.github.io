@@ -291,7 +291,7 @@ function ptuDiferencia(){
   const s=window._PTU,g=s?.info.guardado;if(!s?.calc)return null;if(!g)return {nuevo:true,n:0};
   const antes=new Map(g.personas.filter(p=>p.incluir).map(p=>[p.id,Number(p.final)])),ahora=new Map(s.filas.filter(f=>f.r).map(f=>[f.w.id,f.r.final]));
   const n=[...new Set([...antes.keys(),...ahora.keys()])].filter(k=>antes.get(k)!==ahora.get(k)).length;
-  return {nuevo:false,n,antes:Number(g.repartido)};
+  return {nuevo:false,n,antes:Number(g.repartido),cambio:n>0||Number(g.utilidad)!==s.utilidad||(Number(g.no_reclamada)||0)!==s.noReclamada||ptuFirma(ptuDatos())!==ptuFirma(g.personas)};
 }
 function ptuPintarTotales(){
   const s=window._PTU,c=s.calc,i=s.info,g=i.guardado,av=[],fuera=s.filas.filter(f=>!ptuIncluida(f)).length,rev=s.filas.filter(ptuPorRevisar).length,centros=new Set(s.filas.map(f=>f.w.obra_id)).size,d=ptuDiferencia();
@@ -307,15 +307,16 @@ function ptuPintarTotales(){
       <div class="stat g"><div class="n">$${money(c.repartido)}</div><div class="l">Repartido entre ${c.participan} persona(s), antes de ISR</div></div>
       <div class="stat a"><div class="n">$${money(c.excedente)}</div><div class="l">${c.topados?`Sin repartir: ${c.topados} persona(s) llegaron a su límite`:'Sin repartir'}</div></div>
       ${c.confianza?`<div class="stat"><div class="n">$${money(c.topeSD||0)}</div><div class="l">Salario diario máximo de confianza${c.topeDePlanta?'':' (no hay personal de planta: se usó el eventual mejor pagado)'}</div></div>`:''}</div>`:'';
-  $('ptu-exp').classList.toggle('hide',!c);$('ptu-guardar').classList.toggle('hide',!c||!i.puede_guardar||!(d.nuevo||d.n||Number(g.utilidad)!==s.utilidad||ptuFirma(ptuDatos())!==ptuFirma(g.personas)));
+  $('ptu-exp').classList.toggle('hide',!c);$('ptu-guardar').classList.toggle('hide',!c||!i.puede_guardar||!(d.nuevo||d.cambio));
 }
 const ptuFirma=xs=>JSON.stringify(xs.map(p=>[p.id,!!p.incluir,p.tipo,p.clase,Number(p.dias),Number(p.salario),p.prom==null?null:Number(p.prom),Number(p.final)]).sort((a,b)=>a[0]<b[0]?-1:1));
 async function ptuGuardar(){
   const s=window._PTU,b=$('ptu-guardar');if(!s?.calc||b.disabled)return false;
   b.disabled=true;
   try{
-    const g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:s.info.guardado?.revision||0,utilidad:s.utilidad,no_reclamada:s.noReclamada,personas:ptuDatos()});
-    s.info.guardado={...g,personas:ptuDatos()};s.filas.forEach(f=>{f.nueva=false;});
+    const personas=ptuDatos(); // lo enviado: lo que se edite mientras guarda queda pendiente
+    const g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:s.info.guardado?.revision||0,utilidad:s.utilidad,no_reclamada:s.noReclamada,personas});
+    s.info.guardado={...g,personas};s.filas.forEach(f=>{f.nueva=false;});
     CFGEMP.ptu_ultimo={...CFGEMP.ptu_ultimo,empresas:{...CFGEMP.ptu_ultimo?.empresas,[s.empresa]:{anio:s.anio,fecha:today(),repartido:Number(g.repartido),revision:g.revision}}};
     if(window._PTU===s&&$('ptu'))ptuPintarFilas();
     toast(`PTU ${s.anio} de ${razonSocialEmpresa(s.empresa)} guardada (revisión ${g.revision}).`,'ok');renderAnualView();return true;
@@ -326,7 +327,7 @@ async function ptuExportar(){
   const s=window._PTU,c=s&&ptuCalcular();if(!c)return;
   const centro=s.centro?OBRAS.find(o=>o.id===s.centro):null,en=f=>!centro||f.w.obra_id===centro.id,xs=s.filas.filter(f=>f.r&&en(f)),fuera=s.filas.filter(f=>!f.r&&en(f)),r2=v=>Math.round(v*100)/100,suma=k=>r2(xs.reduce((t,f)=>t+f.r[k],0));
   if(!xs.length){toast('No hay participantes en ese centro.','err');return;}
-  const d=ptuDiferencia(),sinGuardar=d.nuevo||d.n>0,guarda=sinGuardar&&s.info.puede_guardar;
+  const d=ptuDiferencia(),sinGuardar=d.nuevo||d.cambio,guarda=sinGuardar&&s.info.puede_guardar;
   if(!confirm(`PTU ${s.anio} de ${razonSocialEmpresa(s.empresa)}:\n\n• ${c.participan} persona(s) de ${new Set(s.filas.filter(f=>f.r).map(f=>f.w.obra_id)).size} centro(s) participan; ${s.filas.length-c.participan} no.\n• Por repartir $${money(c.bolsa)}; repartido $${money(c.repartido)}; sin repartir por el límite $${money(c.excedente)}.\n• El Excel lleva ${centro?'sólo '+centro.nombre+': '+xs.length+' persona(s), $'+money(suma('final')):'todos los centros'}.\n• Los importes son antes de ISR.${guarda?'\n\nPrimero se guarda este reparto.':sinGuardar?'\n\nEste reparto no está guardado: el Excel lo dirá.':''}\n\n¿Continuar?`))return;
   if(guarda&&!await ptuGuardar())return;
   const nota=s.info.guardado&&!(sinGuardar&&!guarda)?`Reparto guardado · revisión ${s.info.guardado.revision}`:'BORRADOR SIN GUARDAR',fin=12,rows=[],styles=[],hs=[];

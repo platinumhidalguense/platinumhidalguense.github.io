@@ -167,16 +167,16 @@ async function guardarEditCuadrilla(id){
   const fila={nombre:nom, lider_id:$('ec-lider').value||null,
     orden:parseInt($('ec-orden').value)||null, activa:$('ec-activa').value==='1',
     updated_at:new Date().toISOString()};
-  // Una cuadrilla inactiva no conserva gente: primero se mueve a sus integrantes y luego se inactiva.
+  // Una cuadrilla inactiva no conserva gente. Primero se guarda la cuadrilla: si el servidor la rechaza, nadie se mueve.
   const ids=fila.activa?[]:(WORKERS||[]).filter(w=>w.id_cuadrilla===id).map(w=>w.id),destino=$('ec-mover')?.value||null;
-  if(ids.length){
-    if(!confirm(`¿Inactivar ${nom}? Sus ${ids.length} integrantes ${destino?'pasan a '+(CUADS||[]).find(x=>x.id===destino)?.nombre:'quedan sin cuadrilla'}. No se da de baja a nadie.`))return;
-    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('obra_id',obraId);
-    if(eg){toast('No se movió a la gente y la cuadrilla sigue activa: '+eg.message,'err');return;}
-    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id))w.id_cuadrilla=destino;});
-  }
+  if(ids.length&&!confirm(`¿Inactivar ${nom}? Sus ${ids.length} integrantes ${destino?'pasan a '+(CUADS||[]).find(x=>x.id===destino)?.nombre:'quedan sin cuadrilla'}. No se da de baja a nadie.`))return;
   const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update(fila).eq('id',id).eq('obra_id',obraId));
   if(fallo){toast(/ux_cuadrilla/.test(fallo)?`Ya hay otra cuadrilla con el nombre "${nom}" en ese contratista.`:'Error: '+fallo,'err');return;}
+  if(ids.length){
+    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('obra_id',obraId);
+    if(eg){toast('La cuadrilla ya quedó inactiva, pero no se movió a su gente: '+eg.message+'. Vuelve a guardar.','err');return;}
+    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id))w.id_cuadrilla=destino;});
+  }
   const {data,error:recargaError}=await fetchAllRows(()=>sb.from('cuadrillas').select('*').eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
   if(recargaError){toast('La cuadrilla sí se actualizó, pero faltó refrescar la lista. Recarga el centro.','err');return;}

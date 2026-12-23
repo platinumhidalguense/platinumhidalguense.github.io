@@ -205,7 +205,7 @@
    if(b.items)r.items=b.items.map((_,i)=>({id:b.id+'.'+i,t:tx(b.id+'.'+i),oculto:oc(b.id+'.'+i)}));
    if(b.tipo==='datos')r.filas=b.filas.map(f=>({...f,et:tx(f.id),oculto:oc(f.id)}));
    if(b.cols)r.cols=b.cols.map(c=>({...c,et:tx(c.id),oculto:oc(c.id)}));
-   if(b.tipo==='tabla'&&b.filas)r.filas=a.filas[b.id]?.length?a.filas[b.id]:b.filas;
+   if(b.tipo==='tabla'&&b.filas)r.filas=Array.isArray(a.filas[b.id])?a.filas[b.id]:b.filas;
    if(b.ops)r.ops=b.ops.map(o=>({...o,et:tx(o.id),oculto:oc(o.id)}));
    if(b.tipo==='firmas')r.filas=b.filas.map(f=>f.map(o=>({...o,et:tx(o.id),oculto:oc(o.id)})));
    if(b.tipo==='apartado'&&b.id in a.n)r.n=a.n[b.id];

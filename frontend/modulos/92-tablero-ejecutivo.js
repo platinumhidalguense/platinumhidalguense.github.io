@@ -447,6 +447,7 @@
  }
  function reintentar(fuente='todo'){
   if(fuente==='todo')return cargar({forzar:true,ruta:'actualizar'});
+  if(fuente==='catalogos')return cargar({ruta:'actualizar'}); // los centros que traiga pueden cambiar las fechas
   if(ACCION[fuente])return pedirFuente(fuente,S.turno,{forzar:true}).then(r=>{pintar();return r;});
   if(fuente==='detalle')return cargarDetalle({forzar:true});
   if(fuente==='excepciones')return cargarExcepciones({forzar:true});

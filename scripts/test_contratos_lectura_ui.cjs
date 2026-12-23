@@ -36,6 +36,10 @@ const settle=()=>new Promise(r=>setImmediate(r));
  document.querySelector('[data-accion="formato"]').click();await settle();assert.equal(descargas.length,1);
  const sesion=fs.readFileSync('frontend/modulos/01-sesion-centros-sincronizacion.js','utf8'),entrada=acorn.parse(sesion,{ecmaVersion:'latest'}).body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='enterApp');
  const chip=document.createElement('div');chip.id='user-chip';document.body.appendChild(chip);box.cargaPermisos=async()=>{};vm.runInContext(sesion.slice(entrada.start,entrada.end),box);await box.enterApp();assert(document.getElementById('scr-app').classList.contains('hide'),'El perfil legal no inicializa el resto de la aplicación');
+ // Una búsqueda que falla no deja a la vista ni para exportar la lista anterior.
+ const antes=box.sb.rpc;box.sb.rpc=async()=>({data:null,error:{message:'sin respuesta'}});document.getElementById('legal-buscar').value='OTRA PERSONA';document.getElementById('legal-consultar').click();await settle();await settle();
+ assert(!document.getElementById('legal-tabla').textContent.includes('PERSONA')&&!document.querySelector('#legal-tabla [data-accion]'),'la lista anterior se retira');assert.match(document.getElementById('legal-mensaje').textContent,/sin respuesta/);
+ box.sb.rpc=antes;document.getElementById('legal-buscar').value='';
  document.getElementById('legal-archivados').click();await settle();assert(document.getElementById('legal-tabla').textContent.includes('No hay registros'));
  assert(llamadas.every(([name])=>name==='control_consulta_contratos'));assert.equal(escrituras,0);
  let guardado;

@@ -28,7 +28,7 @@ box.window=box;box.globalThis=box;vm.createContext(box);
 vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fullName=w=>[w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' ').trim();const fmtD=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'';
 const money=v=>v==null||v===''?'':Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2});\n`+code.join('\n'),box);
-Object.assign(box,{today:()=>hoy,toast:(s,t)=>toasts.push({s,t}),puedeEditarTrabajador:()=>admin,razonSocialEmpresa:()=>'RAZÓN FICTICIA',dl:async(wb,nombre)=>descargas.push({wb,nombre}),leerPorEmpresa:async()=>({data:TODOS,error:null}),
+Object.assign(box,{today:()=>hoy,fechaMexico:d=>new Date(d||hoy+'T12:00').toISOString().slice(0,10),toast:(s,t)=>toasts.push({s,t}),puedeEditarTrabajador:()=>admin,razonSocialEmpresa:()=>'RAZÓN FICTICIA',dl:async(wb,nombre)=>descargas.push({wb,nombre}),leerPorEmpresa:async()=>({data:TODOS,error:null}),
  buildSheet:rows=>({_rows:rows}),
  sb:{rpc:async(fn,a)=>{rpcs.push({fn,...a});if(fn!=='control_ptu')return {data:null,error:{message:'RPC no esperada '+fn}};
    if(a.p_accion==='ABRIR')return {data:{completo:true,puede_guardar:admin,revision:guardado?.revision||0,centros:[],historial_desde:'2025-01-01',cambios:Object.entries(CAMBIOS).flatMap(([id,cs])=>cs.map(c=>({t:id,...c}))),salarios:CAMBIOS,cambio_empresa:[],guardado,previos},error:null};
@@ -74,6 +74,12 @@ const cent=v=>Math.round(v*100),suma=xs=>xs.reduce((t,x)=>t+cent(x),0);
  const g=rpcs.find(r=>r.p_accion==='GUARDAR');ok(g,'guarda el reparto');
  const per=(g.p_datos.personas||g.p_datos.detalle).filter(p=>p.incluir),calc=box._PTU.calc;
  eq(suma(per.map(p=>p.final)),cent(calc.repartido),'lo guardado suma lo repartido');
+ // Lo que se edita mientras guarda no queda como guardado.
+ const fila=box._PTU.filas.find(f=>f.incluir!==false),dias=fila.dias,rpc=box.sb.rpc;
+ box.sb.rpc=async(fn,a)=>{const r=await rpc(fn,a);if(a.p_accion==='GUARDAR')fila.dias=dias-1;return r;};
+ await box.ptuGuardar();box.sb.rpc=rpc;await tick(20);
+ const enviado=rpcs.filter(r=>r.p_accion==='GUARDAR').at(-1).p_datos.personas.find(p=>p.id===fila.w.id),queda=box._PTU.info.guardado.personas.find(p=>p.id===fila.w.id);
+ eq([Number(enviado.dias),Number(queda.dias)],[dias,dias],'se recuerda lo enviado, no lo editado durante el guardado');fila.dias=dias;box.ptuPintarFilas();
  await box.ptuExportar();const x=descargas.at(-1);ok(/^PTU_2026/.test(x.nombre),'archivo del reparto');
  const filasX=x.wb.Sheets[x.wb.SheetNames[0]]._rows,tot=filasX.find(r=>/^TOTAL/i.test(String(r[0]))||/^TOTAL/i.test(String(r[1])));
  ok(tot&&tot.some(v=>typeof v==='number'&&cent(v)===cent(calc.repartido)),'el archivo totaliza lo mismo que la pantalla');

@@ -7,6 +7,7 @@
 /* Semana de ingreso calculada una vez por persona y obra dentro de cada pantalla o exportación (antes, hasta 3 veces). */
 const RD_COLUMNAS='id,obra_id,no_trab,primer_apellido,segundo_apellido,nombres,contratista,puesto,observaciones,fecha_alta,docs,estatus';
 function rdSemanas(o){const m=new Map();return w=>{if(!m.has(w.id))m.set(w.id,rdSemDe(o,w));return m.get(w.id);};}
+const rdAnterior=(o,s)=>s===1&&!(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.estricto(o)); // la semana 1 junta también lo anterior al inicio del centro
 function rdSemDe(o,w){
   if(!w.fecha_alta)return null;
   let n=null;try{n=isoWeekDe(o,new Date(w.fecha_alta+'T12:00'));}catch(e){return null;}
@@ -42,7 +43,7 @@ async function rdObraCambia(){
   const wrap=$('rd-semwrap'); if(!o){wrap.innerHTML='';return;}
   if(window.PLATINUM_PERIODOS?.estricto(o)&&o.tipo!=='OFICINA'){
     wrap.innerHTML='<div class="fhint">Leyendo el calendario de este centro…</div>';
-    try{await window.PLATINUM_PERIODOS.cargar(oid);}catch(e){toast('No se pudo leer el calendario del centro: '+e.message,'err');}
+    try{await window.PLATINUM_PERIODOS.cargar(oid);}catch(e){if($('rd-semwrap')===wrap&&$('rd-obra').value===oid)wrap.innerHTML='<div class="fhint" role="alert" style="color:var(--red)">No se pudo leer el calendario de este centro. <button type="button" class="btn" onclick="rdObraCambia()">Reintentar</button></div>';return;}
     if($('rd-semwrap')!==wrap||$('rd-obra').value!==oid)return;
   }
   if(o.tipo==='OFICINA'){
@@ -60,12 +61,13 @@ async function rdObraCambia(){
     </div>
     <div style="max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px 10px">
       ${semanas.map(nn=>{const cnt=gente.filter(w=>semDe(w)===nn).length;
-        return `<label style="display:inline-block;min-width:150px;padding:3px 6px;font-size:12.5px"><input type="checkbox" class="rd-sem" style="width:auto" value="${nn}" checked> Semana ${nn} <span style="color:var(--mut)">(${cnt})</span></label>`;}).join('')||'<span style="color:var(--mut)">Sin trabajadores con semana de ingreso.</span>'}
+        return `<label style="display:inline-block;min-width:150px;padding:3px 6px;font-size:12.5px"><input type="checkbox" class="rd-sem" style="width:auto" value="${nn}" checked> Semana ${nn}${rdAnterior(o,nn)?' o anterior':''} <span style="color:var(--mut)">(${cnt})</span></label>`;}).join('')||'<span style="color:var(--mut)">Sin trabajadores con semana de ingreso.</span>'}
     </div>${sinSem?`<div class="fhint" style="margin-top:6px">${sinSem} persona(s) sin semana documentada (sin fecha de alta o fuera del calendario): salen siempre, en su propio bloque.</div>`:''}`;
 }
 function exportReporteDocs(){
   const oid=$('rd-obra').value, o=OBRAS.find(x=>x.id===oid), tw=window._RDOCS||[];
   if(!o){toast('Elige primero una obra.','err');return;}
+  if(o.tipo!=='OFICINA'&&window.PLATINUM_PERIODOS?.estricto(o)&&window.PLATINUM_PERIODOS.estado(oid).estado!=='LISTO'){toast('Falta leer el calendario de este centro. Espera o vuelve a intentarlo antes de generar el reporte.','err');return;}
   const esOficina=o.tipo==='OFICINA',semDe=rdSemanas(o);
   let gente=tw.filter(w=>w.obra_id===oid);
   if(!esOficina){
@@ -76,7 +78,7 @@ function exportReporteDocs(){
   const stOK={font:{sz:9.5,bold:true,color:{rgb:'0F7B4D'},name:'Calibri'},fill:{fgColor:{rgb:'E6F4EE'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}};
   const stFalta={font:{sz:9.5,bold:true,color:{rgb:'FFFFFF'},name:'Calibri'},fill:{fgColor:{rgb:'B3261E'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}};
   const stNA={font:{sz:9.5,color:{rgb:'6B7482'},name:'Calibri'},fill:{fgColor:{rgb:'EEF1F5'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}};
-  const rows=[],styles=[]; const nDoc=DOCS.length; const lastCol=5+nDoc+2;
+  const rows=[],styles=[]; const nDoc=DOCS.length; const lastCol=5+nDoc+1;
   rows.push([`REPORTE DE DOCUMENTACIÓN — ${o.nombre} — ${new Date().toLocaleDateString('es-MX')}`]); styles.push(ST.title);
   rows.push(['NO.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','SEM. ING.',...DOCS,'CUMPLIDOS','% COMPLETO']); styles.push(ST.head);
   const merges=[{s:{r:0,c:0},e:{r:0,c:lastCol}}];
@@ -100,7 +102,7 @@ function exportReporteDocs(){
     Object.keys(porSem).map(Number).sort((a,b)=>a-b).forEach(s=>{
       const g=porSem[s].sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
       const okSem=g.filter(w=>docsOk(w)===nDoc).length;
-      seccion(`◆  ${s?'SEMANA '+s:'SIN SEMANA DOCUMENTADA'}  —  ${g.length} trabajador(es)  —  ${okSem} con expediente completo`);
+      seccion(`◆  ${s?'SEMANA '+s+(rdAnterior(o,s)?' O ANTERIOR':''):'SIN SEMANA DOCUMENTADA'}  —  ${g.length} trabajador(es)  —  ${okSem} con expediente completo`);
       g.forEach(filaTrab);
     });
   }

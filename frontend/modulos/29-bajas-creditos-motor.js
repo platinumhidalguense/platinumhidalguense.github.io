@@ -129,7 +129,7 @@ function vnOpciones(d,i){
   const w=d.w,activa=w.estatus==='ACTIVO',centro=x=>OBRAS.find(o=>o.id===x.obra_id)?.nombre||'otro centro',periodo=w.periodo_pago==='QUINCENAL'?'quincenal':'semanal';
   const caja=(id,on,txt)=>`<label style="display:inline-flex;align-items:center;gap:6px;margin:0;text-transform:none;font-size:12.5px"><input type="checkbox" id="${id}" style="width:18px;height:18px;flex:none;margin:0" ${on&&activa?'checked':''}> <span>${txt}</span></label>`;
   return `<div style="font-size:12px;color:var(--mut);margin-top:3px">Ficha que se corrige: <b>${esc(centro(w))} · ${esc(w.estatus)}</b>${d.otras?.length?' · también tiene ficha en '+d.otras.map(x=>esc(centro(x)+' ('+x.estatus+')')).join(', ')+', que no se toca':''}</div>
-    ${activa?'':`<div style="font-size:12px;color:var(--amber)">⚠ No tiene una ficha activa: revisa antes de marcar.</div>`}
+    ${activa?'':`<div style="font-size:12px;color:var(--amber)">⚠ ${d.otras?.some(x=>x.estatus==='ACTIVO')?'La ficha de este centro está dada de baja; la activa está en otro centro':'No tiene una ficha activa'}: revisa antes de marcar.</div>`}
     <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px 16px">
       ${d.numDif?caja('vn-n-'+i,true,`Número NOI <b>#${d.e.clave}</b>`):''}
       ${d.sdDif?caja('vn-s-'+i,true,`SD NOI <b>$${money(d.e.sd)}</b>`):''}
@@ -246,7 +246,9 @@ function docWin(html,titulo,borrador=false){
   win.document.close();
 }
 /* Un solo texto para el documento individual, los legajos y las chequeras. */
-function convenioHTML(w,{monto=Number(w.monto_finiquito)||0,fecha=w.fecha_baja,motivo=w.motivo_baja,baja=w.fecha_baja}={}){
+/* Sin importe capturado queda el espacio para escribirlo: el documento no afirma un pago de $0.00. */
+function importeDocumento(monto){return monto==null||monto===''?'$______________ (________________________________________)':`$${money(Number(monto)||0)} (${numLetras(Number(monto)||0)})`;}
+function convenioHTML(w,{monto=w.monto_finiquito,fecha=w.fecha_baja,motivo=w.motivo_baja,baja=w.fecha_baja}={}){
   const {cc,e,fmtL,EMP,codigo}=bajaDocBase(w);
   // Con otro motivo la causa y su fundamento se escriben a mano: no se afirma una conclusión de obra que no ocurrió.
   const [causa,articulo]=motivo==='MUTUO ACUERDO'?['mutuo consentimiento','53 fracción I']:motivo==='TERMINO DE CONTRATO U OBRA'?['conclusión de la obra o etapa para la cual fue contratado','53 fracción III']:['_______________________________','________________'];
@@ -254,7 +256,7 @@ function convenioHTML(w,{monto=Number(w.monto_finiquito)||0,fecha=w.fecha_baja,m
   <h1>CONVENIO DE TERMINACIÓN DE LA RELACIÓN DE TRABAJO</h1>
   <div class="fecha">${esc(cc.lugar)}, a ${fmtL(fecha)}</div>
   <p>Convenio que celebran ${EMP} ("EL PATRÓN") y <b>${esc(fullName(w))}</b> ("EL TRABAJADOR"), quien prestó servicios como <b>${esc(w.puesto||'TRABAJADOR')}</b> desde el ${fmtL(w.fecha_alta)}, para dar por <b>terminada la relación de trabajo por ${causa}</b>, con fundamento en el artículo ${articulo} de la Ley Federal del Trabajo, a partir del ${fmtL(baja)}.</p>
-  <p>"EL TRABAJADOR" recibe en este acto la cantidad de <b>$${money(monto)} (${numLetras(monto)})</b> por concepto de finiquito, que comprende las partes proporcionales de aguinaldo, vacaciones, prima vacacional y demás prestaciones devengadas, manifestando que no se le adeuda cantidad alguna por salario, tiempo extraordinario ni prestación legal o contractual, por lo que otorga a "EL PATRÓN" el más amplio finiquito que en derecho proceda, sin reservarse acción ni derecho alguno que ejercitar.</p>
+  <p>"EL TRABAJADOR" recibe en este acto la cantidad de <b>${importeDocumento(monto)}</b> por concepto de finiquito, que comprende las partes proporcionales de aguinaldo, vacaciones, prima vacacional y demás prestaciones devengadas, manifestando que no se le adeuda cantidad alguna por salario, tiempo extraordinario ni prestación legal o contractual, por lo que otorga a "EL PATRÓN" el más amplio finiquito que en derecho proceda, sin reservarse acción ni derecho alguno que ejercitar.</p>
   <p>Leído el presente y enteradas las partes de su contenido, lo firman por duplicado.</p>
   <div class="firmas"><div><b>"EL PATRÓN"</b><br><br>${esc(e.representante||'')}</div><div><b>"EL TRABAJADOR"</b><br><br>${esc(fullName(w))}<br>FIRMA Y HUELLA</div></div>
   <div class="firmas"><div><b>TESTIGO</b></div><div><b>TESTIGO</b></div></div>`;
@@ -469,7 +471,7 @@ function openAltasNOI(){
   modal(`
     <div class="m-head"><h2>⬇ Altas para contadora · NOI y TXT</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px">Excel con una sola hoja <b>Trabajadores NUEVOS</b>, en el orden de columnas del formato de contabilidad. Departamento <b>1</b>, contrato <b>3</b> y puesto con su <b>clave NOI</b>. El TXT conserva únicamente las altas SUA. No incluye SUA AFILIACIÓN ni INFONAVIT.</p>
+      <p style="color:var(--mut);margin-bottom:12px">Excel con una sola hoja <b>Trabajadores NUEVOS</b>, en el orden de columnas del formato de contabilidad. Departamento según el <b>SIROC</b> de la persona (1 si el centro no maneja varios), contrato <b>3</b> y puesto con su <b>clave NOI</b>. El TXT conserva únicamente las altas SUA. No incluye SUA AFILIACIÓN ni INFONAVIT.</p>
       <div class="kv"><b>Registro patronal</b><span>${esc(OBRA.registro_patronal)||'⚠ FALTA — agrégalo en la configuración del centro'}</span></div>
       <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
         <div><label>Altas del día</label><input id="na-d1" type="date" value="${d1}" oninput="naLista()"></div>
@@ -1029,6 +1031,7 @@ async function aplicarVN(){
     nombres[d.w.id]=fullName(d.w);personas.push({id:d.w.id,version:d.w.updated_at,...x});
   });
   if(!personas.length){toast('No hay cambios marcados.','err');return;}
+  if(personas.length>400){toast(`Marcaste ${personas.length} personas y se guardan hasta 400 a la vez. Desmarca algunas y repite con el resto.`,'err');return;}
   if(!confirm(`¿Guardar los cambios de ${personas.length} persona(s): ${nN} número(s), ${nS} salario(s) y ${nQ} neto(s)?`+(sinNeto.length?`\n\nOJO: a ${sinNeto.length} persona(s) les cambia el salario diario, pero la nómina les seguirá pagando el neto de antes: ${sinNeto.slice(0,6).join(', ')}${sinNeto.length>6?'…':''}.`:'')))return;
   if(btn)btn.disabled=true;
   try{

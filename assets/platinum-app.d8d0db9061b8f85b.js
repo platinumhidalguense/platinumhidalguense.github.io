@@ -1782,8 +1782,10 @@ const IA_CALCULOS={
         otros_por_revisar:f.filter(x=>!['OK','CHEQUE EXPEDIDO','CHEQUE ENTREGADO','CHEQUE PENDIENTE','RECHAZADO','SIN PAGO'].includes(x.estado)).map(x=>fullName(x.w)+' · '+x.estado),...iaDatosAl()};})},
   nomina_de_trabajador:{
     desc:'Estimación ordinaria del periodo de UN trabajador (bruto, IMSS, ISR, subsidio, neto), con su motor semanal o quincenal. No sustituye la conciliación ni el ajuste mensual. Parámetros: nombre (texto), faltas (número, opcional).',
-    fn:(a)=>{const q=String(a&&a.nombre||'').toUpperCase();
-      const w=(WORKERS||[]).find(x=>fullName(x).toUpperCase().includes(q));
+    fn:(a)=>{const q=String(a&&a.nombre||'').toUpperCase().replace(/\s+/g,' ').trim();if(!q)return {error:'Falta el nombre del trabajador.'};
+      // Con varias coincidencias no se elige una al azar: sirve el nombre exacto y, entre iguales, la ficha activa.
+      const c=(WORKERS||[]).filter(x=>fullName(x).toUpperCase().includes(q)),ex=c.filter(x=>fullName(x).toUpperCase()===q),act=ex.filter(x=>x.estatus==='ACTIVO'),l=act.length===1?act:ex.length?ex:c,w=l[0];
+      if(l.length>1)return {error:'Hay '+l.length+' personas que coinciden con "'+q+'": '+l.slice(0,10).map(x=>fullName(x)+' #'+(x.no_trab??'—')+(x.estatus==='ACTIVO'?'':' ('+x.estatus+')')).join('; ')+'. Pide el nombre completo.'};
       if(!w)return {error:'No encontré a "'+q+'" en la obra abierta.'};
       const n=nominaPeriodo(w,{faltas:Number(a&&a.faltas)||0});
       return {trabajador:fullName(w),no_trab:w.no_trab,puesto:w.puesto,sd:w.sd,sdi:w.sdi,periodo:n.periodo,motor:motorNominaDe(w),calculo:'ORDINARIO',
@@ -3057,7 +3059,7 @@ function dibujarFormularioTrabajador(id){
           <p class="fhint">El importe del finiquito ya no se cambia aquí: usa «Ver baja y finiquito» → «Corregir importe», que guarda el motivo y el valor anterior.</p>
           <div style="display:grid;grid-template-columns:1fr 1fr 2fr;gap:12px">
             <div><label>Fecha de baja</label><input id="f-fecha_baja" type="date" value="${esc(w.fecha_baja||'')}"></div>
-            <div><label>Monto finiquito ($)</label><input id="f-monto_finiquito" type="number" step="0.01" value="${w.monto_finiquito??''}"></div>
+            <div><label>Monto finiquito ($)</label><input id="f-monto_finiquito" type="number" step="0.01" value="${w.monto_finiquito??''}" readonly></div>
             <div><label>Motivo de baja</label><select id="f-motivo_baja">${w.motivo_baja?(MOTIVOS_BAJA.includes(w.motivo_baja)?'':`<option selected>${esc(w.motivo_baja)}</option>`):'<option value="" selected>Selecciona…</option>'}${MOTIVOS_BAJA.map(m2=>`<option ${(w.motivo_baja||'')===m2?'selected':''}>${m2}</option>`).join('')}</select></div>
           </div>
         </div>`:''}
@@ -3564,6 +3566,8 @@ function openDireccionAsistente(){
   const cpM=actual.match(/\b(\d{5})\b/);
   const colM=actual.match(/COL(?:ONIA)?\.?\s+([^,]+)/i);
   const partes=actual.split(',').map(s=>s.trim()).filter(Boolean);
+  // El estado sale de la dirección guardada, nunca del estado de nacimiento.
+  const edo=partes.slice(1).reverse().map(normalizaDir).find(p=>Object.values(CURP_EDOS).includes(p))||(actual.trim()?'':'HIDALGO');
   modal2(`
     <div class="m-head"><h2>🏠 Asistente de dirección · formato oficial</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
@@ -3580,7 +3584,7 @@ function openDireccionAsistente(){
       <div class="grid" style="grid-template-columns:.6fr 1fr 1fr;margin-top:8px">
         <div><label>C.P. *</label><input id="da-cp" maxlength="5" value="${esc(cpM?cpM[1]:String($('f-cp').value||''))}"></div>
         <div><label>Municipio / alcaldía *</label><input id="da-mun" placeholder="PACHUCA DE SOTO"></div>
-        <div><label>Estado *</label><input id="da-edo" value="${esc(($('f-edo_nacimiento')&&$('f-edo_nacimiento').value)||'HIDALGO')}"></div>
+        <div><label>Estado *</label><input id="da-edo" value="${esc(edo)}"></div>
       </div>
       <div style="margin-top:14px"><label>Vista previa (formato oficial)</label>
         <div id="da-prev" style="background:var(--blue-bg);border-radius:8px;padding:12px 14px;font-family:Consolas,monospace;font-size:12.5px;white-space:pre-line;min-height:44px"></div></div>
@@ -4693,12 +4697,13 @@ async function fetchCambiosSalario(trabId){
   if(error){toast('Error al leer historial: '+error.message,'err');return null;}
   return (data||[]).map(histSalarioFila).filter(histCambiaSalario);
 }
-const _n=v=>{const x=Number(v);return isNaN(x)?null:x;};
+const _n=v=>{if(v==null||v==='')return null;const x=Number(v);return isNaN(x)?null:x;};
 const _sal=(a,b,k)=>{const x=_n(a&&a[k]),y=_n(b&&b[k]);return {x,y,chg:JSON.stringify(a?.[k]??'')!==JSON.stringify(b?.[k]??'')};};
 function celdaCambio(c){
   if(c.x===null&&c.y===null)return '—';
   if(!c.chg)return '$'+money(c.y??c.x);
-  return `<span class="old">$${money(c.x??0)}</span> → <span class="new">$${money(c.y??0)}</span>`;
+  const imp=v=>v===null?'—':'$'+money(v); // sin sueldo capturado no es sueldo cero
+  return `<span class="old">${imp(c.x)}</span> → <span class="new">${imp(c.y)}</span>`;
 }
 async function openHistSalario(id){
   const w=WORKERS.find(x=>x.id===id);
@@ -5889,6 +5894,7 @@ function buildRetDetalleWS(act,sem,colB){
 /* Semana de ingreso calculada una vez por persona y obra dentro de cada pantalla o exportación (antes, hasta 3 veces). */
 const RD_COLUMNAS='id,obra_id,no_trab,primer_apellido,segundo_apellido,nombres,contratista,puesto,observaciones,fecha_alta,docs,estatus';
 function rdSemanas(o){const m=new Map();return w=>{if(!m.has(w.id))m.set(w.id,rdSemDe(o,w));return m.get(w.id);};}
+const rdAnterior=(o,s)=>s===1&&!(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.estricto(o)); // la semana 1 junta también lo anterior al inicio del centro
 function rdSemDe(o,w){
   if(!w.fecha_alta)return null;
   let n=null;try{n=isoWeekDe(o,new Date(w.fecha_alta+'T12:00'));}catch(e){return null;}
@@ -5924,7 +5930,7 @@ async function rdObraCambia(){
   const wrap=$('rd-semwrap'); if(!o){wrap.innerHTML='';return;}
   if(window.PLATINUM_PERIODOS?.estricto(o)&&o.tipo!=='OFICINA'){
     wrap.innerHTML='<div class="fhint">Leyendo el calendario de este centro…</div>';
-    try{await window.PLATINUM_PERIODOS.cargar(oid);}catch(e){toast('No se pudo leer el calendario del centro: '+e.message,'err');}
+    try{await window.PLATINUM_PERIODOS.cargar(oid);}catch(e){if($('rd-semwrap')===wrap&&$('rd-obra').value===oid)wrap.innerHTML='<div class="fhint" role="alert" style="color:var(--red)">No se pudo leer el calendario de este centro. <button type="button" class="btn" onclick="rdObraCambia()">Reintentar</button></div>';return;}
     if($('rd-semwrap')!==wrap||$('rd-obra').value!==oid)return;
   }
   if(o.tipo==='OFICINA'){
@@ -5942,12 +5948,13 @@ async function rdObraCambia(){
     </div>
     <div style="max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px 10px">
       ${semanas.map(nn=>{const cnt=gente.filter(w=>semDe(w)===nn).length;
-        return `<label style="display:inline-block;min-width:150px;padding:3px 6px;font-size:12.5px"><input type="checkbox" class="rd-sem" style="width:auto" value="${nn}" checked> Semana ${nn} <span style="color:var(--mut)">(${cnt})</span></label>`;}).join('')||'<span style="color:var(--mut)">Sin trabajadores con semana de ingreso.</span>'}
+        return `<label style="display:inline-block;min-width:150px;padding:3px 6px;font-size:12.5px"><input type="checkbox" class="rd-sem" style="width:auto" value="${nn}" checked> Semana ${nn}${rdAnterior(o,nn)?' o anterior':''} <span style="color:var(--mut)">(${cnt})</span></label>`;}).join('')||'<span style="color:var(--mut)">Sin trabajadores con semana de ingreso.</span>'}
     </div>${sinSem?`<div class="fhint" style="margin-top:6px">${sinSem} persona(s) sin semana documentada (sin fecha de alta o fuera del calendario): salen siempre, en su propio bloque.</div>`:''}`;
 }
 function exportReporteDocs(){
   const oid=$('rd-obra').value, o=OBRAS.find(x=>x.id===oid), tw=window._RDOCS||[];
   if(!o){toast('Elige primero una obra.','err');return;}
+  if(o.tipo!=='OFICINA'&&window.PLATINUM_PERIODOS?.estricto(o)&&window.PLATINUM_PERIODOS.estado(oid).estado!=='LISTO'){toast('Falta leer el calendario de este centro. Espera o vuelve a intentarlo antes de generar el reporte.','err');return;}
   const esOficina=o.tipo==='OFICINA',semDe=rdSemanas(o);
   let gente=tw.filter(w=>w.obra_id===oid);
   if(!esOficina){
@@ -5958,7 +5965,7 @@ function exportReporteDocs(){
   const stOK={font:{sz:9.5,bold:true,color:{rgb:'0F7B4D'},name:'Calibri'},fill:{fgColor:{rgb:'E6F4EE'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}};
   const stFalta={font:{sz:9.5,bold:true,color:{rgb:'FFFFFF'},name:'Calibri'},fill:{fgColor:{rgb:'B3261E'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}};
   const stNA={font:{sz:9.5,color:{rgb:'6B7482'},name:'Calibri'},fill:{fgColor:{rgb:'EEF1F5'}},border:BORD,alignment:{horizontal:'center',vertical:'center'}};
-  const rows=[],styles=[]; const nDoc=DOCS.length; const lastCol=5+nDoc+2;
+  const rows=[],styles=[]; const nDoc=DOCS.length; const lastCol=5+nDoc+1;
   rows.push([`REPORTE DE DOCUMENTACIÓN — ${o.nombre} — ${new Date().toLocaleDateString('es-MX')}`]); styles.push(ST.title);
   rows.push(['NO.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','SEM. ING.',...DOCS,'CUMPLIDOS','% COMPLETO']); styles.push(ST.head);
   const merges=[{s:{r:0,c:0},e:{r:0,c:lastCol}}];
@@ -5982,7 +5989,7 @@ function exportReporteDocs(){
     Object.keys(porSem).map(Number).sort((a,b)=>a-b).forEach(s=>{
       const g=porSem[s].sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
       const okSem=g.filter(w=>docsOk(w)===nDoc).length;
-      seccion(`◆  ${s?'SEMANA '+s:'SIN SEMANA DOCUMENTADA'}  —  ${g.length} trabajador(es)  —  ${okSem} con expediente completo`);
+      seccion(`◆  ${s?'SEMANA '+s+(rdAnterior(o,s)?' O ANTERIOR':''):'SIN SEMANA DOCUMENTADA'}  —  ${g.length} trabajador(es)  —  ${okSem} con expediente completo`);
       g.forEach(filaTrab);
     });
   }
@@ -8166,7 +8173,7 @@ async function marcarDuplicadosPdf(){
     const hashes=[...new Set(conBytes.filter(x=>!x.dup).map(x=>x.hash))];
     if(!hashes.length)return;
     const {data,error}=await sb.from('documentos').select('hash,nombre_archivo,trabajador_id,created_at').eq('anulado',false).in('hash',hashes);
-    if(error||!data)return; // si la columna hash aún no existe (Script 33 sin correr), no bloquea la importación
+    if(error||!data)throw error||Error('respuesta incompleta');
     conBytes.forEach(x=>{
       // el acuse multipágina solo es duplicado si YA está en el expediente de ESE trabajador
       const ya=x.multi?data.find(d=>d.hash===x.hash&&d.trabajador_id===x.ownerId)
@@ -8177,7 +8184,7 @@ async function marcarDuplicadosPdf(){
         x.sel=false;
       }
     });
-  }catch(e){/* la detección nunca debe impedir importar */}
+  }catch(e){PDFIMP.sinComprobar=true;PDFIMP.forEach(x=>{x.sel=false;});} // no impide importar: se marcan a mano
 }
 function renderPdfImp(){
   if(!PDFIMP.length){$('pdf-prev').innerHTML='<div class="empty">No se pudo leer ningún PDF.</div>';return;}
@@ -8195,7 +8202,7 @@ function renderPdfImp(){
     </div>${sinLeer.length?`<p role="alert" style="background:var(--amber-bg);border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px">⚠ No se pudo leer: ${sinLeer.map(x=>esc(x.name)).join(', ')}. Ábrelo y elige a mano el trabajador, el tipo y la fecha, o déjalo sin marcar.</p>`:''}`:'';
   if($('pdf-manual'))$('pdf-manual').classList.toggle('hide',!PDFIMP.some(x=>!x.error&&!x.hecho&&!x.mov));
   const trabajadores=[...WORKERS].sort((a,b)=>fullName(a).localeCompare(fullName(b),'es'));
-  $('pdf-prev').innerHTML=cab+`
+  $('pdf-prev').innerHTML=cab+(PDFIMP.sinComprobar?'<p role="alert" style="color:var(--red);font-size:12.5px;margin-bottom:10px">No se pudo comprobar si estos documentos ya estaban archivados y quedaron desmarcados. Vuelve a elegir los archivos o márcalos si sabes que son nuevos.</p>':'')+`
     <div style="margin-bottom:8px;font-size:12.5px"><b>${okN}</b> de <b>${PDFIMP.length}</b> documentos identificados automáticamente. Asigna manualmente los que falten.</div>
     <div class="imp-row head" style="grid-template-columns:${cols}"><span></span><span>Documento</span><span>Trabajador</span>${esAcuse?'<span>Movimiento y fecha</span>':''}<span>Estado</span></div>
     ${PDFIMP.map((x,i)=>x.error
@@ -11827,6 +11834,9 @@ async function openAltasSemana(){
       const {data,error}=await leerPorEmpresa('trabajadores','id,obra_id,no_trab,nombres,primer_apellido,segundo_apellido,contratista,puesto,fecha_alta,semana_ingreso,estatus',q=>q.eq('eliminado',false));
       if($('ax-estado')!==estado||EMPRESA_ACTIVA!==empresa||USER?.id!==usuario||OBRA?.id!==obra)return;
       if(error||!Array.isArray(data))throw Error(error?.message||'Respuesta incompleta.');
+      // Los centros con calendario de NOI necesitan el suyo para saber la semana de cada alta, aunque no se hayan abierto.
+      for(const o of OBRAS.filter(o=>empresaDeObra(o)===empresa&&o.tipo!=='OFICINA'&&window.PLATINUM_PERIODOS?.estricto(o)))await window.PLATINUM_PERIODOS.cargar(o.id);
+      if($('ax-estado')!==estado||EMPRESA_ACTIVA!==empresa||OBRA?.id!==obra)return;
       window._ALTASX=data;exportar.disabled=!data.length;
       estado.textContent=data.length?'Padrón verificado. Elige los filtros para exportar.':'Sin trabajadores en el alcance de la empresa.';
     }catch(e){if($('ax-estado')===estado){estado.textContent='Lectura pendiente: '+(typeof textoError==='function'?textoError(e):e.message);reintentar.hidden=false;}}
@@ -12111,16 +12121,16 @@ async function guardarEditCuadrilla(id){
   const fila={nombre:nom, lider_id:$('ec-lider').value||null,
     orden:parseInt($('ec-orden').value)||null, activa:$('ec-activa').value==='1',
     updated_at:new Date().toISOString()};
-  // Una cuadrilla inactiva no conserva gente: primero se mueve a sus integrantes y luego se inactiva.
+  // Una cuadrilla inactiva no conserva gente. Primero se guarda la cuadrilla: si el servidor la rechaza, nadie se mueve.
   const ids=fila.activa?[]:(WORKERS||[]).filter(w=>w.id_cuadrilla===id).map(w=>w.id),destino=$('ec-mover')?.value||null;
-  if(ids.length){
-    if(!confirm(`¿Inactivar ${nom}? Sus ${ids.length} integrantes ${destino?'pasan a '+(CUADS||[]).find(x=>x.id===destino)?.nombre:'quedan sin cuadrilla'}. No se da de baja a nadie.`))return;
-    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('obra_id',obraId);
-    if(eg){toast('No se movió a la gente y la cuadrilla sigue activa: '+eg.message,'err');return;}
-    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id))w.id_cuadrilla=destino;});
-  }
+  if(ids.length&&!confirm(`¿Inactivar ${nom}? Sus ${ids.length} integrantes ${destino?'pasan a '+(CUADS||[]).find(x=>x.id===destino)?.nombre:'quedan sin cuadrilla'}. No se da de baja a nadie.`))return;
   const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update(fila).eq('id',id).eq('obra_id',obraId));
   if(fallo){toast(/ux_cuadrilla/.test(fallo)?`Ya hay otra cuadrilla con el nombre "${nom}" en ese contratista.`:'Error: '+fallo,'err');return;}
+  if(ids.length){
+    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('obra_id',obraId);
+    if(eg){toast('La cuadrilla ya quedó inactiva, pero no se movió a su gente: '+eg.message+'. Vuelve a guardar.','err');return;}
+    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id))w.id_cuadrilla=destino;});
+  }
   const {data,error:recargaError}=await fetchAllRows(()=>sb.from('cuadrillas').select('*').eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
   if(recargaError){toast('La cuadrilla sí se actualizó, pero faltó refrescar la lista. Recarga el centro.','err');return;}
@@ -13890,7 +13900,7 @@ function openNomForm(){
     <div class="m-body">
       <div class="grid" style="grid-template-columns:1fr 1fr">
         <div class="c2" style="grid-column:span 2"><label>Trabajador *</label><input id="nm-trab" list="dl-trab-nom">
-          <datalist id="dl-trab-nom">${WORKERS.filter(w=>w.estatus==='ACTIVO').map(x=>`<option>${esc(fullName(x))}</option>`).join('')}</datalist></div>
+          <datalist id="dl-trab-nom">${WORKERS.filter(w=>w.estatus==='ACTIVO').map(x=>`<option value="${esc(nomPersona(x))}"></option>`).join('')}</datalist></div>
         <div class="c2" style="grid-column:span 2"><label>Guía aplicada</label><select id="nm-guia" onchange="nmCalc()">${Object.keys(NOM_GUIAS).map(g=>`<option ${g===sugerida?'selected':''}>${g}</option>`).join('')}</select></div>
         <div><label>Fecha de aplicación</label><input id="nm-fecha" type="date" value="${today()}" max="${today()}"></div>
         <div id="nm-punt-box"><label>Puntaje total *</label><input id="nm-punt" type="number" min="0" step="1" oninput="nmCalc()"></div>
@@ -13916,10 +13926,13 @@ function nmCalc(){
   if(conPuntaje){res.value=nomNivel($('nm-guia').value,$('nm-punt').value);$('nm-at').value=['ALTO','MUY ALTO'].includes(res.value)?'SI':'NO';}
   $('nm-hint').textContent=conPuntaje?`${g.corto}: ${nomRangos(g)}. Con nivel alto o muy alto se marca que requiere atención; puedes cambiarlo.`:'La Guía I detecta acontecimientos traumáticos severos (accidente grave, asalto, muerte de un compañero). No lleva puntaje: indica si la persona requiere valoración clínica.';
 }
+function nomPersona(x){return `#${x.no_trab??'—'} · ${fullName(x)}`;}
 async function saveNom(){
   const nom=$('nm-trab').value.trim().toUpperCase();
-  const w=WORKERS.find(x=>fullName(x).toUpperCase()===nom);
+  // Dos personas pueden llamarse igual, o una tener otra ficha dada de baja: se guarda en la activa y, si hay duda, se pregunta.
+  const hay=WORKERS.filter(x=>[nomPersona(x),fullName(x)].some(t=>t.toUpperCase()===nom)),activas=hay.filter(x=>x.estatus==='ACTIVO'),ms=activas.length?activas:hay,w=ms[0];
   if(!w){toast('Selecciona un trabajador válido.','err');return;}
+  if(ms.length>1){toast(`Hay ${ms.length} personas con ese nombre: elígela de la lista con su número.`,'err');return;}
   const guia=$('nm-guia').value,g=nomGuia(guia),punt=$('nm-punt').value.trim(),fecha=$('nm-fecha').value,btn=$('nm-guardar');
   if(!fecha||fecha>today()){toast('Revisa la fecha de aplicación: no puede quedar vacía ni ser futura.','err');return;}
   if(g.cortes&&(punt===''||!Number.isInteger(Number(punt))||Number(punt)<0||Number(punt)>g.max)){toast(`Escribe el puntaje total de la ${g.corto}: un número entero de 0 a ${g.max}.`,'err');return;}
@@ -14138,6 +14151,7 @@ async function parseCfdi(inp){
       CFDIIMP.push({name:file.name,txt,rfc,curp,nombre,uuid,fecha,total,fechaPago,periodoInicio,periodoFin,semSugerida,concepto,w,sel:!!(w&&uuid)});
     }catch(e){CFDIIMP.push({name:file.name,error:String(e).slice(0,60),sel:false});}
   }
+  let sinComprobar=false;
   // v31: duplicados — por folio fiscal (UUID) dentro del lote y contra lo ya archivado
   try{
     const vistos={};
@@ -14147,16 +14161,17 @@ async function parseCfdi(inp){
     });
     const uuids=[...new Set(CFDIIMP.filter(x=>!x.error&&!x.dup&&x.w&&x.uuid).map(x=>x.uuid))];
     if(uuids.length){
-      const {data}=await fetchAllRows(()=>sb.from('documentos').select('cfdi_uuid,archivo,created_at')
+      const {data,error}=await fetchAllRows(()=>sb.from('documentos').select('cfdi_uuid,archivo,created_at')
         .eq('obra_id',OBRA.id).eq('anulado',false).in('cfdi_uuid',uuids));
+      if(error)throw error;
       (data||[]).forEach(d=>{
         const x=CFDIIMP.find(z=>z.w&&z.uuid&&(z.uuid===d.cfdi_uuid||`${z.w.id}/CFDI_NOMINA/${z.uuid}.xml`===d.archivo));
         if(x&&!x.dup){x.dup=`YA ARCHIVADO (${fmtD(d.created_at)})`;x.sel=false;}
       });
     }
-  }catch(e){/* la detección nunca bloquea la importación */}
+  }catch(e){sinComprobar=true;CFDIIMP.forEach(x=>{x.sel=false;});} // se pueden marcar a mano después de revisar el expediente
   if(!CFDIIMP.length){$('cf-prev').innerHTML='<div class="empty">No se leyeron XML.</div>';return;}
-  $('cf-prev').innerHTML=`
+  $('cf-prev').innerHTML=`${sinComprobar?'<div role="alert" style="color:var(--red);margin-bottom:8px">No se pudo comprobar si estos CFDI ya estaban archivados y quedaron desmarcados. Vuelve a elegir los archivos.</div>':''}
     <div class="imp-row head" style="grid-template-columns:26px 1.4fr 1.2fr 1fr .8fr"><span></span><span>Archivo / UUID</span><span>Receptor</span><span>Trabajador</span><span>Total</span></div>
     ${CFDIIMP.map((x,i)=>x.error
       ?`<div class="imp-row" style="grid-template-columns:26px 3fr 1fr"><span></span><span>${esc(x.name)} — <span style="color:var(--red)">${esc(x.error)}</span></span><span class="imp-tag imp-SINREGISTRO">ERROR</span></div>`
@@ -14499,7 +14514,7 @@ function ptuDiferencia(){
   const s=window._PTU,g=s?.info.guardado;if(!s?.calc)return null;if(!g)return {nuevo:true,n:0};
   const antes=new Map(g.personas.filter(p=>p.incluir).map(p=>[p.id,Number(p.final)])),ahora=new Map(s.filas.filter(f=>f.r).map(f=>[f.w.id,f.r.final]));
   const n=[...new Set([...antes.keys(),...ahora.keys()])].filter(k=>antes.get(k)!==ahora.get(k)).length;
-  return {nuevo:false,n,antes:Number(g.repartido)};
+  return {nuevo:false,n,antes:Number(g.repartido),cambio:n>0||Number(g.utilidad)!==s.utilidad||(Number(g.no_reclamada)||0)!==s.noReclamada||ptuFirma(ptuDatos())!==ptuFirma(g.personas)};
 }
 function ptuPintarTotales(){
   const s=window._PTU,c=s.calc,i=s.info,g=i.guardado,av=[],fuera=s.filas.filter(f=>!ptuIncluida(f)).length,rev=s.filas.filter(ptuPorRevisar).length,centros=new Set(s.filas.map(f=>f.w.obra_id)).size,d=ptuDiferencia();
@@ -14515,15 +14530,16 @@ function ptuPintarTotales(){
       <div class="stat g"><div class="n">$${money(c.repartido)}</div><div class="l">Repartido entre ${c.participan} persona(s), antes de ISR</div></div>
       <div class="stat a"><div class="n">$${money(c.excedente)}</div><div class="l">${c.topados?`Sin repartir: ${c.topados} persona(s) llegaron a su límite`:'Sin repartir'}</div></div>
       ${c.confianza?`<div class="stat"><div class="n">$${money(c.topeSD||0)}</div><div class="l">Salario diario máximo de confianza${c.topeDePlanta?'':' (no hay personal de planta: se usó el eventual mejor pagado)'}</div></div>`:''}</div>`:'';
-  $('ptu-exp').classList.toggle('hide',!c);$('ptu-guardar').classList.toggle('hide',!c||!i.puede_guardar||!(d.nuevo||d.n||Number(g.utilidad)!==s.utilidad||ptuFirma(ptuDatos())!==ptuFirma(g.personas)));
+  $('ptu-exp').classList.toggle('hide',!c);$('ptu-guardar').classList.toggle('hide',!c||!i.puede_guardar||!(d.nuevo||d.cambio));
 }
 const ptuFirma=xs=>JSON.stringify(xs.map(p=>[p.id,!!p.incluir,p.tipo,p.clase,Number(p.dias),Number(p.salario),p.prom==null?null:Number(p.prom),Number(p.final)]).sort((a,b)=>a[0]<b[0]?-1:1));
 async function ptuGuardar(){
   const s=window._PTU,b=$('ptu-guardar');if(!s?.calc||b.disabled)return false;
   b.disabled=true;
   try{
-    const g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:s.info.guardado?.revision||0,utilidad:s.utilidad,no_reclamada:s.noReclamada,personas:ptuDatos()});
-    s.info.guardado={...g,personas:ptuDatos()};s.filas.forEach(f=>{f.nueva=false;});
+    const personas=ptuDatos(); // lo enviado: lo que se edite mientras guarda queda pendiente
+    const g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:s.info.guardado?.revision||0,utilidad:s.utilidad,no_reclamada:s.noReclamada,personas});
+    s.info.guardado={...g,personas};s.filas.forEach(f=>{f.nueva=false;});
     CFGEMP.ptu_ultimo={...CFGEMP.ptu_ultimo,empresas:{...CFGEMP.ptu_ultimo?.empresas,[s.empresa]:{anio:s.anio,fecha:today(),repartido:Number(g.repartido),revision:g.revision}}};
     if(window._PTU===s&&$('ptu'))ptuPintarFilas();
     toast(`PTU ${s.anio} de ${razonSocialEmpresa(s.empresa)} guardada (revisión ${g.revision}).`,'ok');renderAnualView();return true;
@@ -14534,7 +14550,7 @@ async function ptuExportar(){
   const s=window._PTU,c=s&&ptuCalcular();if(!c)return;
   const centro=s.centro?OBRAS.find(o=>o.id===s.centro):null,en=f=>!centro||f.w.obra_id===centro.id,xs=s.filas.filter(f=>f.r&&en(f)),fuera=s.filas.filter(f=>!f.r&&en(f)),r2=v=>Math.round(v*100)/100,suma=k=>r2(xs.reduce((t,f)=>t+f.r[k],0));
   if(!xs.length){toast('No hay participantes en ese centro.','err');return;}
-  const d=ptuDiferencia(),sinGuardar=d.nuevo||d.n>0,guarda=sinGuardar&&s.info.puede_guardar;
+  const d=ptuDiferencia(),sinGuardar=d.nuevo||d.cambio,guarda=sinGuardar&&s.info.puede_guardar;
   if(!confirm(`PTU ${s.anio} de ${razonSocialEmpresa(s.empresa)}:\n\n• ${c.participan} persona(s) de ${new Set(s.filas.filter(f=>f.r).map(f=>f.w.obra_id)).size} centro(s) participan; ${s.filas.length-c.participan} no.\n• Por repartir $${money(c.bolsa)}; repartido $${money(c.repartido)}; sin repartir por el límite $${money(c.excedente)}.\n• El Excel lleva ${centro?'sólo '+centro.nombre+': '+xs.length+' persona(s), $'+money(suma('final')):'todos los centros'}.\n• Los importes son antes de ISR.${guarda?'\n\nPrimero se guarda este reparto.':sinGuardar?'\n\nEste reparto no está guardado: el Excel lo dirá.':''}\n\n¿Continuar?`))return;
   if(guarda&&!await ptuGuardar())return;
   const nota=s.info.guardado&&!(sinGuardar&&!guarda)?`Reparto guardado · revisión ${s.info.guardado.revision}`:'BORRADOR SIN GUARDAR',fin=12,rows=[],styles=[],hs=[];
@@ -14960,7 +14976,7 @@ async function phCargar(){
   $('ph-resultado').innerHTML='<div class="empty">Consultando altas, bajas y reingresos históricos…</div>';
   $('ph-pdf').disabled=true;
   try{
-    const filas=await phLeer(fecha,alcance==='GLOBAL'?null:alcance,()=>PERSONAL_HIST&&h.token===token&&$('ph-resultado'));
+    const filas=await phLeer(fecha,alcance==='GLOBAL'?null:alcance,()=>PERSONAL_HIST===h&&h.token===token&&$('ph-resultado'));
     if(!filas)return;
     h.filas=filas;h.cargando=false;
     const cs=[...new Set(filas.map(w=>String(w.contratista||'').trim()).filter(Boolean))]
@@ -14969,7 +14985,7 @@ async function phCargar(){
       cs.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
     phFiltrar();
   }catch(e){
-    if(!PERSONAL_HIST||h.token!==token||!$('ph-resultado'))return;
+    if(PERSONAL_HIST!==h||h.token!==token||!$('ph-resultado'))return;
     h.cargando=false;
     $('ph-resultado').innerHTML=`<div class="empty">No se pudo consultar el personal histórico. ${esc((typeof textoError==='function'?textoError(e):e.message)||'Revisa la conexión y vuelve a intentar.')}</div>`;
     toast('No se pudo consultar el personal histórico.','err');
@@ -15095,7 +15111,7 @@ async function pfLeer(f,vigente){
     if(error)throw error;if(!vigente())return null;
     (data||[]).forEach(w=>hoy.set(w.id,w));
   }
-  return {pendientes:filas.filter(r=>r.estatus==='PENDIENTE').length,activos:activos.map(r=>{
+  return {pendientes:filas.filter(r=>r.estatus==='PENDIENTE').map(r=>String(r.contratista||'').trim().toUpperCase()),activos:activos.map(r=>{
     const w=hoy.get(r.trabajador_id)||{};
     return {id:r.trabajador_id,no_trab:r.no_trab,primer_apellido:'',segundo_apellido:'',nombres:r.nombre,puesto:r.puesto,contratista:r.contratista,obra_id:r.obra_id,
       telefono:w.telefono||'',correo:w.correo||'',id_cuadrilla:w.obra_id===r.obra_id?w.id_cuadrilla:null,fecha_alta:w.fecha_alta||r.fecha_alta,fecha_reingreso:r.es_reingreso?r.fecha_alta:null,
@@ -15124,10 +15140,10 @@ async function pfCalcular(){
 }
 function pfPintar(){
   const e=window._PF,f=e?.fecha;if(!f||!$('pf-out'))return;
-  const act=pfActivos(f,$('pf-contratista')?.value||'');
+  const ct=$('pf-contratista')?.value||'',act=pfActivos(f,ct),pend=(e.pendientes||[]).filter(c=>!ct||c===ct.trim().toUpperCase()).length;
   const por=(k)=>{const m={};act.forEach(w=>{const key=w[k]||'—';m[key]=(m[key]||0)+1;});return Object.entries(m).sort((a,b)=>b[1]-a[1]);};
   $('pf-out').innerHTML=`
-    <div class="stats"><div class="stat g"><div class="n">${act.length}</div><div class="l">Trabajadores activos el ${fmtD(f)}</div></div>${e.pendientes?`<div class="stat a"><div class="n">${e.pendientes}</div><div class="l">Pendientes ese día (no se cuentan)</div></div>`:''}</div>
+    <div class="stats"><div class="stat g"><div class="n">${act.length}</div><div class="l">Trabajadores activos el ${fmtD(f)}</div></div>${pend?`<div class="stat a"><div class="n">${pend}</div><div class="l">Pendientes ese día (no se cuentan)</div></div>`:''}</div>
     <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="exportPlantillaFecha()" ${act.length?'':'disabled'}>⬇ Exportar Excel</button><button class="btn dark" id="pf-pdf" onclick="exportPlantillaFechaPDF()" ${act.length&&!window._PF_EXPORTANDO?'':'disabled'}>📄 Descargar PDF</button></div>
     <div class="sect">Por contratista</div>${por('contratista').map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')}
     <div class="sect">Por puesto</div>${por('puesto').map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')}`;
@@ -15398,7 +15414,7 @@ function vnOpciones(d,i){
   const w=d.w,activa=w.estatus==='ACTIVO',centro=x=>OBRAS.find(o=>o.id===x.obra_id)?.nombre||'otro centro',periodo=w.periodo_pago==='QUINCENAL'?'quincenal':'semanal';
   const caja=(id,on,txt)=>`<label style="display:inline-flex;align-items:center;gap:6px;margin:0;text-transform:none;font-size:12.5px"><input type="checkbox" id="${id}" style="width:18px;height:18px;flex:none;margin:0" ${on&&activa?'checked':''}> <span>${txt}</span></label>`;
   return `<div style="font-size:12px;color:var(--mut);margin-top:3px">Ficha que se corrige: <b>${esc(centro(w))} · ${esc(w.estatus)}</b>${d.otras?.length?' · también tiene ficha en '+d.otras.map(x=>esc(centro(x)+' ('+x.estatus+')')).join(', ')+', que no se toca':''}</div>
-    ${activa?'':`<div style="font-size:12px;color:var(--amber)">⚠ No tiene una ficha activa: revisa antes de marcar.</div>`}
+    ${activa?'':`<div style="font-size:12px;color:var(--amber)">⚠ ${d.otras?.some(x=>x.estatus==='ACTIVO')?'La ficha de este centro está dada de baja; la activa está en otro centro':'No tiene una ficha activa'}: revisa antes de marcar.</div>`}
     <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px 16px">
       ${d.numDif?caja('vn-n-'+i,true,`Número NOI <b>#${d.e.clave}</b>`):''}
       ${d.sdDif?caja('vn-s-'+i,true,`SD NOI <b>$${money(d.e.sd)}</b>`):''}
@@ -15515,7 +15531,9 @@ function docWin(html,titulo,borrador=false){
   win.document.close();
 }
 /* Un solo texto para el documento individual, los legajos y las chequeras. */
-function convenioHTML(w,{monto=Number(w.monto_finiquito)||0,fecha=w.fecha_baja,motivo=w.motivo_baja,baja=w.fecha_baja}={}){
+/* Sin importe capturado queda el espacio para escribirlo: el documento no afirma un pago de $0.00. */
+function importeDocumento(monto){return monto==null||monto===''?'$______________ (________________________________________)':`$${money(Number(monto)||0)} (${numLetras(Number(monto)||0)})`;}
+function convenioHTML(w,{monto=w.monto_finiquito,fecha=w.fecha_baja,motivo=w.motivo_baja,baja=w.fecha_baja}={}){
   const {cc,e,fmtL,EMP,codigo}=bajaDocBase(w);
   // Con otro motivo la causa y su fundamento se escriben a mano: no se afirma una conclusión de obra que no ocurrió.
   const [causa,articulo]=motivo==='MUTUO ACUERDO'?['mutuo consentimiento','53 fracción I']:motivo==='TERMINO DE CONTRATO U OBRA'?['conclusión de la obra o etapa para la cual fue contratado','53 fracción III']:['_______________________________','________________'];
@@ -15523,7 +15541,7 @@ function convenioHTML(w,{monto=Number(w.monto_finiquito)||0,fecha=w.fecha_baja,m
   <h1>CONVENIO DE TERMINACIÓN DE LA RELACIÓN DE TRABAJO</h1>
   <div class="fecha">${esc(cc.lugar)}, a ${fmtL(fecha)}</div>
   <p>Convenio que celebran ${EMP} ("EL PATRÓN") y <b>${esc(fullName(w))}</b> ("EL TRABAJADOR"), quien prestó servicios como <b>${esc(w.puesto||'TRABAJADOR')}</b> desde el ${fmtL(w.fecha_alta)}, para dar por <b>terminada la relación de trabajo por ${causa}</b>, con fundamento en el artículo ${articulo} de la Ley Federal del Trabajo, a partir del ${fmtL(baja)}.</p>
-  <p>"EL TRABAJADOR" recibe en este acto la cantidad de <b>$${money(monto)} (${numLetras(monto)})</b> por concepto de finiquito, que comprende las partes proporcionales de aguinaldo, vacaciones, prima vacacional y demás prestaciones devengadas, manifestando que no se le adeuda cantidad alguna por salario, tiempo extraordinario ni prestación legal o contractual, por lo que otorga a "EL PATRÓN" el más amplio finiquito que en derecho proceda, sin reservarse acción ni derecho alguno que ejercitar.</p>
+  <p>"EL TRABAJADOR" recibe en este acto la cantidad de <b>${importeDocumento(monto)}</b> por concepto de finiquito, que comprende las partes proporcionales de aguinaldo, vacaciones, prima vacacional y demás prestaciones devengadas, manifestando que no se le adeuda cantidad alguna por salario, tiempo extraordinario ni prestación legal o contractual, por lo que otorga a "EL PATRÓN" el más amplio finiquito que en derecho proceda, sin reservarse acción ni derecho alguno que ejercitar.</p>
   <p>Leído el presente y enteradas las partes de su contenido, lo firman por duplicado.</p>
   <div class="firmas"><div><b>"EL PATRÓN"</b><br><br>${esc(e.representante||'')}</div><div><b>"EL TRABAJADOR"</b><br><br>${esc(fullName(w))}<br>FIRMA Y HUELLA</div></div>
   <div class="firmas"><div><b>TESTIGO</b></div><div><b>TESTIGO</b></div></div>`;
@@ -15738,7 +15756,7 @@ function openAltasNOI(){
   modal(`
     <div class="m-head"><h2>⬇ Altas para contadora · NOI y TXT</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px">Excel con una sola hoja <b>Trabajadores NUEVOS</b>, en el orden de columnas del formato de contabilidad. Departamento <b>1</b>, contrato <b>3</b> y puesto con su <b>clave NOI</b>. El TXT conserva únicamente las altas SUA. No incluye SUA AFILIACIÓN ni INFONAVIT.</p>
+      <p style="color:var(--mut);margin-bottom:12px">Excel con una sola hoja <b>Trabajadores NUEVOS</b>, en el orden de columnas del formato de contabilidad. Departamento según el <b>SIROC</b> de la persona (1 si el centro no maneja varios), contrato <b>3</b> y puesto con su <b>clave NOI</b>. El TXT conserva únicamente las altas SUA. No incluye SUA AFILIACIÓN ni INFONAVIT.</p>
       <div class="kv"><b>Registro patronal</b><span>${esc(OBRA.registro_patronal)||'⚠ FALTA — agrégalo en la configuración del centro'}</span></div>
       <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
         <div><label>Altas del día</label><input id="na-d1" type="date" value="${d1}" oninput="naLista()"></div>
@@ -16298,6 +16316,7 @@ async function aplicarVN(){
     nombres[d.w.id]=fullName(d.w);personas.push({id:d.w.id,version:d.w.updated_at,...x});
   });
   if(!personas.length){toast('No hay cambios marcados.','err');return;}
+  if(personas.length>400){toast(`Marcaste ${personas.length} personas y se guardan hasta 400 a la vez. Desmarca algunas y repite con el resto.`,'err');return;}
   if(!confirm(`¿Guardar los cambios de ${personas.length} persona(s): ${nN} número(s), ${nS} salario(s) y ${nQ} neto(s)?`+(sinNeto.length?`\n\nOJO: a ${sinNeto.length} persona(s) les cambia el salario diario, pero la nómina les seguirá pagando el neto de antes: ${sinNeto.slice(0,6).join(', ')}${sinNeto.length>6?'…':''}.`:'')))return;
   if(btn)btn.disabled=true;
   try{
@@ -17425,7 +17444,7 @@ async function pdfBytesToImgs(bytes,scale){
 
 /* Fila de impresión: [{tid, sem, cid}] en el orden EXACTO en que se capturó. cid es el cheque: la misma persona puede
    tener en una semana su cheque de nómina y el de finiquito, y cada uno lleva su importe y sus documentos. */
-function lgFila(){ return (window._LGQ=window._LGQ||[]); }
+function lgFila(){const f=window._LGQ=window._LGQ||{};return f[OBRA.id]=f[OBRA.id]||[];} // una fila por centro
 function lgClave(r){return r.tid+'|'+r.sem+'|'+(r.cid||'');}
 function lgCheques(tid,sem){
   return (CHEQUES||[]).filter(c=>!c.eliminado&&c.trabajador_id&&(!tid||c.trabajador_id===tid)
@@ -17483,7 +17502,6 @@ function lgResuelve(txt){
 }
 
 function openLegajos(){
-  window._LGQ=window._LGQ||[];
   const hoy=semObra();
   const sems=[]; for(let s=hoy;s>=1;s--)sems.push(s);
   // Quincenas de oficina (2701…) y claves NOI mayores a la vigente: se ofrecen las que ya tienen cheque.
@@ -17563,7 +17581,7 @@ function lgQuitar(i){ lgFila().splice(i,1); lgPinta(); }
 function lgVaciar(){
   if(!lgFila().length)return;
   if(!confirm('¿Vaciar la fila completa? Se pierde el orden que ya armaste.'))return;
-  window._LGQ=[]; lgPinta();
+  window._LGQ={...window._LGQ,[OBRA.id]:[]}; lgPinta();
 }
 
 function lgPinta(){
@@ -18275,7 +18293,11 @@ function calcPrestaciones(id){
   const diasAnio=Math.round(dias-anios*365.25);
   const inicioAnio=new Date(fin.getFullYear(),0,1,12); // a las 12:00, como las demás fechas: a las 00:00 sumaba un día de aguinaldo
   const diasEsteAnio=Math.max(0,Math.round((fin-Math.max(ini,inicioAnio))/86400000))+1;
-  const diasPend=parseInt($('f-pr-dias')?$('f-pr-dias').value:0)||0;
+  const diasPend=Number($('f-pr-dias')?.value||0);
+  if(!Number.isInteger(diasPend)||diasPend<0){
+    globalThis._PR_AUDIT={invalido:true};PR_TOTAL=NaN;if($('pr-usar'))$('pr-usar').disabled=true;
+    $('pr-out').innerHTML='<div class="fhint" role="alert" style="color:var(--red)">Los días trabajados sin pagar deben ser días completos, sin decimales.</div>';return;
+  }
   const salarioPendRaw=diasPend*sd,salarioPend=redondearCentavos(salarioPendRaw);
   // NOI: el aguinaldo proporcional excluye el día de baja y los días de falta
   // injustificada registrados durante el tiempo efectivamente laborado del año.
@@ -18927,6 +18949,7 @@ function rfLibro(obras,trabajadores,cuadrillas,movimientos,banco=true){
     if(v===null||v===undefined||v===''){ws[ref]={t:'s',v:''};return;}
     if(RF_DINERO.has(c)||c==='Prima RT'||c==='Porcentaje del beneficiario'){const n=Number(v);ws[ref]=Number.isFinite(n)?{t:'n',v:n,z:c==='Prima RT'?'0.00000':'#,##0.00'}:{t:'s',v:String(v)};return;}
     if(c==='Número'||c==='Edad'||c==='Bajas registradas'||c==='Reingresos registrados'){const n=Number(v);ws[ref]=Number.isFinite(n)?{t:'n',v:n,z:'0'}:{t:'s',v:String(v)};return;}
+    if(/^(Fecha |Fin de contrato|Baja \d|Reingreso \d)/.test(c)&&/^\d\d\/\d\d\/\d{4}$/.test(v)){ws[ref]={t:'n',v:xlDate(v.split('/').reverse().join('-')),z:'dd/mm/yyyy'};return;} // como texto, Excel las ordena mal
     ws[ref]={t:'s',v:String(v),...(RF_TEXTO.has(c)?{z:'@'}:{})};
    }));
    ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(1,filas.length),c:cols.length-1}});
@@ -19364,7 +19387,8 @@ async function ctrlLeerArchivoNOI(inp){
 async function ctrlGuardarNOI(){if(!window.PLATINUM_CONCILIADOR){toast("Actualiza la plataforma para abrir el Conciliador General.","err");return;}return window.PLATINUM_CONCILIADOR.guardarNOI();}
 async function ctrlExportConciliacion(){
   const c=window._CTRL_CIERRE;if(!c)return;const {data,error}=await fetchAllRows(()=>sb.from(CTRL_TABLAS.noi).select('*').eq('obra_id',OBRA.id).eq('cierre_id',c.id));
-  if(error||!(data||[]).length){toast('No hay conciliación guardada.','err');return;}
+  if(error){toast('No se pudo leer la conciliación guardada: '+textoError(error),'err');return;}
+  if(!(data||[]).length){toast('No hay conciliación guardada.','err');return;}
   await ctrlExportar('CONCILIACIÓN NOI',['NO.','TRABAJADOR','TIPO','MÉTODO PAGO','PLATINUM','NOI','DIFERENCIA','ESTADO'],data.map(x=>[x.trabajador_numero??'',x.trabajador_nombre,x.tipo_calculo,x.metodo_pago||'TRANSFERENCIA',x.monto_platinum??'',x.monto_noi??'',x.diferencia,x.estatus]),`CONCILIACION_NOI_S${c.semana}`,'CONCILIACION_NOI');
 }
 async function ctrlExportCierres(){
@@ -19542,6 +19566,9 @@ function ctrlAvisoSemanaCostos(){
 async function ctrlGuardarCosto(){
   if(!ctrlAvisoSemanaCostos()){toast('Pulsa «Consultar» antes de guardar: los importes en pantalla son de otra semana.','err');return;}
   const sem=window._CTRLCOST.sem,f={obra_id:OBRA.id,semana:sem,periodo:'TODOS',contratista:'',presupuesto_nomina:Number($('co-pn').value)||0,presupuesto_prevision:Number($('co-pp').value)||0,presupuesto_finiquitos:Number($('co-pf').value)||0,presupuesto_carga_patronal:Number($('co-pc').value)||0,presupuesto_otros:Number($('co-po').value)||0,real_carga_patronal:Number($('co-rc').value)||0,real_otros:Number($('co-ro').value)||0,observaciones:$('co-obs').value.trim(),creado_por_email:USER.email||''};
+  const v=await sb.from(CTRL_TABLAS.costos).select('updated_at').eq('obra_id',f.obra_id).eq('semana',sem).eq('periodo','TODOS').eq('contratista','').maybeSingle();
+  if(v.error){toast(ctrlFaltaScript(v.error),'err');return;}
+  if((v.data?.updated_at||null)!==(window._CTRLCOST.b?.updated_at||null)){toast('Otra persona guardó esta semana mientras la tenías abierta. Pulsa «Consultar» y vuelve a capturar tu cambio.','err');return;}
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.costos).upsert(f,{onConflict:'obra_id,semana,periodo,contratista'}).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('COSTOS_OBRA','GUARDAR',f,'PRESUPUESTO',data.id);toast('Costo y presupuesto guardados.','ok');openCtrlCostos(sem);
 }
 async function ctrlExportCostos(){const x=window._CTRLCOST;if(!x)return;const b=x.b||{},r=x.r;await ctrlExportar('COSTO REAL DE OBRA',['CONCEPTO','PRESUPUESTO','REAL PAGADO'],[['Nómina',b.presupuesto_nomina||0,redondearCentavos(r.transfer+r.cheques)],['Previsión social',b.presupuesto_prevision||0,r.prevision],['Finiquitos',b.presupuesto_finiquitos||0,r.finiquitos],['Carga patronal',b.presupuesto_carga_patronal||0,b.real_carga_patronal||0],['Otros',b.presupuesto_otros||0,b.real_otros||0],['TOTAL',x.pres,x.real],['COMPROMETIDO · CHEQUES SIN EXPEDIR','',r.comprometido],['PROYECCIÓN DEL MOTOR','',r.proyeccion??'']],`COSTO_REAL_S${x.sem}`,'COSTOS_OBRA');}
@@ -20883,15 +20910,15 @@ async function infAvisoAplicar(){
   const seleccion=[...document.querySelectorAll('.ia-seleccion:checked')].map(el=>a.plan[Number(el.dataset.index)]).filter(Boolean).map(x=>({folio:x.folio,descuento_id:x.descuento_id,huella:x.huella}));
   if(!seleccion.length){$('ia-plan-msg').textContent='Selecciona al menos un cambio.';return;}
   if(!confirm(`¿CONFIRMAR ${seleccion.length} cambio(s) desde ${fmtD(a.desde)}? Se actualizarán las fichas y la retención de periodos abiertos. Esta acción quedará en la bitácora.`))return;
-  a.busy=true;st.busy=true;$('ia-aplicar').disabled=true;$('ia-plan-btn').disabled=true;
+  a.busy=true;st.busy=true;$('ia-aplicar').disabled=true;$('ia-plan-btn').disabled=true;let hecho=false;
   try{const {data,error}=await sb.rpc('infonavit_confirmar_cambios',{p_importacion:a.importacion,p_recepcion:a.recepcion,p_desde:a.desde,p_motivo:motivo,p_seleccion:seleccion});if(error)throw error;
     if(!data||Number(data.aplicados)!==seleccion.length)throw Error('Respuesta de confirmación incompleta; consulta la bitácora antes de reintentar.');
-    markWrite();
+    markWrite();hecho=true;
     // Refresca los créditos de todas las obras autorizadas, no sólo los de la obra abierta.
     if(OBRA){const r=await fetchAllRows(()=>sb.from('descuentos').select('*').eq('obra_id',OBRA.id));if(r.error)throw Error('Los cambios se guardaron, pero no se pudo refrescar la ficha: '+r.error.message);DESC=r.data||[];}
     if(INFAVI!==st||!$('ia-out'))return;if($('ia-plan-msg'))closeModal2();st.busy=false;await infAvisoActualizar();
     if($('ia-msg'))$('ia-msg').textContent=`${data.aplicados} cambio(s) confirmado(s) desde ${fmtD(a.desde)}. Fichas actualizadas; periodos anteriores conservan sus condiciones. Reabre o regenera los borradores abiertos para revisarlos.`;
-  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent='No se completó la confirmación: '+textoError(e);}finally{a.busy=false;st.busy=false;if(INFAVI===st){if($('ia-aplicar'))$('ia-aplicar').disabled=false;if($('ia-plan-btn'))$('ia-plan-btn').disabled=false;}}
+  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent=(hecho?'':'No se completó la confirmación: ')+textoError(e);}finally{a.busy=false;st.busy=false;if(INFAVI===st){if($('ia-aplicar'))$('ia-aplicar').disabled=hecho;if($('ia-plan-btn'))$('ia-plan-btn').disabled=false;}}
 }
 /* FIN CONFIRMACION AVISOS */
 /* FIN AVISOS INFONAVIT */
@@ -21557,6 +21584,7 @@ function noiProblemasAlta(w,excel){
     if(!(Number(w.sd)>0)||!Number.isFinite(Number(w.sd)))errores.push('salario diario positivo');
     if(!noiFechaValida(w.fecha_nacimiento))errores.push('fecha de nacimiento válida');
     if(!noiPuestoSeleccionado(w))errores.push('seleccionar clave de puesto NOI');
+    if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!sirocDe(w))errores.push('SIROC (de él sale su departamento en NOI)');
   }
   return errores;
 }
@@ -22649,7 +22677,7 @@ async function cqGenerar(destino){
     if(destino==='ambos'){const zip=new JSZip();zip.file('LIBERACION_CHEQUES_'+base+'.xlsx',xbytes);if(legajos.bytes)zip.file('LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf',legajos.bytes);zip.file(nombreControl,csv);const bytes=await zip.generateAsync({type:'uint8array'});cqContexto(e);await registrarExportacion(wb,'CHEQUERAS_'+marca+base+'.zip',{tipo:'ZIP',centros:[p.obra.id]});cqDescargar(bytes,'CHEQUERAS_'+marca+base+'.zip','application/zip');}
     else if(excel){await registrarExportacion(wb,'LIBERACION_CHEQUES_'+base+'.xlsx');cqDescargar(xbytes,'LIBERACION_CHEQUES_'+base+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');}else{if(typeof registrarDescarga==='function')await registrarDescarga('LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf',{tipo:'PDF',centros:[p.obra.id],renglones:legajos.indice.length});cqDescargar(legajos.bytes,'LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf','application/pdf');cqDescargar(csv,nombreControl,'text/csv;charset=utf-8');}
     if(legajos&&$('cq-resumen'))$('cq-resumen').textContent=(legajos.parcial?'Generación PARCIAL: ':'Generación completa: ')+legajos.indice.length+' incluidos · '+legajos.omitidos.length+' omitidos · '+legajos.paginas+' páginas. Descarga el control para consultar los motivos.';
-    toast('Archivo generado'+(legajos?.parcial?' PARCIAL':'')+': '+p.activos.length+' cheques en liberación'+(legajos?' · '+legajos.indice.length+' legajos completos · '+legajos.omitidos.length+' omitidos':'')+'.','ok');
+    toast('Archivo generado'+(legajos?.parcial?' PARCIAL':'')+': '+[excel?p.activos.length+' cheques en liberación':'',legajos?legajos.indice.length+' legajos completos · '+legajos.omitidos.length+' omitidos':''].filter(Boolean).join(' · ')+'.','ok');
   }catch(err){toast('No se generó el archivo: '+err.message,'err');if(window._CQ===e&&$('cq-resumen'))$('cq-resumen').textContent=(typeof textoError==='function'?textoError(err):err.message);}
   finally{cqOcupado(e,false);}
 }
@@ -22998,7 +23026,7 @@ function nominaFormularioPeriodo(){
  const anotar=(archivo,tipo,xs,n)=>typeof registrarDescarga==='function'?registrarDescarga(archivo,{tipo,centros:[...new Set(xs.map(w=>w.obra_id).filter(Boolean))],renglones:n??xs.length}):null;
  function contexto(f){if(f!==firma()||!SOLO_CONTRATOS)throw Error('Cambió la selección. Vuelve a generar el documento.');}
  function controles(){document.querySelectorAll('#legal-portal button[data-export],#legal-portal button[data-accion]').forEach(b=>b.disabled=ocupado||cargando);el('anterior').disabled=ocupado||cargando||offset===0||vista!=='LISTAR';el('siguiente').disabled=ocupado||cargando||offset+tamano>=total||vista!=='LISTAR';}
- async function cargar(reiniciar=true){if(reiniciar)offset=0;const rev=++revision;const f=firma();cargando=true;controles();mensaje('Consultando contratos…');try{const r=await rpc(vista,{...filtros(),offset,limite:tamano});if(rev!==revision||f!==firma())return;if(vista==='LISTAR'){filas=r.filas;total=r.total;}else archivos=r.filas;dibujar();mensaje(vista==='LISTAR'?`${total} trabajadores · formatos de consulta, sin guardar cambios`:`${archivos.length} contratos archivados`);}catch(e){if(rev===revision)mensaje(e.message,true);}finally{if(rev===revision){cargando=false;controles();}}}
+ async function cargar(reiniciar=true){if(reiniciar)offset=0;const rev=++revision;const f=firma();cargando=true;controles();mensaje('Consultando contratos…');try{const r=await rpc(vista,{...filtros(),offset,limite:tamano});if(rev!==revision||f!==firma())return;if(vista==='LISTAR'){filas=r.filas;total=r.total;}else archivos=r.filas;dibujar();mensaje(vista==='LISTAR'?`${total} trabajadores · formatos de consulta, sin guardar cambios`:`${archivos.length} contratos archivados`);}catch(e){if(rev===revision){filas=[];archivos=[];total=0;dibujar();mensaje(e.message,true);}}finally{if(rev===revision){cargando=false;controles();}}}
  function dibujar(){const archivo=vista==='ARCHIVOS',lista=archivo?archivos:filas;el('tabla').innerHTML=`<thead><tr><th>Número</th><th>Nombre completo</th><th>Empresa / centro</th><th>${archivo?'Documento':'Contratista / contrato'}</th><th>${archivo?'Fecha':'Estatus · alta / baja'}</th><th>Consulta</th></tr></thead><tbody>${lista.map((w,i)=>`<tr><td>${esc(w.no_trab??'')}</td><td>${esc(archivo?w.nombre:nombre(w))}</td><td>${esc(w.empresa_codigo)}<br><small>${esc(w.obra_nombre||'')}</small></td><td>${esc(archivo?w.nombre_archivo:[w.contratista,w.tipo_contrato].filter(Boolean).join(' · '))}</td><td>${esc(fechaClara(archivo?w.fecha||'':[w.eliminado?'PAPELERA':w.estatus,w.fecha_alta||'',w.fecha_baja||''].filter(Boolean).join(' · ')))}</td><td><button data-fila="${i}" data-accion="${archivo?'archivo':'imprimir'}">${archivo?'Descargar':'Ver / imprimir PDF'}</button>${archivo?'':` <button data-fila="${i}" data-accion="formato">Descargar formato</button>`}</td></tr>`).join('')||'<tr><td colspan="6">No hay registros para esta selección.</td></tr>'}</tbody>`;el('pagina').textContent=archivo?'':`${offset+1 > total?0:offset+1}–${Math.min(offset+tamano,total)} de ${total}`;controles();}
  function obras(){const emp=el('empresa').value;el('obra').innerHTML='<option value="">Todos los centros</option>'+inicio.obras.filter(o=>!emp||o.empresa_codigo===emp).map(o=>`<option value="${esc(o.id)}">${esc(o.nombre)}</option>`).join('');}
  async function html(w){if(!w.fecha_alta)throw Error(`Falta la fecha de alta de ${nombre(w)}. Solicita su revisión antes de generar el formato.`);const e=inicio.empresas[w.empresa_codigo];if(!e)throw Error('No hay datos legales de la empresa para generar el contrato.');return generarContrato(w.id,{soloLectura:true,devolverHTML:true,trabajador:w,obra:{id:w.obra_id,nombre:w.obra_nombre,ubicacion:w.obra_ubicacion},empresa:e,datos:{emp:w.empresa_codigo,tipo:condicionesContrato(w.empresa_codigo,w,{},e.contrato).tipo,razon:e.razon||'',rfc:e.rfc||'',rep:e.representante||'',dom:e.domicilio||'',fecha:w.fecha_reingreso||w.fecha_alta,fin:w.fecha_fin_contrato||''}});}
@@ -23800,7 +23828,7 @@ function nominaFormularioPeriodo(){
   const estado=listaCheques={obra,usuario};
   estado.promesa=(async()=>{try{
    if(!actualizar&&(typeof chequesCentroVerificados!=='function'||chequesCentroVerificados()))return;
-   if(node&&!$s('cheques'))node.innerHTML='<h2>⚖️ Gestión de Cheques</h2><p role="status">Consultando cheques del centro…</p>';
+   if(node&&(!$s('cheques')||centroLista!==obra+':'+usuario))node.innerHTML='<h2>⚖️ Gestión de Cheques</h2><p role="status">Consultando cheques del centro…</p>';
    const ok=await loadChequesRapido(obra,actualizar);
    if(!vigente())return;
    if(!ok){
@@ -26031,7 +26059,7 @@ const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contex
    // Lotes de 100 pagos en paralelo (antes, uno tras otro); se publican sólo si todos responden y el contexto sigue vigente.
    try{const lotes=[];for(let i=0;i<ids.length;i+=100)lotes.push(ids.slice(i,i+100));
     const rs=await Promise.all(lotes.map(l=>sb.from('control_banco_resoluciones').select('pago_id,estado,obligacion_id,aplicacion_id,resultado').in('pago_id',l)));
-    const err=rs.find(r=>r.error);if(err)throw err.error;if(!vigente(c))return;for(const r of rs)for(const x of r.data||[])mapa.set(x.pago_id,x);}
+    const err=rs.find(r=>r.error);if(err)throw err.error;if(!vigente(c))return;for(const r of rs)for(const x of r.data||[])mapa.set(x.pago_id,x);window.PAGOS_RESOLUCION_ERROR=null;}
    catch(e){window.PAGOS_RESOLUCION_ERROR=textoError(e)||'No se consultó la aplicación de los pagos';}}
  }
  /* Catálogo de cuadrillas del padrón ligero: una lectura por centro y contexto; se vuelve a leer si el padrón
@@ -26224,7 +26252,7 @@ const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contex
   const c=ajustarAlcance(),w=WORKERS.find(w=>w.id===id&&w.obra_id===OBRA.id&&!w.eliminado);
   if(!w||!detalle.isConnected)return;
   const previo=historialDe(w);
-  if(!forzar&&previo){actualizarDetalle(w,detalle,previo);return;}
+  if(!forzar&&previo&&previo.estado!=='leyendo'){actualizarDetalle(w,detalle,previo);return;}
   const s={estado:'leyendo',version:w.updated_at,generacion};historiales.set(id,s);actualizarDetalle(w,detalle,s);
   const vigente=()=>api().vigente(c)&&detalle.isConnected&&historiales.get(id)===s&&s.generacion===generacion;
   try{
@@ -31596,7 +31624,7 @@ async function openFiniquitosDistintos(){
     <p data-br-mensaje role="status" class="fhint">Las correcciones se guardan como revisión de lectura. El archivo original no cambia.</p>`;
    const pie=box.parentElement.querySelector('[data-br-pie]');pie.innerHTML='<button type="button" class="btn" onclick="closeModal2()">Cancelar</button><button type="button" class="btn dark" data-br-guardar>Guardar y revisar</button>';
    const b=x=>box.querySelector(x),guardarBtn=pie.querySelector('[data-br-guardar]');
-   guardarBtn.onclick=async()=>{const msg=b('[data-br-mensaje]');
+   guardarBtn.onclick=async()=>{const msg=b('[data-br-mensaje]');let guardada=false;
     try{const f=op.find(f=>f.clave===b('[data-br-fuente]').value),w=b('[data-br-trabajador]').value||null;
      if(f&&w&&f.trabajador_id&&f.trabajador_id!==w)throw Error('La obligación elegida pertenece a otra persona.');
      const c={fuente_clave:f?.clave||null,trabajador_id:f?.trabajador_id||w,concepto:f?.concepto||r.concepto,semana:f?.semana||r.semana,titular:b('[data-br-titular]').value.trim(),cuenta:b('[data-br-cuenta]').value.trim(),mask:b('[data-br-cuenta]').value.replace(/\D/g,'').slice(-4),
@@ -31606,9 +31634,9 @@ async function openFiniquitosDistintos(){
       asociacion:w?{estado:'CONFIRMADA_MANUAL',trabajador_id:w,metodo:'RESOLVER_OPERACION'}:r.asociacion||null};
      if(p.estado==='DUPLICADO_EN_ARCHIVO'){if(!confirm('Hay otra fila idéntica en este archivo. ¿Confirmas que representa la misma operación y debe reutilizarse? Para dos operaciones distintas captura sus referencias diferentes.'))return;c.confirmar_duplicado=true;}
      core.centavos(c.importe);guardarBtn.disabled=true;msg.style.color='';msg.textContent='Guardando la corrección y recalculando la propuesta…';
-     await v.servicio.editar(i,c);await v.servicio.revisar();if(!vigenteDialogo())return;
+     await v.servicio.editar(i,c);guardada=true;await v.servicio.revisar();if(!vigenteDialogo())return;
      const n=v.servicio.estado().previa?.filas?.find(x=>x.fila===i+1);closeModal2();mensaje('Operación '+(i+1)+' actualizada: '+etiqueta(n?.estado||'PENDIENTE_DE_VISTA_PREVIA')+'.');
-    }catch(e){if(!box.isConnected)return;guardarBtn.disabled=false;msg.style.color='var(--red)';msg.textContent='No se guardó: '+textoError(e)+' Corrige y vuelve a intentar.';}};
+    }catch(e){if(!box.isConnected)return;guardarBtn.disabled=false;msg.style.color='var(--red)';msg.textContent=guardada?'La corrección quedó guardada, pero no se recalculó la propuesta: '+textoError(e)+' Pulsa otra vez «Guardar y revisar».':'No se guardó: '+textoError(e)+' Corrige y vuelve a intentar.';}};
   }
   host.addEventListener('change',async e=>{if(!actual(v)||v.ocupado)return;const el=e.target;try{
    if(el.closest('[data-bh-contexto]')){if(el.matches('[data-bh-empresa]'))centros();if(el.matches('[data-bh-per]'))periodos();if(el.matches('[data-bh-semana]')){const o=OBRAS.find(o=>o.id===q('[data-bh-obra]').value);if(o&&el.value&&!window.PLATINUM_PERIODOS?.estricto(o))q('[data-bh-anio]').value=ejercicioSemana(o,el.value);}v.contextoSucio=true;mensaje('Actualizando el contexto elegido…');q('[data-bh="previa"]').disabled=true;q('[data-bh="confirmar"]').disabled=true;estadoCarga(v.servicio.estado());
@@ -33022,7 +33050,7 @@ async function cargarMarcaReversion(w){
    const t=++estado.turno;$('cpp-aviso').textContent='Consultando obligaciones, pagos bancarios y prerregistros…';$('cpp-error').textContent='';
    try{const d=await obtener().sabado('PENDIENTES',{obra_id:estado.centro,semana,pagina,...(estado.trabajador?{trabajador_id:estado.trabajador}:{}),...(estado.q?{q:estado.q}:{})});
     if(!valido()||t!==estado.turno)return;if(!Array.isArray(d.filas))throw Error('La consulta de pendientes llegó incompleta.');estado.datos=d;pintar();
-   }catch(e){if(valido()&&t===estado.turno){$('cpp-aviso').textContent='';$('cpp-error').textContent=e.message;}}
+   }catch(e){if(valido()&&t===estado.turno){estado.datos=null;$('cpp-lista').innerHTML='';$('cpp-pagina').hidden=true;$('cpp-aviso').textContent='';$('cpp-error').textContent=e.message;}}
   }
   function pintar(){
    const d=estado.datos,habil=(d.prerregistro_abierto??d.prerregistro?.habilitado)===true,desde=d.prerregistro_desde??d.prerregistro?.desde,mismo=estado.centro===estado.obra,escribe=crea();
@@ -33664,7 +33692,10 @@ async function cargarMarcaReversion(w){
   let reposiciones=0;
   for(const {c} of cheques){const e=porEst[c.estatus]||(porEst[c.estatus]={cantidad:0,importe:0n});e.cantidad++;e.importe+=mic(c.q.importe);if(c.q.reemplaza_cheque_id)reposiciones++;}
   // NOI
+  // Con contratista, cuadrilla o periodicidad elegidos, sólo cuenta el NOI de esas personas.
+  const acotado=a.contratistas.length||a.cuadrillas.length||a.periodicidades.length,claveOb=o=>[o.obra_id,o.trabajador_id,Number(o.semana)].join('|'),deEllos=new Set(acotado?obligs.map(claveOb):[]);
   const desg=(b.f.desglose_noi||[]).filter(r=>{
+   if(acotado&&!deEllos.has(claveOb(r)))return false;
    if(!a.obras.includes(r.obra_id))return false;const w=r.trabajador_id?b.trab.get(r.trabajador_id):null;const per=normPeriodicidad(w&&w.periodo_pago);
    const p=periodo(b.obras.get(r.obra_id),Number(r.semana),per);
    if(Number(p.fecha_pago.slice(0,4))!==Number(r.anio)&&Number(p.desde.slice(0,4))!==Number(r.anio))return false;
@@ -35377,6 +35408,7 @@ async function cargarMarcaReversion(w){
  }
  function reintentar(fuente='todo'){
   if(fuente==='todo')return cargar({forzar:true,ruta:'actualizar'});
+  if(fuente==='catalogos')return cargar({ruta:'actualizar'}); // los centros que traiga pueden cambiar las fechas
   if(ACCION[fuente])return pedirFuente(fuente,S.turno,{forzar:true}).then(r=>{pintar();return r;});
   if(fuente==='detalle')return cargarDetalle({forzar:true});
   if(fuente==='excepciones')return cargarExcepciones({forzar:true});
@@ -36477,7 +36509,7 @@ async function cargarMarcaReversion(w){
     if(st.domingos.has(e.fecha))throw Error('La prima dominical de '+e.fecha+' ya está registrada en otra captura.');
     st.domingos.add(e.fecha);cP=div(e.base*e.pd100,10000);cPE=Math.min(cP,cent(u.diaria));
    }
-   if(R.ordinaria<48&&e.j.horas*6>R.ordinaria)avisos.push({codigo:'JORNADA_SEMANAL',texto:`Con ${e.j.horas} h diarias en 6 días la jornada documentada rebasa la máxima semanal de ${R.ordinaria} h (${R.vigencia}): las horas excedentes son extraordinarias.`});
+   if(R.ordinaria<48&&e.j.horas*6>R.ordinaria)avisos.push({codigo:'JORNADA_SEMANAL',texto:`Si trabaja ${e.j.horas} h los 6 días de la semana rebasa la máxima de ${R.ordinaria} h (${R.vigencia}) y el excedente es extraordinario. Con sábado corto puede no rebasarla: revisa su horario.`});
    const esSM=e.sd<=cent(s.general),fraccion=esSM?'93-I':'93-II',tope=esSM?null:cent(u.diaria)*5;
    let cExE;
    if(esSM)cExE=cE;
@@ -36804,10 +36836,10 @@ function jornadaCamposSnapshot(filas){
    guardando=true;$j('guardar').disabled=true;$j('revisar').disabled=true;$j('guardar').textContent='Aplicando…';
    try{
     const r=await rpc('CONFIRMAR',datos);
-    if(!vigente())return;
-    closeModal2();toast(`${TIPOS[tipo]} aplicada en ${rotulo(r.semana_aplicacion)}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
+    // Aunque ya se haya cerrado la ventana, se dice cómo terminó.
+    if(vigente())closeModal2();toast(`${TIPOS[tipo]} aplicada en ${rotulo(r.semana_aplicacion)}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
     await o.alGuardar?.();
-   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}}
+   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}else toast('No se aplicó la captura de '+fullName(w)+' ('+fecha+'): '+textoError(err),'err');}
    finally{guardando=false;if(vigente()){$j('guardar').textContent='Confirmar y aplicar';$j('guardar').disabled=!propuesta;$j('revisar').disabled=false;}}
   };
  }
@@ -38948,7 +38980,7 @@ function jornadaCamposSnapshot(filas){
    if(b.items)r.items=b.items.map((_,i)=>({id:b.id+'.'+i,t:tx(b.id+'.'+i),oculto:oc(b.id+'.'+i)}));
    if(b.tipo==='datos')r.filas=b.filas.map(f=>({...f,et:tx(f.id),oculto:oc(f.id)}));
    if(b.cols)r.cols=b.cols.map(c=>({...c,et:tx(c.id),oculto:oc(c.id)}));
-   if(b.tipo==='tabla'&&b.filas)r.filas=a.filas[b.id]?.length?a.filas[b.id]:b.filas;
+   if(b.tipo==='tabla'&&b.filas)r.filas=Array.isArray(a.filas[b.id])?a.filas[b.id]:b.filas;
    if(b.ops)r.ops=b.ops.map(o=>({...o,et:tx(o.id),oculto:oc(o.id)}));
    if(b.tipo==='firmas')r.filas=b.filas.map(f=>f.map(o=>({...o,et:tx(o.id),oculto:oc(o.id)})));
    if(b.tipo==='apartado'&&b.id in a.n)r.n=a.n[b.id];
@@ -40712,14 +40744,16 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   det.querySelector('div').innerHTML='<div class="tbl-card idse-tabla-exc"><table class="idse"><thead><tr><th scope="col">Clave</th><th scope="col">Trabajador</th><th scope="col">Concepto</th><th scope="col">Fechas</th><th scope="col">Motivo</th></tr></thead><tbody>'
    +[...g.values()].map(x=>'<tr><td class="idse-clave">'+escH(x.no??'—')+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.fechas.join(', ')+'</td><td>'+escH((x.clase==='VACACIONES'?V.MOTIVOS:MOTIVOS)[x.motivo])+(x.numeroNoi?': en NOI es el #'+x.numeroNoi:x.motivo==='FOLIO'&&x.folio?': '+escH(x.folio):x.motivo==='AJUSTE'?': '+x.aplica.map(ddmm).join(' al '):'')+'</td></tr>').join('')+'</tbody></table></div>';
  }
- function generar(cual){
+ async function generar(cual){
   const V=root.PLATINUM_VACACIONES_NOI,vac=cual==='VACACIONES',filas=(vac?st.vacaciones:st.resultado)?.filas;
   if(!filas?.length||obraActual()?.id!==st.obra?.id)return;
   const X=root.XLSX;if(!X){aviso('No se cargó el generador de Excel. Recarga la página.','err');return;}
   try{
    const wb=(vac?V.libro:libro)(X,filas),nombre=root.PLATINUM_IDSE.nombreArchivo(cual,st.obra,st.semana).replace(/^IDSE_/,'NOI_');
-   X.writeFile(wb,nombre);wb.__auditObraIds=[st.obra.id];
-   if(typeof registrarExportacion==='function')Promise.resolve(registrarExportacion(wb,nombre)).catch(()=>{});
+   wb.__auditObraIds=[st.obra.id];
+   // Primero queda el registro. Si falla, el módulo 07 avisa y el archivo no se entrega.
+   if(typeof registrarExportacion==='function')try{await registrarExportacion(wb,nombre);}catch(_){return;}
+   X.writeFile(wb,nombre);
    aviso('Excel generado: '+plural(filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Actualizar información».','ok');
   }catch(e){aviso('No se pudo generar el Excel: '+(root.textoError?.(e)??e.message),'err');}
  }
@@ -41007,6 +41041,8 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
    if(!TRABAJADOR.some(c=>c[0]===d.trabajador))errores.push('Elige el tipo de trabajador');
    if(d.curp&&!/^[A-Z0-9]{18}$/.test(d.curp))errores.push('CURP sin 18 caracteres');
   }
+  // Los campos aceptan espacios («14 400»): se revisa lo que quedó, no lo que se tecleó.
+  if(d.guia.length>5)errores.push('La guía lleva hasta 5 dígitos');if(tipo==='ALTAS'&&d.umf.length>3)errores.push('La UMF lleva hasta 3 dígitos');
   let fuera='';
   {const suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f));
    // Acuse con otra fecha que puede ser de este movimiento: cercano, o archivado después de capturarlo (el aumento rige desde
@@ -41021,6 +41057,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
    else if(m.sdi_previo&&Math.abs(d.sdi-Math.min(m.sdi_previo,lim.tope))<0.015)fuera=m.sdi_previo>=lim.tope?'Ya cotizaba con el tope':'Sólo cambia un centavo';
    else if(tipo!=='ALTAS'&&d.fecha>hoy)fuera='Fecha futura: IDSE la acepta a partir de ese día';
    else if(otro)avisos.push('Tiene acuse con otra fecha: '+fechaTexto(otro.f));
+   if(!fuera&&!otro&&acuses.some(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())&&!fechaValida(String(a.fecha_doc||'').slice(0,10))&&m.capturado&&Date.parse(a.created_at)>Date.parse(m.capturado)))avisos.push('Tiene un acuse sin fecha: revisa si es de este movimiento');
    if(fechaOk&&tipo==='ALTAS'&&d.fecha>diaHabilSiguiente(hoy))avisos.push('IDSE acepta altas con un día hábil de anticipación');
   }
   const incluir=ed.incluir??!fuera;
@@ -41073,13 +41110,13 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   st.abierto=obra.id;
   modal(`<div class="m-head"><h2 id="idse-titulo">DISPMAG para IDSE</h2><span class="idse-contexto" id="idse-contexto"></span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="idse-root">
-    <div class="idse-filtros idse-filtros-dispmag">
+    <div class="idse-filtros idse-filtros-dispmag" data-sin-guardar>
      <div class="idse-filtro-semana"><label for="idse-centro">Centro</label><select id="idse-centro">${centrosHtml()}</select></div>
      <div class="idse-filtro-semana"><label for="idse-semana">Semana</label><select id="idse-semana" disabled><option>Consultando calendario…</option></select></div>
      <div class="idse-generar" id="idse-txt"><button type="button" class="btn dark" disabled>Descargar TXT</button></div>
      <fieldset class="idse-filtro-tipo"><legend>Movimiento</legend>${Object.entries(FILTROS).map(([k,x])=>`<label><input type="radio" name="idse-tipo" value="${k}"${st.filtro===k?' checked':''}> ${x.texto} <span class="idse-cuenta" data-idse-cuenta="${k}"></span></label>`).join('')}</fieldset>
     </div>
-    <div class="idse-opciones" id="idse-opciones"></div>
+    <div class="idse-opciones" id="idse-opciones" data-sin-guardar></div>
     <p id="idse-estado" class="idse-estado" role="status" aria-live="polite"></p>
     <div id="idse-avisos" class="idse-avisos"></div>
     <div class="tbl-card idse-tabla" id="idse-tabla" tabindex="0" aria-labelledby="idse-estado"></div>
@@ -41168,7 +41205,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
  }
  function pintarOpciones(){
   const o=st.op,mod=st.tipo==='MODIFICACIONES',campo=(k,t,html)=>`<div><label for="idse-op-${k}">${t}</label>${html}</div>`;
-  const corto=(k,t,n,ph)=>campo(k,t,`<input id="idse-op-${k}" data-idse-op="${k}" inputmode="numeric" maxlength="${n}" value="${escH(o[k])}" placeholder="${ph}">`);
+  const corto=(k,t,n,ph)=>campo(k,t,`<input id="idse-op-${k}" data-idse-op="${k}" inputmode="numeric" maxlength="${n+3}" value="${escH(o[k])}" placeholder="${ph}">`);
   const lista=(k,t,xs,vacio)=>campo(k,t,`<select id="idse-op-${k}" data-idse-op="${k}">${opciones(xs,o[k],vacio)}</select>`);
   el('idse-opciones').innerHTML=(st.tipo==='BAJAS'?'':lista('trabajador','Tipo de trabajador',TRABAJADOR,'Elige…')+lista('salario','Tipo de salario',SALARIO)+lista('jornada','Jornada',JORNADA))
    +(mod?campo('fecha','Fecha para todas',`<input type="date" id="idse-op-fecha" data-idse-op="fecha" value="${escH(o.fecha)}">`):'')

@@ -175,8 +175,10 @@ const IA_CALCULOS={
         otros_por_revisar:f.filter(x=>!['OK','CHEQUE EXPEDIDO','CHEQUE ENTREGADO','CHEQUE PENDIENTE','RECHAZADO','SIN PAGO'].includes(x.estado)).map(x=>fullName(x.w)+' · '+x.estado),...iaDatosAl()};})},
   nomina_de_trabajador:{
     desc:'Estimación ordinaria del periodo de UN trabajador (bruto, IMSS, ISR, subsidio, neto), con su motor semanal o quincenal. No sustituye la conciliación ni el ajuste mensual. Parámetros: nombre (texto), faltas (número, opcional).',
-    fn:(a)=>{const q=String(a&&a.nombre||'').toUpperCase();
-      const w=(WORKERS||[]).find(x=>fullName(x).toUpperCase().includes(q));
+    fn:(a)=>{const q=String(a&&a.nombre||'').toUpperCase().replace(/\s+/g,' ').trim();if(!q)return {error:'Falta el nombre del trabajador.'};
+      // Con varias coincidencias no se elige una al azar: sirve el nombre exacto y, entre iguales, la ficha activa.
+      const c=(WORKERS||[]).filter(x=>fullName(x).toUpperCase().includes(q)),ex=c.filter(x=>fullName(x).toUpperCase()===q),act=ex.filter(x=>x.estatus==='ACTIVO'),l=act.length===1?act:ex.length?ex:c,w=l[0];
+      if(l.length>1)return {error:'Hay '+l.length+' personas que coinciden con "'+q+'": '+l.slice(0,10).map(x=>fullName(x)+' #'+(x.no_trab??'—')+(x.estatus==='ACTIVO'?'':' ('+x.estatus+')')).join('; ')+'. Pide el nombre completo.'};
       if(!w)return {error:'No encontré a "'+q+'" en la obra abierta.'};
       const n=nominaPeriodo(w,{faltas:Number(a&&a.faltas)||0});
       return {trabajador:fullName(w),no_trab:w.no_trab,puesto:w.puesto,sd:w.sd,sdi:w.sdi,periodo:n.periodo,motor:motorNominaDe(w),calculo:'ORDINARIO',

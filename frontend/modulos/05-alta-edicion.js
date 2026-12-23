@@ -111,7 +111,7 @@ function dibujarFormularioTrabajador(id){
           <p class="fhint">El importe del finiquito ya no se cambia aquí: usa «Ver baja y finiquito» → «Corregir importe», que guarda el motivo y el valor anterior.</p>
           <div style="display:grid;grid-template-columns:1fr 1fr 2fr;gap:12px">
             <div><label>Fecha de baja</label><input id="f-fecha_baja" type="date" value="${esc(w.fecha_baja||'')}"></div>
-            <div><label>Monto finiquito ($)</label><input id="f-monto_finiquito" type="number" step="0.01" value="${w.monto_finiquito??''}"></div>
+            <div><label>Monto finiquito ($)</label><input id="f-monto_finiquito" type="number" step="0.01" value="${w.monto_finiquito??''}" readonly></div>
             <div><label>Motivo de baja</label><select id="f-motivo_baja">${w.motivo_baja?(MOTIVOS_BAJA.includes(w.motivo_baja)?'':`<option selected>${esc(w.motivo_baja)}</option>`):'<option value="" selected>Selecciona…</option>'}${MOTIVOS_BAJA.map(m2=>`<option ${(w.motivo_baja||'')===m2?'selected':''}>${m2}</option>`).join('')}</select></div>
           </div>
         </div>`:''}
@@ -618,6 +618,8 @@ function openDireccionAsistente(){
   const cpM=actual.match(/\b(\d{5})\b/);
   const colM=actual.match(/COL(?:ONIA)?\.?\s+([^,]+)/i);
   const partes=actual.split(',').map(s=>s.trim()).filter(Boolean);
+  // El estado sale de la dirección guardada, nunca del estado de nacimiento.
+  const edo=partes.slice(1).reverse().map(normalizaDir).find(p=>Object.values(CURP_EDOS).includes(p))||(actual.trim()?'':'HIDALGO');
   modal2(`
     <div class="m-head"><h2>🏠 Asistente de dirección · formato oficial</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
@@ -634,7 +636,7 @@ function openDireccionAsistente(){
       <div class="grid" style="grid-template-columns:.6fr 1fr 1fr;margin-top:8px">
         <div><label>C.P. *</label><input id="da-cp" maxlength="5" value="${esc(cpM?cpM[1]:String($('f-cp').value||''))}"></div>
         <div><label>Municipio / alcaldía *</label><input id="da-mun" placeholder="PACHUCA DE SOTO"></div>
-        <div><label>Estado *</label><input id="da-edo" value="${esc(($('f-edo_nacimiento')&&$('f-edo_nacimiento').value)||'HIDALGO')}"></div>
+        <div><label>Estado *</label><input id="da-edo" value="${esc(edo)}"></div>
       </div>
       <div style="margin-top:14px"><label>Vista previa (formato oficial)</label>
         <div id="da-prev" style="background:var(--blue-bg);border-radius:8px;padding:12px 14px;font-family:Consolas,monospace;font-size:12.5px;white-space:pre-line;min-height:44px"></div></div>

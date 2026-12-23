@@ -561,5 +561,10 @@
   "infAvisoActualizar": "23/12/2026: aviso al cerrar, centros de cada descarga, permisos en pantalla y movimientos del IMSS que se regresan; sin cambio de cálculo. Pruebas test_correccion_banca_registros y test_correccion_interfaz_captura.",
   "infAvisoImportar": "23/12/2026: aviso al cerrar, centros de cada descarga, permisos en pantalla y movimientos del IMSS que se regresan; sin cambio de cálculo. Pruebas test_correccion_banca_registros y test_correccion_interfaz_captura.",
   "infAvisoPlan": "23/12/2026: aviso al cerrar, centros de cada descarga, permisos en pantalla y movimientos del IMSS que se regresan; sin cambio de cálculo. Pruebas test_correccion_banca_registros y test_correccion_interfaz_captura.",
-  "infAvisoAplicar": "23/12/2026: aviso al cerrar, centros de cada descarga, permisos en pantalla y movimientos del IMSS que se regresan; sin cambio de cálculo. Pruebas test_correccion_banca_registros y test_correccion_interfaz_captura."
+  "infAvisoAplicar": "23/12/2026: aviso al cerrar, centros de cada descarga, permisos en pantalla y movimientos del IMSS que se regresan; sin cambio de cálculo. Pruebas test_correccion_banca_registros y test_correccion_interfaz_captura.",
+  "openDireccionAsistente": "23/12/2026: el estado del domicilio sale de la dirección guardada y no del estado de nacimiento.",
+  "marcarDuplicadosPdf": "23/12/2026: si no se pudo comprobar si los documentos ya estaban archivados, se avisa y quedan desmarcados.",
+  "lgFila": "23/12/2026: la fila de Legajos es de cada centro; al cambiar de centro no se mezclan personas.",
+  "lgVaciar": "23/12/2026: vacía sólo la fila del centro abierto.",
+  "ctrlExportConciliacion": "23/12/2026: distingue una falla de lectura de «no hay conciliación guardada»."
 }

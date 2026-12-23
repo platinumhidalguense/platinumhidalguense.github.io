@@ -136,7 +136,7 @@ const individual=(benef,cuenta,importe,estado='Operado')=>`Fecha y hora de consu
  eq(dlg().dataset.brEstado,'LISTO','diálogo operativo con datos y alternativas');
  ok(q('[data-br-trabajador]')&&q('[data-br-trabajador]').querySelectorAll('option').length===personas.length+1,'selector de trabajador con todas las personas del centro');
  q('[data-br-trabajador]').value='W3';srv.previaFija=true;q('[data-br-guardar]').click();await tick();srv.previaFija=false;
- ok(/No se guardó/.test(q('[data-br-mensaje]').textContent)&&!q('[data-br-guardar]').disabled,'fallo al guardar: error en el diálogo y botón disponible');
+ ok(/quedó guardada, pero no se recalculó/.test(q('[data-br-mensaje]').textContent)&&!q('[data-br-guardar]').disabled,'fallo al recalcular: se dice que la corrección sí quedó y el botón sigue disponible');
  q('[data-br-guardar]').click();await tick();eq(q('#modal2').innerHTML,'','guardado: diálogo cerrado');
  ok(srv.archivos.get('A1').propuesta.records[0].trabajador_id==='W3'&&srv.archivos.get('A1').propuesta.records[0].asociacion.metodo==='RESOLVER_OPERACION','corrección persistida en la propuesta');
  eq(q('[data-bh-etapa="0"]').textContent,'Trabajador identificado · sin registrar','fila actualizada tras recalcular');

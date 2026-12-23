@@ -165,6 +165,7 @@ html{scroll-behavior:smooth}
 body{font-family:'Open Sans','Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--input-bg);color:var(--txt);width:100%}
+input:where([type=checkbox],[type=radio]){width:auto}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--navy);outline-offset:-1px}
 input.err{outline:2px solid var(--red);outline-offset:-1px}
 input:disabled{background:var(--disabled-bg);color:var(--mut)}
@@ -1237,7 +1238,7 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 <script src="platinum-rrhh.js?v=536f49e79a9a"></script>
 <script src="platinum-pagos-sabado.js?v=176d4187cf73"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.d4717ccb9cb54d50.js" integrity="sha384-HUnn/3lU73K3MS0UZEtGJkQ+I+VD1271/yB73LKKL5cva/F1Fdd58xPOB6RGuSDf" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.d8d0db9061b8f85b.js" integrity="sha384-y2zNQoldypYbLWq3ZIHoaDuHW8GjxdGYBPL7vXmU3pwwYOzCDlGkeWBj/EBXu0/x" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js?v=c1ba617acbf7"></script>
 </body>
 </html>

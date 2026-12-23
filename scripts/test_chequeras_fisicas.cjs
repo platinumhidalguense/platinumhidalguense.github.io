@@ -30,7 +30,7 @@ const box={window:{PDFLib:lib,JSZip},OBRA:obra,OBRAS:[obra],SEMANA1:'2026-03-30'
 require('./soporte_puestos_vistas.cjs').instalar(box);
 function load(file,names){const text=fs.readFileSync(file,'utf8'),ast=acorn.parse(text,{ecmaVersion:'latest'});
  for(const f of ast.body.filter(n=>n.type==='FunctionDeclaration'&&(!names||names.includes(n.id.name))))box[f.id.name]=new Function('box','with(box){return ('+text.slice(f.start,f.end)+');}')(box);}
-load(modulePath);load('frontend/modulos/32-legajos.js',['separacionDeCheque','leerMotivosFiniquito']);load('frontend/modulos/29-bajas-creditos-motor.js',['bajaDocBase','convenioHTML']);load('frontend/modulos/31-documentos-laborales.js',['numLetras','datosPatron','avisoPatron','avisoPatronHTML','cartaCfg','renunciaPagesHTML','renunciaOpts']);
+load(modulePath);load('frontend/modulos/32-legajos.js',['separacionDeCheque','leerMotivosFiniquito']);load('frontend/modulos/29-bajas-creditos-motor.js',['bajaDocBase','importeDocumento','convenioHTML']);load('frontend/modulos/31-documentos-laborales.js',['numLetras','datosPatron','avisoPatron','avisoPatronHTML','cartaCfg','renunciaPagesHTML','renunciaOpts']);
 {const t=fs.readFileSync('frontend/modulos/31-documentos-laborales.js','utf8');for(const v of ['PATRON_DATOS','RAZON_CON_TIPO'])box[v]=new Function(t.slice(t.indexOf('const '+v+'='),t.indexOf(';\n',t.indexOf('const '+v+'='))+1)+'return '+v)();}
 load('frontend/modulos/28-personal-historico-plantilla.js',['pfPDFAncho','pfPDFLineas']);
 const excelSource=fs.readFileSync('frontend/modulos/07-exportacion-corporativa.js','utf8');

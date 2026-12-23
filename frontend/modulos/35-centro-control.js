@@ -343,7 +343,8 @@ async function ctrlLeerArchivoNOI(inp){
 async function ctrlGuardarNOI(){if(!window.PLATINUM_CONCILIADOR){toast("Actualiza la plataforma para abrir el Conciliador General.","err");return;}return window.PLATINUM_CONCILIADOR.guardarNOI();}
 async function ctrlExportConciliacion(){
   const c=window._CTRL_CIERRE;if(!c)return;const {data,error}=await fetchAllRows(()=>sb.from(CTRL_TABLAS.noi).select('*').eq('obra_id',OBRA.id).eq('cierre_id',c.id));
-  if(error||!(data||[]).length){toast('No hay conciliación guardada.','err');return;}
+  if(error){toast('No se pudo leer la conciliación guardada: '+textoError(error),'err');return;}
+  if(!(data||[]).length){toast('No hay conciliación guardada.','err');return;}
   await ctrlExportar('CONCILIACIÓN NOI',['NO.','TRABAJADOR','TIPO','MÉTODO PAGO','PLATINUM','NOI','DIFERENCIA','ESTADO'],data.map(x=>[x.trabajador_numero??'',x.trabajador_nombre,x.tipo_calculo,x.metodo_pago||'TRANSFERENCIA',x.monto_platinum??'',x.monto_noi??'',x.diferencia,x.estatus]),`CONCILIACION_NOI_S${c.semana}`,'CONCILIACION_NOI');
 }
 async function ctrlExportCierres(){
@@ -521,6 +522,9 @@ function ctrlAvisoSemanaCostos(){
 async function ctrlGuardarCosto(){
   if(!ctrlAvisoSemanaCostos()){toast('Pulsa «Consultar» antes de guardar: los importes en pantalla son de otra semana.','err');return;}
   const sem=window._CTRLCOST.sem,f={obra_id:OBRA.id,semana:sem,periodo:'TODOS',contratista:'',presupuesto_nomina:Number($('co-pn').value)||0,presupuesto_prevision:Number($('co-pp').value)||0,presupuesto_finiquitos:Number($('co-pf').value)||0,presupuesto_carga_patronal:Number($('co-pc').value)||0,presupuesto_otros:Number($('co-po').value)||0,real_carga_patronal:Number($('co-rc').value)||0,real_otros:Number($('co-ro').value)||0,observaciones:$('co-obs').value.trim(),creado_por_email:USER.email||''};
+  const v=await sb.from(CTRL_TABLAS.costos).select('updated_at').eq('obra_id',f.obra_id).eq('semana',sem).eq('periodo','TODOS').eq('contratista','').maybeSingle();
+  if(v.error){toast(ctrlFaltaScript(v.error),'err');return;}
+  if((v.data?.updated_at||null)!==(window._CTRLCOST.b?.updated_at||null)){toast('Otra persona guardó esta semana mientras la tenías abierta. Pulsa «Consultar» y vuelve a capturar tu cambio.','err');return;}
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.costos).upsert(f,{onConflict:'obra_id,semana,periodo,contratista'}).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('COSTOS_OBRA','GUARDAR',f,'PRESUPUESTO',data.id);toast('Costo y presupuesto guardados.','ok');openCtrlCostos(sem);
 }
 async function ctrlExportCostos(){const x=window._CTRLCOST;if(!x)return;const b=x.b||{},r=x.r;await ctrlExportar('COSTO REAL DE OBRA',['CONCEPTO','PRESUPUESTO','REAL PAGADO'],[['Nómina',b.presupuesto_nomina||0,redondearCentavos(r.transfer+r.cheques)],['Previsión social',b.presupuesto_prevision||0,r.prevision],['Finiquitos',b.presupuesto_finiquitos||0,r.finiquitos],['Carga patronal',b.presupuesto_carga_patronal||0,b.real_carga_patronal||0],['Otros',b.presupuesto_otros||0,b.real_otros||0],['TOTAL',x.pres,x.real],['COMPROMETIDO · CHEQUES SIN EXPEDIR','',r.comprometido],['PROYECCIÓN DEL MOTOR','',r.proyeccion??'']],`COSTO_REAL_S${x.sem}`,'COSTOS_OBRA');}

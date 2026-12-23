@@ -118,7 +118,7 @@
    // Lotes de 100 pagos en paralelo (antes, uno tras otro); se publican sólo si todos responden y el contexto sigue vigente.
    try{const lotes=[];for(let i=0;i<ids.length;i+=100)lotes.push(ids.slice(i,i+100));
     const rs=await Promise.all(lotes.map(l=>sb.from('control_banco_resoluciones').select('pago_id,estado,obligacion_id,aplicacion_id,resultado').in('pago_id',l)));
-    const err=rs.find(r=>r.error);if(err)throw err.error;if(!vigente(c))return;for(const r of rs)for(const x of r.data||[])mapa.set(x.pago_id,x);}
+    const err=rs.find(r=>r.error);if(err)throw err.error;if(!vigente(c))return;for(const r of rs)for(const x of r.data||[])mapa.set(x.pago_id,x);window.PAGOS_RESOLUCION_ERROR=null;}
    catch(e){window.PAGOS_RESOLUCION_ERROR=textoError(e)||'No se consultó la aplicación de los pagos';}}
  }
  /* Catálogo de cuadrillas del padrón ligero: una lectura por centro y contexto; se vuelve a leer si el padrón

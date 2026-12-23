@@ -292,7 +292,7 @@
    const t=++estado.turno;$('cpp-aviso').textContent='Consultando obligaciones, pagos bancarios y prerregistros…';$('cpp-error').textContent='';
    try{const d=await obtener().sabado('PENDIENTES',{obra_id:estado.centro,semana,pagina,...(estado.trabajador?{trabajador_id:estado.trabajador}:{}),...(estado.q?{q:estado.q}:{})});
     if(!valido()||t!==estado.turno)return;if(!Array.isArray(d.filas))throw Error('La consulta de pendientes llegó incompleta.');estado.datos=d;pintar();
-   }catch(e){if(valido()&&t===estado.turno){$('cpp-aviso').textContent='';$('cpp-error').textContent=e.message;}}
+   }catch(e){if(valido()&&t===estado.turno){estado.datos=null;$('cpp-lista').innerHTML='';$('cpp-pagina').hidden=true;$('cpp-aviso').textContent='';$('cpp-error').textContent=e.message;}}
   }
   function pintar(){
    const d=estado.datos,habil=(d.prerregistro_abierto??d.prerregistro?.habilitado)===true,desde=d.prerregistro_desde??d.prerregistro?.desde,mismo=estado.centro===estado.obra,escribe=crea();

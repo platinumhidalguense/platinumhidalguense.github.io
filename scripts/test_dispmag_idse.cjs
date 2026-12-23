@@ -150,6 +150,8 @@ eq(D.nombreTxt('REINGRESOS','X1234567890',{nombre:'Obra Ñandú 2ª etapa'},{eje
  filtro('ALTAS');eq(nombres(),['ana-','beto','caro','nueva'],'sólo altas');ok(!$('idse-excepciones').hidden&&texto('idse-excepciones').includes('1 expediente del centro está en papelera'),'papelera: se avisa');
  opcion('trabajador','3');opcion('guia','14 400');
  eq([botones(),JSON.parse(guardado.get('platinum_dispmag'))],[['Descargar TXT · W1234567890 (1)','Descargar TXT · X1234567890 (2)'],{X1234567890:{salario:'0',jornada:'0',trabajador:'3',umf:'',guia:'14400'}}],'un botón por registro patronal; se recuerda lo elegido, por registro y sin la fecha');
+ ok(+$('idse-op-guia').getAttribute('maxlength')>='14 400'.length,'la guía con espacio cabe completa en su campo');
+ opcion('guia','144001');eq([botones(),revision('caro')],[['Descargar TXT [no]'],'La guía lleva hasta 5 dígitos'],'guía con dígitos de más: no se recorta en silencio');opcion('guia','14 400');
  $('idse-txt').querySelector('[data-idse-rp="X1234567890"]').onclick();
  eq([bajados[0].nombre,(await txt()).length,(await txt()).slice(0,1).map(l=>[l.slice(0,11),l.slice(22,26),l.slice(115,116),l.slice(118,126),l.slice(131,138),l.slice(138,148).trim()])],['DISPMAG_ALTAS_X1234567890_CENTRO_UNO_2026_S39.txt',4,[['X1234567890','CARO','3','23122026','0814400','3']]],'TXT de altas del registro elegido');
  ok(/^TXT generado: 2 altas\. /.test(v.TOASTS.at(-1)[0]),'aviso de descarga');eq(revision('nueva'),'IDSE acepta altas con un día hábil de anticipación','tope con la UMA vigente en la plataforma, no la de 2026');

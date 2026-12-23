@@ -98,6 +98,8 @@
    if(!TRABAJADOR.some(c=>c[0]===d.trabajador))errores.push('Elige el tipo de trabajador');
    if(d.curp&&!/^[A-Z0-9]{18}$/.test(d.curp))errores.push('CURP sin 18 caracteres');
   }
+  // Los campos aceptan espacios («14 400»): se revisa lo que quedó, no lo que se tecleó.
+  if(d.guia.length>5)errores.push('La guía lleva hasta 5 dígitos');if(tipo==='ALTAS'&&d.umf.length>3)errores.push('La UMF lleva hasta 3 dígitos');
   let fuera='';
   {const suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f));
    // Acuse con otra fecha que puede ser de este movimiento: cercano, o archivado después de capturarlo (el aumento rige desde
@@ -112,6 +114,7 @@
    else if(m.sdi_previo&&Math.abs(d.sdi-Math.min(m.sdi_previo,lim.tope))<0.015)fuera=m.sdi_previo>=lim.tope?'Ya cotizaba con el tope':'Sólo cambia un centavo';
    else if(tipo!=='ALTAS'&&d.fecha>hoy)fuera='Fecha futura: IDSE la acepta a partir de ese día';
    else if(otro)avisos.push('Tiene acuse con otra fecha: '+fechaTexto(otro.f));
+   if(!fuera&&!otro&&acuses.some(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())&&!fechaValida(String(a.fecha_doc||'').slice(0,10))&&m.capturado&&Date.parse(a.created_at)>Date.parse(m.capturado)))avisos.push('Tiene un acuse sin fecha: revisa si es de este movimiento');
    if(fechaOk&&tipo==='ALTAS'&&d.fecha>diaHabilSiguiente(hoy))avisos.push('IDSE acepta altas con un día hábil de anticipación');
   }
   const incluir=ed.incluir??!fuera;
@@ -164,13 +167,13 @@
   st.abierto=obra.id;
   modal(`<div class="m-head"><h2 id="idse-titulo">DISPMAG para IDSE</h2><span class="idse-contexto" id="idse-contexto"></span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="idse-root">
-    <div class="idse-filtros idse-filtros-dispmag">
+    <div class="idse-filtros idse-filtros-dispmag" data-sin-guardar>
      <div class="idse-filtro-semana"><label for="idse-centro">Centro</label><select id="idse-centro">${centrosHtml()}</select></div>
      <div class="idse-filtro-semana"><label for="idse-semana">Semana</label><select id="idse-semana" disabled><option>Consultando calendario…</option></select></div>
      <div class="idse-generar" id="idse-txt"><button type="button" class="btn dark" disabled>Descargar TXT</button></div>
      <fieldset class="idse-filtro-tipo"><legend>Movimiento</legend>${Object.entries(FILTROS).map(([k,x])=>`<label><input type="radio" name="idse-tipo" value="${k}"${st.filtro===k?' checked':''}> ${x.texto} <span class="idse-cuenta" data-idse-cuenta="${k}"></span></label>`).join('')}</fieldset>
     </div>
-    <div class="idse-opciones" id="idse-opciones"></div>
+    <div class="idse-opciones" id="idse-opciones" data-sin-guardar></div>
     <p id="idse-estado" class="idse-estado" role="status" aria-live="polite"></p>
     <div id="idse-avisos" class="idse-avisos"></div>
     <div class="tbl-card idse-tabla" id="idse-tabla" tabindex="0" aria-labelledby="idse-estado"></div>
@@ -259,7 +262,7 @@
  }
  function pintarOpciones(){
   const o=st.op,mod=st.tipo==='MODIFICACIONES',campo=(k,t,html)=>`<div><label for="idse-op-${k}">${t}</label>${html}</div>`;
-  const corto=(k,t,n,ph)=>campo(k,t,`<input id="idse-op-${k}" data-idse-op="${k}" inputmode="numeric" maxlength="${n}" value="${escH(o[k])}" placeholder="${ph}">`);
+  const corto=(k,t,n,ph)=>campo(k,t,`<input id="idse-op-${k}" data-idse-op="${k}" inputmode="numeric" maxlength="${n+3}" value="${escH(o[k])}" placeholder="${ph}">`);
   const lista=(k,t,xs,vacio)=>campo(k,t,`<select id="idse-op-${k}" data-idse-op="${k}">${opciones(xs,o[k],vacio)}</select>`);
   el('idse-opciones').innerHTML=(st.tipo==='BAJAS'?'':lista('trabajador','Tipo de trabajador',TRABAJADOR,'Elige…')+lista('salario','Tipo de salario',SALARIO)+lista('jornada','Jornada',JORNADA))
    +(mod?campo('fecha','Fecha para todas',`<input type="date" id="idse-op-fecha" data-idse-op="fecha" value="${escH(o.fecha)}">`):'')

@@ -186,6 +186,7 @@ async function parseCfdi(inp){
       CFDIIMP.push({name:file.name,txt,rfc,curp,nombre,uuid,fecha,total,fechaPago,periodoInicio,periodoFin,semSugerida,concepto,w,sel:!!(w&&uuid)});
     }catch(e){CFDIIMP.push({name:file.name,error:String(e).slice(0,60),sel:false});}
   }
+  let sinComprobar=false;
   // v31: duplicados — por folio fiscal (UUID) dentro del lote y contra lo ya archivado
   try{
     const vistos={};
@@ -195,16 +196,17 @@ async function parseCfdi(inp){
     });
     const uuids=[...new Set(CFDIIMP.filter(x=>!x.error&&!x.dup&&x.w&&x.uuid).map(x=>x.uuid))];
     if(uuids.length){
-      const {data}=await fetchAllRows(()=>sb.from('documentos').select('cfdi_uuid,archivo,created_at')
+      const {data,error}=await fetchAllRows(()=>sb.from('documentos').select('cfdi_uuid,archivo,created_at')
         .eq('obra_id',OBRA.id).eq('anulado',false).in('cfdi_uuid',uuids));
+      if(error)throw error;
       (data||[]).forEach(d=>{
         const x=CFDIIMP.find(z=>z.w&&z.uuid&&(z.uuid===d.cfdi_uuid||`${z.w.id}/CFDI_NOMINA/${z.uuid}.xml`===d.archivo));
         if(x&&!x.dup){x.dup=`YA ARCHIVADO (${fmtD(d.created_at)})`;x.sel=false;}
       });
     }
-  }catch(e){/* la detección nunca bloquea la importación */}
+  }catch(e){sinComprobar=true;CFDIIMP.forEach(x=>{x.sel=false;});} // se pueden marcar a mano después de revisar el expediente
   if(!CFDIIMP.length){$('cf-prev').innerHTML='<div class="empty">No se leyeron XML.</div>';return;}
-  $('cf-prev').innerHTML=`
+  $('cf-prev').innerHTML=`${sinComprobar?'<div role="alert" style="color:var(--red);margin-bottom:8px">No se pudo comprobar si estos CFDI ya estaban archivados y quedaron desmarcados. Vuelve a elegir los archivos.</div>':''}
     <div class="imp-row head" style="grid-template-columns:26px 1.4fr 1.2fr 1fr .8fr"><span></span><span>Archivo / UUID</span><span>Receptor</span><span>Trabajador</span><span>Total</span></div>
     ${CFDIIMP.map((x,i)=>x.error
       ?`<div class="imp-row" style="grid-template-columns:26px 3fr 1fr"><span></span><span>${esc(x.name)} — <span style="color:var(--red)">${esc(x.error)}</span></span><span class="imp-tag imp-SINREGISTRO">ERROR</span></div>`

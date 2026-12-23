@@ -458,6 +458,7 @@ function rfLibro(obras,trabajadores,cuadrillas,movimientos,banco=true){
     if(v===null||v===undefined||v===''){ws[ref]={t:'s',v:''};return;}
     if(RF_DINERO.has(c)||c==='Prima RT'||c==='Porcentaje del beneficiario'){const n=Number(v);ws[ref]=Number.isFinite(n)?{t:'n',v:n,z:c==='Prima RT'?'0.00000':'#,##0.00'}:{t:'s',v:String(v)};return;}
     if(c==='Número'||c==='Edad'||c==='Bajas registradas'||c==='Reingresos registrados'){const n=Number(v);ws[ref]=Number.isFinite(n)?{t:'n',v:n,z:'0'}:{t:'s',v:String(v)};return;}
+    if(/^(Fecha |Fin de contrato|Baja \d|Reingreso \d)/.test(c)&&/^\d\d\/\d\d\/\d{4}$/.test(v)){ws[ref]={t:'n',v:xlDate(v.split('/').reverse().join('-')),z:'dd/mm/yyyy'};return;} // como texto, Excel las ordena mal
     ws[ref]={t:'s',v:String(v),...(RF_TEXTO.has(c)?{z:'@'}:{})};
    }));
    ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(1,filas.length),c:cols.length-1}});

@@ -250,15 +250,15 @@ async function infAvisoAplicar(){
   const seleccion=[...document.querySelectorAll('.ia-seleccion:checked')].map(el=>a.plan[Number(el.dataset.index)]).filter(Boolean).map(x=>({folio:x.folio,descuento_id:x.descuento_id,huella:x.huella}));
   if(!seleccion.length){$('ia-plan-msg').textContent='Selecciona al menos un cambio.';return;}
   if(!confirm(`¿CONFIRMAR ${seleccion.length} cambio(s) desde ${fmtD(a.desde)}? Se actualizarán las fichas y la retención de periodos abiertos. Esta acción quedará en la bitácora.`))return;
-  a.busy=true;st.busy=true;$('ia-aplicar').disabled=true;$('ia-plan-btn').disabled=true;
+  a.busy=true;st.busy=true;$('ia-aplicar').disabled=true;$('ia-plan-btn').disabled=true;let hecho=false;
   try{const {data,error}=await sb.rpc('infonavit_confirmar_cambios',{p_importacion:a.importacion,p_recepcion:a.recepcion,p_desde:a.desde,p_motivo:motivo,p_seleccion:seleccion});if(error)throw error;
     if(!data||Number(data.aplicados)!==seleccion.length)throw Error('Respuesta de confirmación incompleta; consulta la bitácora antes de reintentar.');
-    markWrite();
+    markWrite();hecho=true;
     // Refresca los créditos de todas las obras autorizadas, no sólo los de la obra abierta.
     if(OBRA){const r=await fetchAllRows(()=>sb.from('descuentos').select('*').eq('obra_id',OBRA.id));if(r.error)throw Error('Los cambios se guardaron, pero no se pudo refrescar la ficha: '+r.error.message);DESC=r.data||[];}
     if(INFAVI!==st||!$('ia-out'))return;if($('ia-plan-msg'))closeModal2();st.busy=false;await infAvisoActualizar();
     if($('ia-msg'))$('ia-msg').textContent=`${data.aplicados} cambio(s) confirmado(s) desde ${fmtD(a.desde)}. Fichas actualizadas; periodos anteriores conservan sus condiciones. Reabre o regenera los borradores abiertos para revisarlos.`;
-  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent='No se completó la confirmación: '+textoError(e);}finally{a.busy=false;st.busy=false;if(INFAVI===st){if($('ia-aplicar'))$('ia-aplicar').disabled=false;if($('ia-plan-btn'))$('ia-plan-btn').disabled=false;}}
+  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent=(hecho?'':'No se completó la confirmación: ')+textoError(e);}finally{a.busy=false;st.busy=false;if(INFAVI===st){if($('ia-aplicar'))$('ia-aplicar').disabled=hecho;if($('ia-plan-btn'))$('ia-plan-btn').disabled=false;}}
 }
 /* FIN CONFIRMACION AVISOS */
 /* FIN AVISOS INFONAVIT */

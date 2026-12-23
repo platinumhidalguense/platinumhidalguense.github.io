@@ -152,10 +152,10 @@
    guardando=true;$j('guardar').disabled=true;$j('revisar').disabled=true;$j('guardar').textContent='Aplicando…';
    try{
     const r=await rpc('CONFIRMAR',datos);
-    if(!vigente())return;
-    closeModal2();toast(`${TIPOS[tipo]} aplicada en ${rotulo(r.semana_aplicacion)}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
+    // Aunque ya se haya cerrado la ventana, se dice cómo terminó.
+    if(vigente())closeModal2();toast(`${TIPOS[tipo]} aplicada en ${rotulo(r.semana_aplicacion)}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
     await o.alGuardar?.();
-   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}}
+   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}else toast('No se aplicó la captura de '+fullName(w)+' ('+fecha+'): '+textoError(err),'err');}
    finally{guardando=false;if(vigente()){$j('guardar').textContent='Confirmar y aplicar';$j('guardar').disabled=!propuesta;$j('revisar').disabled=false;}}
   };
  }

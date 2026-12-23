@@ -586,7 +586,10 @@
   let reposiciones=0;
   for(const {c} of cheques){const e=porEst[c.estatus]||(porEst[c.estatus]={cantidad:0,importe:0n});e.cantidad++;e.importe+=mic(c.q.importe);if(c.q.reemplaza_cheque_id)reposiciones++;}
   // NOI
+  // Con contratista, cuadrilla o periodicidad elegidos, sólo cuenta el NOI de esas personas.
+  const acotado=a.contratistas.length||a.cuadrillas.length||a.periodicidades.length,claveOb=o=>[o.obra_id,o.trabajador_id,Number(o.semana)].join('|'),deEllos=new Set(acotado?obligs.map(claveOb):[]);
   const desg=(b.f.desglose_noi||[]).filter(r=>{
+   if(acotado&&!deEllos.has(claveOb(r)))return false;
    if(!a.obras.includes(r.obra_id))return false;const w=r.trabajador_id?b.trab.get(r.trabajador_id):null;const per=normPeriodicidad(w&&w.periodo_pago);
    const p=periodo(b.obras.get(r.obra_id),Number(r.semana),per);
    if(Number(p.fecha_pago.slice(0,4))!==Number(r.anio)&&Number(p.desde.slice(0,4))!==Number(r.anio))return false;

@@ -60,7 +60,7 @@ async function phCargar(){
   $('ph-resultado').innerHTML='<div class="empty">Consultando altas, bajas y reingresos históricos…</div>';
   $('ph-pdf').disabled=true;
   try{
-    const filas=await phLeer(fecha,alcance==='GLOBAL'?null:alcance,()=>PERSONAL_HIST&&h.token===token&&$('ph-resultado'));
+    const filas=await phLeer(fecha,alcance==='GLOBAL'?null:alcance,()=>PERSONAL_HIST===h&&h.token===token&&$('ph-resultado'));
     if(!filas)return;
     h.filas=filas;h.cargando=false;
     const cs=[...new Set(filas.map(w=>String(w.contratista||'').trim()).filter(Boolean))]
@@ -69,7 +69,7 @@ async function phCargar(){
       cs.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
     phFiltrar();
   }catch(e){
-    if(!PERSONAL_HIST||h.token!==token||!$('ph-resultado'))return;
+    if(PERSONAL_HIST!==h||h.token!==token||!$('ph-resultado'))return;
     h.cargando=false;
     $('ph-resultado').innerHTML=`<div class="empty">No se pudo consultar el personal histórico. ${esc((typeof textoError==='function'?textoError(e):e.message)||'Revisa la conexión y vuelve a intentar.')}</div>`;
     toast('No se pudo consultar el personal histórico.','err');
@@ -195,7 +195,7 @@ async function pfLeer(f,vigente){
     if(error)throw error;if(!vigente())return null;
     (data||[]).forEach(w=>hoy.set(w.id,w));
   }
-  return {pendientes:filas.filter(r=>r.estatus==='PENDIENTE').length,activos:activos.map(r=>{
+  return {pendientes:filas.filter(r=>r.estatus==='PENDIENTE').map(r=>String(r.contratista||'').trim().toUpperCase()),activos:activos.map(r=>{
     const w=hoy.get(r.trabajador_id)||{};
     return {id:r.trabajador_id,no_trab:r.no_trab,primer_apellido:'',segundo_apellido:'',nombres:r.nombre,puesto:r.puesto,contratista:r.contratista,obra_id:r.obra_id,
       telefono:w.telefono||'',correo:w.correo||'',id_cuadrilla:w.obra_id===r.obra_id?w.id_cuadrilla:null,fecha_alta:w.fecha_alta||r.fecha_alta,fecha_reingreso:r.es_reingreso?r.fecha_alta:null,
@@ -224,10 +224,10 @@ async function pfCalcular(){
 }
 function pfPintar(){
   const e=window._PF,f=e?.fecha;if(!f||!$('pf-out'))return;
-  const act=pfActivos(f,$('pf-contratista')?.value||'');
+  const ct=$('pf-contratista')?.value||'',act=pfActivos(f,ct),pend=(e.pendientes||[]).filter(c=>!ct||c===ct.trim().toUpperCase()).length;
   const por=(k)=>{const m={};act.forEach(w=>{const key=w[k]||'—';m[key]=(m[key]||0)+1;});return Object.entries(m).sort((a,b)=>b[1]-a[1]);};
   $('pf-out').innerHTML=`
-    <div class="stats"><div class="stat g"><div class="n">${act.length}</div><div class="l">Trabajadores activos el ${fmtD(f)}</div></div>${e.pendientes?`<div class="stat a"><div class="n">${e.pendientes}</div><div class="l">Pendientes ese día (no se cuentan)</div></div>`:''}</div>
+    <div class="stats"><div class="stat g"><div class="n">${act.length}</div><div class="l">Trabajadores activos el ${fmtD(f)}</div></div>${pend?`<div class="stat a"><div class="n">${pend}</div><div class="l">Pendientes ese día (no se cuentan)</div></div>`:''}</div>
     <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="exportPlantillaFecha()" ${act.length?'':'disabled'}>⬇ Exportar Excel</button><button class="btn dark" id="pf-pdf" onclick="exportPlantillaFechaPDF()" ${act.length&&!window._PF_EXPORTANDO?'':'disabled'}>📄 Descargar PDF</button></div>
     <div class="sect">Por contratista</div>${por('contratista').map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')}
     <div class="sect">Por puesto</div>${por('puesto').map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')}`;

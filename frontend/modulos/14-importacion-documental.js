@@ -263,7 +263,7 @@ async function marcarDuplicadosPdf(){
     const hashes=[...new Set(conBytes.filter(x=>!x.dup).map(x=>x.hash))];
     if(!hashes.length)return;
     const {data,error}=await sb.from('documentos').select('hash,nombre_archivo,trabajador_id,created_at').eq('anulado',false).in('hash',hashes);
-    if(error||!data)return; // si la columna hash aún no existe (Script 33 sin correr), no bloquea la importación
+    if(error||!data)throw error||Error('respuesta incompleta');
     conBytes.forEach(x=>{
       // el acuse multipágina solo es duplicado si YA está en el expediente de ESE trabajador
       const ya=x.multi?data.find(d=>d.hash===x.hash&&d.trabajador_id===x.ownerId)
@@ -274,7 +274,7 @@ async function marcarDuplicadosPdf(){
         x.sel=false;
       }
     });
-  }catch(e){/* la detección nunca debe impedir importar */}
+  }catch(e){PDFIMP.sinComprobar=true;PDFIMP.forEach(x=>{x.sel=false;});} // no impide importar: se marcan a mano
 }
 function renderPdfImp(){
   if(!PDFIMP.length){$('pdf-prev').innerHTML='<div class="empty">No se pudo leer ningún PDF.</div>';return;}
@@ -292,7 +292,7 @@ function renderPdfImp(){
     </div>${sinLeer.length?`<p role="alert" style="background:var(--amber-bg);border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px">⚠ No se pudo leer: ${sinLeer.map(x=>esc(x.name)).join(', ')}. Ábrelo y elige a mano el trabajador, el tipo y la fecha, o déjalo sin marcar.</p>`:''}`:'';
   if($('pdf-manual'))$('pdf-manual').classList.toggle('hide',!PDFIMP.some(x=>!x.error&&!x.hecho&&!x.mov));
   const trabajadores=[...WORKERS].sort((a,b)=>fullName(a).localeCompare(fullName(b),'es'));
-  $('pdf-prev').innerHTML=cab+`
+  $('pdf-prev').innerHTML=cab+(PDFIMP.sinComprobar?'<p role="alert" style="color:var(--red);font-size:12.5px;margin-bottom:10px">No se pudo comprobar si estos documentos ya estaban archivados y quedaron desmarcados. Vuelve a elegir los archivos o márcalos si sabes que son nuevos.</p>':'')+`
     <div style="margin-bottom:8px;font-size:12.5px"><b>${okN}</b> de <b>${PDFIMP.length}</b> documentos identificados automáticamente. Asigna manualmente los que falten.</div>
     <div class="imp-row head" style="grid-template-columns:${cols}"><span></span><span>Documento</span><span>Trabajador</span>${esAcuse?'<span>Movimiento y fecha</span>':''}<span>Estado</span></div>
     ${PDFIMP.map((x,i)=>x.error

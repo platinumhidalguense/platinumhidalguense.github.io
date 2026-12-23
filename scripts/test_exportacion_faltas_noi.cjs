@@ -136,7 +136,7 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
   ok(/no tienen el domingo.*#10 .*\(27\/12\/2026\)/.test(await con('2026-12-25','2026-12-27')),'festivo libre y sin domingo: dice a quién y qué día');
   delete v.PLATINUM_JORNADA;await con();}
  const escritos=[],bitacora=[];v.XLSX={...XLSX,writeFile:(wb,nombre)=>escritos.push({wb,nombre})};v.registrarExportacion=async(wb,nombre)=>bitacora.push([nombre,plano(wb.__auditObraIds)]);
- $('fnoi-excel').onclick();
+ await $('fnoi-excel').onclick();
  eq([escritos[0].nombre,escritos[0].wb.Sheets.Faltas['!ref'],bitacora],['NOI_FALTAS_PLATINUM_INFONAVIT_PRUEBA_2026_S39.xlsx','A1:I9',[['NOI_FALTAS_PLATINUM_INFONAVIT_PRUEBA_2026_S39.xlsx',['P1']]]],'Excel con centro y semana, registrado en la bitácora de exportaciones');
  // Semana anterior, con el reporte de NOI ya cargado y una falta capturada después.
  const sel=$('fnoi-semana'),s38=A._estado().semanas.find(s=>s.numero===38);await sel.onchange({target:{value:s38.id}});
@@ -176,7 +176,7 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
  // Respuesta tardía al cambiar de centro.
  let soltar;retener=new Promise(r=>soltar=r);const vieja=$('fnoi-recargar').onclick();v.OBRA={...v.OBRA,id:'P2',nombre:'OTRO CENTRO'};ctx={};soltar();retener=null;await vieja;
  eq([$('fnoi-excel').disabled,filas().length],[true,0],'la respuesta del centro anterior se descarta');
- const antes=escritos.length;$('fnoi-excel').onclick();eq(escritos.length,antes,'no se genera con otro centro activo');
+ const antes=escritos.length;await $('fnoi-excel').onclick();eq(escritos.length,antes,'no se genera con otro centro activo');
  v.OBRA.id='P3';tablas.incidencias_empleados=[];tablas.control_casos_imss=[];await A.abrir();
  ok($('fnoi-excel').disabled&&$('fnoi-estado').textContent.startsWith('Sin faltas ni incapacidades')&&filas()[0][0].includes('No hay faltas ni incapacidades')&&$('fnoi-excel-vac').disabled&&$('fnoi-vac').hidden,'semana sin faltas: no se genera un archivo vacío');
  // Quincenas: centro PLATINUM que paga por quincena y calendario estricto (JIRE).
@@ -208,8 +208,9 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
   ok(/registraron vacaciones\. Revisa si NOI ya les pagó esa prima: #10 /.test(av()),'vacaciones registradas después de cargar NOI');
   ok(/días de vacaciones ya no van.*bórralos en NOI: #10 .*\(22\/12\/2026\), #60 .*\(26\/12\/2026\)/.test(av()),'días que ya no van, por falta o porque se quitaron: pide borrarlos en NOI');
   eq([...document.querySelectorAll('#fnoi-excluidas tbody tr')].map(tr=>[tr.children[0].textContent,tr.children[2].textContent,tr.children[3].textContent,tr.children[4].textContent.slice(0,34)]),[['10','Vacaciones','22/12/2026','Ese día también tiene falta. Deja '],['12','Vacaciones','21/12/2026 – 22/12/2026','Adelantadas: aún no cumple un año '],['53','Falta','22/12/2026','En NOI tiene otro número en esta n'],['53','Vacaciones','24/12/2026','En NOI tiene otro número en esta n'],['60','Vacaciones','26/12/2026','Se quitó en la plataforma. Si ya e']],'«No van» junta faltas y vacaciones con su motivo');
-  const n0=escritos.length;$('fnoi-excel-vac').onclick();const x=escritos[n0];eq([x.nombre,x.wb.SheetNames,x.wb.Sheets.Vacaciones['!ref'],bitacora[bitacora.length-1]],['NOI_VACACIONES_PLATINUM_VACACIONES_PRUEBA_2026_S39.xlsx',['Vacaciones'],'A1:F5',['NOI_VACACIONES_PLATINUM_VACACIONES_PRUEBA_2026_S39.xlsx',['P6']]],'Excel de vacaciones aparte, también en la bitácora');
-  $('fnoi-excel').onclick();eq(escritos[n0+1].wb.Sheets.Faltas['!ref'],'A1:I3','y el de faltas no lleva al #53');
+  const n0=escritos.length;await $('fnoi-excel-vac').onclick();const x=escritos[n0];eq([x.nombre,x.wb.SheetNames,x.wb.Sheets.Vacaciones['!ref'],bitacora[bitacora.length-1]],['NOI_VACACIONES_PLATINUM_VACACIONES_PRUEBA_2026_S39.xlsx',['Vacaciones'],'A1:F5',['NOI_VACACIONES_PLATINUM_VACACIONES_PRUEBA_2026_S39.xlsx',['P6']]],'Excel de vacaciones aparte, también en la bitácora');
+  await $('fnoi-excel').onclick();eq(escritos[n0+1].wb.Sheets.Faltas['!ref'],'A1:I3','y el de faltas no lleva al #53');
+  {const registrar=v.registrarExportacion,n1=escritos.length;v.registrarExportacion=async()=>{throw Error('Failed to fetch');};await $('fnoi-excel-vac').onclick();eq(escritos.length,n1,'si la descarga no se pudo registrar, el Excel no se entrega');v.registrarExportacion=registrar;}
   tablas.trabajadores.find(w=>w.id==='q').no_trab=49;await $('fnoi-recargar').onclick();ok(filas().some(x=>x[0]==='49')&&!/cargaría a otra persona/.test(av()),'corregido el número de la ficha, sale');
   v.sb={rpc:async()=>({error:{message:'tiempo agotado'}})};await $('fnoi-recargar').onclick();ok(/No se pudo comprobar.*tiempo agotado.*Compáralos en NOI/.test(av())&&!$('fnoi-excel').disabled,'sin recibos a la vista: se genera y se dice');
   v.sb={rpc:async(f,p)=>p.p_datos.contexto.semana>37?{data:{archivos:p.p_datos.contexto.semana===38?[R('p',10,'2024-02-01')]:[]}}:{error:{message:'tiempo agotado'}}};await $('fnoi-recargar').onclick();ok(/No se pudieron leer todos los recibos \(tiempo agotado\)\. Comprueba en NOI el número de: .*#60 /.test(av())&&!/número de: #10|No se pudo comprobar/.test(av()),'si falla sólo una nómina de recibos, nombra a quien falta');

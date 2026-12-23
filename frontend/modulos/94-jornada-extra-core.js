@@ -188,7 +188,7 @@
     if(st.domingos.has(e.fecha))throw Error('La prima dominical de '+e.fecha+' ya está registrada en otra captura.');
     st.domingos.add(e.fecha);cP=div(e.base*e.pd100,10000);cPE=Math.min(cP,cent(u.diaria));
    }
-   if(R.ordinaria<48&&e.j.horas*6>R.ordinaria)avisos.push({codigo:'JORNADA_SEMANAL',texto:`Con ${e.j.horas} h diarias en 6 días la jornada documentada rebasa la máxima semanal de ${R.ordinaria} h (${R.vigencia}): las horas excedentes son extraordinarias.`});
+   if(R.ordinaria<48&&e.j.horas*6>R.ordinaria)avisos.push({codigo:'JORNADA_SEMANAL',texto:`Si trabaja ${e.j.horas} h los 6 días de la semana rebasa la máxima de ${R.ordinaria} h (${R.vigencia}) y el excedente es extraordinario. Con sábado corto puede no rebasarla: revisa su horario.`});
    const esSM=e.sd<=cent(s.general),fraccion=esSM?'93-I':'93-II',tope=esSM?null:cent(u.diaria)*5;
    let cExE;
    if(esSM)cExE=cE;

@@ -29,6 +29,7 @@ function noiProblemasAlta(w,excel){
     if(!(Number(w.sd)>0)||!Number.isFinite(Number(w.sd)))errores.push('salario diario positivo');
     if(!noiFechaValida(w.fecha_nacimiento))errores.push('fecha de nacimiento válida');
     if(!noiPuestoSeleccionado(w))errores.push('seleccionar clave de puesto NOI');
+    if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!sirocDe(w))errores.push('SIROC (de él sale su departamento en NOI)');
   }
   return errores;
 }

@@ -362,14 +362,16 @@
   det.querySelector('div').innerHTML='<div class="tbl-card idse-tabla-exc"><table class="idse"><thead><tr><th scope="col">Clave</th><th scope="col">Trabajador</th><th scope="col">Concepto</th><th scope="col">Fechas</th><th scope="col">Motivo</th></tr></thead><tbody>'
    +[...g.values()].map(x=>'<tr><td class="idse-clave">'+escH(x.no??'—')+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.fechas.join(', ')+'</td><td>'+escH((x.clase==='VACACIONES'?V.MOTIVOS:MOTIVOS)[x.motivo])+(x.numeroNoi?': en NOI es el #'+x.numeroNoi:x.motivo==='FOLIO'&&x.folio?': '+escH(x.folio):x.motivo==='AJUSTE'?': '+x.aplica.map(ddmm).join(' al '):'')+'</td></tr>').join('')+'</tbody></table></div>';
  }
- function generar(cual){
+ async function generar(cual){
   const V=root.PLATINUM_VACACIONES_NOI,vac=cual==='VACACIONES',filas=(vac?st.vacaciones:st.resultado)?.filas;
   if(!filas?.length||obraActual()?.id!==st.obra?.id)return;
   const X=root.XLSX;if(!X){aviso('No se cargó el generador de Excel. Recarga la página.','err');return;}
   try{
    const wb=(vac?V.libro:libro)(X,filas),nombre=root.PLATINUM_IDSE.nombreArchivo(cual,st.obra,st.semana).replace(/^IDSE_/,'NOI_');
-   X.writeFile(wb,nombre);wb.__auditObraIds=[st.obra.id];
-   if(typeof registrarExportacion==='function')Promise.resolve(registrarExportacion(wb,nombre)).catch(()=>{});
+   wb.__auditObraIds=[st.obra.id];
+   // Primero queda el registro. Si falla, el módulo 07 avisa y el archivo no se entrega.
+   if(typeof registrarExportacion==='function')try{await registrarExportacion(wb,nombre);}catch(_){return;}
+   X.writeFile(wb,nombre);
    aviso('Excel generado: '+plural(filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Actualizar información».','ok');
   }catch(e){aviso('No se pudo generar el Excel: '+(root.textoError?.(e)??e.message),'err');}
  }

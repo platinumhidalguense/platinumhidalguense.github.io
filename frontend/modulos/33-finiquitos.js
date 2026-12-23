@@ -383,7 +383,11 @@ function calcPrestaciones(id){
   const diasAnio=Math.round(dias-anios*365.25);
   const inicioAnio=new Date(fin.getFullYear(),0,1,12); // a las 12:00, como las demás fechas: a las 00:00 sumaba un día de aguinaldo
   const diasEsteAnio=Math.max(0,Math.round((fin-Math.max(ini,inicioAnio))/86400000))+1;
-  const diasPend=parseInt($('f-pr-dias')?$('f-pr-dias').value:0)||0;
+  const diasPend=Number($('f-pr-dias')?.value||0);
+  if(!Number.isInteger(diasPend)||diasPend<0){
+    globalThis._PR_AUDIT={invalido:true};PR_TOTAL=NaN;if($('pr-usar'))$('pr-usar').disabled=true;
+    $('pr-out').innerHTML='<div class="fhint" role="alert" style="color:var(--red)">Los días trabajados sin pagar deben ser días completos, sin decimales.</div>';return;
+  }
   const salarioPendRaw=diasPend*sd,salarioPend=redondearCentavos(salarioPendRaw);
   // NOI: el aguinaldo proporcional excluye el día de baja y los días de falta
   // injustificada registrados durante el tiempo efectivamente laborado del año.

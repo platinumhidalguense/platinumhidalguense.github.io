@@ -121,7 +121,7 @@
   const c=ajustarAlcance(),w=WORKERS.find(w=>w.id===id&&w.obra_id===OBRA.id&&!w.eliminado);
   if(!w||!detalle.isConnected)return;
   const previo=historialDe(w);
-  if(!forzar&&previo){actualizarDetalle(w,detalle,previo);return;}
+  if(!forzar&&previo&&previo.estado!=='leyendo'){actualizarDetalle(w,detalle,previo);return;}
   const s={estado:'leyendo',version:w.updated_at,generacion};historiales.set(id,s);actualizarDetalle(w,detalle,s);
   const vigente=()=>api().vigente(c)&&detalle.isConnected&&historiales.get(id)===s&&s.generacion===generacion;
   try{

@@ -27,6 +27,10 @@ let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(c
  h.box.openRenuncia(h.w.id);h.$('rn-monto').value='1';const previos=h.documentos.length;await h.box.generarRenunciaDoc(h.w.id);ok(h.documentos.length===previos&&h.w.monto_finiquito===11085.34,'otro importe no se imprime ni se guarda');
  // Otra causa: no abre carta de renuncia.
  h.w.motivo_baja='TERMINO DE CONTRATO U OBRA';h.document.querySelectorAll('.overlay').forEach(x=>x.remove());h.box.openRenuncia(h.w.id);ok(!h.$('rn-monto')&&/CONVENIO DE TERMINACI/.test(h.documentos.at(-1)),'término de obra abre su convenio');
+ ok(/11,085\.34/.test(h.documentos.at(-1)),'el convenio lleva el importe registrado');
+ h.w.monto_finiquito=0;h.box.openConvenio(h.w.id);ok(/recibe en este acto la cantidad de <b>\$0\.00/.test(h.documentos.at(-1)),'un finiquito de cero capturado se imprime como cero');
+ h.w.monto_finiquito=null;h.box.openConvenio(h.w.id);ok(/recibe en este acto la cantidad de <b>\$_{6,} \(_{6,}\)<\/b>/.test(h.documentos.at(-1)),'sin importe queda el espacio: no afirma un pago de $0.00');
+ h.w.monto_finiquito=11085.34;
  // Persona activa: sólo borrador y sin tocar la ficha.
  h=montar('ANIVERSARIO');h.box.openRenuncia(h.w.id);h.$('rn-monto').value='4321';await h.box.generarRenunciaDoc(h.w.id);
  eq([h.escrituras,h.w.monto_finiquito??null],[[],null],'con la persona activa tampoco se guarda el importe');ok(/BORRADOR/.test(h.documentos.at(-1)),'el documento dice que la baja no está registrada');

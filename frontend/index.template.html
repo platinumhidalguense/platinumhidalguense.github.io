@@ -165,6 +165,7 @@ html{scroll-behavior:smooth}
 body{font-family:'Open Sans','Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--input-bg);color:var(--txt);width:100%}
+input:where([type=checkbox],[type=radio]){width:auto}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--navy);outline-offset:-1px}
 input.err{outline:2px solid var(--red);outline-offset:-1px}
 input:disabled{background:var(--disabled-bg);color:var(--mut)}

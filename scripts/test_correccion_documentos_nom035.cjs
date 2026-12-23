@@ -4,7 +4,7 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a??null)),
 const II='GUIA II (FACTORES DE RIESGO)',III='GUIA III (ENTORNO ORGANIZACIONAL)',I='GUIA I (ACONTECIMIENTOS TRAUMATICOS)';
 const db=base({}),avisos=[],{document}=parseHTML(`<body>${['nm-trab','nm-guia','nm-fecha','nm-punt','nm-notas','nm-at','nm-res'].map(i=>`<input id="${i}">`).join('')}<div id="nm-punt-box"></div><p id="nm-hint"></p><button id="nm-guardar"></button></body>`);
 const gente=k=>Array.from({length:k},(_,i)=>({id:'w'+i,obra_id:'o',estatus:'ACTIVO',nombres:'PERSONA '+i}));
-const c=contexto([['24-actas-nom035.js',['NOM_NIVELES','NOM_GUIAS','nomGuia','nomNivel','nomRangos','nomGuiaDelCentro','nomProxima','nomVigente','nomSituacion','nomAlerta','nmCalc','saveNom']]],{
+const c=contexto([['24-actas-nom035.js',['NOM_NIVELES','NOM_GUIAS','nomGuia','nomNivel','nomRangos','nomGuiaDelCentro','nomProxima','nomVigente','nomSituacion','nomAlerta','nmCalc','nomPersona','saveNom']]],{
  document,$:i=>document.getElementById(i),WORKERS:gente(60),NOM:[],OBRA:{id:'o'},USER:{email:'x@prueba.test'},today:()=>'2026-12-23',fmtD:v=>v,toast:m=>avisos.push(m),fullName:w=>w.nombres,markWrite(){},closeModal(){},loadObraData:async()=>{},sb:db});
 (async()=>{
  eq([49,50,74,75,98,99,139,140].map(p=>c.nomNivel(III,p)),['NULO','BAJO','BAJO','MEDIO','MEDIO','ALTO','ALTO','MUY ALTO'],'Guía III con sus rangos');

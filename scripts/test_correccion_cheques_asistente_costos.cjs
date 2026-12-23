@@ -31,7 +31,9 @@ const {tomar,caja,base,correr,leer,plano,assert}=require('./soporte_correccion_c
   assert.deepEqual(plano(correr(c,'ctrlCostosReales(38)')),{transfer:1900,cheques:900,prevision:200,finiquitos:300,comprometido:300,sinVinculo:40},'pendiente comprometido, previsión sólo la pagada, sin sumarla dos veces');
   // Guardar con otra semana escrita no reemplaza la de esa semana.
   c.document.body.insertAdjacentHTML('beforeend','<input id="co-sem" value="37"><span id="co-aviso"></span><button id="co-guardar"></button>'+['pn','pp','pf','pc','po','rc','ro','obs'].map(k=>`<input id="co-${k}" value="1">`).join(''));
-  c.window._CTRLCOST={obra:'A',sem:38};c.openCtrlCostos=()=>{};c.sb=base(()=>({data:{id:'z'},error:null}));await correr(c,'ctrlGuardarCosto()');assert.equal(c.sb.reg.length,0);assert(c.$('co-guardar').disabled&&/S38/.test(c.$('co-aviso').textContent));
-  c.$('co-sem').value='38';await correr(c,'ctrlGuardarCosto()');assert.equal(c.sb.reg[0].valor.semana,38);}
+  c.window._CTRLCOST={obra:'A',sem:38,b:{updated_at:'v1'}};c.openCtrlCostos=()=>{};let version='v2';c.sb=base(st=>({data:st.valor?{id:'z'}:{updated_at:version},error:null}));await correr(c,'ctrlGuardarCosto()');assert.equal(c.sb.reg.length,0);assert(c.$('co-guardar').disabled&&/S38/.test(c.$('co-aviso').textContent));
+  const guardados=()=>c.sb.reg.filter(x=>x.valor);
+  c.$('co-sem').value='38';await correr(c,'ctrlGuardarCosto()');assert.equal(guardados().length,0,'lo que otra persona guardó no se reemplaza');assert(/Otra persona guardó/.test(c.avisos.at(-1)[0]));
+  version='v1';await correr(c,'ctrlGuardarCosto()');assert.equal(guardados()[0].valor.semana,38);}
  console.log('OK asistente igual a las pantallas y costo real de obra');
 })().catch(e=>{console.error(e);process.exit(1);});

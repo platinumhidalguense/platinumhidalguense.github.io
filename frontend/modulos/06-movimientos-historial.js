@@ -370,12 +370,13 @@ async function fetchCambiosSalario(trabId){
   if(error){toast('Error al leer historial: '+error.message,'err');return null;}
   return (data||[]).map(histSalarioFila).filter(histCambiaSalario);
 }
-const _n=v=>{const x=Number(v);return isNaN(x)?null:x;};
+const _n=v=>{if(v==null||v==='')return null;const x=Number(v);return isNaN(x)?null:x;};
 const _sal=(a,b,k)=>{const x=_n(a&&a[k]),y=_n(b&&b[k]);return {x,y,chg:JSON.stringify(a?.[k]??'')!==JSON.stringify(b?.[k]??'')};};
 function celdaCambio(c){
   if(c.x===null&&c.y===null)return '—';
   if(!c.chg)return '$'+money(c.y??c.x);
-  return `<span class="old">$${money(c.x??0)}</span> → <span class="new">$${money(c.y??0)}</span>`;
+  const imp=v=>v===null?'—':'$'+money(v); // sin sueldo capturado no es sueldo cero
+  return `<span class="old">${imp(c.x)}</span> → <span class="new">${imp(c.y)}</span>`;
 }
 async function openHistSalario(id){
   const w=WORKERS.find(x=>x.id===id);

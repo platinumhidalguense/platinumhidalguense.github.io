@@ -48,7 +48,7 @@
   const estado=listaCheques={obra,usuario};
   estado.promesa=(async()=>{try{
    if(!actualizar&&(typeof chequesCentroVerificados!=='function'||chequesCentroVerificados()))return;
-   if(node&&!$s('cheques'))node.innerHTML='<h2>⚖️ Gestión de Cheques</h2><p role="status">Consultando cheques del centro…</p>';
+   if(node&&(!$s('cheques')||centroLista!==obra+':'+usuario))node.innerHTML='<h2>⚖️ Gestión de Cheques</h2><p role="status">Consultando cheques del centro…</p>';
    const ok=await loadChequesRapido(obra,actualizar);
    if(!vigente())return;
    if(!ok){

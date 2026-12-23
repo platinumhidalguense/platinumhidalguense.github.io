@@ -328,6 +328,9 @@ async function openAltasSemana(){
       const {data,error}=await leerPorEmpresa('trabajadores','id,obra_id,no_trab,nombres,primer_apellido,segundo_apellido,contratista,puesto,fecha_alta,semana_ingreso,estatus',q=>q.eq('eliminado',false));
       if($('ax-estado')!==estado||EMPRESA_ACTIVA!==empresa||USER?.id!==usuario||OBRA?.id!==obra)return;
       if(error||!Array.isArray(data))throw Error(error?.message||'Respuesta incompleta.');
+      // Los centros con calendario de NOI necesitan el suyo para saber la semana de cada alta, aunque no se hayan abierto.
+      for(const o of OBRAS.filter(o=>empresaDeObra(o)===empresa&&o.tipo!=='OFICINA'&&window.PLATINUM_PERIODOS?.estricto(o)))await window.PLATINUM_PERIODOS.cargar(o.id);
+      if($('ax-estado')!==estado||EMPRESA_ACTIVA!==empresa||OBRA?.id!==obra)return;
       window._ALTASX=data;exportar.disabled=!data.length;
       estado.textContent=data.length?'Padrón verificado. Elige los filtros para exportar.':'Sin trabajadores en el alcance de la empresa.';
     }catch(e){if($('ax-estado')===estado){estado.textContent='Lectura pendiente: '+(typeof textoError==='function'?textoError(e):e.message);reintentar.hidden=false;}}

@@ -246,7 +246,7 @@
     <p data-br-mensaje role="status" class="fhint">Las correcciones se guardan como revisión de lectura. El archivo original no cambia.</p>`;
    const pie=box.parentElement.querySelector('[data-br-pie]');pie.innerHTML='<button type="button" class="btn" onclick="closeModal2()">Cancelar</button><button type="button" class="btn dark" data-br-guardar>Guardar y revisar</button>';
    const b=x=>box.querySelector(x),guardarBtn=pie.querySelector('[data-br-guardar]');
-   guardarBtn.onclick=async()=>{const msg=b('[data-br-mensaje]');
+   guardarBtn.onclick=async()=>{const msg=b('[data-br-mensaje]');let guardada=false;
     try{const f=op.find(f=>f.clave===b('[data-br-fuente]').value),w=b('[data-br-trabajador]').value||null;
      if(f&&w&&f.trabajador_id&&f.trabajador_id!==w)throw Error('La obligación elegida pertenece a otra persona.');
      const c={fuente_clave:f?.clave||null,trabajador_id:f?.trabajador_id||w,concepto:f?.concepto||r.concepto,semana:f?.semana||r.semana,titular:b('[data-br-titular]').value.trim(),cuenta:b('[data-br-cuenta]').value.trim(),mask:b('[data-br-cuenta]').value.replace(/\D/g,'').slice(-4),
@@ -256,9 +256,9 @@
       asociacion:w?{estado:'CONFIRMADA_MANUAL',trabajador_id:w,metodo:'RESOLVER_OPERACION'}:r.asociacion||null};
      if(p.estado==='DUPLICADO_EN_ARCHIVO'){if(!confirm('Hay otra fila idéntica en este archivo. ¿Confirmas que representa la misma operación y debe reutilizarse? Para dos operaciones distintas captura sus referencias diferentes.'))return;c.confirmar_duplicado=true;}
      core.centavos(c.importe);guardarBtn.disabled=true;msg.style.color='';msg.textContent='Guardando la corrección y recalculando la propuesta…';
-     await v.servicio.editar(i,c);await v.servicio.revisar();if(!vigenteDialogo())return;
+     await v.servicio.editar(i,c);guardada=true;await v.servicio.revisar();if(!vigenteDialogo())return;
      const n=v.servicio.estado().previa?.filas?.find(x=>x.fila===i+1);closeModal2();mensaje('Operación '+(i+1)+' actualizada: '+etiqueta(n?.estado||'PENDIENTE_DE_VISTA_PREVIA')+'.');
-    }catch(e){if(!box.isConnected)return;guardarBtn.disabled=false;msg.style.color='var(--red)';msg.textContent='No se guardó: '+textoError(e)+' Corrige y vuelve a intentar.';}};
+    }catch(e){if(!box.isConnected)return;guardarBtn.disabled=false;msg.style.color='var(--red)';msg.textContent=guardada?'La corrección quedó guardada, pero no se recalculó la propuesta: '+textoError(e)+' Pulsa otra vez «Guardar y revisar».':'No se guardó: '+textoError(e)+' Corrige y vuelve a intentar.';}};
   }
   host.addEventListener('change',async e=>{if(!actual(v)||v.ocupado)return;const el=e.target;try{
    if(el.closest('[data-bh-contexto]')){if(el.matches('[data-bh-empresa]'))centros();if(el.matches('[data-bh-per]'))periodos();if(el.matches('[data-bh-semana]')){const o=OBRAS.find(o=>o.id===q('[data-bh-obra]').value);if(o&&el.value&&!window.PLATINUM_PERIODOS?.estricto(o))q('[data-bh-anio]').value=ejercicioSemana(o,el.value);}v.contextoSucio=true;mensaje('Actualizando el contexto elegido…');q('[data-bh="previa"]').disabled=true;q('[data-bh="confirmar"]').disabled=true;estadoCarga(v.servicio.estado());
