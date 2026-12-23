@@ -415,7 +415,7 @@
       ]
     },
     {
-      "etiqueta": "Faltas e incapacidades para NOI",
+      "etiqueta": "Faltas y vacaciones para NOI",
       "modulo": "Seguridad Social y Obligaciones Laborales",
       "grupo": "IMSS, IDSE y SUA",
       "destino": "sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)",

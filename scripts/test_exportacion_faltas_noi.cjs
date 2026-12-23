@@ -2,7 +2,7 @@
 // datos ficticios. Sin red, sin Supabase y sin escrituras.
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),XLSX=require('xlsx-js-style'),{parseHTML}=require('linkedom');
-const fuente=fs.readFileSync('frontend/modulos/109-exportacion-faltas-noi.js','utf8'),idse=fs.readFileSync('frontend/modulos/100-reporte-idse.js','utf8');
+const fuente=fs.readFileSync('frontend/modulos/109-exportacion-faltas-noi.js','utf8'),vacaciones=fs.readFileSync('frontend/modulos/110-vacaciones-noi.js','utf8'),idse=fs.readFileSync('frontend/modulos/100-reporte-idse.js','utf8');
 let n=0;const plano=x=>x===undefined?null:JSON.parse(JSON.stringify(x));
 const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepEqual(plano(a),plano(b),m);n++;};
 const base={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Symbol,parseInt};
@@ -61,7 +61,13 @@ eq(F.HOJA,'Faltas','nombre de la hoja de la plantilla');
 {const r=correr({casos:[caso('a','2026-12-21','2026-12-22'),caso('a','2026-12-22','2026-12-23',{folio_certificado:'AA000002'}),caso('b','2026-12-21','2026-12-22',{folio_certificado:'111111'}),caso('c','2026-12-21','2026-12-22',{folio_certificado:null}),caso('d','2026-12-21','2026-12-22',{ramo_certificado:'SIN_CERTIFICADO'}),caso('e','2026-12-21','2026-12-22',{tipo_certificado:'SIN_CERTIFICADO'}),caso('f','2026-12-21','2026-12-22',{estado:'DESCARTADO'}),caso('g','2026-11-01','2026-12-20'),caso('h',null,null)],
   faltas:[falta('a','2026-12-21'),falta('a','2026-12-24'),falta('b','2026-12-21'),falta('d','2026-12-21'),falta('e','2026-12-21')],fichas:['a','b','c','d','e','f','g','h'].map((id,i)=>ficha(id,i+1))});
  eq(r.filas.map(x=>[x.clave,x.clase,x.desde]),[[1,'INCAPACIDAD','2026-12-21'],[1,'FALTA','2026-12-24'],[2,'FALTA','2026-12-21'],[4,'FALTA','2026-12-21'],[5,'FALTA','2026-12-21']],'la falta cubierta por certificado válido no se duplica; si el certificado se detuvo, la falta sigue');
- eq(motivos(r).map(x=>x[0]+x[2]).sort(),['aCUBIERTA','aENCIMADA','bFOLIO','cFOLIO','dSIN_CERTIFICADO','eSIN_CERTIFICADO','hSIN_CERTIFICADO'],'cada incapacidad detenida dice por qué; descartadas y fuera de fecha no aparecen');}
+ eq(motivos(r).map(x=>x[0]+x[2]).sort(),['aCUBIERTA','aENCIMADA','bFOLIO','cFOLIO','dSIN_CERTIFICADO','eSIN_CERTIFICADO','fANULADA','hSIN_CERTIFICADO'],'cada incapacidad detenida dice por qué; fuera de fecha no aparece');}
+/* Certificado descartado o retirado: NOI lo conserva si ya se importó. */
+{const ver=(...casos)=>correr({casos,fichas:[ficha('a',1)]}).excluidas.map(x=>[x.clase,x.desde,x.hasta,x.motivo]),q={estado:'DESCARTADO'},el={eliminado_en:'2026-12-23T00:00:00Z'};
+ eq([ver(caso('a','2026-12-14','2026-12-23',q)),ver(caso('a','2026-12-22','2027-01-10',el))],[[['INCAPACIDAD','2026-12-21','2026-12-23','ANULADA']],[['INCAPACIDAD','2026-12-22','2026-12-27','ANULADA']]],'pide borrarlo, con sus fechas dentro de la nómina');
+ eq([ver(caso('a','2026-12-22','2026-12-24',q),caso('a','2026-12-22','2026-12-26')),ver(caso('a','2026-12-22','2026-12-24',q),caso('a','2026-12-21','2026-12-24'))],[[],[['INCAPACIDAD','2026-12-22','2026-12-24','ANULADA']]],'vuelto a capturar: sólo si empieza otro día, porque el mismo día se sobrescribe');
+ eq([ver(caso('a',null,null,{...el,fecha_evento:'2026-12-22'})),ver(caso('a','2026-12-22','2026-12-24',{...q,folio_certificado:null})),ver(caso('a','2026-12-22','2026-12-24',{...q,tipo_certificado:'SIN_CERTIFICADO'})),ver(caso('a','2026-12-14','2026-12-20',q)),ver(caso('a','2026-12-22','2026-12-24',{...q,obra_id:'P2'}))],[[],[],[],[],[]],'nada si no pudo llegar a NOI en esta nómina');
+ ok(F.posteriores(correr({casos:[caso('a','2026-12-22','2026-12-24',el)],fichas:[ficha('a',1)]}),{desde:'2026-12-21',hasta:'2026-12-27'},'2026-12-22T18:00:00Z').otras,'retirado después de cargar NOI: cuenta como cambio posterior');}
 ok(correr({casos:[caso('a','2026-12-21','2026-12-22',{ramo_certificado:'RIESGO_TRABAJO'})],fichas:[ficha('a',1)]}).filas[0].revisar,'riesgo de trabajo sin calificación se marca para revisar');
 eq(['CERRADO','PENDIENTE_CALIFICACION','PENDIENTE_CERTIFICADO'].map(estado=>correr({casos:[caso('a','2026-12-21','2026-12-22',{estado})],fichas:[ficha('a',1)]}).filas.length),[1,1,1],'con certificado va, sin importar la etapa del caso');
 {const rv=(ramo_certificado,calificacion_rt)=>correr({casos:[caso('a','2026-12-21','2026-12-22',{ramo_certificado,calificacion_rt})],fichas:[ficha('a',1)]}).filas.map(x=>[x.tipo,x.revisar])[0];
@@ -72,7 +78,7 @@ eq(['CERRADO','PENDIENTE_CALIFICACION','PENDIENTE_CERTIFICADO'].map(estado=>corr
 eq(correr({casos:[caso('a','2026-12-12','2026-12-23',{semanas:[{detalle_dias:[{fecha:'2026-12-20',pagador:'EMPRESA'},{fecha:'2026-12-21',pagador:'EMPRESA'},{fecha:'2026-12-22',pagador:'IMSS'}]},{detalle_dias:null}]})],fichas:[ficha('a',1)]}).filas.map(x=>[x.desde,x.hasta,x.empresa]),[['2026-12-21','2026-12-23',['2026-12-21']]],'días que paga la empresa: el certificado va completo y se señalan');
 eq(motivos(correr({casos:[caso('a','2026-12-21','2026-12-22')],fichas:[ficha('a',1,{estatus:'BAJA',fecha_baja:'2026-12-18'})]})),[['a','2026-12-21','FUERA_DE_CONTRATO']],'certificado posterior a la baja: se detiene a la vista');
 eq(correr({casos:[caso('a','2026-12-12','2027-01-08')],fichas:[ficha('a',1,{estatus:'BAJA',fecha_baja:'2026-12-23'})]}).filas.map(x=>[x.desde,x.hasta,x.dias]),[['2026-12-21','2026-12-23',3]],'la incapacidad termina con la baja');
-eq(Object.keys(F.MOTIVOS).length,14,'todos los motivos tienen texto');
+eq(Object.keys(F.MOTIVOS).length,16,'todos los motivos tienen texto');
 
 /* ---------- Capturas posteriores al reporte de NOI ---------- */
 {const f=correr({faltas:[falta('a','2026-12-21'),falta('b','2026-12-21',{created_at:'2026-12-22T18:00:00+00:00'}),falta('b','2026-12-22',{created_at:'2026-12-22T18:00:05+00:00'})],fichas:[ficha('a',1),ficha('b',2)]}).filas;
@@ -101,9 +107,9 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
  const {document}=parseHTML('<!doctype html><html><body><div id="modals"></div></body></html>');
  const v={...base,document,XLSX};v.globalThis=v;v.window=v;vm.createContext(v);
  vm.runInContext('var OBRA=null;function modal(h,w){document.getElementById("modals").innerHTML=\'<div class="modal \'+w+\'">\'+h+\'</div>\';}function closeModal(){document.getElementById("modals").innerHTML="";}var AVISOS=[],SALUD={salud:true};function toast(m){AVISOS.push(m);}async function ctrlPermisoSalud(){return SALUD;}function semanaBaseObra(o){return o.fecha_inicio;}',v);
- vm.runInContext(idse,v);vm.runInContext(fuente,v);
+ vm.runInContext(idse,v);vm.runInContext(fuente,v);vm.runInContext(vacaciones,v);v.sb={rpc:async()=>({data:{archivos:[]}})};v.diasVacaciones=a=>a<1?0:12;
  const tablas={incidencias_empleados:[...semana.map(f=>falta('a',f)),falta('b','2026-12-14',{created_at:'2026-12-22T18:00:00Z'})],control_casos_imss:[caso('c','2026-12-12','2027-01-08',{ramo_certificado:'RIESGO_TRABAJO'})],
-  trabajadores:[ficha('a',10),ficha('b',20),ficha('c',30)],control_cierres_nomina:[{obra_id:'P1',desde:'2026-12-14',hasta:'2026-12-20',archivo_noi:'NOMINA PRUEBA.xlsx',noi:[{created_at:'2026-12-18T18:00:00.5+00:00'}]}]};
+  trabajadores:[ficha('a',10),ficha('b',20),ficha('c',30)],vacaciones:[],prima_pagos:[],control_cierres_nomina:[{obra_id:'P1',desde:'2026-12-14',hasta:'2026-12-20',archivo_noi:'NOMINA PRUEBA.xlsx',noi:[{created_at:'2026-12-18T18:00:00.5+00:00'}]}]};
  const consultas=[];let ctx={},retener=null,fallo=null;
  const consulta=t=>{const q={t,sel:'',f:[]};const p=new Proxy({},{get:(_,k)=>k==='q'?q:(...a)=>{if(k==='select')q.sel=a[0];else q.f.push([k,...a]);return p;}});return p;};
  v.PLATINUM_PERSONAL={contexto:()=>ctx,vigente:x=>x===ctx,leer:async(t,k,f)=>{const q=f(consulta(t)).q;consultas.push(q);if(retener)await retener;if(fallo===t)throw Error('sin conexión');
@@ -143,12 +149,12 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
  v.SALUD={salud:false,error:'x'};await $('fnoi-recargar').onclick();ok($('fnoi-avisos').textContent.includes('No se pudo comprobar')&&$('fnoi-excel').disabled,'permiso no comprobado: no se genera hasta reintentar');v.SALUD={salud:true};
  // Lo que el servidor simulado debe filtrar: casos retirados, capturas y cierres de otro centro.
  await $('fnoi-recargar').onclick();
- {const n0=filas().length,x=[caso('b','2026-12-14','2026-12-20',{eliminado_en:'2026-12-15T00:00:00Z'}),caso('z','2026-12-14','2026-12-20',{obra_id:'P2'})];
+ {const n0=filas().length,x=[caso('b','2026-12-16','2026-12-20',{eliminado_en:'2026-12-17T00:00:00Z'}),caso('z','2026-12-14','2026-12-20',{obra_id:'P2'})];
   tablas.control_casos_imss.push(...x);tablas.incidencias_empleados.push(falta('z','2026-12-15',{obra_id:'P2'}));tablas.trabajadores.push(ficha('z',10,{obra_id:'P2'}));await $('fnoi-recargar').onclick();
-  eq([filas().length,$('fnoi-excluidas').hidden],[n0,true],'retirados y personas de otro centro no aparecen');
+  eq([filas().length,[...document.querySelectorAll('#fnoi-excluidas tbody tr')].map(tr=>[tr.children[2].textContent,/bórrala allá/.test(tr.textContent)]),/faltas o incapacidades se anularon.*16\/12\/2026/.test($('fnoi-avisos').textContent)],[n0,[['Incapacidad · enfermedad general',true]],true],'el certificado retirado se pide borrar en NOI; personas de otro centro no aparecen');tablas.control_casos_imss.splice(-2,1);
   tablas.trabajadores.find(w=>w.id==='z').obra_id='P1';tablas.trabajadores.find(w=>w.id==='z').no_trab=77;await $('fnoi-recargar').onclick();
   eq([filas().length,[...document.querySelectorAll('#fnoi-excluidas tbody tr')].map(tr=>[tr.children[0].textContent,tr.children[2].textContent,/centro anterior/.test(tr.textContent)])],[n0,[['77','Incapacidad · enfermedad general',true],['77','Falta',true]]],'quien llegó de otro centro se avisa en «No van en el archivo»');
-  tablas.control_casos_imss.splice(-2);tablas.incidencias_empleados.pop();tablas.trabajadores.pop();}
+  tablas.control_casos_imss.splice(-1);tablas.incidencias_empleados.pop();tablas.trabajadores.pop();}
  // Avisos: certificado que sustituye faltas, días que paga la empresa, retroactivas y pendientes, cada quien con su motivo.
  {const t0=plano(tablas);
   tablas.incidencias_empleados.push(falta('c','2026-12-14'),falta('c','2026-12-15'),falta('b','2026-12-08',{retroactivo:true,desde_aplicacion:'2026-12-14',hasta_aplicacion:'2026-12-20'}),falta('a','2026-12-17',{id_incidencia:4}),falta('b','2026-12-16',{estado:'ANULADO'}),falta('b','2026-12-09',{retroactivo:true,desde_aplicacion:'2026-12-14',hasta_aplicacion:'2026-12-27'}));
@@ -172,7 +178,7 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
  eq([$('fnoi-excel').disabled,filas().length],[true,0],'la respuesta del centro anterior se descarta');
  const antes=escritos.length;$('fnoi-excel').onclick();eq(escritos.length,antes,'no se genera con otro centro activo');
  v.OBRA.id='P3';tablas.incidencias_empleados=[];tablas.control_casos_imss=[];await A.abrir();
- ok($('fnoi-excel').disabled&&$('fnoi-estado').textContent.startsWith('Sin faltas ni incapacidades')&&filas()[0][0].includes('No hay nada que importar'),'semana sin faltas: no se genera un archivo vacío');
+ ok($('fnoi-excel').disabled&&$('fnoi-estado').textContent.startsWith('Sin faltas ni incapacidades')&&filas()[0][0].includes('No hay faltas ni incapacidades')&&$('fnoi-excel-vac').disabled&&$('fnoi-vac').hidden,'semana sin faltas: no se genera un archivo vacío');
  // Quincenas: centro PLATINUM que paga por quincena y calendario estricto (JIRE).
  {const Q=(id,d,h,n)=>({periodo_id:id,clase:'ORDINARIO',es_principal:true,periodicidad:'QUINCENAL',anio:2026,ejercicio:2026,semana:n,numero_noi:n,desde:d,hasta:h}),per=[Q('q23','2026-12-01','2026-12-15',23),Q('q24','2026-12-16','2026-12-31',24)];
   tablas.trabajadores.push(ficha('k',8,{obra_id:'P4',periodo_pago:'QUINCENAL'}));tablas.incidencias_empleados=['2026-12-15','2026-12-17','2026-12-22'].map(f=>falta('k',f,{obra_id:'P4'}));
@@ -185,9 +191,45 @@ ok(!/sal_semanal|\bsdi?\b|sueldo_/i.test(fuente.replace(/\/\*[\s\S]*?\*\//g,''))
   eq([$('fnoi-excel').disabled,/no es de este tipo/.test($('fnoi-excluidas').textContent)],[true,true],'en una semana, las personas quincenales no se exportan y se dice');
   v.PLATINUM_PERIODOS={...v.PLATINUM_PERIODOS,estricto:()=>true};v.OBRA={...v.OBRA,id:'P5',empresa_codigo:'JIRE'};tablas.trabajadores.find(w=>w.id==='k').obra_id='P5';tablas.incidencias_empleados.forEach(x=>x.obra_id='P5');await A.abrir();
   eq([A._estado().semanas.length,filas().length],[2,2],'calendario estricto: sólo los periodos documentados');}
+ // Vacaciones en la misma ventana: tabla propia, segundo Excel, avisos y números cotejados con los recibos.
+ {const vac=(id,d,h,dias,x={})=>({id:'v'+id+d+(x.activo===false?'q':''),trabajador_id:id,obra_id:'P6',tipo:'VACACIONES',fecha_inicio:d,fecha_fin:h,dias,notas:'',activo:true,created_at:'2026-12-22T19:00:00Z',...x}),R=(id,no,alta,previo=no)=>({formato:'XML',documento_id:'d',trabajador_id:id,datos:{numero_empleado_documento:String(no),hasta:'2026-12-20',ciclo_inicio_documento:alta,resultado:{numero:String(previo)}}});
+  v.PLATINUM_PERIODOS={...v.PLATINUM_PERIODOS,estricto:()=>false,cargar:async()=>({periodos:[]})};v.PLATINUM_JORNADA={descansosObligatorios:a=>[{fecha:a+'-12-25'}]};v.OBRA={id:'P6',nombre:'VACACIONES PRUEBA',empresa_codigo:'PLATINUM',fecha_inicio:'2026-03-30'};
+  const F6=(id,no,x={})=>ficha(id,no,{obra_id:'P6',fecha_alta:'2024-02-01',...x});tablas.trabajadores=[F6('p',10),F6('q',53),F6('r',12,{fecha_alta:'2026-06-01'}),F6('s',60)];tablas.incidencias_empleados=[falta('q','2026-12-22',{obra_id:'P6'}),falta('p','2026-12-22',{obra_id:'P6'}),falta('s','2026-12-23',{obra_id:'P6'})];tablas.control_casos_imss=[];
+  tablas.vacaciones=[vac('p','2026-12-21','2026-12-26',5),vac('q','2026-12-24','2026-12-24',1),vac('r','2026-12-21','2026-12-22',2),vac('s','2026-12-26','2026-12-26',1,{activo:false})];tablas.prima_pagos=[{trabajador_id:'p',periodo:2027,fecha_pago:'2026-02-10',activo:true}];
+  tablas.control_cierres_nomina=[{obra_id:'P6',desde:'2026-12-21',hasta:'2026-12-27',archivo_noi:'NOI S39.xlsx',noi:[{created_at:'2026-12-22T18:00:00Z'}]}];
+  let recibos=[R('p',10,'2026-11-30'),R('q',49,'2024-02-01',53)],pedidas=0;v.sb={rpc:async(f,p)=>{pedidas++;assert.equal(p.p_accion,'CONTEXTO');return {data:{archivos:p.p_datos.contexto.semana===38?recibos:[]}};}};
+  await A.abrir();const av=()=>$('fnoi-avisos').textContent,tv=()=>[...document.querySelectorAll('#fnoi-vac tbody tr')].map(tr=>[...tr.children].map(td=>td.textContent));
+  eq($('fnoi-estado').textContent,'2 días de falta y 0 incapacidades · 2 personas · 4 días de vacaciones de 1 persona · Semana 39 · 21–27 dic 2026 · Ejercicio 2026','cuenta faltas y vacaciones');
+  eq(tv(),['21','23','24','26'].map(d=>['10','PATERNO MATERNO NOMBRE p',d+'/12/2026','2','0.25','27/12/2026']),'tabla de vacaciones sin el día con falta ni el festivo');
+  ok(/cargaría a otra persona.*#53 PATERNO MATERNO NOMBRE q \(en NOI es el #49\)\. Si ya importaste algo con ese número, revísalo en NOI\./.test(av())&&!filas().some(x=>x[0]==='53'),'número distinto en NOI: ni su falta ni sus vacaciones salen');
+  ok(/aún no tiene recibo: #60 /.test(av()),'centro con números distintos: señala a quien falta comprobar');
+  ok(/otra fecha de alta.*#10 .*\(en NOI 30\/11\/2026, en su ficha 01\/02\/2024\)/.test(av()),'fecha de alta de NOI con la que podría rechazar las vacaciones');
+  ok(/pago de prima de ese año.*#10 .*\(10\/02\/2026\)/.test(av()),'prima ya registrada como pagada');
+  ok(/registraron vacaciones\. Revisa si NOI ya les pagó esa prima: #10 /.test(av()),'vacaciones registradas después de cargar NOI');
+  ok(/días de vacaciones ya no van.*bórralos en NOI: #10 .*\(22\/12\/2026\), #60 .*\(26\/12\/2026\)/.test(av()),'días que ya no van, por falta o porque se quitaron: pide borrarlos en NOI');
+  eq([...document.querySelectorAll('#fnoi-excluidas tbody tr')].map(tr=>[tr.children[0].textContent,tr.children[2].textContent,tr.children[3].textContent,tr.children[4].textContent.slice(0,34)]),[['10','Vacaciones','22/12/2026','Ese día también tiene falta. Deja '],['12','Vacaciones','21/12/2026 – 22/12/2026','Adelantadas: aún no cumple un año '],['53','Falta','22/12/2026','En NOI tiene otro número en esta n'],['53','Vacaciones','24/12/2026','En NOI tiene otro número en esta n'],['60','Vacaciones','26/12/2026','Se quitó en la plataforma. Si ya e']],'«No van» junta faltas y vacaciones con su motivo');
+  const n0=escritos.length;$('fnoi-excel-vac').onclick();const x=escritos[n0];eq([x.nombre,x.wb.SheetNames,x.wb.Sheets.Vacaciones['!ref'],bitacora[bitacora.length-1]],['NOI_VACACIONES_PLATINUM_VACACIONES_PRUEBA_2026_S39.xlsx',['Vacaciones'],'A1:F5',['NOI_VACACIONES_PLATINUM_VACACIONES_PRUEBA_2026_S39.xlsx',['P6']]],'Excel de vacaciones aparte, también en la bitácora');
+  $('fnoi-excel').onclick();eq(escritos[n0+1].wb.Sheets.Faltas['!ref'],'A1:I3','y el de faltas no lleva al #53');
+  tablas.trabajadores.find(w=>w.id==='q').no_trab=49;await $('fnoi-recargar').onclick();ok(filas().some(x=>x[0]==='49')&&!/cargaría a otra persona/.test(av()),'corregido el número de la ficha, sale');
+  v.sb={rpc:async()=>({error:{message:'tiempo agotado'}})};await $('fnoi-recargar').onclick();ok(/No se pudo comprobar.*tiempo agotado.*Compáralos en NOI/.test(av())&&!$('fnoi-excel').disabled,'sin recibos a la vista: se genera y se dice');
+  v.sb={rpc:async(f,p)=>p.p_datos.contexto.semana>37?{data:{archivos:p.p_datos.contexto.semana===38?[R('p',10,'2024-02-01')]:[]}}:{error:{message:'tiempo agotado'}}};await $('fnoi-recargar').onclick();ok(/No se pudieron leer todos los recibos \(tiempo agotado\)\. Comprueba en NOI el número de: .*#60 /.test(av())&&!/número de: #10|No se pudo comprobar/.test(av()),'si falla sólo una nómina de recibos, nombra a quien falta');
+  v.sb={rpc:async()=>{throw Error('red');}};await $('fnoi-recargar').onclick();ok(/No se pudo comprobar.*red/.test(av())&&!$('fnoi-excel').disabled,'una caída de red en los recibos no bloquea');
+  v.sb={rpc:async()=>({data:{archivos:[]}})};await $('fnoi-recargar').onclick();ok(/No hay recibos recientes de este centro para comprobar los números/.test(av())&&!$('fnoi-excel').disabled,'centro sin recibos: dice que no se comprobó nada');
+  v.sb={rpc:async()=>({data:{archivos:[R('p',10,'2024-02-01')]}})};await $('fnoi-recargar').onclick();ok(/Aún sin recibo para comprobar su número en NOI: .*#60 /.test(av())&&!/números distintos/.test(av()),'los demás coinciden: sólo señala a quien no tiene recibo');
+  {const F0=tablas.incidencias_empleados,V0=tablas.vacaciones,T0=tablas.trabajadores;v.sb={rpc:async()=>({data:{archivos:[]}})};
+   tablas.trabajadores=[F6('p',10),F6('u',10)];tablas.vacaciones=[vac('p','2026-12-21','2026-12-22',2)];tablas.incidencias_empleados=[falta('u','2026-12-22',{obra_id:'P6'})];await $('fnoi-recargar').onclick();
+   eq([$('fnoi-excel').disabled,$('fnoi-excel-vac').disabled,[...document.querySelectorAll('#fnoi-excluidas tbody tr')].map(tr=>tr.children[4].textContent)],[true,true,Array(2).fill('Su número de trabajador lo tiene otra persona de esta nómina')],'número repetido entre los dos archivos: ninguno sale');
+   tablas.trabajadores=[F6('p',10)];tablas.incidencias_empleados=[];tablas.vacaciones=[vac('p','2026-12-21','2026-12-22',2,{activo:false,created_at:'2026-12-01T00:00:00Z'})];await $('fnoi-recargar').onclick();ok(/Revisa los días de vacaciones que ya no van/.test(av())&&!/No hay nada capturado/.test(av()),'vacaciones quitadas con NOI cargado: no afirma que nada cambió');
+   tablas.vacaciones=[vac('p','2026-12-21','2026-12-22',3)];await $('fnoi-recargar').onclick();ok(/Hay cambios posteriores en «No van en el archivo»/.test(av())&&!/No hay nada capturado/.test(av()),'vacaciones detenidas registradas después de cargar NOI');
+   fallo='vacaciones';await $('fnoi-recargar').onclick();ok(/Las vacaciones no se revisaron/.test(av())&&!/No hay nada capturado/.test(av()),'sin leer las vacaciones no afirma que nada cambió');fallo=null;
+   tablas.incidencias_empleados=F0;tablas.vacaciones=V0;tablas.trabajadores=T0;}
+  v.sb={rpc:async()=>({data:{archivos:recibos}})};fallo='vacaciones';await $('fnoi-recargar').onclick();eq([/No se pudieron leer las vacaciones/.test(av()),$('fnoi-excel-vac').disabled,$('fnoi-excel').disabled],[true,true,false],'si fallan las vacaciones, las faltas siguen');
+  fallo='prima_pagos';await $('fnoi-recargar').onclick();ok(/si alguna prima ya está registrada/.test(av())&&!$('fnoi-excel-vac').disabled,'si fallan las primas pagadas se dice');fallo=null;
+  tablas.incidencias_empleados=[];tablas.vacaciones=[];pedidas=0;v.sb={rpc:async()=>{pedidas++;return {data:{archivos:[]}};}};await $('fnoi-recargar').onclick();eq([pedidas,$('fnoi-vac').hidden,av().includes('No se pudo')],[0,true,false],'sin nada que exportar no se piden recibos');
+  let soltarR;v.sb={rpc:()=>new Promise(r=>soltarR=()=>r({data:{archivos:recibos}}))};tablas.vacaciones=[vac('p','2026-12-21','2026-12-22',2)];const tarde=$('fnoi-recargar').onclick();await new Promise(r=>setTimeout(r,5));ok(/Comprobando sus números/.test($('fnoi-estado').textContent)&&$('fnoi-excel-vac').disabled,'no se genera mientras comprueba');v.OBRA={...v.OBRA,id:'P7'};soltarR();await tarde;eq([$('fnoi-excel-vac').disabled,tv().length],[true,0],'recibos tardíos de otro centro se descartan');delete v.PLATINUM_JORNADA;}
  // Integración: orden de carga, menú y acceso desde Exports contables.
  const mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules,pos=x=>mods.indexOf('frontend/modulos/'+x+'.js');
- ok(pos('109-exportacion-faltas-noi')>pos('100-reporte-idse')&&pos('100-reporte-idse')>0,'carga después del calendario que reutiliza');
+ ok(pos('110-vacaciones-noi')>pos('109-exportacion-faltas-noi')&&pos('109-exportacion-faltas-noi')>pos('100-reporte-idse')&&pos('100-reporte-idse')>0,'carga después del calendario que reutiliza');
  ok(fs.readFileSync('frontend/index.template.html','utf8').includes('sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)')&&fs.readFileSync('frontend/modulos/18-exportacion-banca-tarjetas.js','utf8').includes('PLATINUM_FALTAS_NOI.abrir()'),'accesos en el menú y en Exports contables');
  console.log('PASS faltas para NOI: '+n+' comprobaciones · plantilla oficial, faltas por día, certificados recortados a la nómina, bajas y reingresos, claves únicas, permisos de salud, capturas tardías y Excel releído. Sin importación real en NOI.');
 })().catch(e=>{console.error(e);process.exit(1);});
