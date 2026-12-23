@@ -1,8 +1,8 @@
 {
   "version": "2026-12-23.1",
-  "entry": "assets/platinum-app.747fa96c33c57b97.js",
-  "sha256": "747fa96c33c57b975471c50bdf3ed51d7bd99201b76c4197350baa5dd5182f17",
-  "integrity": "sha384-B1LRwX95f1040bXB+hVqekwBSrAMbowaXkgr0xgcoUknW6lJJPgFfeNJyP+qojtf",
+  "entry": "assets/platinum-app.6b0f86fd2f3a7ec2.js",
+  "sha256": "6b0f86fd2f3a7ec23c5b24a3e73628e7b5becda5b6be69050208c1a4b377dcb6",
+  "integrity": "sha384-1jWdeHu2DI8+4Ba88ChhjgXIjsywzNsimdipwhpK9LzldRhziIQaEkxHTxMjbHlU",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -442,7 +442,7 @@
     },
     {
       "path": "frontend/modulos/109-exportacion-faltas-noi.js",
-      "sha256": "9cdac1b82c7e42b9578b346bc03d16f8c125e64d98ea623acf63f28b46052efc"
+      "sha256": "1f44e51ca8d0ac20c148d22991c4187d3573c92a257c8a79b4eb98edb367da83"
     }
   ]
 }
