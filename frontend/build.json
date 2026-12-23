@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.2",
-  "entry": "assets/platinum-app.a12f2eb19eb43ad4.js",
-  "sha256": "a12f2eb19eb43ad45da135e832af5c3254369c2da1829f299f1e7ba4b62869f0",
-  "integrity": "sha384-N9OfC2+GYLAR6Tl+hArd2me34C3d3ee9sN1nBgeNSpujf1Tj2i3Ro51WEfmWQUDV",
+  "version": "2026-12-23.3",
+  "entry": "assets/platinum-app.a7ac92a55cbf6823.js",
+  "sha256": "a7ac92a55cbf6823772206e743699bd06b95f81640e698a333016f5c4b658351",
+  "integrity": "sha384-mFoW5lbRiFCmKoD+y6MPNPUMlQmVX2BjO9uLwRIiG1rxVHCFzOV2FV70EbMTp777",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "d09fbc5f0940ec64d3dc75a2d2aa06bd70c54def61c75cc1859e243729a17918"
+      "sha256": "caf6287a6dcdbf80a50ae7975e36e222434593196254f287884860ebe20f4dfe"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -146,7 +146,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "f743939d4544ebbb22821da740840221d242bdf27b2ccc1c7e1dafdc1d674495"
+      "sha256": "e9048d5c1f71dcc6713da060d37df075f24eb694e9dc7e77218f4fb722f0915e"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -246,7 +246,7 @@
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "7767b1ee0f4bc78fae682a275899fbe9aeabc19633f7ea85b3332cbfd5be73e1"
+      "sha256": "fa9e0d7e3ad8000e2ebd86cf98fab419477bf3e1208b75b9d52ad31358a89274"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
