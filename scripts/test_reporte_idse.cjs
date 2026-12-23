@@ -296,7 +296,7 @@ async function leerCentroCon(obra,poblacion){
  const v={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Symbol,parseInt,document,XLSX};v.globalThis=v;v.window=v;
  vm.createContext(v);
  vm.runInContext('var OBRA=null,OBRAS=[];function modal(h,w){document.getElementById("modals").innerHTML=\'<div class="overlay"><div class="modal \'+w+\'">\'+h+\'</div></div>\';}function closeModal(){document.getElementById("modals").innerHTML="";}function toast(m,c){(globalThis.TOASTS=globalThis.TOASTS||[]).push([m,c]);}function semanaBaseObra(o){return o.semana_base||o.fecha_inicio||"2026-03-30";}',v);
- vm.runInContext(fuente,v);
+ vm.runInContext(util.match(/^const fechaMexico=.*$/m)[0],v);vm.runInContext(fuente,v);
  v.OBRAS=OBRAS;let actual={};const pend=[];
  v.PLATINUM_PERSONAL={contexto:()=>actual,vigente:c=>c===actual};
  v.PLATINUM_PERIODOS={estricto:o=>o?.empresa_codigo==='JIRE',fechaLocal:()=>'2026-12-04',cargar:async o=>({obra_id:o,periodos:PERIODOS[o]||[]})};
@@ -341,7 +341,7 @@ async function leerCentroCon(obra,poblacion){
  // Excel desde la vista: misma selección que la tabla, nombre con la semana y sin escrituras.
  const escritos=[];v.XLSX={...XLSX,writeFile:(wb,nombre)=>escritos.push({wb,nombre})};
  $('idse-excel').onclick();
- eq([escritos[0].nombre,leerLibro(escritos[0].wb).Sheets.Bajas['!ref']],['IDSE_BAJAS_PLATINUM_INFONAVIT_PRUEBA_2026_S45.xlsx','A1:E1'],'Excel vacío con encabezados');
+ eq([escritos[0].nombre,leerLibro(escritos[0].wb).Sheets.Bajas['!ref']],['IDSE_BAJAS_PLATINUM_INFONAVIT_PRUEBA_2027_S45.xlsx','A1:E1'],'Excel vacío con encabezados; la semana 45 (1–7 feb 2027) ya es del ejercicio 2027');
  elegir(sem,sid('P1',36));radio.checked=false;const ra=[...document.querySelectorAll('input[name="idse-tipo"]')].find(r=>r.value==='ALTAS');ra.checked=true;ra.onchange({target:ra});
  $('idse-excel').onclick();
  const wsv=leerLibro(escritos[1].wb).Sheets.Altas,tablaVista=filasTabla();

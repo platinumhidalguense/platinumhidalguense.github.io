@@ -18,7 +18,7 @@ assert.throws(()=>core.useIncidencias(w,j,{...q,retroactivo:true},[{id:2,clase:'
 assert(core.alertasLegales({sd:329,sm:315.04,dias:7,salarioDisponible:50,infonavit:500,fonacot:300,prestamos:100,ausencia:true}).some(a=>a.codigo==='CAPACIDAD'));
 assert(core.alertasLegales({sd:329,sm:315.04,dias:7,salarioDisponible:50,infonavit:500,ausencia:true}).some(a=>a.codigo==='INF29'));
 // Referencia publicada en d623a89, independiente del manifiesto regenerado.
-const motoresOriginales={'52-motor-nomina-semanal.js':'e0254db5c1864ba6795614f09938456870983a14ee3ac160eab635f56a8ad460','53-motor-nomina-quincenal.js':'5e347da372e402b3c080f9d016502ad503a415414ee4519c06dddd23f31d1f27'};
+const motoresOriginales={'52-motor-nomina-semanal.js':'81184798e61f6898cb99a6ff196ec4d437d321c5c24e1ce40118a44de09e329e','53-motor-nomina-quincenal.js':'9e0dac04b8a0bcd4b8a96a83f1b3012999b163aadf3209aa01611d5989684122'};
 for(const[name,hash]of Object.entries(motoresOriginales))assert.equal(crypto.createHash('sha256').update(fs.readFileSync('frontend/modulos/'+name)).digest('hex'),hash,'Motor alterado respecto a la versión previa publicada');
 const baseImss=box.descuentoFaltasNOI(w,0,0,undefined,2),imss={id:'imss',activo:true,tipo:'INCIDENCIA',semana:'S32',monto:baseImss.monto,ajustes_semana:{_periodo_nomina:{desde:q.destino.desde,hasta:q.destino.hasta},_imss_certificados:[{dias:[{fecha:'2026-11-06',pagador:'IMSS'},{fecha:'2026-11-07',pagador:'IMSS'}]}]}};
 const mixto=core.useIncidencias(w,j,{...q,descuentos:[imss]},[{id:2,clase:'AUSENTISMO',automatismo:'FALTA'}],box.descuentoFaltasNOI);

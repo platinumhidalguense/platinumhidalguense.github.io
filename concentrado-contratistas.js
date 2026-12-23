@@ -1,10 +1,13 @@
-/* PLATINUM OS · Concentrado de nómina a demanda por centro y contratista.
-   NOI es fuente fiscal; pagos/cheques y proyecciones se etiquetan sin inventar ISR/IMSS. */
+/* PLATINUM OS · Concentrado de nómina a demanda por contratista, de un centro o de todos los de la empresa.
+   NOI es fuente fiscal; pagos/cheques y proyecciones se etiquetan sin inventar ISR/IMSS.
+   Mandan las FECHAS: cada centro numera sus semanas desde su propio inicio (la misma semana es S39 en uno y S28 en otro),
+   por eso los renglones se agrupan por el rango de fechas de su periodo y nunca por el número. */
 const CC_CENT = v => Math.round(Number(v || 0) * 100) / 100;
 const CC_TABLA = 'control_desglose_noi';
+const CC_MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 let CC_REPORTE = null;
 async function ccAuditar(obra, accion, detalle = {}) {
-  if (!sb || !USER || !obra) return;
+  if (!sb || !USER || !obra || !puedeEditarTrabajador()) return;
   try { await sb.from('control_bitacora').insert({obra_id:obra.id,modulo:'CONCENTRADO_CONTRATISTAS',accion,detalle,actor_email:USER.email||''}); }
   catch(e) { console.warn('Bitácora concentrado:',e); }
 }
@@ -12,132 +15,317 @@ function ccObra() {
   const id = document.getElementById('cc-obra')?.value;
   return OBRAS.find(o => o.id === id && empresaDeObra(o) === EMPRESA_ACTIVA);
 }
+function ccCentros() { const o = ccObra(); return o ? [o] : obrasEmpresa(EMPRESA_ACTIVA); }
+function ccRango(d, h) {
+  const [a,m,x] = String(d).split('-').map(Number), [b,n,y] = String(h).split('-').map(Number);
+  return a === b && m === n ? `${x}–${y} ${CC_MESES[m-1]} ${a}` : a === b ? `${x} ${CC_MESES[m-1]} – ${y} ${CC_MESES[n-1]} ${a}` : `${x} ${CC_MESES[m-1]} ${a} – ${y} ${CC_MESES[n-1]} ${b}`;
+}
+/* Calendario de un centro. JIRE y las quincenas: sólo los periodos documentados. Semanas de PLATINUM: corridas desde la
+   semana 1 del centro (semanaBaseObra), sin reiniciar al cambiar de año. docs = PLATINUM_PERIODOS.lista(centro). */
+function ccCalendarioDe(obra, docs, estricto) {
+  const ord = (docs || []).filter(p => p.clase === 'ORDINARIO'), base = estricto ? null : semanaBaseObra(obra);
+  const claves = p => [...new Set([p.semana,...(p.claves_compatibles || [])].map(Number))];
+  const doc = p => ({clave:Number(p.semana),claves:claves(p),periodicidad:p.periodicidad,desde:p.desde,hasta:p.hasta,anio:Number(p.anio),
+    rotulo:p.periodicidad === 'QUINCENAL' ? `Quincena ${p.numero_noi ?? Number(p.semana) % 100}` : estricto ? (p.numero_noi ? `NOI ${p.numero_noi}` : `S${p.semana}`) : `S${p.semana}`});
+  const semana = n => { const desde = retSumarDias(base,(n-1)*7); return {clave:n,claves:[n],periodicidad:'SEMANAL',desde,hasta:retSumarDias(desde,6),anio:ejercicioSemana(obra,n),rotulo:`S${n}`}; };
+  const hayQ = ord.some(p => p.periodicidad === 'QUINCENAL');
+  return {
+    /* Periodo de una clave guardada. Sin fechas documentadas devuelve null: ese renglón se informa aparte, no se adivina. */
+    de(valor, {periodicidad, anio} = {}) {
+      const n = Number(String(valor ?? '').replace(/\D/g,'')); if (!n) return null;
+      const per = esClaveQuincenal(n) ? 'QUINCENAL' : periodicidad || (estricto ? null : 'SEMANAL');
+      const hits = ord.filter(p => (!per || p.periodicidad === per) && claves(p).includes(n));
+      const exactos = hits.length > 1 && anio ? hits.filter(p => Number(p.anio) === Number(anio)) : hits;
+      if (exactos.length === 1) return doc(exactos[0]);
+      if (hits.length || estricto || per === 'QUINCENAL' && (hayQ || esClaveQuincenal(n)) || !semanaValida(n)) return null;
+      return semana(n);
+    },
+    /* Periodos que TERMINAN entre las dos fechas (los que se pagan en ese rango). */
+    lista(desde, hasta) {
+      const out = ord.filter(p => (estricto || p.periodicidad === 'QUINCENAL') && p.hasta >= desde && p.hasta <= hasta).map(doc);
+      if (!estricto) for (let n = Math.max(1,Math.floor((retFecha(desde)-retFecha(base))/604800000)); n <= semanaMaxima(); n++) {
+        const s = semana(n); if (s.hasta > hasta) break; if (s.hasta >= desde) out.push(s);
+      }
+      return out.sort((a,b) => a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta));
+    }
+  };
+}
+async function ccCalendario(obra) {
+  const P = window.PLATINUM_PERIODOS; if (P) await P.cargar(obra.id);
+  return ccCalendarioDe(obra, P?.lista(obra.id) || [], !!P?.estricto(obra));
+}
 function ccParametros() {
-  const obra = ccObra(), anio = Number($('cc-anio')?.value), desde = Number($('cc-desde')?.value), hasta = Number($('cc-hasta')?.value);
-  if (!obra || !Number.isInteger(anio) || anio < 2020 || anio > 2100 || !Number.isInteger(desde) || !Number.isInteger(hasta) || desde < 1 || hasta > 53 || desde > hasta)
-    throw new Error('Revisa centro, año y rango de semanas.');
-  return {obra, anio, desde, hasta, contratista: $('cc-contratista')?.value || ''};
+  const obra = ccObra(), desde = $('cc-d1')?.value, hasta = $('cc-d2')?.value, ok = v => /^\d{4}-\d\d-\d\d$/.test(v || '');
+  if (!ok(desde) || !ok(hasta) || desde > hasta) throw new Error('Revisa las fechas: «Del» no puede ser posterior a «Al».');
+  if ((retFecha(hasta)-retFecha(desde))/86400000 > 750) throw new Error('El rango es demasiado largo. Consulta hasta dos años a la vez.');
+  return {obra:obra || null, centros:ccCentros(), desde, hasta, contratista: $('cc-contratista')?.value || ''};
 }
 function openCtrlConcentradoContratistas() {
   if (!OBRA) return toast('Selecciona un centro de trabajo.', 'err');
   const centros = obrasEmpresa(EMPRESA_ACTIVA);
   modal(ctrlNav('📒 Concentrado por contratista') + `<div class="m-body">
-    <p class="fhint">Consulta por razón social y centro. NOI aporta los impuestos; un pago o proyección sin NOI solo aporta neto y queda identificado.</p>
-    <div class="grid" style="grid-template-columns:2fr repeat(3,1fr);gap:8px">
-      <div><label>Centro de trabajo</label><select id="cc-obra" onchange="ccCambiarObra()">${centros.map(o => `<option value="${o.id}" ${o.id === OBRA.id ? 'selected' : ''}>${esc(o.nombre)}</option>`).join('')}</select></div>
-      <div><label>Año</label><input id="cc-anio" type="number" min="2020" max="2100" value="${new Date().getFullYear()}" onchange="ccCambiarObra()"></div>
-      <div><label>Desde semana</label><input id="cc-desde" type="number" min="1" max="53" value="1"></div>
-      <div><label>Hasta semana</label><input id="cc-hasta" type="number" min="1" max="53" value="${semObra()}"></div>
+    <p class="fhint">Mandan las fechas: se suman los periodos que terminan entre «Del» y «Al», cada centro con su propio número de semana. NOI aporta los impuestos; un pago o proyección sin NOI sólo aporta el neto y queda identificado.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
+      <div><label for="cc-obra">Centro de trabajo</label><select id="cc-obra" onchange="ccCambiarObra()"><option value="">Todos los centros de ${esc(EMPRESAS[EMPRESA_ACTIVA]?.corto || EMPRESA_ACTIVA)}</option>${centros.map(o => `<option value="${o.id}" ${o.id === OBRA.id ? 'selected' : ''}>${esc(o.nombre)}</option>`).join('')}</select></div>
+      <div><label for="cc-periodo">Semana del centro</label><select id="cc-periodo" onchange="ccElegirPeriodo()"><option value="">Rango de fechas</option></select></div>
+      <div><label for="cc-d1">Del</label><input id="cc-d1" type="date" onchange="ccFechasPropias()"></div>
+      <div><label for="cc-d2">Al</label><input id="cc-d2" type="date" onchange="ccFechasPropias()"></div>
+      <div><label for="cc-contratista">Contratista</label><select id="cc-contratista"><option value="">Todos</option></select></div>
     </div>
     <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:10px">
-      <div style="min-width:190px"><label>Contratista</label><select id="cc-contratista"><option value="">Todos</option></select></div>
       <button id="cc-generar" class="btn dark" onclick="ccGenerar()">Generar</button>
       <button id="cc-exportar" class="btn" onclick="ccExportar()" disabled>⬇ Excel</button>
       <button class="btn" onclick="ccAyuda()">? Guía</button>
     </div>
-    <div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:12px">
-      <label>Importar desglose global NOI (.xlsx o .xls)</label>
-      <div class="fhint">Pon la misma semana en Desde y Hasta. El archivo se asigna a todos los contratistas de este centro; no se sobrescribe un reporte ya importado.</div>
-      <input id="cc-archivo" type="file" accept=".xlsx,.xls" onchange="ccImportar(this)">
-    </div>
+    ${puedeEditarTrabajador() ? `<details id="cc-importar" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:12px">
+      <summary style="cursor:pointer;font-weight:700">Importar desglose global NOI (.xlsx o .xls)</summary>
+      <div class="fhint" style="margin:6px 0">Elige la semana del reporte y el archivo. Se reparte entre los contratistas de este centro según quién era el contratista de cada persona al cerrar esa semana. No sobrescribe un reporte ya importado.</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">
+        <div><label for="cc-imp-periodo">Semana del reporte</label><select id="cc-imp-periodo"></select></div>
+        <div><label for="cc-archivo">Archivo NOI</label><input id="cc-archivo" type="file" accept=".xlsx,.xls" onchange="ccImportar(this)"></div>
+      </div></details>` : ''}
     <div id="cc-resultado" style="margin-top:12px"></div></div>`, 'lg');
   ccCambiarObra(); ccAuditar(OBRA,'ABRIR');
 }
+function ccFechasPropias() { if ($('cc-periodo')) $('cc-periodo').value = ''; }
+function ccElegirPeriodo() { const [d,h] = String($('cc-periodo').value).split('|'); if (d && h) { $('cc-d1').value = d; $('cc-d2').value = h; } }
+/* Periodos ofrecidos para un centro: desde su primera semana hasta la que está en curso, la más reciente primero. */
+function ccOpcionesPeriodo(cal, obra) {
+  const hoy = today(), tope = retSumarDias(hoy,16);
+  return cal.lista('2020-01-01',tope).filter(p => p.desde <= hoy).reverse();
+}
 async function ccCambiarObra() {
   CC_REPORTE = null;
-  const obra = ccObra(), sel = $('cc-contratista'); if (!obra || !sel) return;
+  const obra = ccObra(), sel = $('cc-contratista'), turno = window._CCTURNO = (window._CCTURNO || 0) + 1; if (!sel) return;
+  const centros = ccCentros(), ids = centros.map(o => o.id), hoy = today();
   $('cc-exportar').disabled = true; $('cc-resultado').innerHTML = '';
-  const anio=Number($('cc-anio')?.value)||new Date().getFullYear();
-  const [actuales,historicos]=await Promise.all([
-    fetchAllRows(() => sb.from('trabajadores').select('id,contratista').eq('obra_id', obra.id)),
-    fetchAllRows(() => sb.from(CC_TABLA).select('contratista').eq('obra_id',obra.id).eq('anio',anio))
-  ]);
-  if (actuales.error||historicos.error) return toast((actuales.error||historicos.error).message,'err');
-  const nombres = [...new Set([...actuales.data,...historicos.data].map(w => String(w.contratista || '').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'es'));
-  if (!nombres.includes('SIN VINCULAR')) nombres.push('SIN VINCULAR');
-  sel.innerHTML = '<option value="">Todos</option>' + nombres.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  $('cc-periodo').disabled = !obra; if ($('cc-importar')) $('cc-importar').hidden = !obra;
+  try {
+    if (obra) {
+      const cal = await ccCalendario(obra); if (turno !== window._CCTURNO || !$('cc-periodo')) return;
+      const lista = ccOpcionesPeriodo(cal,obra), op = p => `<option value="${p.desde}|${p.hasta}">${esc(p.rotulo)} · ${esc(ccRango(p.desde,p.hasta))}</option>`;
+      $('cc-periodo').innerHTML = '<option value="">Rango de fechas</option>' + lista.map(op).join('');
+      $('cc-d1').value = lista.length ? lista[lista.length-1].desde : hoy.slice(0,4)+'-01-01';
+      $('cc-d2').value = lista.length ? lista.reduce((m,p) => p.hasta > m ? p.hasta : m,'') : hoy;
+      if ($('cc-imp-periodo')) {
+        $('cc-imp-periodo').innerHTML = lista.map(p => `<option value="${p.clave}|${p.periodicidad}|${p.anio}|${p.desde}|${p.hasta}">${esc(p.rotulo)} · ${esc(ccRango(p.desde,p.hasta))}</option>`).join('');
+        const ult = lista.findIndex(p => p.hasta < hoy); if (ult >= 0) $('cc-imp-periodo').selectedIndex = ult;
+      }
+    } else {
+      $('cc-periodo').innerHTML = '<option value="">Rango de fechas</option>';
+      $('cc-d1').value = hoy.slice(0,8)+'01'; $('cc-d2').value = weekBounds()[1];
+    }
+    const [actuales,historicos] = await Promise.all([
+      fetchAllRows(() => sb.from('trabajadores').select('id,contratista').in('obra_id',ids)),
+      fetchAllRows(() => sb.from(CC_TABLA).select('id,contratista').in('obra_id',ids))
+    ]);
+    if (turno !== window._CCTURNO || !$('cc-contratista')) return;
+    if (actuales.error || historicos.error) throw actuales.error || historicos.error;
+    const nombres = [...new Set([...actuales.data,...historicos.data].map(w => String(w.contratista || '').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b,'es'));
+    if (!nombres.includes('SIN VINCULAR')) nombres.push('SIN VINCULAR');
+    window._CCNOMBRES = nombres.filter(n => n !== 'SIN VINCULAR');
+    sel.innerHTML = '<option value="">Todos</option>' + nombres.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  } catch (e) { toast(e.message,'err'); }
 }
 function ccNombre(w) { return [w.primer_apellido, w.segundo_apellido, w.nombres].filter(Boolean).join(' '); }
-function ccEvidencia(pagos, cheques, id, sem, neto, chequeRef) {
-  const p = pagos.filter(x => x.trabajador_id === id && x.semana === `S${sem}`);
-  const c = cheques.filter(x => x.trabajador_id === id && x.semana === `S${sem}`);
-  if (chequeRef && !c.some(x => x.id === chequeRef.id)) c.push(chequeRef);
-  const cobrado = c.filter(x => ['EXPEDIDO','ENTREGADO'].includes(x.estatus));
-  const pagado = CC_CENT([...p, ...cobrado].reduce((s,x) => s + Number(x.importe || 0), 0));
-  const forma = c.length ? (p.length ? 'MIXTO' : 'CHEQUE') : (p.length ? 'TRANSFERENCIA' : 'SIN PAGO');
-  const estado = pagado ? (Math.abs(CC_CENT(pagado - neto)) <= .01 ? 'COINCIDE' : `DIF. $${money(CC_CENT(pagado - neto))}`) : (c.some(x => x.estatus === 'PENDIENTE') ? 'CHEQUE PENDIENTE' : 'SIN PAGO REGISTRADO');
+/* Evidencia de pago de un renglón: sólo pagos y cheques del mismo periodo y concepto (la nómina no se compara con el
+   cheque de un finiquito). */
+function ccEvidencia(pagos, cheques, neto) {
+  const cobrado = cheques.filter(x => ['EXPEDIDO','ENTREGADO'].includes(x.estatus));
+  const pagado = CC_CENT([...pagos, ...cobrado].reduce((s,x) => s + Number(x.importe || 0), 0));
+  const forma = cheques.length ? (pagos.length ? 'MIXTO' : 'CHEQUE') : (pagos.length ? 'TRANSFERENCIA' : 'SIN PAGO');
+  const estado = pagado ? (Math.abs(CC_CENT(pagado - neto)) <= .01 ? 'COINCIDE' : `DIF. $${money(CC_CENT(pagado - neto))}`) : (cheques.some(x => x.estatus === 'PENDIENTE') ? 'CHEQUE PENDIENTE' : 'SIN PAGO REGISTRADO');
   return {forma, estado, pagado};
 }
+/* Contratista de la persona en una fecha: el que tenía antes del primer cambio posterior a esa fecha; sin cambios, el actual. */
+function ccContratistaAl(w, cambios, fecha) {
+  const corte = Date.parse(retSumarDias(fecha,1)+'T00:00:00-06:00'); let primero = null;
+  for (const h of cambios || []) {
+    if (!h.antes || h.antes === h.despues || Date.parse(h.fecha) < corte) continue;
+    if (!primero || Date.parse(h.fecha) < Date.parse(primero.fecha)) primero = h;
+  }
+  return primero ? primero.antes : w?.contratista || '';
+}
+async function ccCambiosContratista(ids, desde) {
+  const out = new Map(), unicos = [...new Set(ids)].filter(Boolean);
+  for (let i = 0; i < unicos.length; i += 80) {
+    const {data,error} = await fetchAllRows(() => sb.from('historial').select('id,trabajador_id,fecha,antes:datos_antes->>contratista,despues:datos_despues->>contratista').in('trabajador_id',unicos.slice(i,i+80)).gte('fecha',desde+'T00:00:00-06:00'));
+    if (error) throw error;
+    for (const h of data) if (h.antes && h.antes !== h.despues) { if (!out.has(h.trabajador_id)) out.set(h.trabajador_id,[]); out.get(h.trabajador_id).push(h); }
+  }
+  return out;
+}
+/* Lectura de un centro para el rango. Los pagos y cheques se buscan por la clave de SUS periodos, no por el año en que se
+   pagaron (una semana de diciembre pagada el 2 de enero sigue siendo de diciembre). */
+async function ccLeerCentro(obra, desde, hasta) {
+  const cal = await ccCalendario(obra), periodos = cal.lista(desde,hasta), nums = [...new Set(periodos.flatMap(p => p.claves))];
+  if (!nums.length) return {obra,cal,periodos,noi:[],pagos:[],cheques:[],proyecciones:[],fin:[],workers:new Map(),referidos:new Set()};
+  const claves = nums.flatMap(n => ['S'+n,String(n)]), hoy = today(), vigentes = periodos.filter(p => p.desde <= hoy && p.hasta >= hoy);
+  const [wr,nr,pr,cr,ar,fr,rr] = await Promise.all([
+    fetchAllRows(() => sb.from('trabajadores').select('id,no_trab,contratista,nombres,primer_apellido,segundo_apellido,periodo_pago').eq('obra_id',obra.id)),
+    fetchAllRows(() => sb.from(CC_TABLA).select('*').eq('obra_id',obra.id).in('semana',nums)),
+    fetchAllRows(() => sb.from('pagos').select('id,obra_id,trabajador_id,semana,importe,medio,banco,folio_lote,fecha_pago,created_at').eq('obra_id',obra.id).eq('estado','EXITOSO').in('semana',claves)),
+    fetchAllRows(() => sb.from('cheques').select('id,trabajador_id,no_trab,nombre,contratista,semana,importe,estatus,tipo_pago').eq('obra_id',obra.id).eq('eliminado',false).neq('estatus','CANCELADO').in('semana',claves)),
+    vigentes.length ? fetchAllRows(() => sb.from('auditoria_calculos_nomina').select('id,trabajador_id,periodo,monto_aplicado,neto:resultado->>neto,created_at').eq('obra_id',obra.id).eq('tipo_calculo','PROYECCION_NOMINA').in('periodo',vigentes.flatMap(p => p.claves).map(n => 'S'+n)).gte('created_at',retSumarDias(vigentes[0].desde,-10)+'T00:00:00-06:00')) : {data:[]},
+    fetchAllRows(() => sb.from('control_finiquitos_transferencia').select('id,pago_id').eq('obra_id',obra.id).not('pago_id','is',null)),
+    fetchAllRows(() => sb.from(CC_TABLA).select('id,cheque_referencia_id').eq('obra_id',obra.id).not('cheque_referencia_id','is',null))
+  ]);
+  const error = [wr,nr,pr,cr,ar,fr,rr].find(x => x.error)?.error; if (error) throw error;
+  const workers = new Map(wr.data.map(w => [w.id,w])), faltan = [...new Set([...pr.data,...cr.data,...nr.data].map(x => x.trabajador_id))].filter(id => id && !workers.has(id));
+  // Personas que hoy están en otro centro: su pago de este centro no se pierde.
+  for (let i = 0; i < faltan.length; i += 80) {
+    const r = await fetchAllRows(() => sb.from('trabajadores').select('id,no_trab,contratista,nombres,primer_apellido,segundo_apellido,periodo_pago').in('id',faltan.slice(i,i+80)));
+    if (r.error) throw r.error; for (const w of r.data) workers.set(w.id,w);
+  }
+  const unicos = window.PLATINUM_FLOWS ? window.PLATINUM_FLOWS.pagosUnicos(pr.data) : pr.data;
+  // Cheque citado por un renglón NOI de otra semana: se trae aunque su propia semana quede fuera del rango.
+  const refs = nr.data.map(x => x.cheque_referencia_id).filter(id => id && !cr.data.some(c => c.id === id)), extra = [];
+  for (let i = 0; i < refs.length; i += 80) { const r = await fetchAllRows(() => sb.from('cheques').select('id,trabajador_id,no_trab,nombre,contratista,semana,importe,estatus,tipo_pago').in('id',refs.slice(i,i+80))); if (r.error) throw r.error; extra.push(...r.data); }
+  return {obra,cal,periodos,noi:nr.data,pagos:unicos,repetidos:pr.data.length-unicos.length,cheques:cr.data,chequesRef:new Map([...cr.data,...extra].map(c => [c.id,c])),proyecciones:ar.data,fin:new Set(fr.data.map(x => x.pago_id)),workers,referidos:new Set(rr.data.map(x => x.cheque_referencia_id))};
+}
+/* Renglones de un centro: uno por persona, periodo y concepto (nómina o finiquito), con el rango de fechas de su periodo. */
+function ccFilasCentro(L, desde, hasta, cambios = new Map()) {
+  const {obra,cal,workers} = L, filas = [], sinFecha = [], vistos = new Set();
+  const enRango = p => p && p.hasta >= desde && p.hasta <= hasta, llave = (p,t,c) => `${p.desde}|${p.hasta}|${t}|${c}`;
+  const periodoDe = (sem,w,anio) => cal.de(sem,{periodicidad:w?.periodo_pago === 'QUINCENAL' ? 'QUINCENAL' : w ? 'SEMANAL' : undefined,anio}) || (w ? cal.de(sem,{anio}) : null);
+  const mov = new Map(), agrega = (x,tipo,concepto) => {
+    const w = workers.get(x.trabajador_id), p = periodoDe(x.semana,w);
+    if (!p) { sinFecha.push({obra,semana:x.semana,importe:Number(x.importe) || 0}); return; } if (!enRango(p)) return;
+    const k = llave(p,x.trabajador_id,concepto), v = mov.get(k) || {p,w,concepto,trabajador_id:x.trabajador_id,x,pagos:[],cheques:[]}; v[tipo].push(x); mov.set(k,v);
+  };
+  for (const x of L.pagos) agrega(x,'pagos',L.fin.has(x.id) ? 'FINIQUITO' : 'NOMINA');
+  for (const x of L.cheques) if (!L.referidos.has(x.id)) agrega(x,'cheques',x.tipo_pago === 'FINIQUITO' ? 'FINIQUITO' : 'NOMINA');
+  const base = p => ({obra_id:obra.id,obra:obra.nombre,desde:p.desde,hasta:p.hasta,semana:p.clave,rotulo:p.rotulo});
+  for (const x of L.noi) {
+    const w = workers.get(x.trabajador_id), p = periodoDe(x.semana,w,x.anio), concepto = x.tipo_calculo === 'FINIQUITO' ? 'FINIQUITO' : 'NOMINA';
+    if (!p) { sinFecha.push({obra,semana:'S'+x.semana,importe:Number(x.neto) || 0}); continue; } if (!enRango(p)) continue;
+    const k = x.trabajador_id ? llave(p,x.trabajador_id,concepto) : ''; if (k) vistos.add(k);
+    const m = k && mov.get(k), ref = x.cheque_referencia_id ? L.chequesRef.get(x.cheque_referencia_id) : null, ch = [...(m?.cheques || [])]; if (ref && !ch.some(c => c.id === ref.id)) ch.push(ref);
+    const ev = ccEvidencia(m?.pagos || [],ch,Number(x.neto));
+    filas.push({...x,...base(p),concepto,fuente:x.fuente_documental === 'HISTORICO_MANUAL' ? 'HISTÓRICO MANUAL' : 'NOI',forma:ev.pagado ? ev.forma : (x.metodo_pago_origen || ev.forma),estado_pago:ev.estado,pagado:ev.pagado});
+  }
+  const contratista = (w,p,x) => ccContratistaAl(w,cambios.get(w?.id),p.hasta) || x?.contratista || 'SIN CONTRATISTA', ultimas = new Map();
+  for (const x of L.proyecciones) {
+    const w = workers.get(x.trabajador_id), p = w && periodoDe(x.periodo,w); if (!p || !enRango(p)) continue;
+    const k = llave(p,x.trabajador_id,'NOMINA'); if (vistos.has(k)) continue; const old = ultimas.get(k); if (!old || x.created_at > old.x.created_at) ultimas.set(k,{x,w,p});
+  }
+  for (const [k,{x,w,p}] of ultimas) {
+    const neto = Number(x.monto_aplicado ?? x.neto); if (!Number.isFinite(neto)) continue; vistos.add(k);
+    const ev = ccEvidencia(mov.get(k)?.pagos || [],mov.get(k)?.cheques || [],neto);
+    filas.push({...base(p),concepto:'NOMINA',trabajador_id:w.id,trabajador_numero:w.no_trab,trabajador_nombre:ccNombre(w),contratista:contratista(w,p),percepciones:null,isr:null,imss:null,neto:CC_CENT(neto),fuente:'PROYECCIÓN',forma:ev.pagado ? ev.forma : 'POR DEFINIR',estado_pago:ev.pagado ? ev.estado : 'NO TIMBRADO',pagado:ev.pagado});
+  }
+  for (const [k,v] of mov) {
+    if (vistos.has(k)) continue; const cobrados = v.cheques.filter(c => ['EXPEDIDO','ENTREGADO'].includes(c.estatus)), xs = [...v.pagos,...cobrados]; if (!xs.length) continue;
+    const neto = CC_CENT(xs.reduce((s,x) => s + Number(x.importe || 0),0)), formas = [v.pagos.length && 'TRANSFERENCIA',cobrados.length && 'CHEQUE'].filter(Boolean);
+    filas.push({...base(v.p),concepto:v.concepto,trabajador_id:v.trabajador_id,trabajador_numero:v.w?.no_trab ?? v.x.no_trab ?? null,trabajador_nombre:v.w ? ccNombre(v.w) : v.x.nombre || 'Persona fuera de tus centros',contratista:contratista(v.w,v.p,cobrados[0]),percepciones:null,isr:null,imss:null,neto,fuente:v.concepto === 'FINIQUITO' ? 'FINIQUITO PAGADO' : 'PAGO SIN NOI',forma:formas.join(' + '),estado_pago:v.concepto === 'FINIQUITO' ? 'PAGADO' : 'NOI PENDIENTE',pagado:neto});
+  }
+  return {filas,sinFecha};
+}
+const ccFiscal = x => x.fuente === 'NOI' || x.fuente === 'HISTÓRICO MANUAL';
+/* Grupo = mismas fechas + mismo contratista, aunque cada centro use otro número de semana. */
+function ccAgrupar(filas) {
+  const grupos = new Map();
+  for (const x of filas) {
+    const k = `${x.desde}|${x.hasta}|${x.contratista}`, g = grupos.get(k) || {clave:k,desde:x.desde,hasta:x.hasta,contr:x.contratista,filas:[],personas:new Set(),centros:new Map(),conNoi:0,bruto:0,isr:0,imss:0,nomina:0,finiquito:0,neto:0,pagado:0,proy:0,dif:0,fiscal:false};
+    g.filas.push(x);g.personas.add(x.trabajador_id || `${x.obra_id}#${x.trabajador_numero}`);g.centros.set(x.obra,x.rotulo);
+    g.neto = CC_CENT(g.neto+Number(x.neto));g[x.concepto === 'FINIQUITO' ? 'finiquito' : 'nomina'] = CC_CENT(g[x.concepto === 'FINIQUITO' ? 'finiquito' : 'nomina']+Number(x.neto));g.pagado = CC_CENT(g.pagado+Number(x.pagado));
+    if (ccFiscal(x)) { g.fiscal = true;for (const [a,b] of [['bruto','percepciones'],['isr','isr'],['imss','imss']]) g[a] = CC_CENT(g[a]+Number(x[b])); }
+    if (x.fuente === 'NOI') { g.conNoi++;if (x.estado_pago !== 'COINCIDE') g.dif++; } if (x.fuente === 'PROYECCIÓN') g.proy++;
+    grupos.set(k,g);
+  }
+  return [...grupos.values()].sort((a,b) => a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta) || a.contr.localeCompare(b.contr,'es'));
+}
+function ccEtiquetaCentros(g, varios) { const xs = [...g.centros]; return varios ? xs.map(([o,r]) => `${o}: ${r}`).join(' · ') : [...new Set(xs.map(x => x[1]))].join(' · '); }
 async function ccGenerar() {
   let p; try { p = ccParametros(); } catch (e) { return toast(e.message, 'err'); }
   const btn = $('cc-generar'); btn.disabled = true; $('cc-resultado').innerHTML = '<div class="empty"><span class="spin"></span> Consultando fuentes...</div>';
   try {
-    const {obra,anio,desde,hasta} = p, inicio = `${anio}-01-01`, fin = `${anio}-12-31`, finTs = `${anio+1}-01-01T00:00:00Z`;
-    const [wr,nr,pr,cr,ar,rr] = await Promise.all([
-      fetchAllRows(() => sb.from('trabajadores').select('id,no_trab,contratista,nombres,primer_apellido,segundo_apellido').eq('obra_id',obra.id)),
-      fetchAllRows(() => sb.from(CC_TABLA).select('*').eq('obra_id',obra.id).eq('anio',anio).gte('semana',desde).lte('semana',hasta)),
-      fetchAllRows(() => sb.from('pagos').select('id,trabajador_id,semana,importe,medio').eq('obra_id',obra.id).eq('estado','EXITOSO').gte('fecha_pago',inicio).lte('fecha_pago',fin)),
-      fetchAllRows(() => sb.from('cheques').select('id,trabajador_id,semana,importe,estatus').eq('obra_id',obra.id).eq('eliminado',false).gte('created_at',inicio).lt('created_at',finTs)),
-      fetchAllRows(() => sb.from('auditoria_calculos_nomina').select('id,trabajador_id,periodo,monto_aplicado,resultado,created_at').eq('obra_id',obra.id).eq('tipo_calculo','PROYECCION_NOMINA').eq('periodo',`S${isoWeekDe(obra,new Date())}`).gte('created_at',inicio).lt('created_at',finTs)),
-      fetchAllRows(() => sb.from(CC_TABLA).select('cheque_referencia_id').eq('obra_id',obra.id).eq('anio',anio).not('cheque_referencia_id','is',null))
-    ]);
-    const error = [wr,nr,pr,cr,ar,rr].find(x => x.error)?.error; if (error) throw error;
-    const workers = new Map(wr.data.map(w => [w.id,w])), pagos = pr.data, cheques = cr.data.filter(x => x.estatus !== 'CANCELADO');
-    const asignados = new Set(rr.data.map(x => x.cheque_referencia_id).filter(Boolean));
-    const chequesLibres = cheques.filter(x => !asignados.has(x.id));
-    const filas = [], vistos = new Set();
-    for (const x of nr.data) {
-      vistos.add(`${x.semana}|${x.trabajador_id}`);
-      const ref = x.cheque_referencia_id ? cheques.find(c => c.id === x.cheque_referencia_id) : null;
-      const ev = ccEvidencia(pagos,chequesLibres,x.trabajador_id,x.semana,Number(x.neto),ref);
-      const fuente = x.fuente_documental === 'HISTORICO_MANUAL' ? 'HISTÓRICO MANUAL' : 'NOI';
-      filas.push({...x,fuente,forma:ev.pagado ? ev.forma : (x.metodo_pago_origen || ev.forma),estado_pago:ev.estado,pagado:ev.pagado});
+    let filas = [], sinFecha = [], repetidos = 0;
+    for (const obra of p.centros) {
+      const L = await ccLeerCentro(obra,p.desde,p.hasta), conNoi = new Set(L.noi.map(x => x.trabajador_id+'|'+x.semana));
+      const solos = [...L.pagos,...L.cheques].filter(x => !conNoi.has(x.trabajador_id+'|'+String(x.semana).replace(/\D/g,''))).map(x => x.trabajador_id);
+      const r = ccFilasCentro(L,p.desde,p.hasta,await ccCambiosContratista([...solos,...L.proyecciones.map(x => x.trabajador_id)],p.desde));
+      filas.push(...r.filas); sinFecha.push(...r.sinFecha); repetidos += L.repetidos || 0;
     }
-    const proyecciones = new Map(), semanaActual = isoWeekDe(obra,new Date());
-    for (const x of ar.data) {
-      const sem = Number(String(x.periodo || '').replace(/^S/,'')), k = `${sem}|${x.trabajador_id}`;
-      if (anio !== new Date().getFullYear() || sem !== semanaActual || sem < desde || sem > hasta || vistos.has(k) || !workers.has(x.trabajador_id)) continue;
-      if (!proyecciones.has(k) || x.created_at > proyecciones.get(k).created_at) proyecciones.set(k,x);
-    }
-    for (const [k,x] of proyecciones) {
-      const sem = Number(x.periodo.slice(1)), w = workers.get(x.trabajador_id), neto = Number(x.monto_aplicado ?? x.resultado?.neto);
-      if (!Number.isFinite(neto)) continue;
-      vistos.add(k); filas.push({semana:sem,trabajador_id:w.id,trabajador_numero:w.no_trab,trabajador_nombre:ccNombre(w),contratista:w.contratista || 'SIN CONTRATISTA',percepciones:null,isr:null,imss:null,neto:CC_CENT(neto),fuente:'PROYECCIÓN',forma:'POR DEFINIR',estado_pago:'NO TIMBRADO',pagado:0});
-    }
-    const soloPago = new Map();
-    for (const [tipo, items] of [['TRANSFERENCIA',pagos],['CHEQUE',chequesLibres.filter(x => ['EXPEDIDO','ENTREGADO'].includes(x.estatus))]]) {
-      for (const x of items) {
-        const sem = Number(String(x.semana || '').replace(/^S/,'')), w = workers.get(x.trabajador_id), k = `${sem}|${x.trabajador_id}`;
-        if (!w || sem < desde || sem > hasta || vistos.has(k)) continue;
-        const v = soloPago.get(k) || {sem,w,neto:0,formas:new Set()}; v.neto += Number(x.importe || 0); v.formas.add(tipo); soloPago.set(k,v);
-      }
-    }
-    for (const x of soloPago.values()) filas.push({semana:x.sem,trabajador_id:x.w.id,trabajador_numero:x.w.no_trab,trabajador_nombre:ccNombre(x.w),contratista:x.w.contratista || 'SIN CONTRATISTA',percepciones:null,isr:null,imss:null,neto:CC_CENT(x.neto),fuente:'PAGO SIN NOI',forma:[...x.formas].join(' + '),estado_pago:'NOI PENDIENTE',pagado:CC_CENT(x.neto)});
-    const lista = filas.filter(x => !p.contratista || x.contratista === p.contratista).sort((a,b) => a.semana-b.semana || a.contratista.localeCompare(b.contratista,'es') || a.trabajador_numero-b.trabajador_numero);
-    CC_REPORTE = {...p,filas:lista}; $('cc-exportar').disabled = !lista.length;
-    const grupos = new Map();
-    for (const x of lista) {
-      const k = `${x.semana}|${x.contratista}`, g = grupos.get(k) || {sem:x.semana,contr:x.contratista,n:0,noi:0,bruto:0,isr:0,imss:0,neto:0,pagado:0,proy:0,dif:0};
-      g.n++;g.neto+=Number(x.neto);g.pagado+=Number(x.pagado);
-      if (x.fuente === 'NOI' || x.fuente === 'HISTÓRICO MANUAL') {g.bruto+=Number(x.percepciones);g.isr+=Number(x.isr);g.imss+=Number(x.imss);}
-      if (x.fuente === 'NOI') {g.noi++;if(x.estado_pago !== 'COINCIDE')g.dif++;}
-      if (x.fuente === 'PROYECCIÓN')g.proy++;
-      grupos.set(k,g);
-    }
-    const total = CC_CENT(lista.reduce((s,x) => s + Number(x.neto),0)), conNOI = lista.filter(x => x.fuente === 'NOI').length;
-    $('cc-resultado').innerHTML = `<div class="stats"><div class="stat b"><div class="n">$${money(total)}</div><div class="l">Neto · incluye proyección</div></div><div class="stat g"><div class="n">${conNOI}/${lista.length}</div><div class="l">Con desglose NOI</div></div><div class="stat a"><div class="n">${lista.filter(x => x.fuente === 'PROYECCIÓN').length}</div><div class="l">Proyección sin timbrar</div></div></div>
-      <p class="fhint" style="margin-top:8px">ISR/IMSS pueden provenir de NOI o del histórico manual: revisa la fuente de cada renglón en Excel. Las semanas sin fuente no se presentan como cero. “Pagado reg.” es evidencia bancaria o cheque expedido.</p>
-      ${ctrlTabla(['SEMANA','CONTRATISTA','PERSONAS','CON NOI','PERCEPCIONES','ISR','IMSS','NETO','PAGADO REG.','PROY.','DIFERENCIAS'],[...grupos.values()].map(g => `<tr><td>S${g.sem}</td><td>${esc(g.contr)}</td><td>${g.n}</td><td>${g.noi}/${g.n}</td><td>${g.bruto?'$'+money(g.bruto):'—'}</td><td>${g.bruto?'$'+money(g.isr):'—'}</td><td>${g.bruto?'$'+money(g.imss):'—'}</td><td><b>$${money(g.neto)}</b></td><td>$${money(g.pagado)}</td><td>${g.proy}</td><td>${g.dif}</td></tr>`),'Sin NOI, pagos ni proyección en el rango elegido.')}`;
-    await ccAuditar(obra,'GENERAR',{anio,desde,hasta,contratista:p.contratista,filas:lista.length});
-  } catch (e) { $('cc-resultado').innerHTML = `<div class="empty">⚠️ ${esc(ctrlFaltaScript(e))}</div>`; } finally { btn.disabled = false; }
+    if (!$('cc-resultado')) return;
+    const lista = filas.filter(x => !p.contratista || x.contratista === p.contratista).sort((a,b) => a.desde.localeCompare(b.desde) || a.contratista.localeCompare(b.contratista,'es') || a.obra.localeCompare(b.obra,'es') || (a.trabajador_numero || 0)-(b.trabajador_numero || 0));
+    CC_REPORTE = {...p,filas:lista,generado:new Date()}; $('cc-exportar').disabled = !lista.length;
+    ccPintar({sinFecha,repetidos});
+    await ccAuditar(p.obra || OBRA,'GENERAR',{desde:p.desde,hasta:p.hasta,centros:p.centros.length,contratista:p.contratista,filas:lista.length});
+  } catch (e) { if ($('cc-resultado')) $('cc-resultado').innerHTML = `<div class="empty">⚠️ ${esc(ctrlFaltaScript(e))}</div>`; } finally { btn.disabled = false; }
+}
+function ccPintar({sinFecha = [], repetidos = 0} = {}) {
+  const r = CC_REPORTE, lista = r.filas, varios = r.centros.length > 1, grupos = window._CCGRUPOS = ccAgrupar(lista);
+  const suma = k => CC_CENT(grupos.reduce((s,g) => s + g[k],0)), nomina = lista.filter(x => x.concepto !== 'FINIQUITO'), conNOI = nomina.filter(x => x.fuente === 'NOI').length, m = v => '$'+money(v);
+  const total = new Map(); for (const g of grupos) { const t = total.get(g.contr) || {nomina:0,finiquito:0,neto:0}; for (const k of ['nomina','finiquito','neto']) t[k] = CC_CENT(t[k]+g[k]); total.set(g.contr,t); }
+  const avisos = [sinFecha.length && `${sinFecha.length} registro(s) por ${m(CC_CENT(sinFecha.reduce((s,x) => s+x.importe,0)))} tienen una semana sin fechas documentadas y no se sumaron: ${[...new Set(sinFecha.map(x => x.obra.nombre+' '+x.semana))].slice(0,8).join(', ')}.`,
+    repetidos && `${repetidos} comprobante(s) repetido(s) de la misma operación se contaron una sola vez.`].filter(Boolean);
+  $('cc-resultado').innerHTML = `<div class="stats"><div class="stat b"><div class="n">${m(suma('nomina'))}</div><div class="l">Nómina neta${nomina.some(x => x.fuente === 'PROYECCIÓN') ? ' · incluye proyección' : ''}</div></div><div class="stat"><div class="n">${m(suma('finiquito'))}</div><div class="l">Finiquitos</div></div><div class="stat g"><div class="n">${conNOI}/${nomina.length}</div><div class="l">Con desglose NOI</div></div><div class="stat a"><div class="n">${nomina.filter(x => x.fuente === 'PROYECCIÓN').length}</div><div class="l">Proyección sin timbrar</div></div></div>
+    <p class="fhint" style="margin-top:8px">${esc(varios ? 'Todos los centros' : r.centros[0]?.nombre || '')} · periodos que terminan del ${esc(fmtD(r.desde))} al ${esc(fmtD(r.hasta))} · consultado el ${esc(fechaHoraMexico(r.generado))}. ISR e IMSS salen de NOI o del histórico manual; “Pagado reg.” es transferencia exitosa o cheque expedido. Los finiquitos van aparte de la nómina. Abre un renglón para ver a las personas.</p>
+    ${avisos.map(t => `<div class="fhint" role="status" style="background:var(--amber-bg);color:var(--txt);border-radius:8px;padding:8px 10px;margin-top:8px">⚠ ${esc(t)}</div>`).join('')}
+    ${ctrlTabla(['PERIODO','CONTRATISTA','PERSONAS','CON NOI','PERCEPCIONES','ISR','IMSS','NÓMINA NETA','FINIQUITOS','PAGADO REG.','PROY.','DIFERENCIAS'],grupos.map((g,i) => `<tr onclick="ccPersonas(${i})" style="cursor:pointer"><td><button class="btn" style="padding:3px 8px" aria-label="Ver personas de ${esc(g.contr)}, ${esc(ccRango(g.desde,g.hasta))}">${esc(ccRango(g.desde,g.hasta))}</button><small style="color:var(--mut);display:block;white-space:normal;min-width:150px;max-width:260px;margin-top:3px">${esc(ccEtiquetaCentros(g,varios))}</small></td><td>${esc(g.contr)}</td><td>${g.personas.size}</td><td>${g.conNoi}/${g.filas.filter(x => x.concepto !== 'FINIQUITO').length}</td><td>${g.fiscal ? m(g.bruto) : '—'}</td><td>${g.fiscal ? m(g.isr) : '—'}</td><td>${g.fiscal ? m(g.imss) : '—'}</td><td><b>${m(g.nomina)}</b></td><td>${g.finiquito ? m(g.finiquito) : '—'}</td><td>${m(g.pagado)}</td><td>${g.proy}</td><td>${g.dif}</td></tr>`),'Sin NOI, pagos ni proyección en las fechas elegidas.')}
+    ${grupos.length > total.size && total.size ? `<div class="sect" style="margin-top:14px">Total del rango por contratista</div>${ctrlTabla(['CONTRATISTA','NÓMINA NETA','FINIQUITOS','TOTAL'],[...total].sort((a,b) => a[0].localeCompare(b[0],'es')).map(([c,t]) => `<tr><td>${esc(c)}</td><td>${m(t.nomina)}</td><td>${t.finiquito ? m(t.finiquito) : '—'}</td><td><b>${m(t.neto)}</b></td></tr>`))}` : ''}`;
+}
+/* Personas de un renglón. Quien puede editar corrige aquí el contratista de lo importado de NOI, con motivo. */
+function ccPersonas(i) {
+  const g = window._CCGRUPOS?.[i]; if (!g) return; window._CCG = i;
+  const edita = puedeEditarTrabajador(), m = v => v == null || v === '' ? '—' : '$'+money(v);
+  modal2(`<div class="m-head"><h2>${esc(g.contr)} · ${esc(ccRango(g.desde,g.hasta))}</h2><button class="x" aria-label="Cerrar" onclick="closeModal2()">×</button></div><div class="m-body">
+    ${ctrlTabla(['NO.','NOMBRE','CENTRO','CONCEPTO','PERCEPCIONES','ISR','IMSS','NETO','FUENTE','PAGO',''],g.filas.map((x,j) => `<tr><td>${x.trabajador_numero ?? '—'}</td><td>${esc(x.trabajador_nombre)}</td><td>${esc(x.obra)} · ${esc(x.rotulo)}</td><td>${x.concepto === 'FINIQUITO' ? 'Finiquito' : 'Nómina'}</td><td>${ccFiscal(x) ? m(x.percepciones) : '—'}</td><td>${ccFiscal(x) ? m(x.isr) : '—'}</td><td>${ccFiscal(x) ? m(x.imss) : '—'}</td><td><b>${m(x.neto)}</b></td><td>${esc(x.fuente)}${x.nota_origen ? `<br><small style="color:var(--mut);display:block;white-space:normal;max-width:150px">${esc(x.nota_origen)}</small>` : ''}</td><td>${esc(x.forma)}<br><small>${esc(x.estado_pago)}</small></td><td>${edita && x.id && ccFiscal(x) ? `<button class="btn" style="padding:3px 8px" onclick="ccCorregir(${i},${j})">Corregir contratista</button>` : ''}</td></tr>`))}
+    <p class="fhint">El contratista de un renglón de NOI es el que se guardó al importar. En pagos sin NOI y en la proyección es el que la persona tenía al terminar el periodo, según su historial.</p></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cerrar</button></div>`,'xl');
+}
+async function ccCorregir(i, j) {
+  const x = window._CCGRUPOS?.[i]?.filas[j]; if (!x || !exigeEdicion()) return;
+  const iguales = CC_REPORTE.filas.filter(f => f.id && ccFiscal(f) && f.obra_id === x.obra_id && (x.trabajador_id ? f.trabajador_id === x.trabajador_id : f.id === x.id)), obra = OBRAS.find(o => o.id === x.obra_id);
+  let candidatos = [];
+  if (!x.trabajador_id) { const r = await fetchAllRows(() => sb.from('trabajadores').select('id,no_trab,contratista,nombres,primer_apellido,segundo_apellido').eq('obra_id',x.obra_id).eq('eliminado',false)); if (r.error) return toast(r.error.message,'err'); candidatos = r.data.sort((a,b) => (Number(b.no_trab) === Number(x.trabajador_numero))-(Number(a.no_trab) === Number(x.trabajador_numero)) || ccNombre(a).localeCompare(ccNombre(b),'es')); }
+  window._CCCORR = {i,x,iguales,candidatos};
+  modal2(`<div class="m-head"><h2>Corregir contratista</h2><button class="x" aria-label="Cerrar" onclick="closeModal2()">×</button></div><div class="m-body">
+    <p><b>#${x.trabajador_numero} ${esc(x.trabajador_nombre)}</b> · ${esc(obra?.nombre || '')}<br><span class="fhint">Hoy está a nombre de <b>${esc(x.contratista)}</b>. Los importes de NOI no cambian; sólo a quién se le atribuyen.</span></p>
+    ${candidatos.length ? `<label for="cc-c-persona">Persona del padrón</label><select id="cc-c-persona" onchange="ccCorregirPersona()"><option value="">Elige a la persona…</option>${candidatos.map(w => `<option value="${w.id}">#${w.no_trab ?? 's/n'} ${esc(ccNombre(w))} · ${esc(w.contratista || 'sin contratista')}</option>`).join('')}</select>` : ''}
+    <label for="cc-c-contratista" style="margin-top:8px">Contratista correcto</label><select id="cc-c-contratista"><option value="">Elige…</option>${(window._CCNOMBRES || []).filter(n => n !== x.contratista).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select>
+    ${iguales.length > 1 ? `<div style="margin-top:8px"><label>Periodos que se corrigen</label>${iguales.map(f => `<label style="display:flex;gap:8px;align-items:center;text-transform:none;color:var(--txt)"><input type="checkbox" style="width:18px;height:18px" data-cc-fila="${f.id}" ${f.contratista === x.contratista ? 'checked' : ''}><span>${esc(f.rotulo)} · ${esc(ccRango(f.desde,f.hasta))} · ${esc(f.contratista)} · $${money(f.neto)}</span></label>`).join('')}</div>` : ''}
+    <label for="cc-c-motivo" style="margin-top:8px">Motivo</label><textarea id="cc-c-motivo" rows="2" placeholder="Por qué estaba a nombre de otro contratista"></textarea>
+    <p class="fhint">Queda en la bitácora con tu usuario, el valor anterior y el motivo.</p></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="cc-c-guardar" onclick="ccGuardarCorreccion()">Guardar corrección</button></div>`,'md');
+}
+function ccCorregirPersona() {
+  const w = window._CCCORR?.candidatos.find(c => c.id === $('cc-c-persona').value), s = $('cc-c-contratista');
+  if (w?.contratista && [...s.options].some(o => o.value === w.contratista)) s.value = w.contratista;
+}
+async function ccGuardarCorreccion() {
+  const {x,iguales} = window._CCCORR, marcas = [...document.querySelectorAll('[data-cc-fila]')], ids = iguales.length > 1 ? marcas.filter(c => c.checked).map(c => c.dataset.ccFila) : [x.id];
+  const contratista = $('cc-c-contratista').value, motivo = $('cc-c-motivo').value.trim(), trabajador = $('cc-c-persona')?.value || null;
+  if (!contratista) return toast('Elige el contratista correcto.','err'); if (!ids.length) return toast('Marca al menos un periodo.','err');
+  if (!x.trabajador_id && !trabajador) return toast('Elige a la persona del padrón.','err'); if (motivo.length < 10) return toast('Escribe el motivo (al menos 10 letras).','err');
+  $('cc-c-guardar').disabled = true;
+  try {
+    markWrite(); const {data,error} = await sb.rpc('concentrado_corregir_contratista',{p_ids:ids,p_contratista:contratista,p_motivo:motivo,p_trabajador:trabajador}); if (error) throw error;
+    toast(`${data?.corregidas ?? 0} renglón(es) corregido(s).`,'ok'); closeModal2(); closeModal2(); await ccGenerar();
+  } catch (e) { toast('No se corrigió: '+ctrlFaltaScript(e),'err'); if ($('cc-c-guardar')) $('cc-c-guardar').disabled = false; }
+}
+/* Vincula cada fila de NOI con una persona del centro. La clave de NOI es una referencia del archivo, no una identidad:
+   se reconoce por RFC, CURP, NSS o nombre (misma regla que el conciliador). Lo que no se reconoce queda SIN VINCULAR. */
+function ccVincular(leidas, trab, obraId, cambios, hasta) {
+  const cruces = new Map(ctrlCruzarIdentidadNOI(leidas,[],trab,obraId).map(c => [c.n,c])), porNo = new Map(trab.filter(w => !w.eliminado).map(w => [Number(w.no_trab),w]));
+  return leidas.map(n => {
+    const w = cruces.get(n)?.w || null, mismo = porNo.get(n.no), contratista = w ? ccContratistaAl(w,cambios.get(w.id),hasta) : '';
+    const nota = !w ? (mismo ? `La clave NOI ${n.no} es de ${ccNombre(mismo)} en el padrón, pero el nombre no coincide` : 'Clave NOI sin persona en el padrón del centro')
+      : !contratista ? 'Persona sin contratista en su ficha' : 'Contratista según historial al cierre de semana'+(Number(w.no_trab) !== n.no ? ` · clave NOI ${n.no}` : '');
+    return {n,w,contratista:contratista || (w ? 'SIN CONTRATISTA' : 'SIN VINCULAR'),nota,numero:w ? Number(w.no_trab) : n.no};
+  });
 }
 async function ccImportar(input) {
-  const file = input.files?.[0]; if (!file) return;
+  const file = input.files?.[0]; if (!file || !exigeEdicion()) return;
   try {
-    const p = ccParametros(); if (p.desde !== p.hasta) throw new Error('Para importar, Desde y Hasta deben indicar la misma semana.');
-    const sem = p.desde, buf = await file.arrayBuffer(), book = XLSX.read(buf,{type:'array'});
-    const matriz = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,defval:'',raw:true,blankrows:true});
-    const alias = {no:['CLAVE','NUMEROTRABAJADOR','NUMERO'],nombre:['NOMBREDELTRABAJADOR','NOMBRECOMPLETO'],per:['TOTALPERCEPCIONES'],isr:['TOTALISR'],imss:['TOTALIMSS'],sub:['SUBSIDIOEMPLEO'],ded:['TOTALDEDUCCIONES'],net:['NETOPAGADO','TOTALNETO']};
+    const obra = ccObra(); if (!obra) throw new Error('Elige un centro para importar su reporte.');
+    const [clave,,anioTxt,desde,hasta] = String($('cc-imp-periodo')?.value || '').split('|'), sem = Number(clave), anio = Number(anioTxt);
+    if (!semanaValida(sem) || !anio || !desde || !hasta) throw new Error('Elige la semana del reporte.');
+    const periodoNoi = typeof periodoBreve === 'function' ? periodoBreve(sem,obra.id) : 'S'+sem;
+    const buf = await file.arrayBuffer(), book = XLSX.read(buf,{type:'array'}), hoja = book.SheetNames[0];
+    const matriz = XLSX.utils.sheet_to_json(book.Sheets[hoja],{header:1,defval:'',raw:true,blankrows:true});
+    const alias = {no:['CLAVE','NUMEROTRABAJADOR','NUMERO'],nombre:['NOMBREDELTRABAJADOR','NOMBRECOMPLETO','NOMBRE'],per:['TOTALPERCEPCIONES'],isr:['TOTALISR'],imss:['TOTALIMSS'],sub:['SUBSIDIOEMPLEO'],ded:['TOTALDEDUCCIONES'],net:['NETOPAGADO','TOTALNETO'],rfc:['RFC','RFCTRABAJADOR','RFCEMPLEADO'],curp:['CURP','CURPTRABAJADOR'],nss:['NSS','NUMEROSEGURIDADSOCIAL','NUMERODESEGURIDADSOCIAL','REGISTROIMSS']};
     let layout;
     for (let i=0;i<Math.min(matriz.length,120);i++) {
       const headers = (matriz[i] || []).map(ctrlNormHdr), pos = {};
@@ -145,81 +333,76 @@ async function ccImportar(input) {
       if (['no','per','isr','imss','ded','net'].every(k => pos[k] >= 0)) {layout={i,pos};break;}
     }
     if (!layout) throw new Error('Faltan encabezados fiscales de NOI: clave, percepciones, ISR, IMSS, deducciones y neto.');
-    const {data:ant,error:eAnt} = await fetchAllRows(() => sb.from(CC_TABLA).select('trabajador_numero,archivo_sha256,fuente_documental,percepciones,isr,imss,subsidio,total_deducciones,neto').eq('obra_id',p.obra.id).eq('anio',p.anio).eq('semana',sem));
-    if (eAnt) throw eAnt;
-    const {data:trab,error:eTrab} = await fetchAllRows(() => sb.from('trabajadores').select('id,no_trab,contratista').eq('obra_id',p.obra.id));
-    if (eTrab) throw eTrab;
-    const [y,m,d]=String(p.obra.fecha_inicio || SEMANA1).slice(0,10).split('-').map(Number);
-    const lunesSiguiente=new Date(Date.UTC(y,m-1,d+sem*7)).toISOString().slice(0,10);
-    const corte=`${lunesSiguiente}T00:00:00-06:00`;
-    const {data:cambios,error:eCambios} = await fetchAllRows(() => sb.from('historial').select('trabajador_id,fecha,datos_antes,datos_despues').eq('obra_id',p.obra.id).gte('fecha',corte));
-    if (eCambios) throw eCambios;
-    const primerCambio = new Map();for(const h of cambios){const antes=h.datos_antes?.contratista,despues=h.datos_despues?.contratista;
-      if(!antes||antes===despues)continue;const old=primerCambio.get(h.trabajador_id);if(!old||h.fecha<old.fecha)primerCambio.set(h.trabajador_id,h);}
-    const porNo = new Map(trab.map(w => [Number(w.no_trab),w])), hash = await ctrlSha(buf), filas = [], sinVinculo = [], duplicados = [], vistos = new Set();
+    const [aR,tR] = await Promise.all([
+      fetchAllRows(() => sb.from(CC_TABLA).select('id,anio,trabajador_numero,archivo_sha256,fuente_documental,percepciones,isr,imss,subsidio,total_deducciones,neto').eq('obra_id',obra.id).eq('semana',sem).eq('tipo_calculo','NOMINA')),
+      fetchAllRows(() => sb.from('trabajadores').select('id,obra_id,no_trab,contratista,nombres,primer_apellido,segundo_apellido,rfc,curp,nss,eliminado').eq('obra_id',obra.id))
+    ]);
+    if (aR.error || tR.error) throw aR.error || tR.error;
+    // Las semanas corridas no se repiten entre años; el calendario de JIRE sí puede repetir clave.
+    const ant = window.PLATINUM_PERIODOS?.estricto(obra) ? aR.data.filter(x => Number(x.anio) === anio) : aR.data;
+    const hash = await ctrlSha(buf), leidas = [], vistos = new Set(), duplicados = [], celda = (r,k) => layout.pos[k] >= 0 ? r[layout.pos[k]] : '';
     for (let i=layout.i+1;i<matriz.length;i++) {
-      const r = matriz[i] || [], no = Number(String(r[layout.pos.no] ?? '').trim()); if (!Number.isInteger(no) || no <= 0) continue;
-      const w = porNo.get(no),contratista=w?(primerCambio.get(w.id)?.datos_antes?.contratista||w.contratista):'';
-      if (!w || !contratista) sinVinculo.push(no);
+      const r = matriz[i] || [], no = Number(String(celda(r,'no') ?? '').trim()); if (!Number.isInteger(no) || no <= 0) continue;
       if (vistos.has(no)) {duplicados.push(no);continue;} vistos.add(no);
       if (['per','ded','net'].some(k => r[layout.pos[k]] === '' || r[layout.pos[k]] == null)) throw new Error(`Falta importe fiscal en fila ${i+1}, trabajador #${no}.`);
-      const valor = key => CC_CENT(ctrlNumero(r[layout.pos[key]]));
-      const per=valor('per'),isr=valor('isr'),imss=valor('imss'),ded=valor('ded'),net=valor('net'),sub=layout.pos.sub>=0?valor('sub'):0;
-      if ([per,isr,imss,ded,net,sub].some(x => !Number.isFinite(x)) || Math.abs(CC_CENT(per+sub-ded-net))>.01) throw new Error(`No cuadra la fila ${i+1}, trabajador #${no}.`);
-      filas.push({obra_id:p.obra.id,anio:p.anio,semana:sem,trabajador_id:w?.id||null,trabajador_numero:no,trabajador_nombre:String(r[layout.pos.nombre] || `TRABAJADOR ${no}`).trim(),contratista:contratista||'SIN VINCULAR',tipo_calculo:'NOMINA',percepciones:per,isr,imss,subsidio:sub,total_deducciones:ded,neto:net,archivo_nombre:file.name,archivo_sha256:hash,fila_origen:i+1,nota_origen:contratista?'Contratista según historial al cierre de semana':'Clave NOI sin trabajador/contratista vinculado'});
+      const valor = key => CC_CENT(ctrlNumero(celda(r,key))), v = {per:valor('per'),isr:valor('isr'),imss:valor('imss'),ded:valor('ded'),net:valor('net'),sub:layout.pos.sub>=0?valor('sub'):0};
+      if (Object.values(v).some(x => !Number.isFinite(x)) || Math.abs(CC_CENT(v.per+v.sub-v.ded-v.net))>.01) throw new Error(`No cuadra la fila ${i+1}, trabajador #${no}.`);
+      leidas.push({no,m:v.net,nombre:String(celda(r,'nombre') || '').trim(),rfc:celda(r,'rfc'),curp:celda(r,'curp'),nss:celda(r,'nss'),tipo:'NOMINA',hoja,fila:i+1,v});
     }
     if (duplicados.length) throw new Error(`Números duplicados en NOI: ${duplicados.join(', ')}. No se importó nada.`);
-    if (!filas.length) throw new Error('No hay filas de trabajadores válidas.');
+    if (!leidas.length) throw new Error('No hay filas de trabajadores válidas.');
+    const cambios = await ccCambiosContratista(tR.data.map(w => w.id),retSumarDias(hasta,1)), cruces = ccVincular(leidas,tR.data,obra.id,cambios,hasta);
+    const repetidas = cruces.map(c => c.numero).filter((n,i,a) => a.indexOf(n) !== i); if (repetidas.length) throw new Error(`Dos filas del reporte quedarían con el mismo número de trabajador (${[...new Set(repetidas)].join(', ')}). Corrige la clave en NOI o en la ficha.`);
+    const filas = cruces.map(({n,w,contratista,nota,numero}) => ({obra_id:obra.id,anio,semana:sem,trabajador_id:w?.id||null,trabajador_numero:numero,trabajador_nombre:n.nombre || (w ? ccNombre(w) : `TRABAJADOR ${n.no}`),contratista,tipo_calculo:'NOMINA',percepciones:n.v.per,isr:n.v.isr,imss:n.v.imss,subsidio:n.v.sub,total_deducciones:n.v.ded,neto:n.v.net,archivo_nombre:file.name,archivo_sha256:hash,fila_origen:n.fila,nota_origen:nota}));
     const existentes = new Map(ant.map(x => [Number(x.trabajador_numero),x]));
     for (const x of filas) {const old = existentes.get(x.trabajador_numero);if (!old) continue;
       if (old.fuente_documental !== 'NOI' || old.archivo_sha256 !== hash || ['percepciones','isr','imss','subsidio','total_deducciones','neto'].some(k => Math.abs(CC_CENT(Number(old[k])-Number(x[k])))>.01))
         throw new Error(`S${sem} ya tiene un dato distinto para #${x.trabajador_numero}. No se sobrescribió; requiere revisión del origen.`);
     }
-    const nuevas = filas.filter(x => !existentes.has(x.trabajador_numero));
+    const nuevas = filas.filter(x => !existentes.has(x.trabajador_numero)), sueltas = nuevas.filter(x => !x.trabajador_id);
     if (!nuevas.length) return toast('Todos los trabajadores de ese reporte ya estaban importados.','ok');
-    if (!confirm(`¿Importar ${nuevas.length} filas fiscales NOI nuevas de S${sem} ${p.anio} para ${p.obra.nombre}? ${filas.length-nuevas.length} ya están verificadas con el mismo archivo.\n\nSIN VINCULAR (no se atribuyen a ningún contratista): ${[...new Set(sinVinculo)].join(', ')||'ninguno'}.`)) return;
+    const porC = new Map(); for (const x of nuevas) porC.set(x.contratista,(porC.get(x.contratista) || 0)+1);
+    if (!confirm(`¿Importar ${nuevas.length} filas de NOI ${periodoNoi.startsWith('NOI')?'del periodo '+periodoNoi:'de la semana '+sem} (${ccRango(desde,hasta)}) de ${obra.nombre}?${filas.length-nuevas.length ? ` ${filas.length-nuevas.length} ya estaban con el mismo archivo.` : ''}\n\n${[...porC].map(([c,n]) => `${c}: ${n}`).join('\n')}${sueltas.length ? `\n\nQuedan SIN VINCULAR (podrás asignarlas después):\n${sueltas.slice(0,12).map(x => `#${x.trabajador_numero} ${x.trabajador_nombre} — ${x.nota_origen}`).join('\n')}${sueltas.length > 12 ? '\n…' : ''}` : ''}`)) return;
     input.disabled=true; markWrite(); const {error} = await sb.from(CC_TABLA).insert(nuevas); if (error) throw error;
-    await ccAuditar(p.obra,'IMPORTAR_NOI',{anio:p.anio,semana:sem,filas:nuevas.length,ya_existentes:filas.length-nuevas.length,sin_vincular:[...new Set(sinVinculo)],archivo:file.name,sha256:hash});
-    toast(`${nuevas.length} filas NOI importadas para S${sem}.`,'ok'); await ccGenerar();
+    await ccAuditar(obra,'IMPORTAR_NOI',{anio,semana:sem,desde,hasta,filas:nuevas.length,ya_existentes:filas.length-nuevas.length,sin_vincular:sueltas.map(x => x.trabajador_numero),archivo:file.name,sha256:hash});
+    $('cc-d1').value = desde; $('cc-d2').value = hasta; $('cc-periodo').value = `${desde}|${hasta}`;
+    toast(`${nuevas.length} filas NOI importadas para ${periodoNoi.startsWith('NOI')?'el periodo '+periodoNoi:'la semana '+sem}.`,'ok'); await ccGenerar();
   } catch (e) { toast('No se importó NOI: '+ctrlFaltaScript(e),'err'); } finally { input.disabled=false;input.value=''; }
 }
 async function ccExportar() {
   const r = CC_REPORTE; if (!r?.filas.length) return toast('Genera primero el concentrado.','err');
-  const obra=r.obra,empresa=empresaDeObra(obra),cols=['NO.','NOMBRE COMPLETO','PERCEPCIONES','IMPUESTO ISR','IMPUESTO IMSS','MONTO NETO','FORMA DE PAGO','NOTAS / FUENTE'];
+  const obra=r.obra,empresa=empresaDeObra(r.centros[0]),varios=r.centros.length>1,cols=['NO.','NOMBRE COMPLETO','CENTRO · PERIODO','CONCEPTO','PERCEPCIONES','IMPUESTO ISR','IMPUESTO IMSS','MONTO NETO','FORMA DE PAGO','NOTAS / FUENTE'],N=cols.length-1;
   const celda={...ST.cell,font:{...ST.cell.font,color:{rgb:'14213D'}},fill:{patternType:'solid',fgColor:{rgb:'FFFFFF'}}};
   const moneda={...ST.money,font:{...ST.money.font,color:{rgb:'14213D'}},fill:{patternType:'solid',fgColor:{rgb:'FFFFFF'}}};
-  const rows=[[`CONCENTRADO DE NÓMINA · S${r.desde} A S${r.hasta} · ${r.anio}`],[`${razonSocialEmpresa(empresa)} · ${obra.nombre} · ${r.contratista||'TODOS LOS CONTRATISTAS'}`],[]],styles=[ST.title,ST.sub,ST.cell],merges=[{s:{r:0,c:0},e:{r:0,c:7}},{s:{r:1,c:0},e:{r:1,c:7}}],heights=[{hpt:29},{hpt:22},{hpt:8}];
-  const grupos=new Map();for(const x of r.filas){const k=`${x.semana}|${x.contratista}`;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(x);}
-  const resumen=[];
-  for(const [clave,items] of grupos){const [sem,contr]=clave.split('|'),fisc=items.filter(x=>x.fuente==='NOI'||x.fuente==='HISTÓRICO MANUAL');
-    const tot=k=>CC_CENT(fisc.reduce((s,x)=>s+Number(x[k]),0)),neto=CC_CENT(items.reduce((s,x)=>s+Number(x.neto),0));
-    merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:7}});rows.push([`SEMANA ${sem} · CONTRATISTA ${contr} · ${items.length} TRABAJADOR(ES)`]);styles.push(ST.title);heights.push({hpt:23});
+  const todo=(f,fila)=>({s:{r:fila,c:0},e:{r:fila,c:f}}),rows=[[`CONCENTRADO DE NÓMINA · PERIODOS DEL ${fmtD(r.desde)} AL ${fmtD(r.hasta)}`],[`${razonSocialEmpresa(empresa)} · ${obra?obra.nombre:'TODOS LOS CENTROS'} · ${r.contratista||'TODOS LOS CONTRATISTAS'}`],[`Consultado el ${fechaHoraMexico(r.generado)} · Fuentes: desglose NOI, transferencias exitosas, cheques expedidos y proyección de la semana en curso`],[]],styles=[ST.title,ST.sub,ST.sub,ST.cell],merges=[todo(N,0),todo(N,1),todo(N,2)],heights=[{hpt:29},{hpt:22},{hpt:18},{hpt:8}];
+  const grupos=ccAgrupar(r.filas);
+  for(const g of grupos){const nom=ccRango(g.desde,g.hasta).toUpperCase(),et=ccEtiquetaCentros(g,varios);
+    merges.push(todo(N,rows.length));rows.push([`${nom} · CONTRATISTA ${g.contr} · ${g.personas.size} TRABAJADOR(ES) · ${et}`]);styles.push(ST.title);heights.push({hpt:23});
     rows.push(cols);styles.push(ST.head);heights.push({hpt:27});
-    for(const x of items){const fiscal=x.fuente==='NOI'||x.fuente==='HISTÓRICO MANUAL';
+    for(const x of g.filas){const fiscal=ccFiscal(x);
       const nota=[x.fuente,x.estado_pago,x.nota_origen||'',x.ajuste_origen&&Number(x.ajuste_origen)!==0?`AJUSTE DE ORIGEN ${money(x.ajuste_origen)}`:''].filter(Boolean).join(' · ');
-      rows.push([x.trabajador_numero,x.trabajador_nombre,fiscal?Number(x.percepciones):'',fiscal?Number(x.isr):'',fiscal?Number(x.imss):'',Number(x.neto),x.forma,nota]);
-      styles.push(cols.map((_,i)=>i>=2&&i<=5?moneda:celda));heights.push({hpt:nota.length>80?37:22});
+      rows.push([x.trabajador_numero??'',x.trabajador_nombre,`${x.obra} · ${x.rotulo}`,x.concepto==='FINIQUITO'?'FINIQUITO':'NÓMINA',fiscal?Number(x.percepciones):'',fiscal?Number(x.isr):'',fiscal?Number(x.imss):'',Number(x.neto),x.forma,nota]);
+      styles.push(cols.map((_,i)=>i>=4&&i<=7?moneda:celda));heights.push({hpt:nota.length>80?37:22});
     }
-    merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:1}});
-    rows.push([`TOTAL SEMANA ${sem} · ${contr}`,'',fisc.length?tot('percepciones'):'',fisc.length?tot('isr'):'',fisc.length?tot('imss'):'',neto,'','']);styles.push([ST.total,ST.total,ST.totalMoney,ST.totalMoney,ST.totalMoney,ST.totalMoney,ST.total,ST.total]);heights.push({hpt:24});
-    rows.push([]);styles.push(ST.cell);heights.push({hpt:9});resumen.push({sem,contr,neto});
+    const fila=(txt,neto,f)=>{merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:3}});rows.push([txt,'','','',f?g.bruto:'',f?g.isr:'',f?g.imss:'',neto,'','']);styles.push([ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.totalMoney,ST.totalMoney,ST.totalMoney,ST.total,ST.total]);heights.push({hpt:24});};
+    fila(`TOTAL NÓMINA ${nom} · ${g.contr}`,g.nomina,g.fiscal);if(g.finiquito)fila(`FINIQUITOS ${nom} · ${g.contr}`,g.finiquito,false);
+    rows.push([]);styles.push(ST.cell);heights.push({hpt:9});
   }
-  merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:7}});rows.push(['RESUMEN POR SEMANA Y CONTRATISTA']);styles.push(ST.title);heights.push({hpt:24});
-  rows.push(['SEMANA','CONTRATISTA','','','','MONTO NETO','','']);styles.push(ST.head);heights.push({hpt:24});
-  for(const x of resumen){rows.push([`S${x.sem}`,x.contr,'','','',x.neto,'','']);styles.push([celda,celda,celda,celda,celda,moneda,celda,celda]);heights.push({hpt:21});}
-  const total=CC_CENT(r.filas.reduce((s,x)=>s+Number(x.neto),0));merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:4}});rows.push(['TOTAL GENERAL · INCLUYE PROYECCIONES','','','','',total,'','']);styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total,ST.total]);heights.push({hpt:27});
-  const ws=buildSheet(rows,styles,[10,38,18,16,16,18,24,70],merges,heights);
-  for(let i=0;i<rows.length;i++){const cell=ws[`H${i+1}`];if(cell&&cell.v)cell.s={...(cell.s||{}),alignment:{vertical:'center',wrapText:true}};}
-  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,ws,'CONCENTRADO');book.__empresaPorHoja={CONCENTRADO:empresa};book.__auditObraIds=[obra.id];
-  await dl(book,`CONCENTRADO_${obra.nombre.replace(/[^A-ZÑ0-9]+/gi,'_')}_S${r.desde}_S${r.hasta}_${r.anio}.xlsx`);
-  await ccAuditar(obra,'EXPORTAR_EXCEL',{anio:r.anio,desde:r.desde,hasta:r.hasta,contratista:r.contratista,filas:r.filas.length});
+  merges.push(todo(N,rows.length));rows.push(['RESUMEN POR PERIODO Y CONTRATISTA']);styles.push(ST.title);heights.push({hpt:24});
+  rows.push(['PERIODO','','CONTRATISTA','SEMANA','NÓMINA NETA','FINIQUITOS','','TOTAL','','']);styles.push(ST.head);heights.push({hpt:24});
+  for(const g of grupos){merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:1}});rows.push([ccRango(g.desde,g.hasta),'',g.contr,varios?'Varios centros':ccEtiquetaCentros(g,false),g.nomina,g.finiquito,'',g.neto,'','']);styles.push([celda,celda,celda,celda,moneda,moneda,celda,moneda,celda,celda]);heights.push({hpt:21});}
+  const s=k=>CC_CENT(grupos.reduce((a,g)=>a+g[k],0));merges.push({s:{r:rows.length,c:0},e:{r:rows.length,c:3}});rows.push([`TOTAL GENERAL${r.filas.some(x=>x.fuente==='PROYECCIÓN')?' · INCLUYE PROYECCIONES':''}`,'','','',s('nomina'),s('finiquito'),'',s('neto'),'','']);styles.push([ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.totalMoney,ST.total,ST.totalMoney,ST.total,ST.total]);heights.push({hpt:27});
+  const ws=buildSheet(rows,styles,[10,38,32,15,18,16,16,18,24,70],merges,heights);
+  for(let i=0;i<rows.length;i++){const cell=ws[`J${i+1}`];if(cell&&cell.v)cell.s={...(cell.s||{}),alignment:{vertical:'center',wrapText:true}};}
+  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,ws,'CONCENTRADO');book.__empresaPorHoja={CONCENTRADO:empresa};book.__auditObraIds=r.centros.map(o=>o.id);
+  await dl(book,`CONCENTRADO_${(obra?obra.nombre:'TODOS_'+empresa).replace(/[^A-ZÑ0-9]+/gi,'_')}_${r.desde}_AL_${r.hasta}.xlsx`);
   toast('Excel generado con razón social, logotipo y fuentes identificadas.','ok');
 }
 function ccAyuda() {
   modal(ctrlNav('❔ Guía · Concentrado por contratista','openCtrlConcentradoContratistas')+`<div class="m-body" style="line-height:1.55">
-    <p><b>1.</b> Selecciona centro, año, semanas y contratista. Pulsa Generar. “Todos” muestra cada contratista por semana.</p>
-    <p><b>2.</b> Para impuestos oficiales, fija Desde/Hasta a una semana e importa el reporte global NOI de ese centro. Se valida cada trabajador y el cuadre percepciones + subsidio − deducciones = neto. Un reporte distinto no sobrescribe cifras existentes. Las semanas históricas manuales conservan su propia etiqueta y sus ajustes de origen.</p>
-    <p><b>3.</b> La fuente NOI prevalece. Si falta, un pago o proyección aporta únicamente neto, sin ISR/IMSS. El histórico manual sí muestra sus cifras fiscales, pero no se presume timbrado. Revisa diferencias y trabajadores “SIN PAGO”. El total puede incluir una semana proyectada.</p>
-    <p><b>4.</b> Exporta el Excel corporativo. Incluye fuente, estado de pago, razón social y logo. Este control no sustituye CFDI, reporte final NOI ni comprobante bancario.</p></div>`,'md');
+    <p><b>1.</b> Elige un centro o todos, y las fechas. «Semana del centro» llena las fechas por ti. Se suman los periodos que terminan entre esas fechas: así la semana del 21 al 27 de diciembre se junta aunque en un centro sea la S39 y en otro la S28.</p>
+    <p><b>2.</b> Para impuestos oficiales, abre «Importar desglose global NOI», elige la semana del reporte y el archivo. Cada persona se reconoce por RFC, CURP, NSS o nombre; la clave de NOI sola no basta. Se valida el cuadre percepciones + subsidio − deducciones = neto. Un reporte distinto no sobrescribe cifras existentes.</p>
+    <p><b>3.</b> La fuente NOI prevalece. Si falta, un pago o proyección aporta únicamente neto, sin ISR/IMSS. El histórico manual sí muestra sus cifras fiscales, pero no se presume timbrado. Los finiquitos se muestran aparte de la nómina.</p>
+    <p><b>4.</b> Si una persona quedó con el contratista equivocado o SIN VINCULAR, abre el renglón y usa «Corregir contratista»: pide un motivo y queda en la bitácora. Los importes no cambian.</p>
+    <p><b>5.</b> El Excel incluye fuente, estado de pago, razón social y logo. Este control no sustituye CFDI, reporte final NOI ni comprobante bancario.</p></div>`,'md');
 }
-

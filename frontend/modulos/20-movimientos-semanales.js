@@ -4,30 +4,41 @@
 function semRange(n,periodicidad){
   const sol=periodicidad==='QUINCENAL'?{semana:n,periodicidad}:{semana:n};
   if(typeof window!=='undefined'&&(window.PLATINUM_PERIODOS?.resolver(OBRA?.id,sol)||window.PLATINUM_PERIODOS?.estricto(OBRA))){const p=window.PLATINUM_PERIODOS.de(OBRA,sol);return[p.desde,p.hasta];}
+  if(esClaveQuincenal(Number(n)))throw Error('La quincena '+Number(n)%100+' de 20'+Math.floor(Number(n)/100)+' no está en el calendario de este centro. Agrégala en Recibos PDF y XML → Calendario NOI.');
   const a=new Date(semBase()+'T12:00');a.setDate(a.getDate()+(n-1)*7);
   const b=new Date(a);b.setDate(a.getDate()+6);
   return [a.toISOString().slice(0,10),b.toISOString().slice(0,10)];
 }
-/* Periodicidad elegida en el selector «Periodo» del mismo formulario (<prefijo>-periodo), si existe. */
-function semPeriodicidad(semId){const x=String(semId||'').replace(/-sem$/,''),el=typeof document!=='undefined'?document.getElementById(x+'-periodo'):null;return el&&el.value==='QUINCENAL'?'QUINCENAL':undefined;}
+/* Periodicidad elegida en el selector «Periodo» del mismo formulario (<prefijo>-periodo o <prefijo>-per), si existe. */
+function semPeriodicidad(semId){const x=String(semId||'').replace(/-sem$/,''),el=typeof document!=='undefined'?document.getElementById(x+'-periodo')||document.getElementById(x+'-per'):null;return el&&el.value==='QUINCENAL'?'QUINCENAL':undefined;}
+/* Junto al número: a qué quincena corresponde una clave quincenal (2701 = nómina quincenal 1 de 2027). */
+function semAyuda(semId,n){
+  const el=typeof document!=='undefined'?document.getElementById(semId+'-ayuda'):null;if(!el)return;
+  const p=esClaveQuincenal(Number(n))?window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{semana:Number(n),periodicidad:'QUINCENAL'}):null;
+  el.textContent=p?`Nómina quincenal ${p.numero_noi??Number(n)%100} de ${p.anio}`:'';
+}
 /* v19: al cambiar el No. de semana en cualquier selector, autollena Del/Al con el
    periodo real de esa semana (según la numeración de la obra actual) y
    opcionalmente refresca la vista previa asociada. */
 function semSincroniza(semId,d1Id,d2Id,cb){
   const n=parseInt($(semId).value)||isoWeek();
-  const [d1,d2]=semRange(n,semPeriodicidad(semId));
+  let d1='',d2='',falta='';
+  try{[d1,d2]=semRange(n,semPeriodicidad(semId));}catch(e){falta=e.message;} // sin fechas documentadas: se vacían, nunca quedan las del periodo anterior
   if($(d1Id))$(d1Id).value=d1;
   if($(d2Id))$(d2Id).value=d2;
+  semAyuda(semId,n);if(falta){if($(semId+'-ayuda'))$(semId+'-ayuda').textContent=falta;else toast(falta,'err');}
   if(cb)cb();
 }
 /* Al cambiar «Periodo» (semanal / quincenal) en un centro PLATINUM con nóminas quincenales documentadas, propone el
    número vigente de esa periodicidad (quincenal: nómina del día; semanal: semana del centro) y sus fechas. */
 function periodoSincroniza(x,cb){
-  const per=document.getElementById(x+'-periodo')?.value,sem=document.getElementById(x+'-sem');
+  const per=(document.getElementById(x+'-periodo')||document.getElementById(x+'-per'))?.value,sem=document.getElementById(x+'-sem');
   if(sem&&sem.type!=='hidden'&&!window.PLATINUM_PERIODOS?.estricto(OBRA)){
-   const hoy=typeof today==='function'?today():new Date().toISOString().slice(0,10);
+   const hoy=today();
    const q=per==='QUINCENAL'?window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{fecha:hoy,periodicidad:'QUINCENAL'}):null;
    if(q)sem.value=String(q.semana);else if(per==='SEMANAL')sem.value=String(semObra());
+   else if(per==='QUINCENAL'&&window.PLATINUM_PERIODOS?.lista(OBRA?.id).some(p=>p.periodicidad==='QUINCENAL'))
+    toast('Falta cargar la quincena de hoy en el calendario de este centro. Agrégala en Recibos PDF y XML → Calendario NOI.','err');
    semSincroniza(x+'-sem',x+'-d1',x+'-d2');
   }
   if(typeof cb==='function')cb();
@@ -112,7 +123,7 @@ function openMovimientos(n,contratista='',reusar=false){
   window._MOVHIST=null;
   modal(`<div class="m-head"><h2>📅 Movimientos · ${esc(obra.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><p id="mov-estado" role="status" aria-live="polite" data-turno="${t}">Consultando historial laboral del centro…</p></div>`);
-  return movimientosHistorialCentro(obra,t).catch(e=>({obra:obra.id,c:P?.contexto?.(),eventos:null,error:e?.message||String(e)})).then(r=>{
+  return movimientosHistorialCentro(obra,t).catch(e=>({obra:obra.id,c:P?.contexto?.(),eventos:null,error:(typeof textoError==='function'?textoError(e):e?.message||String(e))})).then(r=>{
     const est=document.getElementById('mov-estado');
     if(window._MOVTURNO!==t||!est||est.dataset.turno!==String(t)||OBRA?.id!==obra.id)return;
     window._MOVHIST=r;pintarMovimientos(n,contratista,r);
@@ -166,7 +177,7 @@ function pintarMovimientos(n,contratista,hist){
         ${pend.map(w=>item(w,'capturado '+fmtD(w.fecha_alta))).join('')}`:''}
       <section id="mov-incidencias" aria-label="Incidencias aplicadas de la semana">
         <div class="sect">Incidencias aplicadas (${incidencias.length}) · ${personasInc} trabajador(es)</div>
-        <p class="fhint" style="margin-bottom:10px">Faltas y otras incidencias registradas en S${sem}. El importe es el descuento guardado, sin recalcularlo. No incluye créditos recurrentes ni registros cancelados.</p>
+        <p class="fhint" style="margin-bottom:10px">Faltas y otras incidencias registradas en ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}. El importe es el descuento guardado, sin recalcularlo. No incluye créditos recurrentes ni registros cancelados.</p>
         ${incidencias.map(({d,w})=>`<article class="mov-incidencia" style="padding:12px 0;border-bottom:1px solid var(--bd)">
           <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><b>#${esc(w?.no_trab??'—')} · ${esc(w?fullName(w):'Trabajador no disponible; revisar referencia')}</b>
             <span class="badge ${d.tipo==='FALTA'?'a':'b'}">${d.tipo==='FALTA'?'Falta':'Incidencia'}</span>
@@ -178,7 +189,7 @@ function pintarMovimientos(n,contratista,hist){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>
-      <button class="btn dark" ${entradas+bajas.length+pend.length?'':'disabled'} onclick="exportMovimientos()">⬇ Exportar Excel</button>
+      <button class="btn dark" ${entradas+bajas.length+pend.length+incidencias.length?'':'disabled'} onclick="exportMovimientos()">⬇ Exportar Excel</button>
       <button class="btn dark" ${entradas+bajas.length+pend.length+incidencias.length?'':'disabled'} onclick="exportMovimientosPDF()">📄 Exportar PDF</button>
     </div>`);
 }
@@ -189,7 +200,7 @@ function movimientosHistorialVigente(){
 }
 function exportMovimientos(){
   const contratista=window._MOVCONTR||'';
-  const {n,d1,d2,altas,reingresos,pend,bajas}=movimientosSemana(window._MOVSEM||isoWeek(),contratista,movimientosHistorialVigente());
+  const {n,d1,d2,altas,reingresos,pend,bajas,incidencias=[]}=movimientosSemana(window._MOVSEM||isoWeek(),contratista,movimientosHistorialVigente());
   const rows=[],styles=[];
   rows.push([`MOVIMIENTOS DE PERSONAL — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}`]); styles.push(ST.title);
   rows.push(['MOVIMIENTO','NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','FECHA','ESTATUS ACTUAL','FINIQUITO']); styles.push(ST.head);
@@ -204,6 +215,12 @@ function exportMovimientos(){
   const ws=buildSheet(rows,styles,[13,10,36,15,24,12,15,12],[{s:{r:0,c:0},e:{r:0,c:7}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:7}}],[{hpt:26},{hpt:24}]);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,`MOVIMIENTOS S${n}`);
+  if(incidencias.length){
+    // La misma lista y los mismos importes que el PDF.
+    const ri=[[`INCIDENCIAS APLICADAS — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}`],['NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','TIPO','DETALLE','DESCUENTO']],si=[ST.title,ST.head];
+    incidencias.forEach(({d,w})=>{ri.push([w?.no_trab??'',w?fullName(w):'TRABAJADOR NO DISPONIBLE',w?.contratista||'',w?puestoNombre(w):'',d.tipo==='FALTA'?'FALTA':'INCIDENCIA',d.motivo||'SIN DETALLE REGISTRADO',Number(d.monto)||0]);si.push([ST.cellC,ST.cell,ST.cellC,ST.cell,ST.cellC,ST.cell,ST.money]);});
+    XLSX.utils.book_append_sheet(wb,buildSheet(ri,si,[10,36,15,24,13,44,14],[{s:{r:0,c:0},e:{r:0,c:6}}],[{hpt:26},{hpt:24}]),`INCIDENCIAS S${n}`);
+  }
   dl(wb,`MOVIMIENTOS_SEMANA${n}_${OBRA.nombre.slice(0,16).replace(/\s+/g,'_')}${contratista?'_'+contratista.slice(0,24).replace(/[^A-ZÑ0-9]+/gi,'_'):''}.xlsx`);
   toast('Excel de movimientos generado.','ok');
 }
@@ -284,7 +301,7 @@ async function openAltasSemana(){
   modal(`
     <div class="m-head"><h2>📆 Altas por semana (Excel)</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px;font-size:12.5px">Exporta <b>todas las altas</b> agrupadas por <b>semana de ingreso</b> (una sección por obra). La semana se calcula con la fecha de inicio de cada obra, así que nunca sale negativa.</p>
+      <p style="color:var(--mut);margin-bottom:12px;font-size:12.5px">Exporta las <b>altas</b> agrupadas por <b>semana de ingreso</b> (una sección por obra), según la fecha de alta de la ficha y el estatus que elijas abajo. <b>No incluye reingresos</b>: esos están en «Movimientos de la semana» y «Personal por semana». La semana se calcula con la fecha de inicio de cada obra, así que nunca sale negativa.</p>
       <p id="ax-estado" role="status">Verificando el padrón de esta empresa…</p>
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
         <div><label>Obra</label>
@@ -313,7 +330,7 @@ async function openAltasSemana(){
       if(error||!Array.isArray(data))throw Error(error?.message||'Respuesta incompleta.');
       window._ALTASX=data;exportar.disabled=!data.length;
       estado.textContent=data.length?'Padrón verificado. Elige los filtros para exportar.':'Sin trabajadores en el alcance de la empresa.';
-    }catch(e){if($('ax-estado')===estado){estado.textContent='Lectura pendiente: '+e.message;reintentar.hidden=false;}}
+    }catch(e){if($('ax-estado')===estado){estado.textContent='Lectura pendiente: '+(typeof textoError==='function'?textoError(e):e.message);reintentar.hidden=false;}}
   };
   reintentar.onclick=cargar;
   await cargar();
@@ -321,6 +338,7 @@ async function openAltasSemana(){
 function exportAltasSemana(){
   const tw=window._ALTASX||[], oid=$('ax-obra').value, est=$('ax-est').value;
   let base=tw.filter(w=>w.fecha_alta);
+  const sinFecha=tw.filter(w=>!w.fecha_alta&&(!oid||w.obra_id===oid)&&(est!=='ACT'||w.estatus==='ACTIVO')).length;
   if(oid)base=base.filter(w=>w.obra_id===oid);
   if(est==='ACT')base=base.filter(w=>w.estatus==='ACTIVO');
   if(!base.length){toast('No hay altas con ese filtro.','err');return;}
@@ -354,7 +372,7 @@ function exportAltasSemana(){
   XLSX.utils.book_append_sheet(wb,ws,'ALTAS POR SEMANA');
   dl(wb,`ALTAS_POR_SEMANA_${today()}.xlsx`);
   closeModal();
-  toast(`Excel generado: ${total} altas por semana.`,'ok');
+  toast(`Excel generado: ${total} altas por semana.${sinFecha?` ${sinFecha} ficha(s) sin fecha de alta no aparecen: captúrales la fecha.`:''}`,'ok');
 }
 
 /* ---------- CORREOS CREADOS (AtomicMail) ---------- */
@@ -372,6 +390,10 @@ function crearCorreo(){
   if(navigator.clipboard)navigator.clipboard.writeText(correo).catch(()=>{});
   $('h-correo').innerHTML=`<b>${esc(correo)}</b> — dirección preparada. Configura una contraseña única directamente en AtomicMail; la plataforma no la almacena ni la exporta. Después guarda el alta.`;
   window.open('https://atomicmail.io/app/auth/sign-up','_blank','noopener,noreferrer');
+  // El mismo nombre puede existir en otro centro: se avisa antes de crear la cuenta en el proveedor.
+  sb.from('trabajadores').select('id').ilike('correo',correo).limit(1).then(({data})=>{
+    if(data?.length&&$('f-correo')?.value===correo){$('h-correo').innerHTML=`<b style="color:var(--red)">${esc(correo)} ya lo tiene otra persona en otro centro.</b> Agrega un número antes de la arroba y usa esa dirección.`;toast('Ese correo ya lo tiene otra persona en otro centro. Agrégale un número.','err');}
+  },()=>{});
   toast('Dirección generada. Completa el registro con una contraseña única en AtomicMail.','ok');
 }
 async function openCorreos(){
@@ -416,6 +438,7 @@ function exportCorreos(){
   const ws=buildSheet(rows,styles,[36,34,30,12],[{s:{r:0,c:0},e:{r:0,c:3}}],[{hpt:26},{hpt:24}]);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'CORREOS CREADOS');
+  wb.__auditObraIds=[...new Set(window._MAILS.map(m=>m.obra_id).filter(Boolean))];
   dl(wb,`CORREOS_CREADOS_${today()}.xlsx`);
   toast('Excel de correos generado.','ok');
 }

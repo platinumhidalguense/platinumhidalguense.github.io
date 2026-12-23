@@ -14,8 +14,8 @@ vm.createContext(box);vm.runInContext(f('fetchAllRows')+'\n'+f('leerPorEmpresa')
  late=false;r=await box.leerPorEmpresa('trabajadores');assert.equal(r.data.length,1);assert.equal(r.data[0].obra_id,'j');n++;
  box.OBRAS=[];requests=[];r=await box.leerPorEmpresa('trabajadores');assert.equal(r.data.length,0);assert.equal(requests.length,0);n++;
  for(const name of ['openAutorrellenar','openControlSalarios','parseImportExp','parseImport','openAltasSemana','parseImportVac','ptuCargar','verificarNOI'])assert(f(name).includes('leerPorEmpresa('),name);n++;
- assert(f('parseImportVac').includes('if(vacError)'));assert(f('aplicarVN').includes('if(ocupadosError)'));n++;
+ assert(f('parseImportVac').includes('const fallo=fichas.error||vac.error;if(fallo)'));assert(f('aplicarVN').includes("sb.rpc('control_aplicar_noi'")&&f('aplicarVN').includes('if(error||!data)'));n++;
  assert(f('cpCargar').includes('if(OBRA?.id!==obraId)return'));for(const name of ['guardarCuadrilla','guardarEditCuadrilla']){assert(f(name).includes('if(recargaError)'));assert(f(name).includes('if(OBRA?.id!==obraId)return'));}n++;
- const imss=f('ctrlAplicarSemanaIMSS');assert(imss.includes(".in('estado',['AUTORIZADO','TIMBRADO','PAGADO'])"));assert(imss.includes('control_previsualizar_incapacidad_periodo')&&imss.includes('p_firma:previa.firma'));assert(f('ctrlImporteIMSSPeriodo').includes('descuentoFaltasNOI(w,0,0,undefined,sin).monto'));n++;
+ const imss=f('ctrlPreviaSemanaIMSS')+f('ctrlAplicarSemanaIMSS');assert(imss.includes(".in('estado',['AUTORIZADO','TIMBRADO','PAGADO'])"));assert(imss.includes('control_previsualizar_incapacidad_periodo')&&imss.includes('p_firma:previa.firma'));assert(f('ctrlImporteIMSSPeriodo').includes('descuentoFaltasNOI(w,0,0,undefined,sin).monto'));n++;
  console.log('PASS '+n+' contratos de paginación, empresas, error parcial, contexto y bloqueo IMSS.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

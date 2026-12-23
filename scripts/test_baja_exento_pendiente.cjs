@@ -11,7 +11,7 @@ let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(J
 const fx=JSON.parse(fs.readFileSync(process.env.BAJA_FIXTURE||'scripts/fixtures/baja-exento-pendiente.json','utf8'));
 const w=fx.antes.trabajador,obra=fx.obra,fecha=fx.antes.fecha;
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules,completos=['frontend/modulos/81-prestaciones-fuentes.js','frontend/modulos/76-baja-finiquito.js'];
-const constantes=['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','MOTIVOS_BAJA','PPF_TARIFA_2026'];
+const constantes=['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','MOTIVOS_BAJA','PPF_TARIFA_2026'];
 for(const p of mods){if(completos.includes(p))continue;const s=fs.readFileSync(p,'utf8');
  for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.id.type==='Identifier'&&x.init&&
   (constantes.includes(x.id.name)||['ArrowFunctionExpression','FunctionExpression'].includes(x.init.type)&&!['$','today'].includes(x.id.name))))code.push(s.slice(node.start,node.end));}
@@ -61,10 +61,15 @@ const aviso=()=>$('bf-aviso')?.textContent||'';
  ok(caja.textContent.includes(fx.antes.prestaciones_fuente.cfdi_por_verificar[0].uuid),'muestra el UUID del CFDI archivado');
  eq([sub?.dataset.obra,sub?.dataset.fecha],[obra.id,fx.antes.prestaciones_fuente.referencias[0].fecha_pago],'«Subir XML/PDF» apunta al centro de la ficha y a la fecha del pago anterior');
  // Continuar sin verificar: el bloqueo indica qué botón usar (antes: «Importa o verifica…» sin acción disponible).
+ // 23/12/2026: los días trabajados de la última semana se proponen y se confirman antes de continuar, aunque sean cero.
+ ok($('f-pr-dias').value==='6'&&!$('pr-dias-ok').checked,'propone los 6 días trabajados de la semana, sin confirmar');
+ await clic('[data-bf="revisar"]',40);
+ ok(/Confirma los días trabajados sin pagar/.test(aviso())&&!$('baja-btn'),'sin confirmar los días no se continúa: '+aviso());
+ $('pr-dias-ok').checked=true;
  await clic('[data-bf="revisar"]',40);
  ok(/Verificar CFDI archivado/.test(aviso())&&!$('baja-btn'),'continuar sin verificar se bloquea con la acción concreta');
  // 3) Verificar el CFDI archivado → la baja recalcula con la exención verificada, sin perder la captura.
- $('f-pr-dias').value='0';$('f-pr-dias').dispatchEvent(new win.Event('input',{bubbles:true}));
+ $('f-pr-dias').value='0';$('f-pr-dias').dispatchEvent(new win.Event('input',{bubbles:true}));$('pr-dias-ok').checked=true;
  const llamadasAntes=llamadas.length;
  ok(!ver.isConnected||document.querySelector('[data-pf="verificar"]'),'el botón sigue disponible tras recalcular');
  await clic('[data-pf="verificar"]',120);

@@ -31,9 +31,13 @@
   if(f+i>contexto.dias)throw Error('Los días de ausencia superan los días del periodo');
   const r=calcular(calculado,f,0,undefined,i,contexto);let total=r.monto;
   if(i){const imss=calcular(calculado,0,0,undefined,i,contexto);if(cent(imss.monto)!==cent(base.monto))throw Error('La incidencia IMSS cambió; actualiza su calendario antes de combinar faltas');total=cent(r.monto-imss.monto);}
+  // La falta se resta del sueldo registrado para que lo pagado sea el neto de NOI con la falta; si la ficha tiene menos que ese neto, el dato está atrasado y no se inventa un descuento.
+  if(f&&total<0)throw Error(`El sueldo registrado en la ficha ($${pesos(calculado.sal_semanal)}) es menor que el neto que corresponde aun con la falta ($${pesos(r.conFaltas?.neto)}). Actualiza el sueldo registrado en la ficha antes de continuar.`);
+  const complemento=!q.retroactivo&&w.periodo_pago!=='QUINCENAL'&&f&&r.normal?Math.max(0,cent(Number(calculado.sal_semanal)-r.normal.neto)):0;
   const meta={version:1,motor_nomina:w.periodo_pago==='QUINCENAL'?'QUINCENAL_V1':'SEMANAL_V1',modo:i&&f?'INCREMENTAL_IMSS':'AUTOMATICO',faltas:f,incapacidad_imss:i&&f?i:0,premios:0,sd:Number(calculado.sd),sdi:Number(calculado.sdi),sueldo_registrado:Number(calculado.sal_semanal),dias:contexto.dias};if(i&&f)meta.descuento_base_id=base.id;
-  return{monto:q.retroactivo?total:Math.abs(cent(total-anterior)),monto_grupo:total,contrato:contrato(meta),resultado:r};
+  return{monto:q.retroactivo?total:Math.abs(cent(total-anterior)),monto_grupo:total,contrato:contrato(meta),resultado:r,complemento};
  }
+ const pesos=x=>(Number(x)||0).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2});
  /* R-7 (09/12/2026): misma regla que GUARDAR del servidor (control_calendario_trabajador · ABONO): la cuota debe ser positiva
     y no superar monto_inicial menos las cuotas APLICADAS (cobradas y reservadas). Con los datos de LISTAR: saldo - reservado. */
  function validarAbono(prestamo,monto){
@@ -45,7 +49,7 @@
  }
  function alertasLegales({sd,sm,dias,salarioDisponible,infonavit=0,fonacot=0,prestamos=0,ausencia=false,sbc=false,extra=0}){
   const a=[],base=Math.max(0,Number(sd)*dias),min=Math.max(0,Number(sm)*dias);
-  if(infonavit+fonacot+prestamos+extra>Math.max(0,salarioDisponible))a.push({nivel:'rojo',codigo:'CAPACIDAD',texto:'Créditos y préstamos superan el neto disponible. Revise capacidad y prelación; no se ajustarán importes automáticamente.'});
+  if(infonavit+fonacot+prestamos+extra>Math.max(0,salarioDisponible))a.push({nivel:'rojo',codigo:'CAPACIDAD',texto:'Créditos y préstamos superan el neto disponible. Revise capacidad y prelación: la proyección sólo retendrá lo que alcance y mostrará lo que faltó.'});
   if(prestamos>Math.max(0,(base-min)*.30))a.push({nivel:'ambar',codigo:'LFT110I',texto:'Préstamo/anticipo supera el 30% del excedente del salario mínimo del periodo; revise acuerdo y art.110-I LFT.'});
   if(fonacot>base*(sd<=sm?.10:.20))a.push({nivel:'ambar',codigo:'FONACOT',texto:'Revise el límite FONACOT y la aceptación del trabajador (arts.97-IV y110-VII LFT).'});
   if(sd<=sm&&infonavit>base*.20)a.push({nivel:'ambar',codigo:'LFT97III',texto:'Revise límite INFONAVIT de salario mínimo, aviso y artículo97-III LFT.'});

@@ -2,6 +2,8 @@
    fiscal ni el motor. Cada acción la autoriza el servidor (banderas `puede` con su motivo) y se ejecuta por RPC. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
  const POR_PAGINA=100,ESTATUS=['PENDIENTE','EXPEDIDO','ENTREGADO','CANCELADO'];
  const ORIGENES={MANUAL:'Captura manual',OBLIGACION:'Obligación de pago',CREAR_MANUAL:'Alta controlada',LOTE_SABADO:'Lote del sábado',BAJA_FINIQUITO:'Baja con finiquito',NOI_FINIQUITO:'Finiquito NOI',CIERRE_NOI:'Cierre NOI',SIN_CUENTA:'Sin cuenta bancaria',FINIQUITO:'Finiquito'};
  const ACCIONES={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:'Cancelar y reponer',eliminar:'Eliminar captura'};
@@ -10,12 +12,20 @@
  // ESCANEADO (marca con los folios vigentes), REVISAR (se escaneó con otros folios), POR_ESCANEAR (con folio) y NO_APLICA.
  const ESCANEO={ESCANEADO:['ok','✓ Escaneado'],REVISAR:['missing','⚠ Volver a escanear'],POR_ESCANEAR:['missing','⚠ Por escanear'],NO_APLICA:['na','— Sin folios']};
  const LOTE_ESCANEO=2000,escaneando=new Set();
- let ctx=null,root=null,filtros=base(),pag=0,datos=null,fallo=null,revision=new Map(),token=0,ocupado=false,consulta=0,enVuelo=null,repetir=false,espera=null;
+ // Ajustes de esta pantalla: pestaña activa visible, nombre del trabajador en una o dos líneas y sin repetir el centro en
+ // cada renglón cuando la lista es de uno solo (así caben más cheques a la vista).
+ const ESTILO=`<style>#cs-tabs [aria-selected="true"]{background:var(--accent);color:#fff}
+ #cs-gestion .gq-folios-aviso{all:unset;box-sizing:border-box;cursor:pointer;font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:2px}#cs-gestion .gq-folios-aviso[hidden]{display:none}#cs-gestion .gq-folios-aviso:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+ @media(min-width:761px){#cs-gestion .gq-superior>.gq-acciones{display:contents}#cs-gestion .gq-superior{gap:4px 6px}#cs-gestion .gq-tabla{min-width:1440px}#cs-gestion .gq-tabla .gq-nombre{width:196px}#cs-gestion .gq-un-centro .gq-centro{display:none}#cs-gestion .gq-un-centro.gq-tabla{min-width:1340px}#cs-gestion .gq-tabla .gq-trabajador{text-align:left}}
+ @media(max-width:760px){#cs-gestion .gq-tabla th .gq-orden .gq-orden-texto{white-space:normal}#cs-gestion .gq-folios-aviso{min-height:44px;display:inline-flex;align-items:center}#cs-gestion .gq-folios-aviso[hidden]{display:none}#cs-gestion .gq-filtros:not(.gq-abiertos)>label:not(:has(#gq-q,#gq-semana,#gq-estatus,#gq-ordenar,#gq-sin_folio)){display:none}}
+ @media(min-width:761px){#cs-gestion .gq-mas-filtros{display:none}}
+ #gq-lote td.gl-res{white-space:normal;min-width:220px;overflow-wrap:anywhere}</style>`;
+ let ctx=null,root=null,filtros=base(),pag=0,datos=null,fallo=null,revision=new Map(),token=0,ocupado=false,consulta=0,enVuelo=null,repetir=false,espera=null,esperaFolios=null,filtrosAbiertos=false;
  let menu=null, accesos={}, orden={col:'',dir:'asc'};
  const cents=v=>Number.isFinite(Number(v))?Math.round(Number(v)*100):null;
  const escape=val=>esc(String(val??'')),permiso=()=>puedeEditarTrabajador();
  const sinAcentos=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'');
- const fechaCorta=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'';
+ const fechaCorta=v=>v?String(v).length>10?fechaMx(v):String(v).split('-').reverse().join('/'):'';
  // Marca de tiempo del servidor (UTC) como fecha de la Ciudad de México.
  const fechaMx=v=>{const d=v?new Date(v):null;return d&&!Number.isNaN(d.getTime())?d.toLocaleDateString('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric'}):'';};
  // Folio con el que se nombra un cheque en avisos: consecutivo, o número si no tiene consecutivo.
@@ -41,7 +51,7 @@
  const folio=(v,faltante)=>v?escape(v):`<span aria-hidden="true">—</span><span class="gq-sr">${faltante}</span>`;
  // [encabezado, clases, llave de orden]. El servidor ordena todas las páginas; «Recibo» se verifica en esta consulta y
  // por eso ordena la página visible.
- const cabeceras=[['Consecutivo','gq-sec gq-consec','consecutivo'],['Trabajador','gq-nombre','trabajador'],['Contratista','gq-sec gq-contratista','contratista'],['Centro','gq-sec','centro'],['Semana / periodo','gq-sec gq-periodo','semana'],['Concepto','gq-sec gq-tipo','concepto'],['Importe','gq-importe','importe'],['Origen de la obligación','gq-sec','origen'],['Respaldo bancario','gq-sec','respaldo'],['Estado físico','gq-estatus','estado'],['Escaneo','gq-sec gq-escaneo','escaneo'],['Recibo','gq-sec gq-recibo','recibo'],['Acciones','gq-accion-fija','']];
+ const cabeceras=[['Consecutivo','gq-sec gq-consec','consecutivo'],['Trabajador','gq-nombre','trabajador'],['Contratista','gq-sec gq-contratista','contratista'],['Centro','gq-sec gq-centro','centro'],['Semana','gq-sec gq-periodo','semana'],['Concepto','gq-sec gq-tipo','concepto'],['Importe','gq-importe','importe'],['Origen','gq-sec','origen'],['Respaldo','gq-sec','respaldo'],['Estado físico','gq-estatus','estado'],['Escaneo','gq-sec gq-escaneo','escaneo'],['Recibo','gq-sec gq-recibo','recibo'],['Acciones','gq-accion-fija','']];
  const AYUDA_ORDEN={trabajador:'nombre',contratista:'contratista',centro:'centro',semana:'ejercicio y semana',concepto:'concepto',importe:'importe',origen:'origen de la obligación',
   respaldo:'pagos bancarios exitosos y monto aplicado',consecutivo:'consecutivo y número de cheque',estado:'estatus y consecutivo',
   escaneo:'estado de escaneo (volver a escanear, por escanear, escaneado, sin folios) y consecutivo',recibo:'resultado de la verificación (sólo esta página)'};
@@ -83,7 +93,7 @@
   const p=$('gq-progreso');if(p&&!ocupado)p.textContent='Consultando cheques…';
   let d=null,error=null;try{d=await servicio().listar(pedido);}catch(e){error=e;}
   if(!vigente(c)||t!==consulta||firma!==JSON.stringify(parametros(pag)))return;
-  if(error){fallo=error.message;}
+  if(error){fallo=textoError(error);}
   else if(!d.filas.length&&pag>0&&d.total>0){pag=Math.max(0,Math.ceil(d.total/d.por_pagina)-1);repetir=true;return;}
   else{datos=d;fallo=null;}
   if($('gq-progreso')&&!ocupado)$('gq-progreso').textContent='';
@@ -107,13 +117,13 @@
  function opcionesDinamicas(){const s=$('gq-contratista');if(s&&document.activeElement!==s)s.innerHTML=opcionesContratista();}
  function montar(host,herramientas={}){const c={obra:OBRA?.id,user:USER?.id};if(!c.obra||!c.user)return;if(ctx?.obra!==c.obra||ctx?.user!==c.user){salir();ctx=c;filtros=base();orden={col:'',dir:'asc'};pag=0;datos=null;fallo=null;revision.clear();}cerrarMenu(false);root=$(host);if(!root)return;
   accesos=herramientas;const anio=new Date().getFullYear(),varios=centros().length>1,admin=typeof esAdmin==='function'&&esAdmin();
-  root.innerHTML=`<div class="gq-superior"><div class="gq-acciones" aria-label="Acciones de cheques">${button('＋ Nuevo cheque','nuevo')}${button('Pendientes y prerregistro','pendientes')}${button('Marcar escaneados…','escaneo-lote')}${button('Verificar recibos de la lista','verificar')}${button('Revisar fuentes','fuentes-lista')}${button('Detener','detener')}
+  root.innerHTML=`${ESTILO}<div class="gq-superior"><div class="gq-acciones" aria-label="Acciones de cheques">${button('＋ Nuevo cheque','nuevo')}${button('Pendientes y prerregistro','pendientes')}${button('Expedir varios…','folios-lote')}${button('Entregar varios…','entrega-lote')}${button('Marcar escaneados…','escaneo-lote')}${button('Verificar recibos de la lista','verificar')}${button('Revisar fuentes','fuentes-lista')}${button('Detener','detener')}
    <button type="button" class="btn" data-gq="herramientas" aria-haspopup="menu" aria-expanded="false" aria-controls="gq-menu">Herramientas <span aria-hidden="true">▾</span></button>
    ${typeof iaDisponible==='function'&&iaDisponible()?button('Asistente','asistente'):''}</div>
-   <div class="stats" id="gq-stats" aria-label="Resumen de cheques con los filtros actuales"></div></div>
-   <div class="gq-filtros"><label class="gq-buscar">Buscar<input type="search" id="gq-q" aria-label="Buscar cheques" placeholder="Número, nombre, CURP o folio" value="${escape(filtros.q)}"></label>
+   <div class="stats" id="gq-stats" aria-label="Resumen de cheques con los filtros actuales"></div><button type="button" class="gq-folios-aviso" id="gq-folios" data-gq="folios-aviso" hidden></button></div>
+   <div class="gq-filtros${filtrosAbiertos||['ejercicio','centro','contratista','trabajador','concepto','origen','respaldo','escaneado','consec_desde','consec_hasta','papelera'].some(k=>filtros[k])?' gq-abiertos':''}"><label class="gq-buscar">Buscar<input type="search" id="gq-q" aria-label="Buscar cheques" placeholder="Número, nombre, CURP o folio" value="${escape(filtros.q)}"></label>
    <label>Ejercicio<select id="gq-ejercicio">${op('','Todos',filtros.ejercicio)}${[anio,anio-1,anio-2].map(y=>op(y,y,filtros.ejercicio)).join('')}</select></label>
-   <label>Semana<input type="number" id="gq-semana" min="1" max="53" inputmode="numeric" placeholder="Todas" value="${escape(filtros.semana)}"></label>
+   <label>Semana<input type="number" id="gq-semana" min="1" inputmode="numeric" placeholder="Todas" value="${escape(filtros.semana)}"></label>
    ${varios?`<label>Centro<select id="gq-centro">${op('','Este centro',filtros.centro)}${op('TODOS','Todos los visibles',filtros.centro)}${centros().filter(o=>o.id!==OBRA.id).map(o=>op(o.id,o.nombre,filtros.centro)).join('')}</select></label>`:''}
    <label>Contratista<select id="gq-contratista">${opcionesContratista()}</select></label>
    <label>Trabajador<select id="gq-trabajador">${opcionesTrabajador()}</select></label>
@@ -127,7 +137,7 @@
    <label class="gq-orden-movil">Ordenar<select id="gq-ordenar">${opcionesOrden()}</select></label>
    <label><input type="checkbox" id="gq-sin_folio" style="width:auto" ${filtros.sin_folio?'checked':''}> Sin folio</label>
    ${admin?`<label><input type="checkbox" id="gq-papelera" style="width:auto" ${filtros.papelera?'checked':''}> Incluir papelera</label>`:''}
-   ${button('Limpiar filtros','limpiar')}</div>
+   <button type="button" class="btn gq-mas-filtros" data-gq="mas-filtros">Más o menos filtros</button>${button('Limpiar filtros','limpiar')}</div>
    <div id="gq-lista" class="gq-lista" tabindex="0" role="region" aria-label="Lista desplazable de cheques"><table class="gq-tabla"><thead><tr>${cabeceras.map(cabecera).join('')}</tr></thead><tbody id="gq-tbody"></tbody></table></div>
    <footer class="gq-pie"><span id="gq-resultados"></span><span id="gq-progreso" role="status" aria-live="polite"></span><div id="gq-pagina" class="lista-pagina" aria-label="Páginas de cheques" hidden></div></footer>`;
   root.onclick=e=>{const b=e.target.closest('[data-gq]');if(b)despachar(b);};
@@ -138,7 +148,7 @@
   for(const key of Object.keys(base())){const e=$('gq-'+key);if(!e)continue;
    const aplicar=()=>{const v=e.type==='checkbox'?e.checked:e.value;if(filtros[key]===v)return;filtros[key]=v;pag=0;$('gq-lista').scrollTop=0;cargar();};
    if(key==='q'){e.oninput=()=>{clearTimeout(espera);espera=setTimeout(aplicar,350);};e.onchange=()=>{clearTimeout(espera);aplicar();};e.onkeydown=ev=>{if(ev.key==='Enter'){clearTimeout(espera);aplicar();}};}
-   else if(key==='semana'){e.onchange=()=>{const n=Number(e.value);if(e.value&&!(Number.isInteger(n)&&n>=1&&n<=53)){toast('Escribe una semana entre 1 y 53.','err');return;}aplicar();};}
+   else if(key==='semana'){e.onchange=()=>{if(e.value&&!semanaValida(e.value)){toast('Escribe el número de semana del centro (por ejemplo, 54).','err');return;}aplicar();};}
    else if(key==='consec_desde'||key==='consec_hasta'){e.onchange=()=>{e.value=e.value.trim();
     // Texto no numérico: se avisa y el cuadro vuelve al valor aplicado (lo que se ve es lo que filtra y exporta).
     if(!/^\d{0,18}$/.test(e.value)){toast('Escribe el consecutivo sólo con números (por ejemplo 0000701).','err');e.value=filtros[key];return;}
@@ -148,8 +158,10 @@
   const ordSel=$('gq-ordenar');if(ordSel)ordSel.onchange=()=>{const [col,dir]=String(ordSel.value||'').split(':');
    if((col&&!cabeceras.some(c=>c[2]===col))||(sinSoporteEscaneo()&&['consecutivo','escaneo'].includes(col))){ordSel.value=orden.col?orden.col+':'+orden.dir:'';return;}
    orden=col?{col,dir:dir==='desc'?'desc':'asc'}:{col:'',dir:'asc'};pag=0;$('gq-lista').scrollTop=0;pintarOrden();cargar();};
-  pintar();pintarConteos();return cargar();
+  pintar();pintarConteos();contadorFolios();return cargar();
  }
+ // Saltos sin justificar del centro, siempre a la vista (no un aviso que se va). Se relee al montar y al cambiar folios.
+ function contadorFolios(ms=0){if(typeof cfContador!=='function')return;clearTimeout(esperaFolios);if(!ms)return void cfContador();esperaFolios=setTimeout(cfContador,ms);}
  function estadoFisico(c){
   // Los folios se repiten aquí a propósito: quedan junto al marcador de Escaneo aunque la tabla se desplace a la derecha.
   const folios=c.num_cheque||c.consecutivo?`<small class="gq-folios" style="display:block">Núm. ${folio(c.num_cheque,'Sin número de cheque')} · Consec. ${folio(c.consecutivo,'Sin consecutivo')}</small>`:'<small class="gq-folios" style="display:block">Sin folios</small>';
@@ -199,8 +211,8 @@
   return `<tr data-cheque="${escape(c.id)}"${c.eliminado?' data-papelera="1"':''}>
    <td class="gq-sec gq-consec">${consecutivoCelda(c)}</td>
    <td class="gq-nombre"><button type="button" class="gq-trabajador" data-gq="detalle" data-id="${escape(c.id)}" title="Ver detalle"><small>#${escape(c.no_trab??'—')}</small> <b>${escape(c.nombre)}</b></button>${nota}</td>
-   <td class="gq-sec">${escape(c.contratista)}</td><td class="gq-sec">${escape(c.obra||'')}</td>
-   <td class="gq-sec"><b>S${escape(normSem(c.semana))}</b> <span class="gq-fechas">${escape(periodoTexto(c.periodo))}${c.ejercicio?' · '+escape(c.ejercicio):''}</span></td>
+   <td class="gq-sec">${escape(c.contratista)}</td><td class="gq-sec gq-centro">${escape(c.obra||'')}</td>
+   <td class="gq-sec"><b>${escape(periodoBreve(normSem(c.semana),c.obra_id))}</b> <span class="gq-fechas">${escape(periodoTexto(c.periodo))}${c.ejercicio?' · '+escape(c.ejercicio):''}</span></td>
    <td class="gq-sec">${conceptoTexto(c.concepto)}</td><td class="gq-importe">$${money(c.importe)}</td>
    <td class="gq-sec">${origen(c)}</td><td class="gq-sec">${respaldo(c)}</td>
    <td class="gq-estatus">${estadoFisico(c)}<span data-escaneo-movil>${escaneoCelda(c,true)}</span><span data-recibo-movil>${fiscal(c,true)}</span></td>
@@ -212,7 +224,8 @@
  function actualizarControles(){
   if(!root)return;const puede=permiso();
   for(const b of root.querySelectorAll('[data-gq="verificar"],[data-gq="fuentes-lista"]'))b.setAttribute('aria-disabled',String(ocupado||!puede));
-  for(const b of root.querySelectorAll('[data-gq="nuevo"],[data-gq="verificar"],[data-gq="pendientes"],[data-gq="escaneo-lote"]'))b.hidden=!puede;
+  for(const b of root.querySelectorAll('[data-gq="nuevo"],[data-gq="verificar"],[data-gq="pendientes"],[data-gq="folios-lote"],[data-gq="entrega-lote"],[data-gq="escaneo-lote"]'))b.hidden=!puede;
+  const alta=root.querySelector('[data-gq="nuevo"]');if(alta&&typeof puedeCrearCheque==='function')alta.hidden=!puedeCrearCheque();
   const sinEsc=sinSoporteEscaneo(),lote=root.querySelector('[data-gq="escaneo-lote"]');if(lote&&sinEsc)lote.hidden=true;
   for(const id of ['gq-escaneado','gq-consec_desde','gq-consec_hasta']){const e=$(id);if(e)e.disabled=sinEsc;}
   for(const b of root.querySelectorAll('.gq-tabla [data-gq="ordenar"][data-col="consecutivo"],.gq-tabla [data-gq="ordenar"][data-col="escaneo"]'))b.disabled=sinEsc;
@@ -236,7 +249,7 @@
   const indice=activo&&p.contains(activo)?Array.from(p.querySelectorAll('button')).indexOf(activo):-1;
   const top=sc.scrollTop,left=sc.scrollLeft;
   if(menu&&origen!==root.querySelector('[data-gq="herramientas"]'))cerrarMenu(false);
-  pintarOrden();
+  pintarOrden();sc.querySelector('.gq-tabla')?.classList.toggle('gq-un-centro',alcance().length===1);
   const rs=ordenLocal(fuente()),vacio=texto=>`<tr class="gq-vacio"><td colspan="${cabeceras.length}">${texto}</td></tr>`;
   body.innerHTML=fallo&&!datos?vacio(`${escape(fallo)} <button type="button" class="btn" data-gq="actualizar-lista">Reintentar</button>`):!datos?vacio('Consultando cheques…'):rs.length?rs.map(fila).join(''):vacio(rangoInvertido()?'El consecutivo inicial es mayor que el final: corrige el rango.':'No hay cheques con estos filtros.');
   const total=datos?.total||0,por=datos?.por_pagina||POR_PAGINA,paginas=Math.max(1,Math.ceil(total/por));
@@ -250,11 +263,11 @@
  function motivoOperar(q){return q.obra_id!==OBRA?.id?'Abre el centro '+(q.obra||'del cheque')+' para operarlo.':q.eliminado?'El cheque está en la papelera.':!permiso()?'Tu cuenta es de consulta.':'';}
  function opcionesMenu(b){
   if(b.dataset.gq==='herramientas'){
-   const semana=accesos.semanaFlujo?' · S'+Number(accesos.semanaFlujo):'';
+   const semana=accesos.semanaFlujo?' · '+periodoBreve(Number(accesos.semanaFlujo)):'';
    return [['Exportar Excel','exportar'],['Chequeras de 50','chequeras'],['Datos del centro','centro'],
     ...(accesos.importar?[['Importar recibos PDF y XML'+semana,'importar']]:[]),...(accesos.actualizar?[['Actualizar vista','actualizar']]:[]),
     ...(accesos.preparacion?[['Volver a preparación','preparacion']]:[]),
-    ['Leer PDF archivados','tradicional',!permiso()],['Control de folios','folios',!permiso()],['Reuniones de entrega','reuniones',!permiso()]];
+    ['Leer PDF archivados','tradicional',!permiso()],['Control de folios','folios'],['Reuniones de entrega','reuniones',!permiso()]];
   }
   const q=buscar(b.dataset.id),bloqueo=motivoOperar(q),otro=q.obra_id!==OBRA?.id;
   // Un cheque ya cancelado sin reposición sólo se repone; no se vuelve a cancelar.
@@ -341,7 +354,7 @@
   const historial=Array.isArray(q.historial)&&q.historial.length?q.historial.map(e=>`<li>${escape([fechaCorta(e.fecha||e.en),e.accion||e.evento,e.motivo,e.por||e.usuario].filter(Boolean).join(' · '))}</li>`).join(''):
    [h.created_at?`<li>Creado ${escape(fechaCorta(h.created_at))}${h.creado_por?' por '+escape(h.creado_por):''}</li>`:'',h.updated_at?`<li>Última actualización ${escape(fechaCorta(h.updated_at))}${h.actualizado_por?' por '+escape(h.actualizado_por):''}</li>`:'',
     h.observaciones?`<li>Observaciones: ${escape(h.observaciones)}</li>`:'',h.eliminado?`<li>Retirado ${escape(fechaCorta(h.eliminado_en))}${h.eliminado_por?' por '+escape(h.eliminado_por):''}: ${escape(h.motivo_eliminado||'sin motivo')}</li>`:''].join('');
-  return detalle(q.nombre,[['Número de trabajador',q.no_trab],['Contratista',q.contratista],['Centro',q.obra],['Semana','S'+normSem(q.semana)],['Ejercicio',q.ejercicio],['Periodo',periodoTexto(q.periodo)],['Concepto',conceptoTexto(q.concepto)],['Importe','$'+money(q.importe)],
+  return detalle(q.nombre,[['Número de trabajador',q.no_trab],['Contratista',q.contratista],['Centro',q.obra],['Semana',periodoBreve(normSem(q.semana),q.obra_id)],['Ejercicio',q.ejercicio],['Periodo',periodoTexto(q.periodo)],['Concepto',conceptoTexto(q.concepto)],['Importe','$'+money(q.importe)],
    ['Estatus del cheque',q.estatus+(q.eliminado?' · en papelera':'')],['Número de cheque',q.num_cheque],['Consecutivo',q.consecutivo],['Escaneo',escaneoTexto(q)],['Origen',ORIGENES[q.origen]||q.origen],
    ['Obligación',o.id?`${conceptoTexto(o.tipo)} · ${o.estado||'sin estado'} · importe $${money(o.importe)} · saldo $${money(o.saldo)}`:'Sin obligación vinculada'],
    ['Respaldo bancario',(Number(rs.pagos_exitosos)||0)+' pago(s) exitoso(s)'+(Number(rs.aplicado)>0?' · aplicado $'+money(rs.aplicado):rs.aplicado===true?' · aplicado':'')],
@@ -406,7 +419,7 @@
    panel.querySelector('[data-revision-totales]').textContent=orden.map(estado=>etiquetasFiscal[estado]+' '+grupos[estado].length).join(' · ');
    const filasRev=orden.flatMap(estado=>grupos[estado]),paginas=panel.querySelector('[data-revision-paginas]');
    const vista=window.PLATINUM_DATOS?.pagina('cheques-fuentes',filasRev,paginas,JSON.stringify(lista.map(q=>q.id)),pintarRevision,70)??filasRev;
-   panel.querySelector('tbody').innerHTML=vista.map(({q,r})=>`<tr><td>#${escape(q.no_trab)} ${escape(q.nombre)}</td><td>S${escape(normSem(q.semana))}</td><td>${fiscal(q)}</td><td>${escape([r.origen,r.texto].filter(Boolean).join(' · '))}</td><td><button type="button" class="btn" data-revision-id="${escape(q.id)}">Abrir fuentes</button></td></tr>`).join('');
+   panel.querySelector('tbody').innerHTML=vista.map(({q,r})=>`<tr><td>#${escape(q.no_trab)} ${escape(q.nombre)}</td><td>${escape(periodoBreve(normSem(q.semana),q.obra_id))}</td><td>${fiscal(q)}</td><td>${escape([r.origen,r.texto].filter(Boolean).join(' · '))}</td><td><button type="button" class="btn" data-revision-id="${escape(q.id)}">Abrir fuentes</button></td></tr>`).join('');
   }
   panel.onclick=async e=>{
    const b=e.target.closest('button');
@@ -423,7 +436,7 @@
      try{await verificar(lista,texto=>{if(visible())avance.textContent=texto;});}
      finally{ver.disabled=false;stop.hidden=true;if(visible())avance.textContent=$('gq-progreso')?.textContent||'';pintarRevision();}
     }
-   }catch(error){if(visible())avance.textContent=error.message;}
+   }catch(error){if(visible())avance.textContent=textoError(error);}
   };
   pintarRevision();
  }
@@ -439,21 +452,22 @@
    const i=CHEQUES.findIndex(x=>x.id===q.id);
    if(i>=0){const fila={...CHEQUES[i],num_cheque:out.num_cheque,consecutivo:out.consecutivo,estatus:out.estatus,updated_at:out.version??out.updated_at};window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:fila});const j=CHEQUES.findIndex(x=>x.id===q.id);if(j>=0)CHEQUES[j]=fila;}
    const f=datos?.filas.find(x=>x.id===q.id);if(f)Object.assign(f,{num_cheque:out.num_cheque,consecutivo:out.consecutivo,estatus:out.estatus,updated_at:out.version??out.updated_at,version:out.version??out.updated_at});
-   revision.delete(q.id);
+   revision.delete(q.id);contadorFolios(700);
   }
   return out;
  }
  function editar(id){if(!permiso())throw Error('Tu cuenta es de consulta');if(ctx?.obra!==OBRA?.id||ctx?.user!==USER?.id){salir();ctx={obra:OBRA?.id,user:USER?.id};}
   const q=fuente().find(x=>x.id===id)||CHEQUES.find(x=>x.id===id&&x.obra_id===OBRA?.id&&!x.eliminado);if(!q)throw Error('El cheque ya no está disponible en esta lista');
   if(q.puede&&!q.puede.capturar)throw Error(q.motivo?.capturar||'El servidor no permite capturar folios en este cheque.');const c=ctx;
-  modal(`<div class="m-head"><h2>Capturar folios · ${escape(q.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><p>S${escape(normSem(q.semana))} · $${money(q.importe)} · ${escape(q.estatus)}. ${q.estatus==='PENDIENTE'?'Al guardar número y consecutivo el cheque pasa a <b>EXPEDIDO</b> automáticamente: el servidor valida el importe contra NOI o recibo y que la obligación no esté pagada; si no procede, no se guarda nada.':`Corrección de folios: el cheque sigue ${escape(q.estatus)}.`} La entrega se confirma en la reunión o con «Marcar entregado».</p><label>Número de cheque<input id="gf-numero" value="${escape(q.num_cheque)}" maxlength="80"></label><label>Consecutivo<input id="gf-consecutivo" value="${escape(q.consecutivo)}" maxlength="80"></label><p id="gf-error" role="alert"></p></div><div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="gf-guardar">${q.estatus==='PENDIENTE'?'Guardar y expedir':'Guardar folios'}</button></div>`,'md');
+  modal(`<div class="m-head"><h2>Capturar folios · ${escape(q.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><p>${escape(periodoBreve(normSem(q.semana),q.obra_id))} · $${money(q.importe)} · ${escape(q.estatus)}. ${q.estatus==='PENDIENTE'?'Al guardar número y consecutivo el cheque pasa a <b>EXPEDIDO</b> automáticamente: el servidor valida el importe contra NOI o recibo y que la obligación no esté pagada; si no procede, no se guarda nada.':`Corrección de folios: el cheque sigue ${escape(q.estatus)}.`} La entrega se confirma en la reunión o con «Marcar entregado».</p><label>Número de cheque<input id="gf-numero" value="${escape(q.num_cheque)}" maxlength="80"></label><label>Consecutivo<input id="gf-consecutivo" value="${escape(q.consecutivo)}" maxlength="80"></label><p id="gf-sugerido" class="fhint"></p><p id="gf-error" role="alert"></p></div><div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="gf-guardar">${q.estatus==='PENDIENTE'?'Guardar y expedir':'Guardar folios'}</button></div>`,'md');
+  if(!q.num_cheque&&!q.consecutivo&&typeof cfSugerirEn==='function')cfSugerirEn(q.obra_id,'gf-numero','gf-consecutivo','gf-sugerido');
   const form=$('gf-guardar');form.onclick=async()=>{if(OBRA?.id!==q.obra_id||!permiso()||form.disabled)return;const numero=$('gf-numero').value.trim(),consecutivo=$('gf-consecutivo').value.trim();
    if(!numero!==!consecutivo){$('gf-error').textContent='Captura número y consecutivo juntos.';return;}
    form.disabled=true;try{
    const out=await guardarFolios(q.id,numero,consecutivo);
    const m=out.expedido?(typeof chqMensajeExpedido==='function'?chqMensajeExpedido(out):{tipo:'ok',texto:'Cheque expedido.'}):{tipo:'ok',texto:`Folios corregidos; el cheque sigue ${out.estatus}.`};
    if($('gf-guardar')===form)closeModal();toast(m.texto+(out.expedido?' La entrega se marca por separado.':''),m.tipo);if(vigente(c)){pintar();cargar();}
-  }catch(e){if($('gf-guardar')===form)$('gf-error').textContent=e.message;}finally{if($('gf-guardar')===form)form.disabled=false;}};
+  }catch(e){if($('gf-guardar')===form)$('gf-error').textContent=textoError(e);}finally{if($('gf-guardar')===form)form.disabled=false;}};
  }
  // Escaneo (21/12/2026). El servidor valida permisos, centro visible, folio y papelera; aquí sólo se refleja su respuesta.
  function reflejarEscaneo(r){
@@ -548,11 +562,11 @@
    const {nota}=leer();let r=null,error=null;
    try{r=await aplicarEscaneo(qs,escaneado,escaneado?nota:'',t=>{if(visible())resumen.textContent=t;});}catch(e){error=e;}
    // El aviso sale aunque la ventana se haya cerrado; un error a medio lote dice cuántos sí quedaron.
-   const texto=error?(error.parcial?resumenEscaneo(error.parcial)+'. ':'')+'Se detuvo: '+error.message:r?resumenEscaneo(r):'Esos cheques ya se están procesando.';
+   const texto=error?(error.parcial?resumenEscaneo(error.parcial)+'. ':'')+'Se detuvo: '+textoError(error):r?resumenEscaneo(r):'Esos cheques ya se están procesando.';
    toast(texto,!error&&r&&(r.marcados||r.quitados||r.sin_cambio)?'ok':'err');
    if(!visible())return r;
    invalidar();resumen.textContent=texto;
-   try{await ver();}catch(e){if(visible())resumen.textContent=texto+' — '+e.message;return r;}
+   try{await ver();}catch(e){if(visible())resumen.textContent=texto+' — '+textoError(e);return r;}
    if(visible())resumen.textContent=texto+' — '+resumen.textContent;
    return r;
   }
@@ -560,19 +574,116 @@
    const b=e.target.closest('[data-el]');if(!b||b.disabled||trabajando||!visible())return;
    trabajando=true;for(const x of [btnVer,btnMarcar,btnQuitar])x.setAttribute('aria-busy','true');
    try{if(b===btnVer){resumen.textContent='Consultando el rango…';await ver();}else if(b===btnMarcar)await ejecutar(true);else if(b===btnQuitar)await ejecutar(false);}
-   catch(error){if(visible()){resumen.textContent=error.message;if(b===btnVer)invalidar();}}
+   catch(error){if(visible()){resumen.textContent=textoError(error);if(b===btnVer)invalidar();}}
    finally{trabajando=false;for(const x of [btnVer,btnMarcar,btnQuitar])x.removeAttribute('aria-busy');}
   };
   for(const id of ['gq-el-desde','gq-el-hasta'])$(id).onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();btnVer.click();}};
   focus($('gq-el-desde'));
+ }
+ /* Ventana común para operar varios cheques del centro: se elige semana, orden y cheques; la vista previa avisa antes de
+    guardar; una sola confirmación, y cada cheque pasa por la misma operación del servidor que la acción individual. El
+    resultado queda por renglón: un rechazo no detiene a los demás ni se pierde. */
+ const ORDEN_LOTE={numero:['Número de trabajador',(a,b)=>(Number(a.no_trab)||9e9)-(Number(b.no_trab)||9e9)],nombre:['Nombre',(a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es-MX')],contratista:['Contratista y nombre',(a,b)=>String(a.contratista||'').localeCompare(String(b.contratista||''),'es-MX')||String(a.nombre).localeCompare(String(b.nombre),'es-MX')],folio:['Consecutivo',(a,b)=>String(a.consecutivo).padStart(20,'0').localeCompare(String(b.consecutivo).padStart(20,'0'))]};
+ function lote(cfg){
+  if(!permiso())throw Error('Tu cuenta es de consulta');const c=ctx,inicial=Number(filtros.semana)||'',ordenes=cfg.ordenes.map(k=>[k,ORDEN_LOTE[k]]);
+  modal(`<div class="m-head"><h2>${cfg.titulo} · ${escape(OBRA.nombre)}</h2><button type="button" class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
+   <div class="m-body" id="gq-lote"><p class="fhint">${cfg.ayuda}</p>
+   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end"><label>Semana<input type="number" id="gl-semana" min="1" inputmode="numeric" placeholder="Todas" value="${escape(inicial)}"></label><label>Ordenar por<select id="gl-orden">${ordenes.map(([k,o])=>`<option value="${k}">${o[0]}</option>`).join('')}</select></label>${cfg.campos}</div>
+   <p id="gl-resumen" role="status" aria-live="polite" style="margin:10px 0"></p><div class="tbl-card" style="overflow:auto;max-height:46vh;isolation:isolate"><table aria-label="${cfg.titulo}"><thead><tr><th style="width:34px"><input type="checkbox" id="gl-todos" style="width:auto" aria-label="Seleccionar todos"></th><th>Trabajador</th><th>Semana</th><th style="text-align:right">Importe</th>${cfg.columnas.map(x=>`<th>${x}</th>`).join('')}<th>Resultado</th></tr></thead><tbody id="gl-tb"><tr><td colspan="9">Consultando cheques…</td></tr></tbody></table></div></div>
+   <div class="m-foot"><button type="button" class="btn" onclick="closeModal()">Cerrar</button><button type="button" class="btn dark" id="gl-guardar" disabled>${cfg.boton(0,0)}</button></div>`,'lg');
+  const panel=$('gq-lote'),visible=()=>vigente(c)&&$('gq-lote')===panel,btn=$('gl-guardar'),res=$('gl-resumen');
+  let filasL=[],sel=new Set(),hechos=new Map(),fallas=new Map(),plan=null,trabajando=false,pedido=0;
+  const elegidos=()=>filasL.filter(q=>sel.has(q.id)&&!hechos.has(q.id));
+  function pintarLote(){
+   if(!visible())return;const orden=ORDEN_LOTE[$('gl-orden').value][1];filasL.sort((a,b)=>orden(a,b)||String(a.semana).localeCompare(String(b.semana)));
+   const xs=elegidos(),total=xs.reduce((a,q)=>a+cents(q.importe),0)/100;plan=cfg.plan(xs);
+   $('gl-tb').innerHTML=filasL.length?filasL.map(q=>{const h=hechos.get(q.id),e=fallas.get(q.id),p=plan.porId.get(q.id);return `<tr data-gl="${escape(q.id)}"><td>${h?'':`<input type="checkbox" class="gl-sel" style="width:auto" aria-label="Seleccionar a ${escape(q.nombre)}" ${sel.has(q.id)?'checked':''} ${trabajando?'disabled':''}>`}</td><td><b>#${escape(q.no_trab??'—')} ${escape(q.nombre)}</b><small style="display:block;color:var(--mut)">${escape(q.contratista||'')}</small></td><td>${escape(periodoBreve(normSem(q.semana),q.obra_id))}<small style="display:block;color:var(--mut)">${conceptoTexto(q.concepto)}</small></td><td style="text-align:right">$${money(q.importe)}</td>${cfg.celdas(q,h?.plan||p)}<td class="gl-res">${h?`<b style="color:var(--green)">✓ ${escape(h.texto)}</b>`:e?`<span style="color:var(--red)">${escape(e)}</span>`:'—'}</td></tr>`;}).join(''):`<tr><td colspan="9"><div class="empty">${cfg.vacio}</div></td></tr>`;
+   const libres=filasL.filter(q=>!hechos.has(q.id)),todos=$('gl-todos');todos.disabled=trabajando||!libres.length;todos.checked=!!libres.length&&libres.every(q=>sel.has(q.id));
+   if(!trabajando){btn.disabled=!xs.length||!!plan.error;btn.textContent=cfg.boton(xs.length,total);
+    res.innerHTML=plan.error?`<b style="color:var(--red)">${escape(plan.error)}</b>`:xs.length?`${escape(plan.texto)}${plan.notas.map(n=>`<br><span style="color:var(--amber)">${escape(n)}</span>`).join('')}`:hechos.size||fallas.size?res.innerHTML:`${filasL.length} cheque(s) disponibles. Selecciona los que quieres operar.`;}
+  }
+  async function leer(){
+   const sem=$('gl-semana').value.trim();if(sem&&!semanaValida(sem)){res.textContent='Escribe el número de semana del centro (por ejemplo, 54).';return;}
+   const t=++pedido,out=[];
+   try{for(let p=0;p<25;p++){const d=await servicio().listar({obra_ids:[c.obra],pagina:p,por_pagina:200,estatus:[cfg.estatus],...(sem?{semana:Number(sem)}:{})});if(!visible()||t!==pedido)return;out.push(...d.filas);if(out.length>=d.total||!d.filas.length)break;}
+    if(cfg.preparar)await cfg.preparar(visible);if(!visible()||t!==pedido)return;
+   }catch(e){if(visible()&&t===pedido){res.innerHTML='';$('gl-tb').innerHTML=`<tr><td colspan="9"><div class="empty" role="alert">No se pudieron consultar los cheques: ${escape(textoError(e))}</div></td></tr>`;btn.disabled=true;}return;}
+   filasL=out.filter(q=>q.obra_id===c.obra&&!q.eliminado&&cfg.disponible(q));sel=new Set([...sel].filter(id=>filasL.some(q=>q.id===id)));hechos.clear();fallas.clear();res.textContent='';pintarLote();
+  }
+  panel.oninput=e=>{if(trabajando)return;if(e.target.id==='gl-semana'){clearTimeout(espera);espera=setTimeout(leer,400);}else if(e.target.matches('[data-gl-campo]'))pintarLote();};
+  panel.onchange=e=>{if(trabajando)return;if(e.target.id==='gl-orden')return pintarLote();
+   if(e.target.id==='gl-todos'){for(const q of filasL)if(!hechos.has(q.id))e.target.checked?sel.add(q.id):sel.delete(q.id);return pintarLote();}
+   if(e.target.matches('.gl-sel')){const id=e.target.closest('tr').dataset.gl;e.target.checked?sel.add(id):sel.delete(id);pintarLote();panel.querySelector(`[data-gl="${id}"] .gl-sel`)?.focus({preventScroll:true});}};
+  btn.onclick=async()=>{
+   if(trabajando||btn.disabled||!visible())return;const xs=elegidos(),p=plan,total=xs.reduce((a,q)=>a+cents(q.importe),0)/100;if(!xs.length||p.error)return;
+   if(!confirm(cfg.confirmar(xs,total,p)))return;
+   trabajando=true;btn.disabled=true;fallas.clear();const datosLote=cfg.leer?.();let n=0,bien=0,monto=0;pintarLote();
+   for(const q of xs){
+    if(!vigente(c)){toast(`Se detuvo al cambiar de centro: ${bien} de ${xs.length} quedaron guardados.`,'err');return;}
+    if(visible())btn.innerHTML=`<span class="spin"></span> Guardando ${++n} de ${xs.length}…`;
+    try{const texto=await cfg.ejecutar(q,p.porId.get(q.id),datosLote);hechos.set(q.id,{texto,plan:p.porId.get(q.id)});bien++;monto+=cents(q.importe);}
+    catch(e){fallas.set(q.id,textoError(e).replace(/^No se guardaron los folios:.*?no procede\.\s*/,''));}
+    pintarLote();
+   }
+   trabajando=false;const texto=`${cfg.hecho(bien,monto/100)}${fallas.size?` ${fallas.size} no se guardaron: el motivo está en su renglón y conservan su estado anterior.`:''}`;
+   toast(texto,fallas.size?'err':'ok');sel.clear();if(visible()){pintarLote();res.innerHTML=`<b>${escape(texto)}</b>`;}
+   if(vigente(c))cargar();
+  };
+  return leer();
+ }
+ // Folios consecutivos para varios cheques PENDIENTES. Con número y consecutivo cada cheque queda EXPEDIDO.
+ function foliosLote(){
+  let usados=null;const canon=v=>/^\d+$/.test(v)?v.replace(/^0+(?=\d)/,''):v.toUpperCase(),mas=(v,n)=>(BigInt(v)+BigInt(n)).toString().padStart(v.length,'0');
+  return lote({titulo:'Expedir varios cheques',estatus:'PENDIENTE',ordenes:['numero','nombre','contratista'],columnas:['Número','Consecutivo'],
+   ayuda:'Selecciona los cheques y escribe el primer número y el primer consecutivo: los folios se asignan de corrido en el orden de la lista. Al guardar, cada cheque queda <b>EXPEDIDO</b> si su importe y su obligación son correctos.',
+   campos:'<label>Primer número de cheque<input type="text" id="gl-num" data-gl-campo inputmode="numeric" maxlength="18" autocomplete="off"></label><label>Primer consecutivo<input type="text" id="gl-con" data-gl-campo inputmode="numeric" maxlength="18" autocomplete="off"></label>',
+   vacio:'No hay cheques pendientes sin folio en esa semana.',boton:(n,t)=>n?`Expedir ${n} cheque${n===1?'':'s'} por $${money(t)}`:'Expedir seleccionados',
+   disponible:q=>q.puede.capturar&&!q.num_cheque&&!q.consecutivo,
+   async preparar(visible){
+    const r=await cfCargar(OBRA.id);if(!visible())return;usados={numero:new Map(),consecutivo:new Map(),max:r.max};
+    for(const f of r.folios){if(f.num_cheque)usados.numero.set(canon(String(f.num_cheque).trim()),f);if(f.consecutivo)usados.consecutivo.set(canon(String(f.consecutivo).trim()),f);}
+    const s=cfSiguiente(r);if(!$('gl-num').value)$('gl-num').value=s.numero;if(!$('gl-con').value)$('gl-con').value=s.consecutivo;
+   },
+   plan(xs){
+    const porId=new Map(),notas=[],num=$('gl-num').value.trim(),con=$('gl-con').value.trim();if(!xs.length||!usados)return {porId,notas,texto:''};
+    if(!/^\d{1,18}$/.test(num)||!/^\d{1,18}$/.test(con))return {porId,notas,error:'Escribe el primer número de cheque y el primer consecutivo sólo con números.'};
+    const de=f=>`${f.nombre||'otro cheque'}${f.semana?' ('+f.semana+')':''}`,saltados=[];let i=0;
+    for(const q of xs){let a,b,o;for(;;i++){a=mas(num,i);b=mas(con,i);o=usados.numero.get(canon(a))||usados.consecutivo.get(canon(b));if(!o)break;if(!porId.size)return {porId,notas,error:`El folio ${usados.numero.has(canon(a))?a:b} ya lo usó ${de(o)}. Corrige el primer folio.`};saltados.push(`${b} (${de(o)})`);if(saltados.length>500)return {porId,notas,error:'Demasiados folios ocupados a partir de ese número. Corrige el primer folio.'};}
+     porId.set(q.id,{numero:a,consecutivo:b});i++;}
+    const v=[...porId.values()],ult=v[v.length-1],hueco=usados.max!=null?BigInt(con)-BigInt(usados.max)-BigInt(1):BigInt(0);
+    if(saltados.length)notas.push(`Se saltan ${saltados.length} folio(s) ya usados: ${saltados.slice(0,5).join(', ')}${saltados.length>5?'…':''}.`);
+    if(hueco>BigInt(0))notas.push(`Entre el último consecutivo usado (${usados.max}) y el ${con} quedarán ${hueco} folio(s) sin registrar.`);
+    return {porId,notas,texto:`Cheques ${v[0].numero} al ${ult.numero} · consecutivos ${v[0].consecutivo} al ${ult.consecutivo}.`,primero:v[0],ultimo:ult};
+   },
+   celdas:(q,p)=>`<td>${p?`<b>${escape(p.numero)}</b>`:'—'}</td><td>${p?escape(p.consecutivo):'—'}</td>`,
+   confirmar:(xs,t,p)=>`¿Expedir ${xs.length} cheque(s) por $${money(t)}?\n\nCheques ${p.primero.numero} al ${p.ultimo.numero}, consecutivos ${p.primero.consecutivo} al ${p.ultimo.consecutivo}.\n\nCada cheque quedará EXPEDIDO y contará como pagado. Comprueba que los folios coincidan con los cheques físicos.`,
+   async ejecutar(q,p){const out=await guardarFolios(q.id,p.numero,p.consecutivo,q.version);return out.aplicacion?.informada&&!out.aplicacion.id?'Expedido · falta vincular el pago al cierre':'Expedido';},
+   hecho:(n,t)=>`${n} cheque(s) expedidos por $${money(t)}.`});
+ }
+ // Entrega física de varios EXPEDIDOS con la misma fecha.
+ function entregaLote(){
+  const hoy=today();
+  return lote({titulo:'Entregar varios cheques',estatus:'EXPEDIDO',ordenes:['numero','nombre','folio'],columnas:['Cheque'],
+   ayuda:'Selecciona los cheques que ya se entregaron a su trabajador. Si se entregan en una reunión programada, regístralos ahí para conservar su acta.',
+   campos:`<label>Fecha de entrega<input type="date" id="gl-fecha" value="${hoy}" max="${hoy}" data-gl-campo></label><label>Nota (opcional)<input type="text" id="gl-nota" maxlength="1000" autocomplete="off" placeholder="Ej. entregados en obra"></label>`,
+   vacio:'No hay cheques expedidos por entregar en esa semana.',boton:(n,t)=>n?`Marcar ${n} entregado${n===1?'':'s'} · $${money(t)}`:'Marcar entregados',
+   disponible:q=>q.puede.entregar,
+   plan(xs){const f=$('gl-fecha').value;return {porId:new Map(),notas:[],texto:`${xs.length} cheque(s) con fecha de entrega ${fechaCorta(f)}.`,error:!f?'Indica la fecha de entrega.':f>hoy?'La fecha de entrega no puede ser futura.':''};},
+   leer:()=>({fecha_entrega:$('gl-fecha').value,nota:$('gl-nota').value}),
+   celdas:q=>`<td><b>${escape(q.num_cheque)}</b><small style="display:block;color:var(--mut)">Consecutivo ${escape(q.consecutivo)}</small></td>`,
+   confirmar:(xs,t)=>`¿Confirmar que se entregaron físicamente ${xs.length} cheque(s) por $${money(t)}?\n\n${xs.slice(0,12).map(q=>`${q.num_cheque} · ${q.nombre}`).join('\n')}${xs.length>12?`\n… y ${xs.length-12} más`:''}`,
+   async ejecutar(q,p,d){markWrite();const out=await servicio().entregar({id:q.id,version:q.version},d);if(typeof chqIncorporar==='function')chqIncorporar(out);return 'Entregado';},
+   hecho:(n,t)=>`${n} entrega(s) registradas por $${money(t)}.`});
  }
  function limpiar(){filtros=base();orden={col:'',dir:'asc'};pag=0;if(root)montar(root.id,accesos);}
  function irPagina(paso){const por=datos?.por_pagina||POR_PAGINA,max=Math.max(0,Math.ceil((datos?.total||0)/por)-1),n=Math.min(max,Math.max(0,pag+paso));if(n===pag)return;pag=n;const sc=$('gq-lista');if(sc)sc.scrollTop=0;return cargar();}
  async function accion(b,preparada=false){if(!vigente(ctx))return;const a=b.dataset.gq;
   // Consulta, folios, ciclo de vida y alta usan RPC dirigidas; los lectores y
   // generaciones que dependen del expediente esperan la carga verificada.
-  const directas=['herramientas','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','entregar','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina','ordenar','escaneo','escaneo-movil','escaneo-lote'];
-  if(!preparada&&!directas.includes(a)&&typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
+  const directas=['herramientas','mas-filtros','fila-menu','detalle','centro','actualizar','actualizar-lista','exportar','detener','editar','expedir','entregar','cancelar','cancelar-reponer','eliminar','captura','nuevo','pendientes','limpiar','pagina','ordenar','escaneo','escaneo-movil','escaneo-lote','folios','folios-aviso','folios-lote','entrega-lote'];
+  // En un centro quincenal, sin semana elegida se propone la última quincena con fotografía: hay que haber leído los cierres para saber cuál es.
+  const porCierre=['nuevo','pendientes'].includes(a)&&!Number(filtros.semana)&&window.PLATINUM_CONCILIADOR?.periodicidadCentro?.()==='QUINCENAL';
+  if(!preparada&&(!directas.includes(a)||porCierre)&&typeof OBRA_CARGA_COMPLETA!=='undefined'&&!OBRA_CARGA_COMPLETA){
    const c=ctx;return conCentroCompleto(()=>vigente(c)?accion(b,true):undefined);
   }
   if(a==='herramientas'||a==='fila-menu')return abrirMenu(b);
@@ -580,17 +691,18 @@
   if(a==='centro')return detalle(OBRA.nombre,[['Empresa',typeof razonSocialEmpresa==='function'?razonSocialEmpresa():null],['Centro',OBRA.nombre],['Tipo',OBRA.tipo],['Registro patronal',OBRA.registro_patronal],['SIROC',OBRA.tipo==='OFICINA'?'No aplica':OBRA.registro_siroc],['Ubicación',OBRA.ubicacion]]);
   if(a==='asistente')return typeof sbGo==='function'?sbGo(iaAbrir):iaAbrir();
   if(a==='importar'||a==='actualizar'||a==='preparacion')return accesos[a]?.();
+  if(a==='mas-filtros'){filtrosAbiertos=b.closest('.gq-filtros').classList.toggle('gq-abiertos');return;}
   if(a==='actualizar-lista')return cargar();if(a==='limpiar')return limpiar();if(a==='pagina')return irPagina(Number(b.dataset.paso)||0);if(a==='ordenar')return ordenar(b.dataset.col);
-  if(a==='exportar')return exportar();if(a==='chequeras')return openChequerasFisicas();if(!permiso())throw Error('Tu cuenta es de consulta');if(a==='detener')return detener();
-  if(a==='escaneo'||a==='escaneo-movil')return marcarUno(b.dataset.id);if(a==='escaneo-lote')return escaneoLote();
+  if(a==='exportar')return exportar();if(a==='chequeras')return openChequerasFisicas();if(a==='folios'||a==='folios-aviso')return openControlFolios();if(!permiso())throw Error('Tu cuenta es de consulta');if(a==='detener')return detener();
+  if(a==='escaneo'||a==='escaneo-movil')return marcarUno(b.dataset.id);if(a==='escaneo-lote')return escaneoLote();if(a==='folios-lote')return foliosLote();if(a==='entrega-lote')return entregaLote();
   if(a==='cancelar'||a==='cancelar-reponer'){const q=operable(b.dataset.id);return window.PLATINUM_CHEQUES_REPOSICION.cancelar(q.id,{modo:a==='cancelar'?'SIN_REPOSICION':'REPOSICION',ejercicio:q.ejercicio});}
   if(a==='editar')return editar(operable(b.dataset.id).id);if(a==='expedir')return chqExpedir(operable(b.dataset.id).id);if(a==='entregar')return chqEntregar(operable(b.dataset.id).id);if(a==='eliminar')return eliminarChequeErroneo(operable(b.dataset.id).id);
   if(a==='uno')return verificar([buscar(b.dataset.id)]);if(a==='verificar')return verificar(await todas());if(a==='captura')return openChequeForm(buscar(b.dataset.id).id);
   if(a==='nuevo')return window.PLATINUM_CHEQUES_PRERREGISTRO.crear({obra_id:OBRA.id,semana:Number(filtros.semana)||undefined});
   if(a==='pendientes')return window.PLATINUM_CHEQUES_PRERREGISTRO.pendientes({semana:Number(filtros.semana)||undefined});
-  if(a==='folios')return openControlFolios();if(a==='reuniones')return openReunionesEntrega();if(a==='tradicional')return PLATINUM_RECIBOS_VERIFICACION.abrir(Number(filtros.semana)||0);if(a==='fuentes')return revisarFuentes(b.dataset.id);if(a==='fuentes-lista')return revisarLista();
+  if(a==='reuniones')return openReunionesEntrega();if(a==='tradicional')return PLATINUM_RECIBOS_VERIFICACION.abrir(Number(filtros.semana)||0);if(a==='fuentes')return revisarFuentes(b.dataset.id);if(a==='fuentes-lista')return revisarLista();
  }
  function refrescar(){if(!root||!vigente(ctx))return;if(!$('gq-tbody'))return montar(root.id,accesos);return cargar();}
- function salir(){cerrarMenu(false);clearTimeout(espera);token++;consulta++;ctx=null;root=null;ocupado=false;datos=null;fallo=null;enVuelo=null;repetir=false;revision.clear();accesos={};}
+ function salir(){cerrarMenu(false);clearTimeout(espera);clearTimeout(esperaFolios);filtrosAbiertos=false;token++;consulta++;ctx=null;root=null;ocupado=false;datos=null;fallo=null;enVuelo=null;repetir=false;revision.clear();accesos={};}
  window.PLATINUM_GESTION_CHEQUES=Object.freeze({montar,refrescar,salir,ocultar:()=>cerrarMenu(false),filas,editar,verificar,guardarFolios,parametros:()=>parametros(pag)});
 })();

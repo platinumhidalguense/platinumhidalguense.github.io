@@ -143,6 +143,12 @@ const tiempos={};
  ok(T.metricas().some(m=>m.estado==='descartada'),'la carga anterior quedó registrada como descartada');
  await T.acciones.cambiarFiltros({medios:[]});
 
+ // El selector de la pantalla envía `tipo_periodo`; «sin comparación» no vuelve al periodo anterior por su cuenta.
+ {const previo=[S.filtros.desde,S.filtros.hasta],pf=()=>[S.filtros.preset,S.filtros.desde,S.filtros.hasta];await T.acciones.cambiarFiltros({tipo_periodo:'MES'});eq(pf(),['MES','2026-11-01','2026-11-30'],'elegir «Mes actual» en pantalla cambia el rango');
+  await T.acciones.cambiarFiltros({comparar:null});{const d=llamadas.filter(c=>c.accion==='RESUMEN').at(-1).datos;ok('comparar' in d&&d.comparar===null,'sin comparación')};await T.acciones.cambiarFiltros({tipo_periodo:'ACTUAL',comparar:'ANTERIOR'});eq(pf(),['ACTUAL','2026-11-09','2026-11-17'],'regreso al periodo actual de los centros elegidos');
+  const j=box.OBRAS.find(o=>o.empresa_codigo==='JIRE'),v=S.filtros;if(j){const cal=j.periodos_noi;delete j.periodos_noi;const f=P.filtrosIniciales({empresa:'JIRE',obras:[j.id]});eq([f.preset,f.desde,f.hasta],['MES','2026-11-01','2026-11-30'],'JIRE sin calendario NOI: abre en el mes actual');ok(/periodo NOI/.test(toasts.at(-1).s),'y avisa qué falta');if(cal)j.periodos_noi=cal;}S.filtros=v;
+  await T.acciones.cambiarFiltros({preset:'PERSONALIZADO',desde:previo[0],hasta:previo[1]});}
+
  // ---------- 5. Error visible, reintento y datos desactualizados ----------
  let fallas=0;fallar=a=>a==='TENDENCIA'&&fallas++<1;
  await T.acciones.cambiarFiltros({comparar:'ANIO_ANTERIOR'});

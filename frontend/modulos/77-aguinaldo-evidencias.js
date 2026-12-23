@@ -2,6 +2,8 @@
    confirma en servidor con versión y huella de fuentes. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??'');
  const iso=/^\d{4}-\d{2}-\d{2}$/;
  const estadosAcreditados=new Set(['APLICADO','PAGADO','CERO_VERIFICADO']);
  const numero=v=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v);
@@ -67,7 +69,7 @@
     <button type="button" class="btn" data-ae="recargar">Actualizar fuentes</button>
     <button type="button" class="btn dark" data-ae="vincular" disabled>Confirmar vínculo y recalcular</button></div></div>`,'lg prestaciones-form');
   const host=$(raiz),s={datos:null,ocupado:false,fecha:null,lectura:0,operacion:crypto.randomUUID()};
-  const nodo=q=>host.querySelector(q),aviso=t=>{nodo('[data-ae-aviso]').textContent=t;};
+  const nodo=q=>host.querySelector(q),aviso=t=>{nodo('[data-ae-aviso]').textContent=textoError(t);};
   const vigente=()=>host.isConnected&&(typeof USER==='undefined'||USER?.id===usuario)&&(typeof OBRA==='undefined'||OBRA?.id===obra);
   const bajaActual=()=>s.datos?.bajas?.find(b=>b.fecha_baja===s.fecha);
   const fuenteActual=()=>bajaActual()?.fuentes?.find(f=>f.clave===nodo('[data-ae-fuente]')?.value);
@@ -88,11 +90,11 @@
    cuerpo.innerHTML=`<label>Baja por conciliar<select data-ae-baja>${bajas.map(a=>`<option value="${esc(a.fecha_baja)}" ${a.fecha_baja===s.fecha?'selected':''}>${fmtD(a.fecha_baja)} · ${esc(estadoTexto(a.estado))}</option>`).join('')}</select></label>
     ${!b?'<p>No hay bajas anteriores por conciliar en este ejercicio.</p>':`<p>Ciclo desde ${fmtD(b.ciclo_desde)} · baja ${fmtD(b.fecha_baja)} · ${esc(estadoTexto(b.estado))}</p>
     <p class="fhint">Revisa el concepto del papel, su operación aplicada y el comprobante de pago. El vínculo registra la procedencia y la confirmación.</p>
-    <h3>Fuentes del cálculo</h3>${(b.fuentes||[]).length?ctrlTabla(['Fuente','Aguinaldo','Exento','Neto','Situación','Procedencia'],b.fuentes.map(f=>`<tr><td>${esc(f.tipo)} ${esc(f.id||'')}</td><td>${importeTexto(f.aguinaldo)}</td><td>${importeTexto(f.exento)}</td><td>${importeTexto(f.neto)}</td><td>${esc(estadoTexto(f.estado_operacion||f.estado))}</td><td>${esc(typeof f.procedencia==='string'?f.procedencia:f.procedencia?.archivo||f.archivo||'')}${f.hoja?' · '+esc(f.hoja):''}${f.fila?' · fila '+esc(f.fila):''}${f.fuente_sha256?'<div class="fhint">SHA-256 '+esc(f.fuente_sha256)+'</div>':''}</td></tr>`)):'<p>Información ausente. Se necesita un documento con el aguinaldo de esta baja o una aclaración respaldada.</p>'}
-    <label>Concepto que se vinculará<select data-ae-fuente><option value="">Selecciona una fuente</option>${(b.fuentes||[]).map(f=>`<option value="${esc(f.clave)}">${esc(f.tipo)} · ${importeTexto(f.aguinaldo)}${f.revision?' · revisión '+esc(f.revision):''}</option>`).join('')}</select></label>
+    <h3>Fuentes del cálculo</h3>${(b.fuentes||[]).length?ctrlTabla(['Fuente','Aguinaldo','Exento','Neto','Situación','Procedencia'],b.fuentes.map(f=>`<tr><td>${esc(textoEstado(f.tipo))} ${esc(f.id||'')}</td><td>${importeTexto(f.aguinaldo)}</td><td>${importeTexto(f.exento)}</td><td>${importeTexto(f.neto)}</td><td>${esc(estadoTexto(f.estado_operacion||f.estado))}</td><td>${esc(typeof f.procedencia==='string'?f.procedencia:f.procedencia?.archivo||f.archivo||'')}${f.hoja?' · '+esc(f.hoja):''}${f.fila?' · fila '+esc(f.fila):''}${f.fuente_sha256?'<div class="fhint">SHA-256 '+esc(f.fuente_sha256)+'</div>':''}</td></tr>`)):'<p>Información ausente. Se necesita un documento con el aguinaldo de esta baja o una aclaración respaldada.</p>'}
+    <label>Concepto que se vinculará<select data-ae-fuente><option value="">Selecciona una fuente</option>${(b.fuentes||[]).map(f=>`<option value="${esc(f.clave)}">${esc(textoEstado(f.tipo))} · ${importeTexto(f.aguinaldo)}${f.revision?' · revisión '+esc(f.revision):''}</option>`).join('')}</select></label>
     <div style="margin:10px 0"><button type="button" class="btn" data-ae="original">Consultar original del papel</button></div><div data-ae-original></div>
-    <h3>Respaldo de la operación</h3>${(b.respaldos||[]).length?ctrlTabla(['Tipo','Importe','Estado','Fecha','Referencia'],b.respaldos.map(r=>`<tr><td>${esc(r.tipo)}</td><td>${importeTexto(r.neto)}</td><td>${esc(estadoTexto(r.estado))}</td><td>${fmtD(r.fecha_pago)}</td><td>${esc(r.id||r.clave)}</td></tr>`)):'<p>Falta vincular el comprobante o la operación que respalde el importe acreditado.</p>'}
-    <label>Respaldo que se reconocerá<select data-ae-respaldo><option value="">Selecciona un respaldo</option>${(b.respaldos||[]).map(r=>`<option value="${esc(r.clave)}">${esc(r.tipo)} · ${importeTexto(r.neto)} · ${esc(estadoTexto(r.estado))}</option>`).join('')}</select></label>
+    <h3>Respaldo de la operación</h3>${(b.respaldos||[]).length?ctrlTabla(['Tipo','Importe','Estado','Fecha','Referencia'],b.respaldos.map(r=>`<tr><td>${esc(textoEstado(r.tipo))}</td><td>${importeTexto(r.neto)}</td><td>${esc(estadoTexto(r.estado))}</td><td>${fmtD(r.fecha_pago)}</td><td>${esc(r.id||r.clave)}</td></tr>`)):'<p>Falta vincular el comprobante o la operación que respalde el importe acreditado.</p>'}
+    <label>Respaldo que se reconocerá<select data-ae-respaldo><option value="">Selecciona un respaldo</option>${(b.respaldos||[]).map(r=>`<option value="${esc(r.clave)}">${esc(textoEstado(r.tipo))} · ${importeTexto(r.neto)} · ${esc(estadoTexto(r.estado))}</option>`).join('')}</select></label>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:12px">
      <label>Aguinaldo acreditado ($)<input data-ae-importe type="number" step=".01" min="0"></label>
      <label>Parte exenta acreditada ($)<input data-ae-exento type="number" step=".01" min="0" placeholder="Si consta en el soporte"></label>

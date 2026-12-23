@@ -88,7 +88,7 @@ function crearDatos({grande=1000,pequeno=50,otros=6,otrosN=150,escalaDocs=1}={})
  const r=prng(20261205);
  const datos={obras:[],trabajadores:[],documentos:[],pagos:[],cheques:[],descuentos:[],vacaciones:[],actas:[],nom035:[],prima_pagos:[],cuadrillas:[],diferenciales:[],bloques_cheques:[],sueldos_internos:[],
   control_cierres_nomina:[],control_conciliacion_noi:[],control_altas_bajas_cortas:[],control_finiquitos_transferencia:[],historial:[],
-  app_usuarios:[{user_id:'00000000-0000-4000-a000-000000000001',full_access:true,activo:true,rol:'admin',puede_escribir:true,solo_contratos:false}],
+  app_usuarios:[{user_id:'00000000-0000-4000-a000-000000000001',full_access:true,activo:true,rol:'ADMIN',puede_escribir:true,solo_contratos:false}],
   config:[{clave:'admin_papelera',valor:{email:'qa@example.test'}},{clave:'app_version',valor:{v:require('../frontend/modulos.json').version}},{clave:'tabulador',valor:{'AYUDANTE GENERAL':362}}],
   contratistas:CONTRATISTAS.map((c,i)=>({id:uuid('ct',i),nombre:c,activo:true,repse:'REPSE-'+i,vigencia:'2027-01-01'}))};
  const mk=(id,nombre,emp,orden)=>({id,nombre,empresa_codigo:emp,tipo:'OBRA',registro_patronal:'Y'+pad(orden,9)+'1',registro_siroc:'SIROC-'+orden,prima_rt:7.58875,fecha_inicio:INICIO,orden,activa:true,ubicacion:'UBICACION FICTICIA',sirocs:null});
@@ -263,13 +263,13 @@ module.exports={crearDatos,crearServidor,CLIENTE,uuid};
 // ---------------- Página de la aplicación sin empaquetar ----------------
 // Mismo orden y concatenación que scripts/construir_frontend.cjs, en memoria (no escribe assets ni index.html).
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
-const REPO=path.resolve(__dirname,'..');
+const REPO=path.resolve(__dirname,'..'),{LOCAL,sinSello,clave}=require('./soporte_librerias.cjs');
 function paginaApp(){
  const manifest=JSON.parse(fs.readFileSync(path.join(REPO,'frontend/modulos.json'),'utf8'));
  const app=manifest.modules.map(p=>fs.readFileSync(path.join(REPO,p),'utf8')).join('');
  const plantilla=fs.readFileSync(path.join(REPO,'frontend/index.template.html'),'utf8');
  if(!plantilla.includes('<!-- PLATINUM_APP -->'))throw Error('Plantilla sin punto de entrada');
- return {html:plantilla.replace('<!-- PLATINUM_APP -->','<script src="__app.js"></script>'),app};
+ return {html:sinSello(plantilla.replace('<!-- PLATINUM_APP -->','<script src="__app.js"></script>')),app};
 }
 function servidorEstatico({empaquetado=false}={}){
  const {html,app}=empaquetado?{html:null,app:null}:paginaApp();
@@ -278,6 +278,7 @@ function servidorEstatico({empaquetado=false}={}){
   const u=decodeURIComponent(new URL(q.url,'http://l').pathname);
   if(!empaquetado&&(u==='/'||u==='/index.html')){r.writeHead(200,{'content-type':tipos['.html']});r.end(html);return;}
   if(!empaquetado&&u==='/__app.js'){r.writeHead(200,{'content-type':tipos['.js']});r.end(app);return;}
+  if(empaquetado&&(u==='/'||u==='/index.html')){r.writeHead(200,{'content-type':tipos['.html']});r.end(sinSello(fs.readFileSync(path.join(REPO,'index.html'),'utf8')));return;}
   const f=path.join(REPO,path.normalize(u==='/'?'/index.html':u));
   if(!f.startsWith(REPO+path.sep)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);r.end();return;}
   r.writeHead(200,{'content-type':tipos[path.extname(f)]||'application/octet-stream','access-control-allow-origin':'*'});fs.createReadStream(f).pipe(r);
@@ -298,9 +299,9 @@ async function conectarPagina(page,{base,server}){
  await page.addInitScript(INIT_PAGINA);
  await page.route('**/*',async route=>{
   const u=route.request().url();
-  if(u.startsWith(base+'/'))return route.continue();
+  if(u.startsWith(base+'/')&&!LOCAL.test(u))return route.continue();
   if(u.startsWith('https://mock.supabase.co/__q')){const body=await server.manejar(JSON.parse(route.request().postData()||'{}'));return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body});}
-  for(const [k,v] of Object.entries(LIB))if(u.includes(k))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:v});
+  for(const [k,v] of Object.entries(LIB))if(clave(u).includes(k))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:v});
   return route.abort();
  });
 }

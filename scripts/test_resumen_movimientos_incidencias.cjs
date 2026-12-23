@@ -1,13 +1,12 @@
 // QA aislada: datos ficticios y ninguna petición externa ni escritura real.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const {pathToFileURL}=require('node:url'),{chromium}=require('playwright');
+const {chromiumOmitible,abrirIndex,cerrarLocal}=require('./soporte_librerias.cjs'),chromium=chromiumOmitible('test_resumen_movimientos_incidencias');
 const out=path.resolve('tmp/pdfs/resumen_movimientos_incidencias');fs.mkdirSync(out,{recursive:true});
 (async()=>{
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const browser=await chromium.launch({headless:true});
   try{
     const page=await browser.newPage({viewport:{width:1366,height:768}}),errors=[];
-    page.on('pageerror',e=>errors.push(e.message));await page.route(/^https?:/,r=>r.abort());
-    await page.goto(pathToFileURL(path.resolve('index.html')).href,{waitUntil:'domcontentloaded'});
+    page.on('pageerror',e=>errors.push(e.message));await abrirIndex(page);
     await page.evaluate(()=>{
       document.querySelectorAll('.gate').forEach(e=>e.classList.add('hide'));$('scr-app').classList.remove('hide');
       OBRA={id:'obra',nombre:'OBRA DE PRUEBA',empresa_codigo:'PLATINUM',fecha_inicio:'2026-03-30'};OBRAS=[OBRA];CFGEMP={};CUADS=[];
@@ -35,9 +34,9 @@ const out=path.resolve('tmp/pdfs/resumen_movimientos_incidencias');fs.mkdirSync(
     assert.deepEqual(await doc.locator('.incidencias-tabla tbody tr').evaluateAll(rs=>rs.map(r=>r.cells[0].textContent)),['3','3','10','10']);
     assert(await doc.locator('.incidencias-tabla').innerText().then(t=>t.includes('$0.00')));
     assert.equal(await doc.locator('.incidencias-tabla tbody tr').filter({hasText:'LEO'}).count(),0);
-    // La presencia exclusiva de incidencias también permite generar PDF.
+    // La presencia exclusiva de incidencias también permite generar PDF y Excel (23/12/2026: el Excel ya trae las incidencias).
     await page.evaluate(()=>openMovimientos(28,'LEO'));assert(await page.locator('button[onclick="exportMovimientosPDF()"]').isEnabled());
-    assert(await page.locator('button[onclick="exportMovimientos()"]').isDisabled());
+    assert(await page.locator('button[onclick="exportMovimientos()"]').isEnabled());
     await page.locator('button[onclick="exportMovimientosPDF()"]').click();html=await page.evaluate(()=>qaPDF);
     await doc.setContent(html.replace(/<script>window\.onload=.*?<\/script>/s,''));assert.equal(await doc.locator('.movimientos-tabla').count(),0);
     await doc.pdf({path:path.join(out,'solo_incidencias.pdf'),preferCSSPageSize:true,printBackground:true});
@@ -67,5 +66,5 @@ const out=path.resolve('tmp/pdfs/resumen_movimientos_incidencias');fs.mkdirSync(
     assert.deepEqual(errors,[]);
     console.log('OK: incidencias UI/PDF global y por contratista; orden numérico; históricos BAJA; filtros de obra/semana; exclusión de créditos y cancelados; huérfanos visibles; monto cero; PDF sólo incidencias; paginación >1000; error de carga bloqueado; carta vertical y continuaciones.');
     console.log('PDF QA: '+out);
-  }finally{await browser.close();}
+  }finally{await browser.close();cerrarLocal();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

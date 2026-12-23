@@ -233,12 +233,13 @@
     const cal=await root.PLATINUM_PERIODOS.cargar(obra.id);if(!vigente(t,c,obra))return;
     const estricto=!!root.PLATINUM_PERIODOS.estricto(obra),base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
     const periodos=cal?.periodos||[];
-    st.semanas=I.semanasCentro({periodos,estricto,base:estricto?null:String(base).slice(0,10)});
+    const hoy=root.PLATINUM_PERIODOS.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):today();
+    // La numeración semanal sigue corriendo (54, 55…): se ofrece hasta tres meses después de hoy, como en Altas y bajas para IDSE.
+    st.semanas=I.semanasCentro({periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:dia(hoy,91)});
     // Un centro PLATINUM que paga por quincena (ADMON QUINCENAL) tiene documentadas sus quincenas: se ofrecen y abre en ellas.
     const quincenas=estricto?[]:I.semanasCentro({periodos:periodos.filter(p=>p?.periodicidad==='QUINCENAL'),estricto:true});
     st.semanas=[...st.semanas,...quincenas].sort((a,b)=>a.desde.localeCompare(b.desde)||a.hasta.localeCompare(b.hasta));
     if(!st.semanas.length)throw Error('El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.');
-    const hoy=root.PLATINUM_PERIODOS.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):new Date().toISOString().slice(0,10);
     const deHoy=(quincenas.length?quincenas:st.semanas).filter(s=>s.desde<=hoy&&s.hasta>=hoy);
     st.sinQuincena=!!quincenas.length&&!deHoy.length;
     st.semana=st.semanas.find(s=>s.id===st.semana?.id)||deHoy.find(s=>s.periodicidad==='SEMANAL')||deHoy[0]||I.semanaInicial(quincenas.length?quincenas:st.semanas,hoy);
@@ -251,7 +252,7 @@
    st.datos=datos;el('fnoi-recargar').disabled=false;calcular();
   }catch(e){
    if(!vigente(t,c,obra))return;
-   el('fnoi-estado').setAttribute('role','alert');el('fnoi-estado').textContent='No se pudieron consultar las faltas: '+e.message;el('fnoi-recargar').disabled=false;
+   el('fnoi-estado').setAttribute('role','alert');el('fnoi-estado').textContent='No se pudieron consultar las faltas: '+(root.textoError?.(e)??e.message);el('fnoi-recargar').disabled=false;
   }
  }
  function calcular(){
@@ -305,7 +306,7 @@
    X.writeFile(wb,nombre);wb.__auditObraIds=[st.obra.id];
    if(typeof registrarExportacion==='function')Promise.resolve(registrarExportacion(wb,nombre)).catch(()=>{});
    aviso('Excel generado: '+plural(st.resultado.filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Actualizar información».','ok');
-  }catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
+  }catch(e){aviso('No se pudo generar el Excel: '+(root.textoError?.(e)??e.message),'err');}
  }
  root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,HOJA,COLUMNAS,MOTIVOS,contratado,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

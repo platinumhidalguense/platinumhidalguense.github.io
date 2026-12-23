@@ -11,7 +11,7 @@ const workers=[
  {id:'tres',obra_id:'obra',no_trab:3,contratista:'MG',estatus:'BAJA',monto_finiquito:950,fecha_baja:'2026-10-05'}
 ];
 const ds=[{id:'i',trabajador_id:'uno',tipo:'FALTA',monto:400,recurrente:false,semana:'S28',activo:true,motivo:'1 falta'},
- {id:'c',trabajador_id:'uno',tipo:'INFONAVIT',monto:500,recurrente:true,activo:true,motivo:'Crédito 111'},
+ {id:'c',trabajador_id:'uno',tipo:'INFONAVIT',monto:500,recurrente:true,activo:true,motivo:'Crédito 111',created_at:'2026-10-11T12:00:00Z'},
  {id:'f',trabajador_id:'dos',tipo:'FONACOT',monto:300,recurrente:true,activo:true,motivo:'Crédito 222'},
  {id:'p',trabajador_id:'tres',tipo:'INFONAVIT',monto:500,recurrente:true,activo:true}];
 const audit={id:'audit',trabajador_id:'tres',obra_id:'obra',periodo:'2026-10-05',monto_aplicado:950,resultado:{infonavit:50},created_at:'2026-10-05'};
@@ -22,20 +22,20 @@ const fakeXLSX={utils:{encode_col:i=>String.fromCharCode(65+i),book_new:()=>({Sh
 const box={console,Date,Number,Math,Error,Set,Map,Uint8Array,window:{},DESC:ds,DIFS:[],FINTRANS:[],WORKERS:workers,OBRA:{id:'obra',nombre:'Obra prueba'},
  OBRAS:[{id:'obra',nombre:'Obra prueba'},{id:'otra',nombre:'Otra obra'}],EMPRESA_ACTIVA:'PLATINUM',CFGEMP:{},EMPRESAS:{PLATINUM:{nombre:'Comercializadora PLATINUM Hidalguense',corto:'PLATINUM'}},
  redondearCentavos:pad,money:n=>Number(n).toFixed(2),fullName:w=>'PERSONA '+w.no_trab,empresaDeTrabajador:()=> 'PLATINUM',empresaDeObra:()=> 'PLATINUM',
- perDe:()=>({dias:7,cve:'SEMANAL'}),descuentoVigenteSemana:()=>true,montoDescuento:d=>d.monto,
+ perDe:()=>({dias:7,cve:'SEMANAL'}),montoDescuento:d=>d.monto,
  retencionEvaluada:d=>({monto:d.monto,estado:d.excepciones?'PAUSADO':'NORMAL',extra:0}),difDe:()=>0,finTransDe:()=>null,
  XLSX:fakeXLSX,ST:Object.fromEntries(['title','sub','head','cell','cellC','money','fin','finMoney','total','totalMoney','sect'].map(k=>[k,{}])),
- $:id=>elements[id],esc:x=>String(x),semObra:()=>28,isoWeek:()=>28,fmtD:x=>x,rangoTexto:(a,b)=>a+' a '+b,
+ $:id=>elements[id],esc:x=>String(x),semObra:()=>28,isoWeek:()=>28,semRange:()=>['2026-10-05','2026-10-11'],fmtD:x=>x,rangoTexto:(a,b)=>a+' a '+b,
  toast:(s,t)=>{box.messages.push({s,t});},messages:[],closeModal:()=>{box.closed++;},closed:0,
  pyDatosFrescos:async()=>true,pyPreview:()=>{},pyCandidatos:()=>({act:workers.slice(0,2),fins:[workers[2]]}),
  dl:async(wb,name)=>{box.downloads.push({wb,name});},downloads:[],registrarBitacoraNomina:async rs=>{box.audits.push(rs);return true;},audits:[],
  buildSheet:(rows,styles,widths,merges,hs)=>{const ws={'!rows':hs,'!cols':widths.map(w=>({wch:w})),'!merges':merges,_rows:rows};rows.forEach((row,r)=>row.forEach((v,c)=>ws[String.fromCharCode(65+c)+(r+1)]={t:typeof v==='number'?'n':'s',v,s:Array.isArray(styles[r])?styles[r][c]:styles[r]}));return ws;},
  fetchAllRows:async()=>({data:[audit],error:null}),sb:{from:()=>({select(){return this;},in(){return this;},eq(){return this;},order(){return this;}})},
  asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true};
-vm.createContext(box);
+box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 box.periodoPago=w=>w.periodo_pago||'SEMANAL';
-vm.runInContext(['descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('function pcSemanaTrabajador(')+'\n'+fn('async function exportProyContratista('),box);
+vm.runInContext(['descuentoVigenteSemana','rangoRetencion','retFecha','retISO','retSumarDias','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('function pcSemanaTrabajador(')+'\n'+fn('async function pcVersiones(')+'\n'+fn('function pcSemanasCentros(')+'\n'+fn('async function exportProyContratista('),box);
 // Post-proceso y columnas de aguinaldo (módulo 73): sin aplicaciones, mismas hojas y totales.
 vm.runInContext(fs.readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),box);vm.runInContext(fs.readFileSync('frontend/modulos/95-jornada-extra-integracion.js','utf8'),box);
 const model=box.proyModelo(workers.slice(0,2),[workers[2]],'S28',[audit]);

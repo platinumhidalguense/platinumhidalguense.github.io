@@ -82,7 +82,7 @@ const ctx={window,document,$,sb,AbortController,USER:{id:'u'},EMPRESA_ACTIVA:'PL
  ctrlTabla:(h,rs,empty)=>'<table>'+rs.join('')+'</table>'+(rs.length?'':empty),
  modal:html=>{$('modals').innerHTML=html;},toast:m=>errors.push(m),
  openDetail:call('ficha'),openProyeccion:call('proyeccion'),openMovimientos:call('movimientos'),rrhhAbrirDocumento:call('evidencia'),conCentroCompleto:fn=>fn()};
-vm.createContext(ctx);
+vm.createContext(Object.assign(ctx,require('./soporte_semana_operativa.cjs')));
 for(const f of ['frontend/modulos/66-recorrido-operativo.js','platinum-workflows.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
 const api=window.PLATINUM_RECORRIDO;
 const turn=()=>new Promise(r=>setImmediate(r));

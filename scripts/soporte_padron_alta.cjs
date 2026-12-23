@@ -53,7 +53,6 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
   // Motor simulado: el neto exacto se prueba en las pruebas de nómina; aquí sólo importa qué campo se llena o se conserva.
   sueldoNetoPeriodo:(sd,sdi,w)=>({neto:Number(sd)*6,bruto:Number(sd)*7,isr:Number(sd)/2,imss:Number(sd)/4,sub:0,periodo:(w?.periodo_pago||'SEMANAL')}),
   trabajadorNominaFormulario:()=>({periodo_pago:$('f-periodo_pago')?.value||'SEMANAL'}),nominaFormularioPeriodo(){},
-  FISC:()=>({sm:315.04}),
   toast:m=>toasts.push(m),confirm:()=>true,markWrite(){},refreshCounts(){},actualizarFiltrosPadron(){},navPuedeCambiar:()=>true,navSeguirModal(){},
   modal:(h,cl='')=>$('modals').innerHTML='<div class="overlay"><div class="modal '+cl+'">'+h+'</div></div>',
   modal2:(h,cl='')=>$('modals').insertAdjacentHTML('beforeend','<div class="overlay"><div class="modal '+cl+'">'+h+'</div></div>'),

@@ -36,7 +36,13 @@ Los textos son propuestas: léelos antes de imprimir. El documento sólo afirma 
 
 **Personalizar** cambia textos, apartados, firmas, logo y membrete de un documento; **Usar siempre así** o **⚙ Personalizar formatos** lo dejan como formato de la razón social; si otra persona lo cambió mientras tanto, se avisa y no se reemplaza. Los documentos ya guardados conservan el texto con el que se hicieron. La baja por despido justificado abre RH-RES-04 y la de abandono, RH-RES-02.
 
-## 6. Faltas e incapacidades para NOI
+## Vacaciones y primas
+
+Cada registro se puede editar o anular con motivo; el historial de la persona conserva quién lo cambió y los valores anteriores. Los anulados se consultan en «Ver anulados» y el administrador puede recuperarlos. Dos vacaciones de la misma persona no pueden encimarse; un permiso o una incapacidad sí pueden compartir fechas y se avisa.
+
+La importación del control de vacaciones muestra primero, persona por persona, qué falta registrar. Lo que ya está no se propone otra vez, los renglones que no se pueden leer se enumeran con su motivo y nada se guarda sin confirmar. Los días importados ajustan el saldo, pero no se muestran como ausencia ni bloquean fechas. Los medios días no se guardan solos: se avisan para capturarlos.
+
+## Faltas e incapacidades para NOI
 
 En **IMSS / INFONAVIT › Faltas e incapacidades para NOI** (también en **Exports contables**) se elige la nómina del centro y se genera el Excel con la plantilla oficial de Aspel NOI 11. Lleva un renglón por día de falta y uno por certificado del IMSS, recortado a esa nómina. Una semana completa de faltas lleva también el domingo; el descanso obligatorio se deja libre. La pantalla avisa a quién le falta el domingo y si hay faltas en un descanso obligatorio; en quincena revisa las semanas de lunes a domingo que caben completas en ella. Es sólo lectura: no cambia faltas, casos, descuentos, sueldos ni cierres.
 

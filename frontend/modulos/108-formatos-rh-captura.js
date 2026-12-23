@@ -6,6 +6,7 @@
    Lo que no está registrado sale en blanco con su renglón: el sistema no inventa jefes, testigos ni manifestaciones. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  const N=window.PLATINUM_FORMATOS_RH_NUCLEO,{CATALOGO,ORDEN,AUTOMATICOS}=N;
  const FALTAS=[2,9],CFG='formatos_rh_',DIA=864e5,LARGO=60000; // LARGO: una declaración se transcribe completa
  const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -50,7 +51,7 @@
   const c=(typeof CFGEMP==='object'&&CFGEMP&&CFGEMP['empresa_'+codigo])||{};
   let razon=String(c.razon||(typeof razonSocialEmpresa==='function'?razonSocialEmpresa(codigo):'')||'').trim();
   // Algunas razones sociales están guardadas sin el tipo de sociedad, que las cartas agregan aparte.
-  const sufijo=typeof cartaCfg==='function'?String(cartaCfg().sufijo||''):'';
+  const sufijo=typeof cartaCfg==='function'?String(cartaCfg(codigo).sufijo||''):'';
   if(razon&&!/\bS\.?\s*A\.?/i.test(razon)&&/an[oó]nima de capital variable/i.test(sufijo))razon+=', S.A. DE C.V.';
   return {codigo,razon:razon.toUpperCase(),rfc:String(c.rfc||''),domicilio:String(c.domicilio||''),rp:w&&typeof rpDe==='function'?String(rpDe(w)||''):'',representante:mayus(c.representante),cargo:mayus(c.repCargo||c.cargoRepresentante)};
  }
@@ -200,7 +201,7 @@
  /* Textos propuestos con lo que está registrado. Cualquier dato escrito a mano se respeta. */
  function automaticos(){
   const w=E.w,c={},i=E.iso,fs=elegidas(),n=fs.length,inj=injustificadas(),obra=E.obra||{},p=E.pers,niv=nivel();
-  const lugar=typeof cartaCfg==='function'?cartaCfg().lugar||'':'',centro=mayus(obra.nombre),con=inj.length<n||E.clave==='RH-RES-04'&&!!abierto();
+  const lugar=typeof cartaCfg==='function'?cartaCfg(E.empresa?.codigo).lugar||'':'',centro=mayus(obra.nombre),con=inj.length<n||E.clave==='RH-RES-04'&&!!abierto();
   c.trabajador=w?mayus(fullName(w)):'';c.numero=w?String(w.no_trab??''):'';
   c.puesto=w?[mayus(typeof puestoNombre==='function'?puestoNombre(w):w.puesto),mayus(w.area)].filter(Boolean).join(' / '):'';
   c.centro=centro+(obra.ubicacion&&mayus(obra.ubicacion)!==centro?' · '+mayus(obra.ubicacion):'');
@@ -268,7 +269,7 @@
   const [v,s,q]=await Promise.all([pide(()=>sb.from('vacaciones').select('fecha_inicio,fecha_fin,tipo,activo').eq('trabajador_id',id).limit(1000)),
    pide(async()=>{const p=typeof ctrlPermisoSalud==='function'?await ctrlPermisoSalud():{salud:false,error:'sin consulta'};if(!p.salud){leido.permiso=!!p.error;return {error:p};}
     return sb.from('control_casos_imss').select('certificado_desde,certificado_hasta,fecha_evento,estado').eq('trabajador_id',id).is('eliminado_en',null).limit(1000);}),
-   pide(()=>sb.from('control_incidentes_laborales').select('tipo,fecha_hora,incapacidad_desde,incapacidad_hasta,dias_incapacidad').eq('trabajador_id',id).limit(1000))]);
+   pide(()=>sb.from('control_incidentes_laborales').select('tipo,fecha_hora,incapacidad_desde,incapacidad_hasta,dias_incapacidad,estado').eq('trabajador_id',id).limit(1000))]);
   if(!v.error&&Array.isArray(v.data)){leido.vac=true;for(const x of v.data)if(x.activo!==false&&valida(dia(x.fecha_inicio))){const t=String(x.tipo||'ausencia').toLowerCase();
    l.push([dia(x.fecha_inicio),dia(x.fecha_fin||x.fecha_inicio),t+(/^vacaciones/.test(t)?' registradas':/^(incapacidad|ausencia)/.test(t)?' registrada':' registrado')]);}}
   if(!s.error&&Array.isArray(s.data)){leido.imss=true;for(const x of s.data){const ev=dia(x.fecha_evento);
@@ -276,7 +277,7 @@
    // Un caso abierto sin certificado no ampara todavía, pero tampoco se puede decir que no hay nada.
    else if(valida(ev)&&!['CERRADO','DESCARTADO'].includes(x.estado))l.push([ev,'9999-12-31',`un caso del IMSS del ${corta(ev)} con certificado pendiente`]);}}
   // Los incidentes de la obra guardan sus propias incapacidades. Si no se pudieron leer, el documento no afirma que no las haya.
-  if(!q.error&&Array.isArray(q.data)){for(const x of q.data){const d=dia(x.incapacidad_desde),n=Number(x.dias_incapacidad)||0;if(valida(d))l.push([d,valida(dia(x.incapacidad_hasta))?dia(x.incapacidad_hasta):n>1?mas(d,n-1):d,'incapacidad registrada en Incidentes']);
+  if(!q.error&&Array.isArray(q.data)){for(const x of q.data){if(x.estado==='CANCELADO')continue;const d=dia(x.incapacidad_desde),n=Number(x.dias_incapacidad)||0;if(valida(d))l.push([d,valida(dia(x.incapacidad_hasta))?dia(x.incapacidad_hasta):n>1?mas(d,n-1):d,'incapacidad registrada en Incidentes']);
    // La pantalla de Incidentes deja guardar los días sin «Desde / Hasta»: se señala a partir del día del incidente.
    else if(x.fecha_hora&&(n>0||x.tipo==='INCAPACIDAD')){const h=new Date(Date.parse(x.fecha_hora)-6*36e5).toISOString().slice(0,10);l.push([h,mas(h,Math.max(n,1)-1),`un incidente del ${corta(h)} con incapacidad sin fechas`]);}}}
   else leido.imss=false;
@@ -405,7 +406,7 @@
  async function lecturas(id,def){
   const conFaltas=def.panel.includes('faltas');let aviso='';
   const [pl,r,f,m,pr,testigos]=await Promise.all([leerPlantillas(),id?sb.from('trabajadores').select('*').eq('id',id).maybeSingle().then(x=>x,()=>null):null,
-   id&&conFaltas?leerFaltas(id).catch(x=>{aviso='No se pudo leer el calendario de faltas ('+x.message+'). Agrega las fechas a mano.';return null;}):[],
+   id&&conFaltas?leerFaltas(id).catch(x=>{aviso='No se pudo leer el calendario de faltas ('+textoError(x)+'). Agrega las fechas a mano.';return null;}):[],
    id&&conFaltas?leerAmparos(id):{lista:[],leido:{vac:false,imss:false,permiso:true}},
    // Sus documentos en cualquier centro: tras un traslado, lo que contestó en el anterior sigue contando.
    id?sb.from('actas').select('*').eq('trabajador_id',id).limit(1000).then(x=>!x.error&&Array.isArray(x.data)?x.data:null,()=>null):[],
@@ -452,10 +453,12 @@
    for(const f of E.calendario)E.alertas[f]=amparo(f,E.amparos);
    // Los treinta días terminan en la última falta, si es reciente; una falta vieja no se propone sola.
    const tope=enBaja||a.fecha,ultima=E.calendario.filter(f=>f<=tope).pop();
-   ventana(ultima&&entre(ultima,tope)<=30?ultima:tope);
+   // Pedida desde el calendario: el acta se levanta por esa fecha.
+   const pedida=cl==='RH-RES-02'&&valida(op.falta)&&E.calendario.includes(op.falta)?op.falta:'';
+   ventana(pedida||(ultima&&entre(ultima,tope)<=30?ultima:tope));
    const dentro=E.calendario.filter(f=>f>=E.iso.desde&&f<=E.iso.hasta&&propone(f)&&!cambiadas.has(f)),sinActa=dentro.filter(f=>!conActa(f));for(const f of cambiadas)E.desmarcadas.add(f);
    // El acta parte de la falta más reciente que aún no tiene acta (una fecha específica); los demás formatos concentran el período.
-   (cl==='RH-RES-02'&&!op.todas?(sinActa.length?sinActa:dentro).slice(-1):dentro).forEach(poner);
+   (pedida?[pedida]:cl==='RH-RES-02'&&!op.todas?(sinActa.length?sinActa:dentro).slice(-1):dentro).forEach(poner);
    // Un despido por otra causa no se presenta como inasistencias si las faltas no alcanzan la causal.
    if(cl==='RH-RES-04'&&op.otraCausa&&injustificadas().length<4)E.op.fraccion='';
   }
@@ -475,7 +478,7 @@
  }
  async function cargarFiniquito(t){
   E.fin={cargando:true};sincronizarPanel();let r;
-  try{r=await leerFiniquito(E.w,E.iso.terminacion);}catch(x){r={error:x.message,filas:[]};}
+  try{r=await leerFiniquito(E.w,E.iso.terminacion);}catch(x){r={error:textoError(x),filas:[]};}
   if(!vivo(t)||E?.clave!=='RH-RES-05')return;
   // En un documento guardado, la base y el ingreso sólo se conservan si alguien los escribió.
   if(!r.error)for(const k of ['salario','ingreso'])if(E.deducido.has(k)){delete E.manual[k];E.deducido.delete(k);}
@@ -533,7 +536,7 @@
   const antes=numero(/ya pagado \$([\d,.]+)/.exec(String(r.base||''))?.[1])||0;let nota='';
   try{const hoy=await P.cargar(w,f,{actualizar:true}),ya=Number(hoy.aguinaldo_acreditado)||0;
    if(ya-antes>=0.01)nota=`Este recibo se guardó con $${money(antes)} de aguinaldo ya pagado y hoy constan $${money(ya)}: revisa el aguinaldo antes de usarlo, para no pagarlo dos veces.`;else P.decision?.(hoy);
-  }catch(x){nota='No se confirmó el aguinaldo de este recibo guardado: '+x.message;}
+  }catch(x){nota='No se confirmó el aguinaldo de este recibo guardado: '+textoError(x);}
   if(nota&&vivo(t)&&E&&!E.fin){E.fin={pendiente:nota};sincronizarPanel();}
  }
 

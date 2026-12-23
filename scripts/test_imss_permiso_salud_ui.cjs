@@ -4,7 +4,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn'),{parseHTML}=require('linkedom');
 const src=fs.readFileSync('frontend/modulos/36-imss-sin-servicio-st7.js','utf8'),fns={};
 for(const nd of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nd.type==='FunctionDeclaration')fns[nd.id.name]=src.slice(nd.start,nd.end);
-const usar=['ctrlPermisoSalud','ctrlAvisoSinSalud','openCtrlCasosIMSS','openCtrlNuevoCasoIMSS','ctrlLeerCertificadoIMSS','ctrlPreviewPagoCertificadoIMSS','openCtrlIncidentes','ctrlFiltrarSalud','ctrlAbrirCasoDesdeIncidente','st7Pendientes'];
+const usar=['ctrlPermisoSalud','ctrlAvisoSinSalud','openCtrlCasosIMSS','openCtrlNuevoCasoIMSS','ctrlLeerCertificadoIMSS','ctrlPreviewPagoCertificadoIMSS','openCtrlIncidentes','ctrlFiltrarSalud','ctrlAbrirCasoDesdeIncidente','st7Pendientes','ctrlOpcionesTrabajador','ctrlSinAplicarIMSS','ctrlUltimaNota'];
 for(const k of usar)assert(fns[k],'función '+k+' en 36');
 const {document}=parseHTML('<html><body><div id="modals"></div></body></html>');
 const $=id=>document.getElementById(id);
@@ -20,7 +20,7 @@ class FileReader{readAsDataURL(f){this.result='data:'+f.type+';base64,QUJD';setI
 const box={document,$,sb,FileReader,console,structuredClone,setImmediate,USER:{id:'u-cap',email:'capturista@ficticio.test'},OBRA:{id:'o',empresa_codigo:'PLATINUM'},WORKERS:[W],NAV_MENU_ACCION:null,
  CTRL_TABLAS:{inc:'control_incidentes_laborales',casosIMSS:'control_casos_imss',st7:'control_st7_acuses'},
  fetchAllRows:async make=>make().order().range(0,999),ctrlAuditar(){},ctrlNav:t=>`<div class="m-head"><h2>${t}</h2></div>`,ctrlEstado:e=>String(e),st7Fecha:v=>String(v||''),fmtD:v=>String(v||''),
- esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),fullName:w=>[w.primer_apellido,w.nombres].join(' '),esAdmin:()=>false,ctrlFaltaScript:e=>e.message,
+ esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),fullName:w=>[w.primer_apellido,w.nombres].join(' '),esAdmin:()=>false,puedeEditarTrabajador:()=>true,ctrlFaltaScript:e=>e.message,
  modal:h=>{$('modals').innerHTML='<div class="overlay">'+h+'</div>';},toast:(m,t)=>toasts.push([m,t]),confirm:m=>{dialogos.push(m);return aceptar;},
  iaLlamar:async(fn,datos)=>{ia.push({fn,datos});return {ok:false,error:'Servicio de lectura no disponible (prueba)'};},openCtrlSemanaIMSS(){},window:{}};
 box.window=box;vm.createContext(box);vm.runInContext(usar.map(k=>fns[k]).join('\n'),box);

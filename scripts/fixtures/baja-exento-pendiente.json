@@ -144,7 +144,35 @@
      "referencia": "f1c71c10-0000-4000-8000-0000000000a1",
      "documento_id": "f1c71c10-0000-4000-8000-0000000000d1"
     }
-   ]
+   ],
+   "vacaciones": {
+    "anios": 0,
+    "tabla": 12,
+    "derecho": 0,
+    "criterio": "VACACIONES_GANADAS_V1",
+    "dias_anio": 27,
+    "registros": 0,
+    "anteriores": [],
+    "pendientes": 0,
+    "aniversario": null,
+    "anticipadas": 0,
+    "prima_total": 0,
+    "gozados_ciclo": 0,
+    "anteriores_dias": 0,
+    "prima_pendiente": 0,
+    "anteriores_prima": 0,
+    "prima_anticipada": 0,
+    "prima_pagada_anio": 0,
+    "prima_pagada_ciclo": 0
+   }
+  },
+  "dias_semana": {
+   "nota": null,
+   "desde": "2026-11-16",
+   "hasta": "2026-11-21",
+   "ausencias": 0,
+   "calendario": 6,
+   "propuestos": 6
   }
  },
  "despues": {
@@ -290,7 +318,35 @@
       "fecha_pago": "2026-10-18"
      }
     }
-   ]
+   ],
+   "vacaciones": {
+    "anios": 0,
+    "tabla": 12,
+    "derecho": 0,
+    "criterio": "VACACIONES_GANADAS_V1",
+    "dias_anio": 27,
+    "registros": 0,
+    "anteriores": [],
+    "pendientes": 0,
+    "aniversario": null,
+    "anticipadas": 0,
+    "prima_total": 0,
+    "gozados_ciclo": 0,
+    "anteriores_dias": 0,
+    "prima_pendiente": 0,
+    "anteriores_prima": 0,
+    "prima_anticipada": 0,
+    "prima_pagada_anio": 0,
+    "prima_pagada_ciclo": 0
+   }
+  },
+  "dias_semana": {
+   "nota": null,
+   "desde": "2026-11-16",
+   "hasta": "2026-11-21",
+   "ausencias": 0,
+   "calendario": 6,
+   "propuestos": 6
   }
  },
  "obra": {

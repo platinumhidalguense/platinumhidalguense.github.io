@@ -309,7 +309,35 @@
    "exento_ag_usado": 0,
    "incapacidades_eg": 27,
    "aguinaldo_acreditado": 0,
-   "exento_acreditado_pendiente": false
+   "exento_acreditado_pendiente": false,
+   "vacaciones": {
+    "anios": 0,
+    "tabla": 12,
+    "derecho": 0,
+    "criterio": "VACACIONES_GANADAS_V1",
+    "dias_anio": 120,
+    "registros": 0,
+    "anteriores": [],
+    "pendientes": 0,
+    "aniversario": null,
+    "anticipadas": 0,
+    "prima_total": 0,
+    "gozados_ciclo": 0,
+    "anteriores_dias": 0,
+    "prima_pendiente": 0,
+    "anteriores_prima": 0,
+    "prima_anticipada": 0,
+    "prima_pagada_anio": 0,
+    "prima_pagada_ciclo": 0
+   }
+  },
+  "dias_semana": {
+   "nota": "La baja es el primer día de la semana: no hay días trabajados en ella.",
+   "desde": "2026-11-23",
+   "hasta": "2026-11-23",
+   "ausencias": 0,
+   "calendario": 1,
+   "propuestos": 0
   }
  },
  "despues": {
@@ -622,7 +650,35 @@
    "exento_ag_usado": 0,
    "incapacidades_eg": 27,
    "aguinaldo_acreditado": 0,
-   "exento_acreditado_pendiente": false
+   "exento_acreditado_pendiente": false,
+   "vacaciones": {
+    "anios": 0,
+    "tabla": 12,
+    "derecho": 0,
+    "criterio": "VACACIONES_GANADAS_V1",
+    "dias_anio": 120,
+    "registros": 0,
+    "anteriores": [],
+    "pendientes": 0,
+    "aniversario": null,
+    "anticipadas": 0,
+    "prima_total": 0,
+    "gozados_ciclo": 0,
+    "anteriores_dias": 0,
+    "prima_pendiente": 0,
+    "anteriores_prima": 0,
+    "prima_anticipada": 0,
+    "prima_pagada_anio": 0,
+    "prima_pagada_ciclo": 0
+   }
+  },
+  "dias_semana": {
+   "nota": "La baja es el primer día de la semana: no hay días trabajados en ella.",
+   "desde": "2026-11-23",
+   "hasta": "2026-11-23",
+   "ausencias": 0,
+   "calendario": 1,
+   "propuestos": 0
   }
  },
  "obra": {

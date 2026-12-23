@@ -1,5 +1,10 @@
 # Tablero ejecutivo · diseño de información e interfaz
 
+> **Estado al 23/12/2026: tablero sin publicar.** Ningún botón lo abre. **Reportes > Dashboard ejecutivo** usa
+> `dashModelo()` (`frontend/modulos/34-dashboard-respaldos.js`): una sola función calcula cada cifra para la pantalla,
+> la impresión y el Excel, y muestra de dónde sale y a qué fecha. Lo que sigue describe el tablero nuevo (módulos
+> 90–92), que se conserva probado hasta decidir su publicación.
+
 Capa de presentación del tablero: `frontend/modulos/91-tablero-vista.js`
 (`window.PLATINUM_TABLERO_VISTA`) y `assets/platinum-tablero.css`. La vista
 **sólo pinta un `estado` y emite `acciones`**: no lee red, Supabase ni

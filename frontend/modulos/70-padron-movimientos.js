@@ -1,15 +1,13 @@
 /* Una fila por trabajador; consulta histórica bajo demanda, sin operaciones laborales. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  const movimientos={altas:['ALTA','fecha_alta'],bajas:['BAJA','fecha_baja'],reingresos:['REINGRESO','fecha_reingreso']};
  let cuad=null,alcance=null,generacion=0;
  const historiales=new Map();
  const api=()=>window.PLATINUM_PERSONAL;
  const fecha=v=>fechaAcuseISO(v);
- function hoyLocal(){
-  const d=new Date();
-  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
- }
+ function hoyLocal(){return today();}
  function enRango(f,desde,hasta){return !!f&&(!desde||f>=desde)&&(!hasta||f<=hasta);}
  function programado(w,hoy=hoyLocal()){
   if(w.fecha_reingreso&&w.fecha_reingreso>hoy&&w.estatus==='ACTIVO')return 'Reingreso programado';
@@ -101,7 +99,7 @@
  function fechaTexto(f){return fecha(f)?fmtD(fecha(f)):'—';}
  function contenidoHistorial(w,h){
   if(!h||h.estado==='leyendo')return '<p role="status">Consultando movimientos de este trabajador…</p>';
-  if(h.estado==='error')return '<p role="alert">No se pudo verificar el historial: '+esc(h.error)+'</p><button type="button" class="btn" data-padron-refrescar="'+esc(w.id)+'">Reintentar</button>';
+  if(h.estado==='error')return '<p role="alert">No se pudo verificar el historial: '+esc(textoError(h.error))+'</p><button type="button" class="btn" data-padron-refrescar="'+esc(w.id)+'">Reintentar</button>';
   const filas=movimientosDe(w,h.filas);
   const registros=filas.map(r=>{
    const tipo=r.revertida?'Baja revertida':r.tipo==='BAJA'?(w.estatus==='BAJA'&&r.fecha===fecha(w.fecha_baja)?'Baja vigente':'Baja histórica'):r.tipo==='REINGRESO'?'Reingreso':'Alta registrada';

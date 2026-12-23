@@ -1,6 +1,7 @@
 /* Lecturas acotadas de personal. Una lectura parcial nunca certifica el centro completo. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  let alcance=null,solicitudes=new Map();
  const completos=new WeakMap();
  const metricas=[];
@@ -67,8 +68,17 @@
  }
  const destino={
   documentos:()=>DOCSX, pagos:()=>PAGOS, descuentos:()=>DESC, cheques:()=>CHEQUES,
-  vacaciones:()=>VAC,actas:()=>ACTAS,nom035:()=>NOM,sueldos_internos:()=>SUELDOSINT
+  vacaciones:()=>VAC,actas:()=>ACTAS,nom035:()=>NOM,prima_pagos:()=>PRIMAS,sueldos_internos:()=>SUELDOSINT
  };
+ // Pertenecen a la persona: se leen de cualquier centro y, si conserva la antigüedad, también de su ficha anterior.
+ const DE_LA_PERSONA=['vacaciones','actas','nom035','prima_pagos'];
+ function traslado(w,c){
+  const k='traslado:'+w.obra_id+':'+w.id;
+  if(typeof leerPrestacionesTraslado!=='function')return Promise.resolve(null);
+  if(solicitudes.has(k))return solicitudes.get(k);
+  const p=leerPrestacionesTraslado(w.obra_id,w.id).finally(()=>{if(solicitudes.get(k)===p)solicitudes.delete(k);});
+  solicitudes.set(k,p);return p;
+ }
  function instalar(tabla,w,filas){
   const relacion=f=>f.trabajador_id===w.id||(tabla==='cheques'&&!f.trabajador_id&&w.curp&&f.curp===w.curp&&f.obra_id===w.obra_id);
   const base=destino[tabla]().filter(f=>!relacion(f)).concat(filas);
@@ -80,11 +90,13 @@
    case 'vacaciones':VAC=base;break;
    case 'actas':ACTAS=base;break;
    case 'nom035':NOM=base;break;
+   case 'prima_pagos':PRIMAS=base;break;
    case 'sueldos_internos':SUELDOSINT=base;break;
   }
  }
  async function seccion(tabla,w,c,medicion){
   if(!destino[tabla]||tabla==='sueldos_internos'&&!esVip())return;
+  const personal=DE_LA_PERSONA.includes(tabla),extrasP=personal?traslado(w,c):null;extrasP?.catch(()=>{});
   const r=await leer(tabla,w.id,q=>{
    q=q.select('*');
    if(tabla==='cheques'&&/^[A-Z0-9]{18}$/.test(w.curp||''))
@@ -92,11 +104,14 @@
    q=q.eq('trabajador_id',w.id);
    if(tabla==='documentos')return q.eq('anulado',false);
    if(tabla==='pagos')return q; // vínculos históricos por ID, bajo RLS
+   if(personal)return tabla==='prima_pagos'?q.eq('activo',true):q;
    q=q.eq('obra_id',w.obra_id);
    return tabla==='cheques'?q.eq('eliminado',false):q;
   },medicion);
+  const extras=(await extrasP)?.[tabla]||[];
   if(!vigente(c))return;
-  const filas=r.replica?.publicar(r.t,r.filas,tabla)??r.filas;
+  let filas=r.replica?.publicar(r.t,r.filas.filter(f=>!personal||f.obra_id===w.obra_id),tabla)??r.filas;
+  if(personal){const vistos=new Set(filas.map(f=>f.id));for(const f of r.filas.concat(extras))if(!vistos.has(f.id)&&(f.obra_id!==w.obra_id||f.ficha_origen!=null)&&(tabla!=='prima_pagos'||f.activo!==false)){vistos.add(f.id);filas=filas.concat(f);}}
   instalar(tabla,w,filas.filter(f=>f.trabajador_id===w.id||(tabla==='cheques'&&!f.trabajador_id&&w.curp&&f.curp===w.curp&&f.obra_id===w.obra_id)));
   // Pagos: estado de registro y aplicación comprobados en el servidor (resolución bancaria por pago).
   if(tabla==='pagos'&&typeof sb!=='undefined'&&sb?.from){const ids=filas.filter(f=>f.trabajador_id===w.id).map(f=>f.id).filter(Boolean),mapa=window.PAGOS_RESOLUCION||(window.PAGOS_RESOLUCION=new Map());
@@ -104,7 +119,7 @@
    try{const lotes=[];for(let i=0;i<ids.length;i+=100)lotes.push(ids.slice(i,i+100));
     const rs=await Promise.all(lotes.map(l=>sb.from('control_banco_resoluciones').select('pago_id,estado,obligacion_id,aplicacion_id,resultado').in('pago_id',l)));
     const err=rs.find(r=>r.error);if(err)throw err.error;if(!vigente(c))return;for(const r of rs)for(const x of r.data||[])mapa.set(x.pago_id,x);}
-   catch(e){window.PAGOS_RESOLUCION_ERROR=e.message||'No se consultó la aplicación de los pagos';}}
+   catch(e){window.PAGOS_RESOLUCION_ERROR=textoError(e)||'No se consultó la aplicación de los pagos';}}
  }
  /* Catálogo de cuadrillas del padrón ligero: una lectura por centro y contexto; se vuelve a leer si el padrón
     invalida 'cuadrillas' (cambio en vivo) o si otra lectura reemplazó CUADS. */

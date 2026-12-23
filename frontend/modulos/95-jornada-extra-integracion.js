@@ -55,29 +55,29 @@ function jornadaContextoIncidencias(w,sem){
   return {faltas,incapacidadIMSS,premios,sin_desglose:sinDesglose,descuentos:xs.map(d=>d.id)};
 }
 function jornadaIsrDe(f,sem){
-  const w=f.w,fis=FISC(),ag=Number(f.aguinaldo?.gravado||0),r=redondearCentavos,inc=jornadaContextoIncidencias(w,sem);
+  const w=f.w,ag=Number(f.aguinaldo?.gravado||0),r=redondearCentavos,inc=jornadaContextoIncidencias(w,sem);
   const ctx={faltas:inc.faltas,incapacidadIMSS:inc.incapacidadIMSS,premios:inc.premios};
   const comun={aguinaldo_gravado:ag,faltas:inc.faltas,incapacidad_imss:inc.incapacidadIMSS,incidencias_sin_desglose:inc.sin_desglose};
   if(periodoPago(w)==='QUINCENAL'){
     const p=calendarioNominaDe(w,sem),perfil=perfilNominaQuincenal(w),N=nominaQuincenal(w,{dias:p.dias,desde:p.desde,hasta:p.hasta,...ctx});
-    const base=r(N.bruto+ag),isr=g=>isrOrdinarioQuincenal(r(base+g),perfil.dias_fiscales,perfil,{...fis,mes:p.desde.slice(0,7)});
+    const base=r(N.bruto+ag),isr=g=>isrOrdinarioQuincenal(r(base+g),perfil.dias_fiscales,perfil,{mes:p.desde.slice(0,7)});
     return {metodo:'ART96_QUINCENAL',bruto_ordinario:N.bruto,...comun,dias_fiscales:perfil.dias_fiscales,ajuste_mensual:!!f.isr_mensual,isr};
   }
-  const N=nominaSemanal(w,ctx),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
+  const fis=FISC(contextoIncidenciaNomina(w,sem).fecha_pago),N=nominaSemanal(w,{...ctx,fecha:fis.fecha}),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
   return {metodo:'ART96_SEMANAL',bruto_ordinario:N.bruto,...comun,dias:7,isr:g=>A.isrSemanalMotor(r(base+g),7,fis,isrPeriodo)};
 }
 function jornadaAplicarModelo(m,eventos){
   const xs=(eventos||[]).filter(e=>e&&e.estado==='APLICADO').map(jornadaEventoValido);
   if(!xs.length||!m?.filas?.length)return m;
   for(const f of m.filas.filter(f=>f.fin))
-    if(xs.some(e=>jornadaEnPeriodo(e,f.w,m.sem)))throw Error(`#${f.w.no_trab} (${fullName(f.w)}) tiene horas extra o descansos laborados en este periodo y ahora es finiquito: anúlalos en su calendario e inclúyelos en el finiquito.`);
+    if(xs.some(e=>jornadaEnPeriodo(e,f.w,m.semDe?.(f.w)||m.sem)))throw Error(`#${f.w.no_trab} (${fullName(f.w)}) tiene horas extra o descansos laborados en este periodo y ahora es finiquito: anúlalos en su calendario e inclúyelos en el finiquito.`);
   const J=window.PLATINUM_JORNADA,r=redondearCentavos;let toca=false;
   const filas=m.filas.map(f=>{
     if(f.fin||f.jornada)return f;
-    const es=xs.filter(e=>jornadaEnPeriodo(e,f.w,m.sem));
+    const es=xs.filter(e=>jornadaEnPeriodo(e,f.w,m.semDe?.(f.w)||m.sem));
     if(!es.length)return f;
     toca=true;
-    const agg=J.agregarPeriodo(es.map(e=>({...e.calculo,id:e.id}))),ctx=jornadaIsrDe(f,m.sem),efecto=J.efectoIsr(agg.gravado,ctx.isr);
+    const agg=J.agregarPeriodo(es.map(e=>({...e.calculo,id:e.id}))),ctx=jornadaIsrDe(f,m.semDe?.(f.w)||m.sem),efecto=J.efectoIsr(agg.gravado,ctx.isr);
     const jor={...agg,isr:efecto.isr,neto:r(agg.bruto-efecto.isr),fecha_pago:es[0].fecha_pago,periodo_desde:es[0].desde_aplicacion,periodo_hasta:es[0].hasta_aplicacion,
       retroactivos:es.filter(e=>e.retroactivo).map(e=>({id:e.id,semana_origen:e.semana_origen,fecha:e.fecha_trabajada})),
       isr_detalle:{metodo:ctx.metodo,bruto_ordinario:ctx.bruto_ordinario,aguinaldo_gravado:ctx.aguinaldo_gravado,faltas:ctx.faltas,incapacidad_imss:ctx.incapacidad_imss,incidencias_sin_desglose:ctx.incidencias_sin_desglose,isr_sin:efecto.isr_sin,isr_con:efecto.isr_con,subsidio_sin:efecto.subsidio_sin,subsidio_con:efecto.subsidio_con,efecto_subsidio:efecto.efecto_subsidio,ajuste_mensual:!!ctx.ajuste_mensual}};
@@ -93,7 +93,7 @@ function jornadaSinFila(m,eventos,alcance){
   return (eventos||[]).filter(e=>e&&e.estado==='APLICADO'&&!enModelo.has(e.id)
     &&(!a.trabajadores||a.trabajadores.has(e.trabajador_id))
     &&(!a.periodo||a.periodo==='TODOS'||String(e.periodicidad).toUpperCase()===a.periodo)
-    &&(()=>{const p=calendarioNominaDe({periodo_pago:e.periodicidad},m.sem);return p.desde===e.desde_aplicacion&&p.hasta===e.hasta_aplicacion;})());
+    &&(()=>{const w={obra_id:e.obra_id,periodo_pago:e.periodicidad},p=calendarioNominaDe(w,m.semDe?.(w)||m.sem);return p.desde===e.desde_aplicacion&&p.hasta===e.hasta_aplicacion;})());
 }
 function jornadaExigirCompleto(m,eventos,alcance){
   const faltan=jornadaSinFila(m,eventos,alcance);

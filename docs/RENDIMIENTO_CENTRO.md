@@ -34,6 +34,7 @@ Medición con el paquete real en Chromium local y Supabase simulado (80 ms + 2 m
 | Razón social | `control_conteo_centros_rapido` | al elegir | cambio de razón social |
 | Centro → padrón | `control_padron_centro_rapido` (columnas ligeras, acuses y casos) y periodos de nómina del centro; 3 solicitudes (antes 5) | al abrir el centro | evento en vivo de trabajadores del centro |
 | Carga completa del centro (`conCentroCompleto`) | 17 fuentes del centro en paralelo acotado, páginas de 1 000 con desempate por `id`; cierres por `control_cierres_resumen` (sin fotografía); acuses sólo de otros centros | primer clic en una herramienta operativa | cambio de centro; reconexión/↻ (sonda en 6 tablas con `updated_at` mantenido, relectura completa de las demás); evento en vivo por fila |
+| Tras guardar (`loadObraData(id,{trasGuardar:[…]})`) | Sólo las tablas que cambió la herramienta y las que se derivan de ellas; el resto conserva la lectura completa vigente | guardar vacaciones, retenciones, actas, primas o contratistas con el centro completo ya leído | si no había lectura completa o la relectura falla, se vuelve a leer todo |
 | Fotografía de un cierre | `PLATINUM_CIERRES.asegurarSemana` → `control_cierres_nomina.snapshot` de esa semana | bajo demanda (recibos, legajos, conciliación) | evento del cierre: relee sólo ese cierre por `control_cierres_resumen(p_cierre)` |
 | Ficha | fila del trabajador; nómina, incidencias, expediente (`control_expediente_documental`) e historial por sección | al abrir la sección | eventos del trabajador; caché por centro y usuario |
 | Gestión de cheques | trabajadores y cheques del centro (lectura dirigida) | al abrir | eventos de cheques |
@@ -92,5 +93,6 @@ antes/después/revertida; sin el paquete privado se omiten).
 
 Limitaciones conocidas: la carga completa del centro grande queda cerca del presupuesto (55 de 60 solicitudes, 19.3 de
 20 MB) porque documentos se lee completo; la reconexión relee completas las tablas sin `updated_at` mantenido (14 MB en el
-centro grande). supabase-js se carga como `@2` desde el CDN (sin versión fija).
+centro grande). Las librerías de terceros se sirven desde `assets/vendor/`
+con versión exacta y sello de integridad (ver `VERIFICACION_TECNICA.md`).
 

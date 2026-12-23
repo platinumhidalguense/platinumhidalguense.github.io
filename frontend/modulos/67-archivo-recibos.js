@@ -1,6 +1,10 @@
 /* Archivo documental independiente del estado financiero del Conciliador. */
 (function(root){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  fechaClara=v=>globalThis.fechaClara?.(v)??String(v??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??''),
+  periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
  const maximo=25*1024*1024, mime={PDF:'application/pdf',XML:'application/xml'};
  const estados={
   VALIDO:'Listo para archivar',DUPLICADO:'Ya archivado',CONFLICTO:'Conflicto de UUID',
@@ -12,7 +16,7 @@
  };
  let activo=null;
  const visible=s=>activo===s&&OBRA?.id===s.obra&&USER?.id===s.usuario&&!!$('ar-recibos');
- const aviso=e=>e?.message||'No se completó la operación.';
+ const aviso=e=>textoError(e)||'No se completó la operación.';
  async function api(s,accion,datos={}){
   const {data,error}=await sb.rpc('control_archivo_recibos',{p_accion:accion,p_datos:{obra_id:s.obra,cierre_id:s.cierre?.id||null,...datos}});
   if(error)throw Error(aviso(error));
@@ -63,7 +67,7 @@
   const bloqueados=pendientes.filter(p=>!['cfdi_uuid'].includes(p.campo));
   if(errores.length||bloqueados.length||datos.recibos!==1||datos.neto==null){
    f.estado='REVISAR';f.incluir=false;
-   f.motivo=[...errores,...bloqueados.map(p=>p.campo+' · '+p.causa)].join(' · ')||'Neto o recibo individual pendiente.';
+   f.motivo=[...errores.map(e=>e==='PDF_COMBINADO'?'El PDF trae varios recibos: guarda cada uno en su propio archivo':e),...bloqueados.map(p=>p.campo+' · '+p.causa)].join(' · ')||'Neto o recibo individual pendiente.';
    return false;
   }
   if(datos.percepciones!=null&&datos.deducciones!=null&&Math.round((datos.percepciones+(datos.otros_pagos||0)-datos.deducciones)*100)!==Math.round(datos.neto*100)){
@@ -87,8 +91,8 @@
  function inspeccion(f,i,s){
   if(s.revisando!==i||!f.lectura)return '';
   return `<div class="fhint"><p role="status" aria-live="polite">${esc(f.asistencia?.texto||'')}</p><p>Revisa los valores en el original. Sólo se incorpora una transcripción que aparezca en la región.</p>
-   ${(f.lectura.bloques||[]).map(x=>`<p>Página ${esc(x.pagina)} · ${esc(x.datos.rfc)} · ${esc(x.datos.periodo_inicio)} a ${esc(x.datos.periodo_fin)} · $${esc(x.datos.neto)}</p>`).join('')}
-   ${f.lectura.pendientes.map((p,k)=>`<p><b>${esc(p.campo)}</b> · ${esc(p.causa)}${p.region?` · página ${esc(p.region.pagina)}<br><code>${esc(p.region.texto)}</code><br>
+   ${(f.lectura.bloques||[]).length?'<p><b>Este PDF trae '+f.lectura.bloques.length+' recibos.</b> Guarda cada uno en su propio archivo y súbelos juntos, o sube sus XML.</p>':''}${(f.lectura.bloques||[]).map(x=>`<p>Página ${esc(x.pagina)} · ${esc(x.datos.rfc)} · ${esc(fechaClara(x.datos.periodo_inicio))} a ${esc(fechaClara(x.datos.periodo_fin))} · $${esc(x.datos.neto)}</p>`).join('')}
+   ${f.lectura.pendientes.map((p,k)=>`<p><b>${esc(p.campo)}</b> · ${esc(p.causa)}${p.region&&root.PLATINUM_CAMPOS_RECIBO.utilizable&&!root.PLATINUM_CAMPOS_RECIBO.utilizable(p.region,root.PLATINUM_RESPALDO_RECIBO)?` · página ${esc(p.region.pagina)}<br><code>${esc(p.region.texto)}</code><br><small>El texto impreso está dañado y no se puede usar. Corrígelo en «Importar recibos PDF y XML» con el original a la vista, o sube el XML del mismo recibo.</small>`:p.region?` · página ${esc(p.region.pagina)}<br><code>${esc(p.region.texto)}</code><br>
     <label>Transcripción literal <input data-ar-literal="${i}-${k}" maxlength="110"></label>
     <button type="button" class="btn" data-ar="literal" data-i="${i}" data-k="${k}" ${s.ocupado?'disabled':''}>Usar transcripción</button>
     <button type="button" class="btn" data-ar="gemini" data-i="${i}" data-k="${k}" ${s.ocupado?'disabled':''}>Transcribir con Gemini</button>`:`<br><label>Región del original<select data-ar-region="${i}-${k}">${root.PLATINUM_CAMPOS_RECIBO.regiones(f.lectura,p.campo).map((r,j)=>`<option value="${j}">Página ${r.pagina} · ${esc(r.texto_original)}</option>`).join('')}</select></label><button class="btn" data-ar="region" data-i="${i}" data-k="${k}">Seleccionar región</button><small>Si no hay valor legible, revisa el original o XML; el campo sigue pendiente.</small>`}</p>`).join('')}
@@ -98,14 +102,14 @@
   if(!s.cheque)return '';
   const d=s.diagnostico,r=d.respaldo||{};
   const dinero=x=>x==null?'—':'$'+money(x);
-  return `<p><b>Cheque ${esc(s.cheque.tipo_pago)} · S${esc(d.semana)}</b> · NOI ${esc(dinero(r.noi))} · PDF ${esc(dinero(r.pdf_neto))}
+  return `<p><b>Cheque ${esc(s.cheque.tipo_pago)} · ${esc(periodoBreve(d.semana))}</b> · NOI ${esc(dinero(r.noi))} · PDF ${esc(dinero(r.pdf_neto))}
    ${(r.documentos_fiscales||[]).flat().filter(x=>!x.pdf).map(x=>' · XML '+esc(dinero(x.neto))).join('')}
    ${r.diferencia_noi!=null?' · Diferencia CFDI/NOI '+esc(dinero(r.diferencia_noi)):''}</p>
    <p class="fhint">${d.cierre_id?'NOI del cierre: '+esc(d.noi_archivo||'pendiente'):'El cheque no tiene un cierre inequívoco para localizar su reporte NOI.'}</p>
-   ${(d.desglose_noi||[]).map(n=>`<p class="fhint">NOI · ${esc(n.archivo)} · fila ${esc(n.fila??'sin referencia')} · ${esc(dinero(n.neto))} · ${esc(n.estado)}</p>`).join('')}
-   ${(d.descartados||[]).length?`<details><summary>Evidencia fuera del cotejo</summary>${d.descartados.map(x=>`<p>${esc(x.fuente)} · S${esc(x.semana)} · ${esc(x.concepto||'concepto no comprobado')} · ${esc(x.desde||'—')} a ${esc(x.hasta||'—')}</p>`).join('')}</details>`:''}`;
+   ${(d.desglose_noi||[]).map(n=>`<p class="fhint">NOI · ${esc(n.archivo)} · fila ${esc(n.fila??'sin referencia')} · ${esc(dinero(n.neto))} · ${esc(textoEstado(n.estado))}</p>`).join('')}
+   ${(d.descartados||[]).length?`<details><summary>Evidencia fuera del cotejo</summary>${d.descartados.map(x=>`<p>${esc(textoEstado(x.fuente))} · ${esc(periodoBreve(x.semana))} · ${esc(x.concepto||'concepto no comprobado')} · ${esc(fechaClara(x.desde||'—'))} a ${esc(fechaClara(x.hasta||'—'))}</p>`).join('')}</details>`:''}`;
  }
- const periodo=c=>c?c.periodo+' · S'+c.semana+' · '+(c.desde||'?')+' a '+(c.hasta||'?')+' · '+c.estado:'';
+ const periodo=c=>c?c.periodo+' · '+periodoBreve(c.semana)+' · '+fechaClara(c.desde||'?')+' a '+fechaClara(c.hasta||'?')+' · '+c.estado:'';
  function pintar(s){
   if(!visible(s))return;
   const n=$('ar-recibos'),c=s.cierre, des=s.ocupado?'disabled':'';
@@ -116,7 +120,7 @@
   <div class="m-body">
    <p><b>${esc(s.razon)}</b> · ${esc(s.centro)}</p>
    ${s.cheque?'':`<label for="ar-periodo">Cierre de destino</label><select id="ar-periodo" ${des}><option value="">Selecciona el cierre</option>${s.periodos.map(p=>`<option value="${esc(p.id)}" ${p.id===c?.id?'selected':''}>${esc(periodo(p))}</option>`).join('')}</select>`}
-   ${c?`<p><b>Periodicidad</b> ${esc(c.periodo)} · <b>Año</b> ${esc(c.desde?.slice(0,4)||'—')}${c.hasta?.slice(0,4)&&c.hasta.slice(0,4)!==c.desde?.slice(0,4)?'–'+esc(c.hasta.slice(0,4)):''} · <b>Semana</b> S${esc(c.semana)} · <b>Fechas</b> ${esc(c.desde||'—')} a ${esc(c.hasta||'—')}</p>`:''}
+   ${c?`<p><b>Periodicidad</b> ${esc(c.periodo)} · <b>Año</b> ${esc(c.desde?.slice(0,4)||'—')}${c.hasta?.slice(0,4)&&c.hasta.slice(0,4)!==c.desde?.slice(0,4)?'–'+esc(c.hasta.slice(0,4)):''} · <b>Semana</b> ${esc(periodoBreve(c.semana))} · <b>Fechas</b> ${esc(fechaClara(c.desde||'—'))} a ${esc(fechaClara(c.hasta||'—'))}</p>`:''}
    <p role="status" class="fhint">${esc(s.error||c?.motivo||s.mensaje||'Elige el cierre antes de seleccionar archivos.')}</p>
    ${resumenCheque(s)}
    ${s.habilitado&&!c?.motivo?`<label for="ar-files">Recibos individuales (PDF y XML)</label><input type="file" id="ar-files" accept=".pdf,.xml" multiple ${des}>`:''}
@@ -126,7 +130,7 @@
     <td>${esc(f.file?.name||f.original?.nombre)}<br><small>${esc(f.datos?.formato||f.original?.formato||'')}</small>
      <button type="button" class="btn" data-ar="original" data-i="${i}" ${des}>Ver original</button></td>
     <td>${f.trabajador_id?`#${esc(f.numero||'')} ${esc(f.trabajador||'')}`:'—'}</td>
-    <td>${esc(f.datos?.desde||f.original?.desde||'—')} a ${esc(f.datos?.hasta||f.original?.hasta||'—')}<br>${esc(f.datos?.concepto||f.original?.concepto||'')}</td>
+    <td>${esc(fechaClara(f.datos?.desde||f.original?.desde||'—'))} a ${esc(fechaClara(f.datos?.hasta||f.original?.hasta||'—'))}<br>${esc(f.datos?.concepto||f.original?.concepto||'')}</td>
     <td>${(f.datos?.neto??f.original?.neto)!=null?'$'+esc(f.datos?.neto??f.original?.neto):'—'}${(f.datos?.uuid||f.original?.uuid)?`<br><small>${esc(f.datos?.uuid||f.original?.uuid)}</small>`:''}</td><td><b>${esc(estados[f.estado]||f.estado)}</b>${f.motivo?`<br><small>${esc(f.motivo)}</small>`:''}${f.estado==='CONFLICTO'?'<br><small>Si lo seleccionas, sólo se guarda el original para revisión.</small>':''}
     ${f.lectura||f.original?`<button type="button" class="btn" data-ar="revisar" data-i="${i}" ${des}>Revisar campos</button>`:''}${inspeccion(f,i,s)}</td></tr>`).join('')}
    </tbody></table></div>`:''}
@@ -346,7 +350,7 @@
    const elegido=ctx.cierre?s.periodos.find(p=>p.id===ctx.cierre&&(!semana||p.semana===semana)):candidatos.length===1?candidatos[0]:null;
    if(elegido)return contexto(s,elegido.id);
    s.mensaje=!datos.escritura?'Tu cuenta es de consulta. Elige un periodo para ver su alcance.':
-    !s.periodos.length?'No hay cierres para este centro.':semana?'Selecciona el cierre correspondiente a S'+semana+'.':'Elige el cierre de destino.';
+    !s.periodos.length?'No hay cierres para este centro.':semana?'Selecciona el cierre correspondiente a '+periodoBreve(semana)+'.':'Elige el cierre de destino.';
   });
  }
  root.PLATINUM_ARCHIVO_RECIBOS=Object.freeze({abrir:ctx=>root.PLATINUM_ARCHIVO_LIBRE?root.PLATINUM_ARCHIVO_LIBRE.abrir(ctx):abrir(ctx),abrirPorCierre:abrir,leerArchivo:leer,actualizarDatos:datosArchivo,cotejar,abrirCheque});

@@ -2,7 +2,11 @@
    Calcula el motor existente; este módulo versiona, concilia y vincula evidencia. */
 (function(root){
  'use strict';
- let cfg=null,state=null,busy=false,permissions={admin:false,escritura:false,transferencia:false};
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  fechaClara=v=>globalThis.fechaClara?.(v)??String(v??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??''),
+  periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
+ let cfg=null,state=null,lista=null,busy=false,permissions={admin:false,escritura:false,transferencia:false};
  const context=()=>{if(!cfg)throw Error('El flujo integrado no terminó de cargar. Recarga la plataforma.');return cfg.context();};
  const el=id=>cfg.$(id),esc=x=>cfg.esc(x),money=x=>cfg.money(x),round=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
  const canon=x=>x&&typeof x==='object'?Array.isArray(x)?x.map(canon):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canon(x[k])])):x;
@@ -15,10 +19,9 @@
    if(seen.has(key))return false;seen.add(key);return true;
   });
  }
- const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  async function call(action,data={}){
   const {sb}=context();const r=await sb.rpc('control_flujo_operar',{p_accion:action,p_datos:data});
-  if(r.error)throw Error(r.error.message||'No se pudo completar la operación');
+  if(r.error)throw Error(textoError(r.error)||'No se pudo completar la operación');
   if(!r.data||typeof r.data!=='object')throw Error('La base no confirmó una respuesta completa');return r.data;
  }
  async function operation(fn,op={}){
@@ -32,16 +35,25 @@
  const table=(headers,rows)=>cfg.table(headers,rows,'Sin registros para este alcance.');
  function ensureState(id){if(!state||state.id!==id||context().obra?.id!==state.obraId)throw Error('Cambió el contexto. Abre nuevamente el cierre.');return state;}
  async function loadPermissions(){permissions=await call('PERMISOS');return permissions;}
+ /* La frase se acepta con minúsculas, acentos o espacios de más; si no coincide se avisa y no se hace nada. */
+ const plano=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toUpperCase();
+ async function frase(texto,antes=''){
+  const r=root.prompt(antes+'Escribe '+texto);if(r===null)return false;
+  if(plano(r)===texto)return true;
+  cfg.toast('No se hizo ningún cambio: la frase no coincide. Vuelve a intentarlo y escribe '+texto+'.','err');return false;
+ }
+ // Recibos que no se pudieron verificar, por cierre: se muestran en el paso 3 al volver a pintarlo.
+ const recibosConError=new Map();
  function configure(options){cfg=options;}
- async function crearCierre(){return operation(async()=>{
+ async function crearCierre(directo=null){return operation(async()=>{
   await loadPermissions();if(!permissions.escritura)throw Error('Tu cuenta es de consulta.');
-  const sem=Number(el('cc-sem')?.value),periodo=el('cc-per')?.value,obs=el('cc-obs')?.value||'';
-  if(!(sem>=1&&sem<=53))throw Error('Semana inválida.');
+  const sem=Number(directo?.semana??el('cc-sem')?.value),periodo=directo?.periodo||el('cc-per')?.value,obs=directo?'':el('cc-obs')?.value||'';
+  if(!semanaValida(sem))throw Error('Semana inválida.');
   const data=await cfg.capture(sem,periodo);const r=await call('CREAR',{...data,observaciones:obs});
-  cfg.toast('Borrador preparado. Concilia NOI o recibos y autoriza con acceso VIP. Otra persona deberá marcar pagado.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(r.cierre_id);
+  cfg.toast('Borrador preparado: '+periodoBreve(sem)+' · '+periodo+'. Concilia NOI o recibos y autoriza con acceso VIP. Otra persona deberá marcar pagado.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(r.cierre_id);
  });}
- async function abrirCierre(id){
-  if(root.PLATINUM_CONCILIADOR_SEMANAL)return root.PLATINUM_CONCILIADOR_SEMANAL.cierre(id);
+ async function abrirCierre(id,paso){
+  if(root.PLATINUM_CONCILIADOR_SEMANAL)return root.PLATINUM_CONCILIADOR_SEMANAL.cierre(id,paso);
   try{
    const initial=context().obra?.id;const p=await call('PERMISOS');
    if(p.aprobar_cierre){const ajuste=await call('APLICAR_CENTAVOS_APROBADOS',{cierre_id:id});if(ajuste.aplicado)cfg.toast(`Corrección histórica autorizada aplicada: ${ajuste.casos} incidencia(s). Salarios y pagos preservados.`,'ok');}
@@ -51,8 +63,8 @@
   }catch(e){cfg.toast(e.message,'err');}
  }
  function saldosVigentes(d){return(d.saldos||[]).filter(x=>x.vigente&&x.cierre_id===d.cierre.id&&(!d.flujo?.version_id||x.version_id===d.flujo.version_id));}
- function renderCierre(){if(!root.PLATINUM_CONCILIADOR)throw Error('No cargó el Conciliador General; actualiza la plataforma.');return root.PLATINUM_CONCILIADOR.mostrarCierre({...state.data,_recibos_errores:state.receiptErrors||[]},permissions);}
- function renderSaldos(rows){return table(['No. / trabajador','Concepto / método','Autorizado','Registrado','Saldo','Entrega','Acciones'],rows.map(o=>`<tr><td><b>#${esc(o.numero)} ${esc(o.nombre)}</b><br><small>${esc(o.contratista)}</small></td><td>${esc(o.tipo)}<br><small>${esc(o.metodo)}${o.vigente?'':' · versión archivada'}</small></td><td>$${money(o.importe)}</td><td>$${money(o.pago_registrado)}</td><td>$${money(o.saldo)}<br><small>${esc(o.estado_pago)}</small></td><td>${Number(o.entrega_pendiente)>0?'Pendiente $'+money(o.entrega_pendiente):'—'}</td><td>${permissions.escritura&&o.vigente&&o.cierre_id===state.id&&Number(o.saldo)>0?`<button class="btn" onclick="PLATINUM_FLOWS.comprobantes('${o.id}')">Vincular comprobante</button>`:''}${o.tipo==='FINIQUITO'&&permissions.transferencia?` <button class="btn" onclick="PLATINUM_FLOWS.transferencia('${o.trabajador_id}',${o.semana})">Transferencia autorizada</button>`:''}${permissions.admin?` <button class="btn" onclick="PLATINUM_FLOWS.aplicaciones('${o.id}')">Aplicaciones</button>`:''}</td></tr>`));}
+ function renderCierre(){if(!root.PLATINUM_CONCILIADOR)throw Error('No cargó el Conciliador General; actualiza la plataforma.');return root.PLATINUM_CONCILIADOR.mostrarCierre({...state.data,_recibos_errores:recibosConError.get(state.id)||[]},permissions);}
+ function renderSaldos(rows){return table(['No. / trabajador','Concepto / método','Autorizado','Registrado','Saldo','Entrega','Acciones'],rows.map(o=>`<tr><td><b>#${esc(o.numero)} ${esc(o.nombre)}</b><br><small>${esc(o.contratista)}</small></td><td>${esc(textoEstado(o.tipo))}<br><small>${esc(textoEstado(o.metodo))}${o.vigente?'':' · versión archivada'}</small></td><td>$${money(o.importe)}</td><td>$${money(o.pago_registrado)}</td><td>$${money(o.saldo)}<br><small>${esc(textoEstado(o.estado_pago))}</small></td><td>${Number(o.entrega_pendiente)>0?'Pendiente $'+money(o.entrega_pendiente):'—'}</td><td>${permissions.escritura&&o.vigente&&o.cierre_id===state.id&&Number(o.saldo)>0?`<button class="btn" onclick="PLATINUM_FLOWS.comprobantes('${o.id}')">Vincular comprobante</button>`:''}${o.tipo==='FINIQUITO'&&permissions.transferencia?` <button class="btn" onclick="PLATINUM_FLOWS.transferencia('${o.trabajador_id}',${o.semana})">Transferencia autorizada</button>`:''}${permissions.admin?` <button class="btn" onclick="PLATINUM_FLOWS.aplicaciones('${o.id}')">Aplicaciones</button>`:''}</td></tr>`));}
  function filtrar(q){if(!state)return;const n=String(q||'').toLocaleUpperCase('es-MX');el('flow-saldos').innerHTML=renderSaldos(state.data.saldos.filter(o=>`${o.numero} ${o.nombre} ${o.contratista}`.toLocaleUpperCase('es-MX').includes(n)));}
  function avisarCambio(){if(state&&el('flow-change')){state.dirty=true;el('flow-change').textContent='Hay cambios compartidos. Actualiza esta vista antes de aprobar; tu captura no se ha borrado.';}}
  async function preparar(id){return operation(async()=>{
@@ -72,12 +84,12 @@
  function esLegadoSinPreparar(d){return !d.flujo&&!d.cierre.snapshot?.modelo&&['BORRADOR','REVISADO'].includes(d.cierre.estado);}
  async function prepararLegado(d){
   await loadPermissions();if(!permissions.aprobar_cierre)throw Error('La preparación histórica requiere acceso VIP.');
-  if(!root.confirm(`S${d.cierre.semana}: ¿preparar esta fotografía histórica conservando sus importes?\n\nLa base comprobará que todo coincide con NOI y los comprobantes. No se recalculará con los trabajadores actuales ni se registrarán pagos.`))return false;
+  if(!root.confirm(`${periodoBreve(d.cierre.semana)}: ¿preparar esta fotografía histórica conservando sus importes?\n\nLa base comprobará que todo coincide con NOI y los comprobantes. No se recalculará con los trabajadores actuales ni se registrarán pagos.`))return false;
   await call('PREPARAR_LEGADO',{cierre_id:d.cierre.id,revision:d.cierre.snapshot_sha256,snapshot:d.cierre.snapshot,confirmacion:'PRESERVAR S'+d.cierre.semana});return true;
  }
  function mostrarComparacion(old,next,id){
   const prev=new Map((old.items||[]).map(x=>[x.trabajador_id+'|'+x.tipo,x]));
-  const rows=(next.items||[]).map(x=>{const a=prev.get(x.trabajador_id+'|'+x.tipo);return `<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(x.tipo)}</td><td>${a?'$'+money(a.monto):'No figuraba'}</td><td>$${money(x.monto)}</td></tr>`;});
+  const rows=(next.items||[]).map(x=>{const a=prev.get(x.trabajador_id+'|'+textoEstado(x.tipo));return `<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(textoEstado(x.tipo))}</td><td>${a?'$'+money(a.monto):'No figuraba'}</td><td>$${money(x.monto)}</td></tr>`;});
   cfg.modal(head('Vista previa · regularización histórica',`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body"><p>No se ha cambiado el cierre. El administrador debe aprobar esta propuesta antes de aplicarla.</p>${table(['No.','Trabajador','Concepto','Anterior','Propuesto'],rows)}<label>Motivo de la regularización</label><textarea id="flow-reason" rows="3"></textarea></div><div class="m-foot"><button class="btn dark" onclick="PLATINUM_FLOWS.enviarPropuesta('${id}')">Solicitar aprobación de esta fotografía</button></div>`,'lg');
  }
  async function enviarPropuesta(id){return operation(async()=>{ensureState(id);if(!state.proposal)throw Error('Genera una vista previa nueva.');await call('SOLICITAR',{cierre_id:id,tipo:'REGULARIZACION',motivo:el('flow-reason').value,propuesta:state.proposal});cfg.toast('Propuesta enviada al administrador. No se aplicó ningún importe.','ok');await abrirCierre(id);});}
@@ -97,13 +109,17 @@
   if(estado==='REVISADO')throw Error('La etapa de revisión fue retirada. Autoriza directamente con acceso VIP.');
   if(estado==='AUTORIZADO'&&esLegadoSinPreparar(current)&&!await prepararLegado(current))return;
   if(estado==='TIMBRADO'&&(current.recibos_sin_leer||[]).length){
-   if(!root.confirm(`Se verificarán ${current.recibos_sin_leer.length} PDF archivados de S${current.cierre.semana}, con el lector tradicional.\n\nSe guardará su evidencia de identidad, fechas, neto y timbrado; no se modifican salarios, pagos ni la fotografía. ¿Continuar?`))return;
+   if(!root.confirm(`Se verificarán ${current.recibos_sin_leer.length} PDF archivados de ${periodoBreve(current.cierre.semana)}, con el lector tradicional.\n\nSe guardará su evidencia de identidad, fechas, neto y timbrado; no se modifican salarios, pagos ni la fotografía. ¿Continuar?`))return;
    const result=await procesarRecibos(current,true);current=await call('DETALLE',{cierre_id:id});
-   if(result.failed.length){await abrirCierre(id);state.receiptErrors=result.failed;renderCierre();throw Error(`${result.ok} PDF verificados; ${result.failed.length} requieren revisión. Se muestran los trabajadores y la causa; no se marcó timbrado.`);}
+   recibosConError.set(id,result.failed);
+   if(result.failed.length){await abrirCierre(id,3);throw Error(`${result.ok} PDF verificados; ${result.failed.length} requieren revisión. Se muestran los trabajadores y la causa; no se marcó timbrado.`);}
   }
-  if(!root.confirm(`¿Cambiar S${current.cierre.semana} a ${estado}?\n\n${estado==='AUTORIZADO'?'Se fijará esta fotografía y sus obligaciones. Las diferencias bloquean la autorización.':'La base verificará los requisitos de esta etapa.'}`))return;
-  if(estado==='AUTORIZADO'&&root.prompt('Escribe AUTORIZAR S'+current.cierre.semana)!=='AUTORIZAR S'+current.cierre.semana)return;
-  await call('TRANSICION',{cierre_id:id,estado});cfg.toast('Etapa confirmada: '+estado,'ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
+  const registros=current.cierre.total_trabajadores??(current.cierre.snapshot?.items||[]).length;
+  if(!root.confirm(`¿Cambiar ${periodoBreve(current.cierre.semana)} a ${estado}?\n\n${current.cierre.periodo||''} · ${registros} trabajador(es) · neto $${money(current.cierre.total_neto)}\n\n${estado==='AUTORIZADO'?'Se fijará esta fotografía y sus obligaciones. Las diferencias bloquean la autorización.':'La base verificará los requisitos de esta etapa.'}`))return;
+  if(estado==='AUTORIZADO'&&!await frase('AUTORIZAR S'+current.cierre.semana))return;
+  await call('TRANSICION',{cierre_id:id,estado});
+  const sigue={AUTORIZADO:'Sigue el paso 2: pagos del banco.',TIMBRADO:'Vincula los pagos; después otra persona con acceso total marca pagado.',PAGADO:'El cierre quedó terminado.'}[estado]||'';
+  cfg.toast('Etapa confirmada: '+estado+(sigue?'. '+sigue:''),'ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id,{AUTORIZADO:2,TIMBRADO:3,PAGADO:3}[estado]);
  });}
  async function procesarRecibos(d,fiscal=false){
   if(root.PLATINUM_RECIBOS_VERIFICACION)return root.PLATINUM_RECIBOS_VERIFICACION.procesarCierre(d,fiscal);
@@ -128,7 +144,7 @@
        throw Error('El PDF sí se leyó, pero el RFC del receptor no coincide con la ficha. Coteja su constancia y el CFDI; Gemini no corrige una identidad distinta.');
      }
      await call('RECIBO',{cierre_id:d.cierre.id,documento_id:doc.id,hash:doc.hash,neto:info.neto,tipo,datos:info.datos});ok++;
-    }catch(e){failed.push({documento_id:doc.id,nombre,causa:e.message||String(e)});}
+    }catch(e){failed.push({documento_id:doc.id,nombre,causa:typeof textoError==='function'?textoError(e):e.message});}
     finally{done++;progress();}
    }
   }));
@@ -138,24 +154,31 @@
   ensureState(id);if(!permissions.escritura)throw Error('Acceso de consulta.');
   const d=await call('DETALLE',{cierre_id:id}),result=await procesarRecibos(d);
   cfg.toast(`${result.ok} recibo(s) verificados${result.failed.length?`; ${result.failed.length} requieren revisión`:''}.`,result.failed.length?'err':'ok');
-  await abrirCierre(id);state.receiptErrors=result.failed;renderCierre();
+  recibosConError.set(id,result.failed);await abrirCierre(id,3);
  });}
  function solicitar(id,tipo){
   if(!permissions.escritura){cfg.toast('Acceso de consulta.','err');return;}
   cfg.modal(head(tipo==='REAPERTURA'?'Solicitar reapertura':'Solicitar regularización',`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body"><p>El cierre, sus versiones y comprobantes se conservan. La solicitud no cambia importes ni abre una semana por sí sola.</p><label>Motivo y cambios que se deben revisar</label><textarea id="flow-reason" rows="4"></textarea></div><div class="m-foot"><button class="btn dark" onclick="PLATINUM_FLOWS.enviarSolicitud('${id}','${tipo}')">Enviar solicitud</button></div>`,'md');
  }
  async function enviarSolicitud(id,tipo){return operation(async()=>{await call('SOLICITAR',{cierre_id:id,tipo,motivo:el('flow-reason').value});cfg.toast('Solicitud registrada. Espera la aprobación administrativa.','ok');await abrirCierre(id);});}
- function renderSolicitudes(rs){return table(['Tipo','Motivo','Estado','Decisión','Acción'],rs.map(r=>`<tr><td>${esc(r.tipo)}</td><td>${esc(r.motivo)}</td><td>${esc(r.estado)}</td><td>${esc(r.nota_decision||'—')}</td><td>${permissions.admin&&r.estado==='PENDIENTE'?`<button class="btn" onclick="PLATINUM_FLOWS.revisarSolicitud('${r.id}')">Revisar propuesta</button>`:''}${permissions.escritura&&r.estado==='APROBADO'&&!r.aplicado_en&&r.tipo!=='REAPERTURA'?`<button class="btn" onclick="PLATINUM_FLOWS.aplicarSolicitud('${r.id}')">Aplicar propuesta aprobada</button>`:''}</td></tr>`));}
- function solicitudPorId(id){const r=state?.data?.solicitudes?.find(x=>x.id===id)||state?.requests?.find(x=>x.id===id);if(!r)throw Error('Actualiza las solicitudes.');return r;}
- function revisarSolicitud(id){try{
+ function renderSolicitudes(rs,deLista=false){return table(['Tipo','Motivo','Estado','Decisión','Acción'],rs.map(r=>`<tr><td>${esc(textoEstado(r.tipo))}</td><td>${esc(r.motivo)}</td><td>${esc(textoEstado(r.estado))}</td><td>${esc(r.nota_decision||'—')}</td><td>${permissions.admin&&r.estado==='PENDIENTE'?`<button class="btn" onclick="PLATINUM_FLOWS.revisarSolicitud('${r.id}'${deLista?',true':''})">Revisar propuesta</button>`:''}${permissions.escritura&&r.estado==='APROBADO'&&!r.aplicado_en&&r.tipo!=='REAPERTURA'?`<button class="btn" onclick="PLATINUM_FLOWS.aplicarSolicitud('${r.id}')">Aplicar propuesta aprobada</button>`:''}</td></tr>`));}
+ function solicitudPorId(id){const r=lista?.solicitudes?.find(x=>x.id===id)||state?.data?.solicitudes?.find(x=>x.id===id);if(!r)throw Error('Actualiza las solicitudes.');return r;}
+ // La propuesta se lee con persona, concepto e importe; los identificadores internos no se muestran.
+ function textoPropuesta(r){
+  const p=r.propuesta||{},saldos=state?.id===r.cierre_origen?state.data?.saldos||[]:[],o=saldos.find(x=>x.id===p.obligacion_id);
+  if(p.obligacion_id)return`Aplicar $${money(p.importe)} de ${p.cheque_id?'un cheque':'una transferencia'} a ${o?`#${o.numero} ${o.nombre} · ${o.tipo}`:'una obligación del cierre'}. No cambia sueldos ni el importe autorizado.${o?'':' Abre el cierre para ver a la persona antes de decidir.'}`;
+  const datos=Object.entries(p).filter(([k,v])=>v!=null&&typeof v!=='object'&&!/(^|_)id$|sha|clave|huella/.test(k)).map(([k,v])=>k.replace(/_/g,' ')+': '+v);
+  return datos.join(' · ')||'La solicitud no trae un cambio de importes; decide con el motivo escrito arriba.';
+ }
+ function revisarSolicitud(id,deLista=false){try{
   const r=solicitudPorId(id);if(!permissions.admin)throw Error('Sólo el administrador revisa esta decisión.');
   const propuesta=r.propuesta?.snapshot;
-  const detail=propuesta?table(['No.','Nombre','Concepto','Neto propuesto'],(propuesta.items||[]).map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(x.tipo)}</td><td>$${money(x.monto)}</td></tr>`)):`<p class="fhint">${esc(r.tipo==='REAPERTURA'?'Se conserva la versión anterior; la nueva tendrá que prepararse y autorizarse.':JSON.stringify(r.propuesta))}</p>`;
-  cfg.modal(head('Decisión administrativa','PLATINUM_FLOWS.bandeja(false)')+`<div class="m-body"><b>${esc(r.tipo)}</b><p>${esc(r.motivo)}</p>${detail}<label>Fundamento de la decisión</label><textarea id="flow-decision" rows="3"></textarea></div><div class="m-foot"><button class="btn danger" onclick="PLATINUM_FLOWS.decidir('${id}',false)">Rechazar</button><button class="btn dark" onclick="PLATINUM_FLOWS.decidir('${id}',true)">Aprobar propuesta</button></div>`,'lg');
+  const detail=propuesta?table(['No.','Nombre','Concepto','Neto propuesto'],(propuesta.items||[]).map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(textoEstado(x.tipo))}</td><td>$${money(x.monto)}</td></tr>`)):`<p class="fhint">${esc(r.tipo==='REAPERTURA'?'Se conserva la versión anterior; la nueva tendrá que prepararse y autorizarse.':textoPropuesta(r))}</p>`;
+  cfg.modal(head('Decisión administrativa',deLista&&lista?`PLATINUM_FLOWS.bandeja(${lista.consolidado},true)`:`PLATINUM_FLOWS.abrirCierre('${r.cierre_origen}')`)+`<div class="m-body"><b>${esc(textoEstado(r.tipo))}</b><p>${esc(r.motivo)}</p>${detail}<label>Fundamento de la decisión</label><textarea id="flow-decision" rows="3"></textarea></div><div class="m-foot"><button class="btn danger" onclick="PLATINUM_FLOWS.decidir('${id}',false)">Rechazar</button><button class="btn dark" onclick="PLATINUM_FLOWS.decidir('${id}',true)">Aprobar propuesta</button></div>`,'lg');
  }catch(e){cfg.toast(e.message,'err');}}
  async function decidir(id,aprobar){return operation(async()=>{
   const r=solicitudPorId(id);if(!root.confirm(aprobar?'¿Aprobar esta propuesta concreta?':'¿Rechazar esta solicitud?'))return;
-  if(root.prompt('Segunda confirmación: escribe CONFIRMAR DECISION')!=='CONFIRMAR DECISION')return;
+  if(!await frase('CONFIRMAR DECISION','Segunda confirmación. '))return;
   await call('DECIDIR',{solicitud_id:id,aprobar,nota:el('flow-decision').value,confirmacion:'CONFIRMAR DECISION'});cfg.toast(aprobar?'Solicitud aprobada.':'Solicitud rechazada.','ok');
   await cfg.go(r.obra_id);await abrirCierre(r.cierre_origen);
  });}
@@ -170,7 +193,7 @@
  async function adoptar(id){return operation(async()=>{
   const d=await call('DETALLE',{cierre_id:id});if(!permissions.admin)throw Error('Sólo el administrador puede adoptar el legado.');
   if(!root.confirm('Se conservará la fotografía histórica sin recalcularla. Se crearán obligaciones para vincular sus comprobantes, sin declararlos pagados automáticamente. ¿Continuar?'))return;
-  const phrase='ADOPTAR S'+d.cierre.semana;if(root.prompt('Escribe '+phrase)!==phrase)return;
+  const phrase='ADOPTAR S'+d.cierre.semana;if(!await frase(phrase))return;
   const motivo=root.prompt('Motivo de la revisión histórica (mínimo 10 caracteres):');if(motivo===null)return;
   await call('ADOPTAR_LEGADO',{cierre_id:id,confirmacion:phrase,motivo});await abrirCierre(id);
  });}
@@ -180,21 +203,21 @@
   if(r.cierre_id!==id)throw Error('La revisión pertenece a otro cierre.');
   st.paymentReview=r;
   const labels={EXACTO_POR_VINCULAR:'Comprobante exacto importado · falta vincular',SIN_COMPROBANTE_EXACTO:'Falta comprobante exacto o autorización del finiquito',REVISAR_EXCEDENTE:'Excedente por revisar',PARCIAL_POR_REVISAR:'Pago parcial · revisar reparto',COMPROBANTES_AMBIGUOS:'Más de un comprobante posible',COMPROBANTE_YA_APLICADO:'El comprobante ya se aplicó',REPARTO_AMBIGUO_DEL_COMPROBANTE:'El importe no alcanza para todos los conceptos'};
-  cfg.modal(head(`Comprobantes importados · S${r.semana}`,`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body">
+  cfg.modal(head(`Comprobantes importados · ${periodoBreve(r.semana)}`,`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body">
    <p>Esta revisión sólo vincula comprobantes existentes. No transfiere dinero, no crea cheques y no marca la semana como pagada.</p>
    <p><b>${r.vinculables} obligación(es) con comprobante exacto por vincular · ${r.pendientes} saldo(s) por resolver.</b></p>
    <p class="fhint">El botón vincula todos los coincidentes en lotes automáticos de hasta 20 para evitar tiempos de espera. No necesitas seleccionar ni confirmar trabajador por trabajador.</p>
    ${r.historico?'<p class="fhint">Por tratarse de un histórico, el administrador debe confirmar los vínculos mostrados.</p>':''}
    <p class="fhint">Los cheques pendientes sin llenar no acreditan pago. Los comprobantes ambiguos, parciales y los finiquitos por transferencia sin autorización se revisan individualmente.</p>
    <div id="flow-link-progress" role="status"></div>
-   ${table(['No.','Trabajador','Concepto','Importe','Saldo','Comprobante','Estado / acción'],r.filas.filter(x=>Number(x.saldo)!==0).map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(x.tipo)}</td><td>$${money(x.importe)}</td><td>$${money(x.saldo)}</td><td>${x.comprobante?esc(x.comprobante.pago_id?'Transferencia · '+x.comprobante.fuente.folio:'Cheque · '+x.comprobante.fuente.numero):'—'}</td><td>${esc(labels[x.estado]||x.estado)}${Number(x.saldo)>0?` <button class="btn" onclick="PLATINUM_FLOWS.comprobantes('${x.obligacion_id}')">Revisar individual</button>`:''}</td></tr>`))}
+   ${table(['No.','Trabajador','Concepto','Importe','Saldo','Comprobante','Estado / acción'],r.filas.filter(x=>Number(x.saldo)!==0).map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(textoEstado(x.tipo))}</td><td>$${money(x.importe)}</td><td>$${money(x.saldo)}</td><td>${x.comprobante?esc(x.comprobante.pago_id?'Transferencia · '+x.comprobante.fuente.folio:'Cheque · '+x.comprobante.fuente.numero):'—'}</td><td>${esc(labels[x.estado]||x.estado)}${Number(x.saldo)>0?` <button class="btn" onclick="PLATINUM_FLOWS.comprobantes('${x.obligacion_id}')">Revisar individual</button>`:''}</td></tr>`))}
    </div><div class="m-foot">${r.puede_confirmar&&Number(r.vinculables)>0?`<button class="btn dark" id="flow-link-confirm" onclick="PLATINUM_FLOWS.confirmarVinculos('${id}')">Vincular todos los coincidentes (${Number(r.vinculables)})</button>`:''}<button class="btn" onclick="PLATINUM_FLOWS.abrirCierre('${id}')">Volver al cierre</button></div>`,'lg');
  }
  async function revisarComprobantes(id){return operation(async()=>{await mostrarRevisionComprobantes(id);});}
  async function confirmarVinculos(id){return operation(async()=>{
   const st=ensureState(id),r=st.paymentReview;
   if(!r||!r.puede_confirmar||!Number(r.vinculables))throw Error('Genera una revisión nueva de los comprobantes.');
-  if(!root.confirm(`¿Vincular ${r.vinculables} obligación(es) de S${r.semana} con los comprobantes exactos mostrados?\n\nSe conservarán comprobantes, importes y auditoría. No se marcará pagado.`))return;
+  if(!root.confirm(`¿Vincular ${r.vinculables} obligación(es) de ${periodoBreve(r.semana)} con los comprobantes exactos mostrados?\n\nSe conservarán comprobantes, importes y auditoría. No se marcará pagado.`))return;
   if(r.historico&&!root.confirm('Confirmación del administrador: apruebo estos vínculos históricos específicos de la vista previa.'))return;
   if(el('flow-link-confirm'))el('flow-link-confirm').disabled=true;
   let total=0,restantes=Number(r.vinculables);
@@ -216,17 +239,17 @@
   const o=state?.data.saldos.find(x=>x.id===oid);if(!o)throw Error('Actualiza el cierre.');
   const pagos=state.data.pagos.filter(x=>x.trabajador_id===o.trabajador_id&&x.estado==='EXITOSO');
   const cheques=state.data.cheques.filter(x=>x.trabajador_id===o.trabajador_id&&['EXPEDIDO','ENTREGADO'].includes(x.estatus));
-  cfg.modal(head(`Comprobantes · #${o.numero} ${o.nombre}`,`PLATINUM_FLOWS.abrirCierre('${state.id}')`)+`<div class="m-body"><b>${esc(o.tipo)} · saldo $${money(o.saldo)}</b><p class="fhint">Los comprobantes se conservan; aquí sólo vinculas su importe al saldo autorizado.</p>
-   <label>Semana de origen del comprobante (si fue capturado en otra semana)</label><div style="display:flex;gap:8px"><input id="flow-proof-week" type="number" min="1" max="53" value="${o.semana}"><button class="btn" onclick="PLATINUM_FLOWS.buscarComprobantes('${oid}')">Buscar</button></div><p class="fhint">Cruzar semanas requiere propuesta y aprobación expresa, sin cambiar la fecha ni semana del comprobante.</p>
-   <label>Comprobante</label><select id="flow-proof"><option value="">Selecciona</option>${pagos.map(x=>`<option value="P:${x.id}">Transferencia $${money(x.importe)} · ${esc(x.fecha)} · ${esc(x.folio)}</option>`).join('')}${cheques.map(x=>`<option value="C:${x.id}">Cheque ${esc(x.numero)} · $${money(x.importe)} · ${esc(x.estatus)}</option>`).join('')}</select>
+  cfg.modal(head(`Comprobantes · #${o.numero} ${o.nombre}`,`PLATINUM_FLOWS.abrirCierre('${state.id}')`)+`<div class="m-body"><b>${esc(textoEstado(o.tipo))} · saldo $${money(o.saldo)}</b><p class="fhint">Los comprobantes se conservan; aquí sólo vinculas su importe al saldo autorizado.</p>
+   <label>Semana de origen del comprobante (si fue capturado en otra semana)</label><div style="display:flex;gap:8px"><input id="flow-proof-week" type="number" min="1" value="${o.semana}"><button class="btn" onclick="PLATINUM_FLOWS.buscarComprobantes('${oid}')">Buscar</button></div><p class="fhint">Cruzar semanas requiere propuesta y aprobación expresa, sin cambiar la fecha ni semana del comprobante.</p>
+   <label>Comprobante</label><select id="flow-proof"><option value="">Selecciona</option>${pagos.map(x=>`<option value="P:${x.id}">Transferencia $${money(x.importe)} · ${esc(fechaClara(x.fecha))} · ${esc(x.folio)}</option>`).join('')}${cheques.map(x=>`<option value="C:${x.id}">Cheque ${esc(x.numero)} · $${money(x.importe)} · ${esc(x.estatus)}</option>`).join('')}</select>
    <label>Importe que se aplica a esta obligación</label><input id="flow-amount" type="number" min="0.01" step="0.01" value="${Number(o.saldo).toFixed(2)}"><label>Motivo / referencia de conciliación</label><textarea id="flow-reason" rows="2"></textarea></div>
    <div class="m-foot"><button class="btn dark" onclick="PLATINUM_FLOWS.aplicarComprobante('${oid}')">Confirmar aplicación</button></div>`,'md');
  }catch(e){cfg.toast(e.message,'err');}}
  async function buscarComprobantes(oid){return operation(async()=>{
   const id=state?.id,semana=Number(el('flow-proof-week')?.value),r=await call('COMPROBANTES',{obligacion_id:oid,semana});
   ensureState(id);if(!el('flow-proof'))throw Error('La captura cambió. Abre nuevamente los comprobantes.');
-  el('flow-proof').innerHTML='<option value="">Selecciona</option>'+r.pagos.map(x=>`<option value="P:${x.id}">S${semana} · Transferencia $${money(x.importe)} · ${esc(x.fecha)} · ${esc(x.folio)}</option>`).join('')+r.cheques.map(x=>`<option value="C:${x.id}">S${semana} · Cheque ${esc(x.numero)} · $${money(x.importe)}</option>`).join('');
-  cfg.toast(`${r.pagos.length+r.cheques.length} comprobante(s) del trabajador en S${semana}.`,'ok');
+  el('flow-proof').innerHTML='<option value="">Selecciona</option>'+r.pagos.map(x=>`<option value="P:${x.id}">${periodoBreve(semana)} · Transferencia $${money(x.importe)} · ${esc(fechaClara(x.fecha))} · ${esc(x.folio)}</option>`).join('')+r.cheques.map(x=>`<option value="C:${x.id}">${periodoBreve(semana)} · Cheque ${esc(x.numero)} · $${money(x.importe)}</option>`).join('');
+  cfg.toast(`${r.pagos.length+r.cheques.length} comprobante(s) del trabajador en ${periodoBreve(semana)}.`,'ok');
  });}
  async function aplicarComprobante(oid){return operation(async()=>{
   const o=state?.data.saldos.find(x=>x.id===oid);if(!o)throw Error('Actualiza el cierre.');
@@ -246,9 +269,9 @@
  });}
  function aplicaciones(oid){try{
   const rows=state.data.aplicaciones.filter(x=>x.obligacion_id===oid);
-  cfg.modal(head('Aplicaciones e historial',`PLATINUM_FLOWS.abrirCierre('${state.id}')`)+`<div class="m-body">${table(['Fecha','Importe','Fuente','Estado','Acción'],rows.map(a=>`<tr><td>${esc(new Date(a.created_at).toLocaleString('es-MX'))}</td><td>$${money(a.importe)}</td><td>${a.cheque_id?'Cheque':'Banco'}</td><td>${a.retirado_en?'Retirada · '+esc(a.motivo_retiro):'Vigente'}</td><td>${permissions.admin&&!a.retirado_en?`<button class="btn danger" onclick="PLATINUM_FLOWS.retirar('${a.id}')">Retirar aplicación</button>`:''}</td></tr>`))}</div>`,'lg');
+  cfg.modal(head('Aplicaciones e historial',`PLATINUM_FLOWS.abrirCierre('${state.id}')`)+`<div class="m-body">${table(['Fecha','Importe','Fuente','Estado','Acción'],rows.map(a=>`<tr><td>${esc(new Date(a.created_at).toLocaleString('es-MX'))}</td><td>$${money(a.importe)}</td><td>${a.cheque_id?'Cheque':'Banco'}</td><td>${a.retirado_en?'Retirada · '+esc(a.motivo_retiro):'Vigente'}</td><td>${permissions.admin&&!a.retirado_en?`<button class="btn danger" onclick="PLATINUM_FLOWS.retirar('${a.id}')">Retirar aplicación</button>`:''}${permissions.admin&&!a.retirado_en&&a.pago_id&&root.PLATINUM_PAGO_CORREGIR?`<button class="btn" onclick="PLATINUM_PAGO_CORREGIR.abrir('${a.pago_id}',()=>PLATINUM_FLOWS.abrirCierre('${state.id}'))">Era de otra persona…</button>`:''}</td></tr>`))}</div>`,'lg');
  }catch(e){cfg.toast(e.message,'err');}}
- async function retirar(id){return operation(async()=>{if(!root.confirm('¿Retirar sólo la aplicación? El comprobante y la bitácora se conservan.'))return;if(root.prompt('Escribe RETIRAR APLICACION')!=='RETIRAR APLICACION')return;const motivo=root.prompt('Motivo (mínimo 10 caracteres):');if(motivo===null)return;await call('RETIRAR_APLICACION',{aplicacion_id:id,motivo,confirmacion:'RETIRAR APLICACION'});await abrirCierre(state.id);});}
+ async function retirar(id){return operation(async()=>{if(!root.confirm('¿Retirar sólo la aplicación? El comprobante y la bitácora se conservan.'))return;if(!await frase('RETIRAR APLICACION'))return;const motivo=root.prompt('Motivo (mínimo 10 caracteres):');if(motivo===null)return;await call('RETIRAR_APLICACION',{aplicacion_id:id,motivo,confirmacion:'RETIRAR APLICACION'});await abrirCierre(state.id);});}
  async function transferencia(wid,sem){
   if(root.PLATINUM_IMPORTACION_BANCARIA)return root.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:context().obra?.id,semana:sem,concepto:'FINIQUITO',trabajador_id:wid});
   try{
@@ -257,15 +280,15 @@
    const result=await context().sb.from('pagos').select('id,trabajador_id,importe,estado,fecha_pago,folio_lote').eq('obra_id',w.obra_id).eq('trabajador_id',wid).eq('semana','S'+sem).eq('estado','EXITOSO').eq('medio','TRANSFERENCIA').eq('importe',Number(w.monto_finiquito)).limit(50);
    if(result.error)throw Error('No se pudieron consultar los comprobantes: '+result.error.message);
    const pagos=(result.data||[]).map(p=>({...p,fecha:p.fecha_pago,folio:p.folio_lote}));
-   cfg.modal(head('Finiquito por transferencia autorizada',state?.id?`PLATINUM_FLOWS.abrirCierre('${state.id}')`:'openControlPagos()')+`<div class="m-body"><b>#${esc(w.no_trab)} ${esc(cfg.fullName(w))} · S${sem} · $${money(w.monto_finiquito)}</b><p class="fhint">Contabilidad sólo puede sustituir un cheque pendiente sin número ni consecutivo por una transferencia exitosa exactamente conciliada. No cambia el sueldo ni el método ordinario de la ficha.</p>
-    <label>Transferencia importada</label><select id="flow-ft-pago">${permissions.admin?'<option value="">Sin comprobante · sólo declarado, NO pagado</option>':'<option value="">Selecciona la transferencia exacta</option>'}${pagos.map(p=>`<option value="${p.id}">$${money(p.importe)} · ${esc(p.fecha)} · ${esc(p.folio)}</option>`).join('')}</select><label>Motivo de la excepción</label><textarea id="flow-reason" rows="3"></textarea></div>
+   cfg.modal(head('Finiquito por transferencia autorizada',state?.id?`PLATINUM_FLOWS.abrirCierre('${state.id}')`:'openControlPagos()')+`<div class="m-body"><b>#${esc(w.no_trab)} ${esc(cfg.fullName(w))} · ${periodoBreve(sem)} · $${money(w.monto_finiquito)}</b><p class="fhint">Contabilidad sólo puede sustituir un cheque pendiente sin número ni consecutivo por una transferencia exitosa exactamente conciliada. No cambia el sueldo ni el método ordinario de la ficha.</p>
+    <label>Transferencia importada</label><select id="flow-ft-pago">${permissions.admin?'<option value="">Sin comprobante · sólo declarado, NO pagado</option>':'<option value="">Selecciona la transferencia exacta</option>'}${pagos.map(p=>`<option value="${p.id}">$${money(p.importe)} · ${esc(fechaClara(p.fecha))} · ${esc(p.folio)}</option>`).join('')}</select><label>Motivo de la excepción</label><textarea id="flow-reason" rows="3"></textarea></div>
     <div class="m-foot"><button class="btn dark" onclick="PLATINUM_FLOWS.confirmarTransferencia('${wid}',${Number(sem)})">Confirmar excepción</button></div>`,'md');
   }catch(e){cfg.toast(e.message,'err');}
  }
  async function confirmarTransferencia(wid,sem){return operation(async()=>{
   const pago=el('flow-ft-pago').value||null;if(!permissions.admin&&!pago)throw Error('Selecciona el comprobante bancario importado.');
   if(!root.confirm('¿Sustituir únicamente el cheque pendiente sin numeración? Los expedidos no se cancelan por esta vía.'))return;
-  if(root.prompt('Escribe CONFIRMAR TRANSFERENCIA')!=='CONFIRMAR TRANSFERENCIA')return;
+  if(!await frase('CONFIRMAR TRANSFERENCIA'))return;
   await call('TRANSFERIR_FINIQUITO',{trabajador_id:wid,semana:sem,pago_id:pago,motivo:el('flow-reason').value,confirmacion:'CONFIRMAR TRANSFERENCIA'});
   cfg.toast(pago?'Transferencia conciliada y cheque pendiente retirado.':'Excepción declarada; comprobante bancario pendiente.','ok');await cfg.reload();if(state?.id)await abrirCierre(state.id);else cfg.openPayments();
  });}
@@ -273,10 +296,10 @@
   if(!consolidado&&!resumen&&root.PLATINUM_RECORRIDO)return root.PLATINUM_RECORRIDO.abrir();
   await loadPermissions();const ctx=context();if(consolidado&&!permissions.admin)throw Error('El consolidado es exclusivo del administrador.');
   if(!consolidado&&!ctx.obra)throw Error('Selecciona un centro de trabajo.');
-  const d=await call('BANDEJA',{obra_id:consolidado?null:ctx.obra.id});state={id:null,requests:d.solicitudes,obraId:ctx.obra?.id};
-  cfg.modal(head(consolidado?'Pendientes · consolidado del administrador':'Pendientes de mi centro')+`<div class="m-body"><p class="fhint">Cada razón social conserva su alcance. Pago registrado y entrega de cheques son controles distintos.</p><div style="display:flex;gap:8px">${ctx.obra?'<button class="btn" onclick="PLATINUM_FLOWS.bandeja(false)">Mi centro</button>':''}${permissions.admin?'<button class="btn" onclick="PLATINUM_FLOWS.bandeja(true)">Consolidado</button>':''}<button class="btn" onclick="PLATINUM_FLOWS.historicos(${consolidado===true})">Revisión de cierres</button></div>
+  const d=await call('BANDEJA',{obra_id:consolidado?null:ctx.obra.id});lista={solicitudes:d.solicitudes||[],consolidado:consolidado===true};// el cierre abierto detrás se conserva
+  cfg.modal(head(consolidado?'Pendientes · consolidado del administrador':'Pendientes de mi centro')+`<div class="m-body"><p class="fhint">Cada razón social conserva su alcance. Pago registrado y entrega de cheques son controles distintos.</p><div style="display:flex;gap:8px">${ctx.obra?'<button class="btn" onclick="PLATINUM_FLOWS.bandeja(false,true)">Mi centro</button>':''}${permissions.admin?'<button class="btn" onclick="PLATINUM_FLOWS.bandeja(true)">Consolidado</button>':''}<button class="btn" onclick="PLATINUM_FLOWS.historicos(${consolidado===true})">Revisión de cierres</button></div>
    ${table(['Empresa / centro','Nómina / NOI','Cheques','Saldo por aplicar','Personal / seguridad social','Acción'],d.centros.map(o=>`<tr><td><small>${esc(o.empresa)}</small><br><b>${esc(o.nombre)}</b></td><td>${o.cierres_pendientes} cierre(s)<br>${o.diferencias_noi} diferencia(s)</td><td>${o.cheques_pendientes} sin expedir<br>${o.entregas_pendientes} expedido(s) por entregar</td><td>$${money(o.saldos)}</td><td>${o.movimientos_ss} trámite(s)<br>${o.expedientes_pendientes} expediente(s)<br>${o.documentos_vencidos} vigencia(s) vencida(s)${o.casos_imss==null?'':'<br>'+o.casos_imss+' caso(s) IMSS'}</td><td><button class="btn" onclick="PLATINUM_FLOWS.abrirCentro('${o.id}')">Abrir centro</button></td></tr>`))}
-   <div class="sect">Solicitudes y aprobaciones</div>${renderSolicitudes(d.solicitudes||[])}</div>`,'lg');
+   <div class="sect">Solicitudes y aprobaciones</div>${renderSolicitudes(d.solicitudes||[],true)}</div>`,'lg');
   }catch(e){cfg.toast(e.message,'err');}}
  async function abrirCentro(id){try{await cfg.go(id);cfg.openControl();}catch(e){cfg.toast(e.message,'err');}}
  async function historicos(consolidado=false){return operation(async()=>{
@@ -287,7 +310,7 @@
   if(error)throw Error(error.message);if(context().obra?.id!==obraId)throw Error('Cambió el centro durante la revisión. Vuelve a abrirla.');
   if(!data?.solo_lectura||!Array.isArray(data.cierres))throw Error('La revisión no devolvió una respuesta completa.');
   cfg.modal(head('Revisión de cierres · '+(consolidado?'consolidado':'mi centro'))+`<div class="m-body"><p>Esta consulta no modifica importes, personal ni comprobantes. Un PDF sólo respalda timbrado después de verificar folio fiscal, sello, identidad, fechas e importes. Los conteos pueden incluir nómina y finiquito del mismo trabajador.</p>
-   ${table(['Empresa / centro','Semana / estado','Total guardado','NOI / PDF / XML','Conciliación','Acción'],data.cierres.map(c=>`<tr><td><small>${esc(c.empresa)}</small><br>${esc(c.centro)}</td><td>S${esc(c.semana)} · ${esc(c.periodo)}<br>${esc(c.estado)}<br><small>${c.integrado?'Versión integrada':'Legado sin adoptar'}${c.sucio?' · fuentes modificadas':''}</small></td><td>$${money(c.total)}<br><small>${esc(c.trabajadores)} trabajador(es)</small></td><td>${c.noi} / ${c.pdf} / ${c.xml}<br><small>${c.pdf_sin_leer} PDF por leer</small></td><td>${c.pendientes} pendiente(s)<br>${c.fuera_snapshot} NOI fuera de fotografía</td><td><button class="btn" onclick="PLATINUM_FLOWS.abrirHistorico('${c.obra_id}','${c.id}')">Revisar sin cambiar</button></td></tr>`))}
+   ${table(['Empresa / centro','Semana / estado','Total guardado','NOI / PDF / XML','Conciliación','Acción'],data.cierres.map(c=>`<tr><td><small>${esc(c.empresa)}</small><br>${esc(c.centro)}</td><td>S${esc(c.semana)} · ${esc(c.periodo)}<br>${esc(textoEstado(c.estado))}<br><small>${c.integrado?'Versión integrada':'Legado sin adoptar'}${c.sucio?' · fuentes modificadas':''}</small></td><td>$${money(c.total)}<br><small>${esc(c.trabajadores)} trabajador(es)</small></td><td>${c.noi} / ${c.pdf} / ${c.xml}<br><small>${c.pdf_sin_leer} PDF por leer</small></td><td>${c.pendientes} pendiente(s)<br>${c.fuera_snapshot} NOI fuera de fotografía</td><td><button class="btn" onclick="PLATINUM_FLOWS.abrirHistorico('${c.obra_id}','${c.id}')">Revisar sin cambiar</button></td></tr>`))}
    <p class="fhint">Para cargar recibos usa Pagos y conciliación → Recibos de nómina → Importar recibos PDF y XML. Abre el cierre para verificar los archivos y comparar. Adoptar, regularizar o reabrir exige la aprobación correspondiente.</p></div>`,'lg');
  });}
  async function abrirHistorico(obraId,cierreId){return operation(async()=>{await cfg.go(obraId);if(context().obra?.id!==obraId)throw Error('No se pudo seleccionar el centro.');await abrirCierre(cierreId);});}
@@ -317,10 +340,10 @@
      const info=doc.datos_confirmados?{neto:Number(doc.datos_confirmados.neto),tipo:doc.nomina_tipo||null,datos:doc.datos_confirmados}:await cfg.readReceipt(doc);
      if(!Number.isFinite(info.neto)||!info.datos)throw Error('El PDF necesita lectura asistida con Gemini.');
      if(info.tipo&&info.tipo!==tp)throw Error('El tipo de recibo no corresponde al cheque.');
-     if(!info.tipo&&!root.confirm('El PDF no distingue expresamente nómina de finiquito. Revisa el recibo de '+info.datos.periodo_inicio+' al '+info.datos.periodo_fin+' por $'+money(info.neto)+'. ¿Confirmas que corresponde a '+tp+' de este trabajador?'))throw Error('Recibo pendiente de clasificar; no se usó su importe.');
+     if(!info.tipo&&!root.confirm('El PDF no distingue expresamente nómina de finiquito. Revisa el recibo de '+fechaClara(info.datos.periodo_inicio)+' al '+fechaClara(info.datos.periodo_fin)+' por $'+money(info.neto)+'. ¿Confirmas que corresponde a '+tp+' de este trabajador?'))throw Error('Recibo pendiente de clasificar; no se usó su importe.');
      if(context().obra?.id!==initial)throw Error('Cambió el centro durante la lectura.');
      await call('RECIBO',{documento_id:doc.id,hash:doc.hash,neto:info.neto,tipo:info.tipo||tp,datos:info.datos});
-    }catch(e){notes.push(e.message);}
+    }catch(e){notes.push(textoError(e));}
    }
    if(context().obra?.id!==initial)throw Error('Cambió el centro durante la verificación.');
    r=await call('NETO_CHEQUE',c);
@@ -353,6 +376,6 @@
    neto:round(filas.reduce((n,x)=>n+Number(x.neto),0)),costo:round(filas.reduce((n,x)=>n+Number(x.costo),0)),versiones:notas};
  }
  function manual(){cfg.modal(head('Guía breve · flujo integrado')+`<div class="m-body" style="line-height:1.65"><p><b>1. Preparar.</b> Registra movimientos, incidencias, créditos e incapacidades. El motor existente genera la fotografía del borrador. Una incidencia automática desactualizada debe revisarse antes de exportar.</p><p><b>2. Conciliar.</b> Usa NOI o el recibo individual verificable; si existen ambos deben coincidir. Las diferencias bloquean autorización y expedición.</p><p><b>3. Autorizar.</b> Cualquier VIP con edición autoriza directamente, con confirmación. No hay etapa de revisión. Queda una versión fija; un cambio posterior exige reapertura.</p><p><b>4. Timbrado.</b> XML o PDF fiscal verificado de cada persona. Se validan folio, identidad, empresa, periodo e importe. Ambas representaciones del mismo folio no duplican el total. No se simula consulta de vigencia ante SAT.</p><p><b>5. Pagar y comprobar.</b> Otra persona VIP distinta de quien autorizó marca pagado, sólo al resolver los saldos. Los históricos requieren revisión administrativa. Una aplicación no dispersa dinero en el banco. Los cheques expedidos cuentan como pago registrado y su entrega se controla aparte.</p><p><b>6. Historia y excepciones.</b> Reabrir conserva versiones y comprobantes. Las regularizaciones se aprueban expresamente. Una excepción individual de efectivo no autoriza otras ni crea una transferencia ficticia.</p><p class="fhint">Todo se limita a tus empresas, centros y permisos. No se envían correos ni se realizan trámites ante autoridades desde este módulo.</p></div>`,'lg');}
- root.PLATINUM_FLOWS=Object.freeze({cargarContexto:(d,p)=>{if(d.cierre.obra_id!==context().obra?.id)throw Error('Cambió el centro');permissions=p;state={id:d.cierre.id,obraId:d.cierre.obra_id,data:d,dirty:false};},tablaSolicitudes:()=>renderSolicitudes(state?.data?.solicitudes||[]),tablaSaldos:()=>renderSaldos(state?.data?.saldos||[]),configure,crearCierre,abrirCierre,filtrar,preparar,enviarPropuesta,importarNOI,transicion,leerRecibos,solicitar,enviarSolicitud,revisarSolicitud,decidir,aplicarSolicitud,adoptar,comprobantes,buscarComprobantes,aplicarComprobante,aplicaciones,retirar,transferencia,confirmarTransferencia,bandeja,abrirCentro,historicos,abrirHistorico,exportar,resolverNeto,obtenerVersiones,filtrarAbiertos,versionarModelo,pagosUnicos,avisarCambio,manual,call,revisarComprobantes,confirmarVinculos,
+ root.PLATINUM_FLOWS=Object.freeze({cargarContexto:(d,p)=>{if(d.cierre.obra_id!==context().obra?.id)throw Error('Cambió el centro');permissions=p;lista=null;d._recibos_errores=recibosConError.get(d.cierre.id)||[];state={id:d.cierre.id,obraId:d.cierre.obra_id,data:d,dirty:false};},tablaSolicitudes:()=>renderSolicitudes(state?.data?.solicitudes||[]),tablaSaldos:()=>renderSaldos(state?.data?.saldos||[]),configure,crearCierre,abrirCierre,filtrar,preparar,enviarPropuesta,importarNOI,transicion,leerRecibos,solicitar,enviarSolicitud,revisarSolicitud,decidir,aplicarSolicitud,adoptar,comprobantes,buscarComprobantes,aplicarComprobante,aplicaciones,retirar,transferencia,confirmarTransferencia,bandeja,abrirCentro,historicos,abrirHistorico,exportar,resolverNeto,obtenerVersiones,filtrarAbiertos,versionarModelo,pagosUnicos,avisarCambio,manual,call,revisarComprobantes,confirmarVinculos,
   _test:Object.freeze({canon,same,round})});
 })(typeof window==='undefined'?globalThis:window);

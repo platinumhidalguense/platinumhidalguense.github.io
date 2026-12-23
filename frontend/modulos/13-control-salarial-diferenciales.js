@@ -77,12 +77,13 @@ function openDiferenciales(){
   const sem=normSem($('py-sem')?pySemanaSel('py'):semObra())||String(semObra());
   const d1=$('py-d1')?$('py-d1').value:'', d2=$('py-d2')?$('py-d2').value:'';
   const per=$('py-periodo')?$('py-periodo').value:'TODOS';
-  const {act,fins}=pyCandidatos(d1,d2,per);
-  const gente=[...act,...fins].sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
+  const {act}=pyCandidatos(d1,d2,per);
+  // Las bajas no se capturan: su pago es el finiquito y un diferencial suyo se guardaba sin pagarse nunca.
+  const gente=act.sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
   if(!gente.length){toast('No hay trabajadores en esa semana.','err');return;}
   /* `tocado` guarda a quién le movió el usuario el campo. Lo capturado a
      mano SIEMPRE gana sobre lo sugerido — incluso si lo dejó vacío. */
-  window._DF={sem,gente,tocado:{}};
+  window._DF={sem,obra:OBRA.id,gente,tocado:{},inicial:Object.fromEntries(gente.map(w=>[w.id,difDe(w.id,sem)]))};
   const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w)).length;
   modal2(`
     <div class="m-head"><h2>➕ Diferenciales · Semana ${esc(sem)}</h2><button class="x" onclick="closeModal2()">×</button></div>
@@ -92,6 +93,7 @@ function openDiferenciales(){
         🔒 <b>${nSug} se llenaron solos</b> con la diferencia del control interno (sueldo real − sueldo IMSS). Están marcados con <b style="color:var(--accent)">auto</b>. Puedes corregir o borrar cualquiera: lo que escribas manda.
         <button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="dfRecalcular()">↻ Volver a calcular todos</button>
       </div>`:''}
+      <div id="df-choque" role="alert"></div>
       <input id="df-q" placeholder="Buscar por nombre o número..." oninput="dfPinta()" autocomplete="off" style="margin-bottom:10px">
       <div id="df-out" style="max-height:46vh;overflow:auto"></div>
     </div>
@@ -153,7 +155,7 @@ function dfPinta(){
         return `<div class="imp-row" style="grid-template-columns:52px 1.7fr 1fr 1fr">
         <span>${w.no_trab??'—'}</span>
         <span><b>${esc(fullName(w))}</b>${w.estatus==='BAJA'?' <span class="badge BAJA" style="font-size:9.5px">BAJA</span>':''}</span>
-        <span>$${money(w.estatus==='BAJA'?(w.monto_finiquito||0):(w.sal_semanal||0))}</span>
+        <span>$${money(w.sal_semanal||0)}</span>
         <span style="display:flex;align-items:center;gap:6px">
           <input type="number" step="0.01" min="0" id="df-m-${w.id}" value="${esc(String(v))}"
               placeholder="0.00" oninput="dfMarcaTocado('${w.id}')" style="padding:4px 8px;font-size:12.5px">
@@ -177,53 +179,61 @@ function dfResumen(){
   $('df-res').textContent=n?`${n} con diferencial · suman $${money(t)}${auto?` · ${auto} automático(s)`:''}`
                            :'Sin diferenciales capturados';
 }
+/* Guarda sólo lo que cambió esta persona y los sugeridos que se llenaron solos. Antes se reenviaba a toda la lista como
+   estaba al abrir la ventana y se regresaba a su valor viejo lo que otra persona acababa de corregir. */
 async function dfGuardar(){
   const st=window._DF; if(!st)return;
-  const btn=$('df-btn'); btn.innerHTML='<span class="spin"></span> Guardando...';
-  const alta=[], baja=[];
-  /* Se recorre a TODA la gente, no solo a la visible: si alguien busca por
-     nombre antes de guardar, lo que ya estaba capturado —o sugerido— de los
-     demás no se puede perder. Es lo mismo que muestra el resumen de abajo,
-     así que lo que ves es lo que se guarda. */
-  st.gente.forEach(w=>{
-    const m=Math.round((Number(dfValor(w))||0)*100)/100;
-    const ya=difDe(w.id,st.sem);
-    if(m>0)      alta.push({obra_id:OBRA.id,trabajador_id:w.id,semana:Number(st.sem),monto:m,activo:true,creado_por:USER.email});
-    else if(ya>0)baja.push(w.id);                          // se capturó vacío o cero: se quita
-  });
-  let err=0;
-  if(alta.length){
-    /* onConflict tiene que empatar EXACTAMENTE con la restricción única de
-       la tabla (Script 64). Ojo: un índice único PARCIAL no sirve para esto
-       —Postgres no lo puede inferir—, y eso era justo lo que fallaba. */
-    let {error}=await sb.from('diferenciales')
-      .upsert(alta,{onConflict:'trabajador_id,semana'});
-    if(error&&/on conflict|unique or exclusion/i.test(error.message||'')){
-      /* Sin el Script 64 corrido, el upsert no tiene de dónde agarrarse.
-         Se guarda igual borrando y volviendo a insertar, para no dejar a
-         nadie trabado, pero se avisa qué falta. */
-      const ids=alta.map(a=>a.trabajador_id);
-      const {error:e1}=await sb.from('diferenciales').delete()
-        .eq('semana',Number(st.sem)).in('trabajador_id',ids);
-      const {error:e2}=e1?{error:e1}:await sb.from('diferenciales').insert(alta);
-      error=e2||null;
-      if(!error)toast('Guardado. Corre el Script 64 en Supabase para que el guardado sea directo.','err');
+  const btn=$('df-btn'); if(!btn||btn.disabled)return;
+  const redondo=v=>Math.round((Number(v)||0)*100)/100,cambios=[];
+  for(const w of st.gente){
+    const m=redondo(dfValor(w)),antes=redondo(st.inicial[w.id]);
+    if(m<0){toast(`#${w.no_trab??'—'} ${fullName(w)}: el diferencial no puede ser negativo.`,'err');return;}
+    if(m!==antes)cambios.push({w,m,antes});
+  }
+  if(!cambios.length){closeModal2();toast('No había cambios por guardar.','ok');return;}
+  btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';
+  const semana=Number(st.sem),choques=[],fallas=[];let guardados=0,quitados=0;
+  try{
+    // Se relee justo antes de guardar: si otra persona ya movió ese renglón, no se pisa y se muestran ambos importes.
+    const {data:ahora,error}=await sb.from('diferenciales').select('trabajador_id,monto,activo,creado_por').eq('semana',semana).in('trabajador_id',cambios.map(c=>c.w.id));
+    if(error||!Array.isArray(ahora))throw Error('No se pudo comprobar si alguien más los cambió. '+(error?.message||''));
+    const actual=new Map(ahora.filter(d=>d.activo!==false).map(d=>[d.trabajador_id,redondo(d.monto)]));
+    const alta=[],baja=[];
+    for(const c of cambios){
+      const hay=actual.get(c.w.id)||0;
+      if(hay===c.m){st.inicial[c.w.id]=hay;continue;}
+      if(hay!==c.antes){choques.push({...c,hay});continue;}
+      if(c.m>0)alta.push(c);else baja.push(c);
     }
-    if(error){err++;toast('No se pudieron guardar: '+error.message,'err');}
-  }
-  if(baja.length){
-    const {error}=await sb.from('diferenciales').delete()
-      .eq('semana',Number(st.sem)).in('trabajador_id',baja);
-    if(error)err++;
-  }
-  const {data}=await fetchAllRows(()=>sb.from('diferenciales').select('*').eq('obra_id',OBRA.id).eq('activo',true));
-  DIFS=data||[];
-  btn.innerHTML='Guardar diferenciales';
-  if(err)return;
-  closeModal2();
-  // si la proyección ya no está abierta, refrescarla no debe tumbar el aviso
+    if(alta.length){
+      const {error:e}=await sb.from('diferenciales').upsert(alta.map(c=>({obra_id:st.obra,trabajador_id:c.w.id,semana,monto:c.m,activo:true,creado_por:USER.email,updated_at:new Date().toISOString()})),{onConflict:'trabajador_id,semana'});
+      if(e)fallas.push(`No se guardó ninguno de los ${alta.length} importe(s) nuevos o corregidos: ${textoError(e)}`);
+      else{guardados=alta.length;alta.forEach(c=>{st.inicial[c.w.id]=c.m;});}
+    }
+    for(const c of baja){
+      const {data,error:e}=await sb.from('diferenciales').delete().eq('semana',semana).eq('trabajador_id',c.w.id).eq('monto',c.antes).select('trabajador_id');
+      if(e||!data?.length)fallas.push(`#${c.w.no_trab??'—'} ${fullName(c.w)}: no se quitó su diferencial${e?' ('+textoError(e)+')':'; otra persona lo cambió o no tienes permiso'}.`);
+      else{quitados++;st.inicial[c.w.id]=0;}
+    }
+    const r=await fetchAllRows(()=>sb.from('diferenciales').select('*').eq('obra_id',st.obra).eq('activo',true));
+    if(r.error||!Array.isArray(r.data))throw Error('Se guardó, pero no se pudo volver a leer la lista. Actualiza antes de exportar.');
+    if(OBRA?.id===st.obra)DIFS=r.data;
+  }catch(e){fallas.push(textoError(e));}
+  finally{if($('df-btn')){$('df-btn').disabled=false;$('df-btn').textContent='Guardar diferenciales';}}
   try{ if(typeof pyPreview==='function'&&$('py-prev'))pyPreview(); }catch(e){}
-  toast(`Diferenciales de la semana ${st.sem}: ${alta.length} guardado(s)${baja.length?`, ${baja.length} quitado(s)`:''}.`,'ok');
+  const hecho=`Diferenciales de la semana ${st.sem}: ${guardados} guardado(s)${quitados?`, ${quitados} quitado(s)`:''}.`;
+  if(!choques.length&&!fallas.length){closeModal2();toast(hecho,'ok');return;}
+  st.choques=Object.fromEntries(choques.map(c=>[c.w.id,c]));
+  if($('df-choque'))$('df-choque').innerHTML=`<div class="fhint" style="border:1px solid var(--red);border-radius:8px;padding:10px 12px;margin-bottom:10px;color:var(--txt)"><b style="color:var(--red)">${esc(hecho)} Quedaron pendientes:</b>${choques.map(c=>`<div style="margin-top:6px">#${esc(c.w.no_trab??'—')} ${esc(fullName(c.w))}: otra persona lo cambió mientras esta ventana estaba abierta. Antes $${money(c.antes)}, ahora $${money(c.hay)}, tú escribiste $${money(c.m)}. <button type="button" class="btn" style="padding:3px 9px" onclick="dfResolver(${argJs(c.w.id)},false)">Dejar $${money(c.hay)}</button> <button type="button" class="btn" style="padding:3px 9px" onclick="dfResolver(${argJs(c.w.id)},true)">Usar $${money(c.m)}</button></div>`).join('')}${fallas.map(f=>`<div style="margin-top:6px">${esc(f)}</div>`).join('')}</div>`;
+  toast('Hay diferenciales sin guardar; revisa el aviso.','err');
+}
+/* Elige cuál de los dos importes queda; el propio se guarda de inmediato contra el valor que ya se vio. */
+async function dfResolver(id,usarMio){
+  const st=window._DF,c=st?.choques?.[id];if(!c)return;
+  st.inicial[id]=c.hay;st.tocado[id]=String(usarMio?c.m:c.hay);delete st.choques[id];
+  const e=$('df-m-'+id);if(e)e.value=st.tocado[id];
+  if($('df-choque')&&!Object.keys(st.choques).length)$('df-choque').innerHTML='';
+  if(usarMio)await dfGuardar();else dfPinta();
 }
 async function exportProyeccion(eleccion){
   if(window._PROY_EXPORTANDO)return;
@@ -237,6 +247,7 @@ async function exportProyeccion(eleccion){
     if(!await pyDatosFrescos())return;
     if(OBRA.id!==obra.id)throw Error('Cambió la obra. Abre nuevamente la proyección.');
     let {act,fins}=pyCandidatos(d1,d2,periodo);
+    if(periodo==='TODOS')act=proyQuincenasDeLaSemana(act,sem,d1,d2).act;
     const versiones=window.PLATINUM_FLOWS?await window.PLATINUM_FLOWS.obtenerVersiones([obra.id],sem):null;
     if(versiones)({act,fins}=window.PLATINUM_FLOWS.filtrarAbiertos(act,fins,versiones));
     const fuentes={DESC,DIFS,FINTRANS};
@@ -245,6 +256,7 @@ async function exportProyeccion(eleccion){
     const actual={DESC,DIFS,FINTRANS};let m;
     try{DESC=fuentes.DESC;DIFS=fuentes.DIFS;FINTRANS=fuentes.FINTRANS;m=proyModelo(act,fins,sem,audits);}
     finally{DESC=actual.DESC;DIFS=actual.DIFS;FINTRANS=actual.FINTRANS;}
+    proyExigirIngresos(m);
     if(m.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))m=await isrQAplicarModelo(m);
     m=jornadaAplicarModelo(aguinaldoAplicarModelo(m,globalThis._PY_AGUINALDOS),globalThis._PY_JORNADAS);
     if(window.__PLATINUM_REQUIERE_FLUJO&&!window.PLATINUM_FLOWS)throw Error('El módulo de coordinación no cargó. Recarga la plataforma.');
@@ -292,10 +304,13 @@ async function pcDatosFrescos(codigo){
   if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
   const historicos=await proyCargarHistoricos(rs[0].data||[]),aguinaldos=await aguinaldoLeerLineas(ids),jornadas=await jornadaLeerEventos(ids);
   if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
-  return {all:rs[0].data||[],desc:rs[1].data||[],difs:rs[2].data||[],altas:rs[3].data||[],fintrans:rs[4].data||[],historicos,aguinaldos,jornadas};
+  const ingresos=(rs[0].data||[]).some(w=>w.periodo_pago==='QUINCENAL')?await proyLeerIngresosParciales(ids):[];
+  return {all:rs[0].data||[],desc:rs[1].data||[],difs:rs[2].data||[],altas:rs[3].data||[],fintrans:rs[4].data||[],historicos,aguinaldos,jornadas,ingresos};
 }
 async function openProyContratista(){
-  const [d1,d2]=weekBounds(),codigo=EMPRESA_ACTIVA;
+  // Desde «Proyección de nómina» conserva la semana, las fechas y el tipo de periodo ya elegidos.
+  let previo=null;if($('py-periodo')&&$('py-d1')?.value&&$('py-d2')?.value)try{previo={semana:Number(pySemanaSel('py')),d1:$('py-d1').value,d2:$('py-d2').value,periodo:$('py-periodo').value,destino:$('py-destino')?.value};}catch(e){}
+  const [d1,d2]=previo?[previo.d1,previo.d2]:weekBounds(),codigo=EMPRESA_ACTIVA,semana=previo?.semana||isoWeek();
   try{
     const datos=await pcDatosFrescos(codigo);
     window._PCEMP=codigo;window._PC=datos.all;
@@ -304,9 +319,9 @@ async function openProyContratista(){
     modal(`
       <div class="m-head"><h2>Proyección por contratista · ${esc(EMPRESAS[codigo].corto)}</h2><button class="x" onclick="closeModal()">×</button></div>
       <div class="m-body">
-        <p class="fhint">Un libro por contratista y por destino seleccionado. Nunca mezcla razones sociales.</p>
+        <p class="fhint">Un libro por contratista y por destino seleccionado. Nunca mezcla razones sociales. Mandan las fechas: cada centro se calcula con su propio número de semana para esos días.</p>
         <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
-          ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,valorNumero:isoWeek()}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${isoWeek()}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2')"></div>`}
+          ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,valorNumero:semana}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${semana}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2')"></div>`}
           <div><label>Del día</label><input id="pc-d1" type="date" value="${d1}"></div>
           <div><label>Al día</label><input id="pc-d2" type="date" value="${d2}"></div>
           <div><label>Periodo</label><select id="pc-periodo" onchange="periodoSincroniza('pc')"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
@@ -317,14 +332,15 @@ async function openProyContratista(){
         </select></div>
         ${proySelector('pc-destino')}
         <div class="sect" style="margin-top:14px">Contratistas — selecciona los que necesites</div>
-        ${cts.map((c,i)=>`<label style="display:inline-block;min-width:220px;padding:5px 6px"><input type="checkbox" id="pc-ct-${i}" checked> ${esc(c)}</label>`).join('')}
+        ${cts.map((c,i)=>`<label style="display:inline-flex;gap:8px;align-items:center;min-width:220px;padding:5px 6px"><input type="checkbox" id="pc-ct-${i}" checked style="width:18px;height:18px;flex:none;margin:0"><span>${esc(c)}</span></label>`).join('')}
       </div>
       <div class="m-foot">
         <button class="btn" onclick="closeModal()">Cancelar</button>
         <button class="btn dark" id="pc-btn" onclick="exportProyContratista()">Generar seleccionada</button>
         <button class="btn" id="pc-ambas" onclick="exportProyContratista('AMBAS')">Generar ambas</button>
       </div>`,'lg');
-    if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA}).catch(e=>toast(e.message,'err'));
+    if(previo){$('pc-periodo').value=previo.periodo;if(previo.destino)$('pc-destino').value=previo.destino;}
+    if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null}).catch(e=>toast(e.message,'err'));
   }catch(e){toast(e.message,'err');}
 }
 /* «Por contratista» abarca varios centros y cada uno numera sus semanas desde su inicio. El periodo elegido se
@@ -337,6 +353,30 @@ function pcSemanaTrabajador(w,sem,desde){
   if((w?.periodo_pago||'SEMANAL')==='QUINCENAL'){try{const q=typeof window!=='undefined'&&!window.PLATINUM_PERIODOS?.estricto(obra)&&window.PLATINUM_PERIODOS?.resolver(obra.id,{fecha:desde,periodicidad:'QUINCENAL'});return q?'S'+q.semana:sem;}catch(e){return sem;}}
   if((w?.periodo_pago||'SEMANAL')!=='SEMANAL')return sem;
   try{const n=isoWeekDe(obra,new Date(desde+'T12:00'));return Number.isInteger(n)&&n>0?'S'+n:sem;}catch(e){return sem;}
+}
+/* Cierres sellados de cada centro con SU número de semana (o de quincena) para las fechas elegidas. Un cierre con el
+   mismo número pero de otras fechas pertenece a otro periodo y no se toma. */
+async function pcVersiones(obras,sem,desde,hasta,periodo){
+  if(!window.PLATINUM_FLOWS)return null;
+  const porClave=new Map();
+  for(const o of obras)for(const per of ['SEMANAL','QUINCENAL']){
+    if(periodo!=='TODOS'&&periodo!==per)continue;
+    const s=pcSemanaTrabajador({obra_id:o,periodo_pago:per},sem,desde);
+    if(!porClave.has(s))porClave.set(s,new Set());porClave.get(s).add(o);
+  }
+  const cierres=new Map();
+  for(const [s,ids] of porClave)for(const c of (await window.PLATINUM_FLOWS.obtenerVersiones([...ids],s))?.cierres||[]){
+    const a=c.snapshot?.desde,b=c.snapshot?.hasta;
+    if(a&&b&&desde&&hasta&&(b<desde||a>hasta))continue;
+    cierres.set(c.id,c);
+  }
+  return {cierres:[...cierres.values()]};
+}
+/* Número de semana de cada centro incluido: el mismo periodo puede ser S39 en uno y S28 en otro. */
+function pcSemanasCentros(filas,semDe){
+  const m=new Map();
+  for(const f of filas){const o=OBRAS.find(x=>x.id===f.w.obra_id);if(!o||(f.w.periodo_pago||'SEMANAL')==='QUINCENAL')continue;m.set(o.nombre,semDe(f.w));}
+  return [...m].sort((a,b)=>a[0].localeCompare(b[0],'es'));
 }
 async function exportProyContratista(eleccion){
   if(window._PROY_EXPORTANDO)return;
@@ -356,20 +396,22 @@ async function exportProyContratista(eleccion){
       const personal=all.filter(w=>String(w.contratista||'').trim()===ct&&!asSinServicioSemana(d1,OBRAS.find(o=>o.id===w.obra_id),datos.altas).has(w.id));
       let act=personal.filter(w=>asVigenteSemana(w,d1,d2)&&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)));
       if(periodo!=='TODOS')act=act.filter(w=>(w.periodo_pago||'SEMANAL')===periodo);
+      else act=act.filter(w=>proyQuincenasDeLaSemana([w],pcSemanaTrabajador(w,sem,d1),d1,d2).act.length>0);
       const fins=proyFiniquitosSemana(personal,d1,d2,datos.historicos);
       return {ct,act,fins,ids:new Set(personal.map(w=>w.id))};
     });
     if(!candidatos.length)throw Error('No hay personal para esos contratistas y fechas.');
-    const versiones=window.PLATINUM_FLOWS?await window.PLATINUM_FLOWS.obtenerVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem):null;
+    const versiones=await pcVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,d1,d2,periodo);
     if(versiones)candidatos.forEach(c=>Object.assign(c,window.PLATINUM_FLOWS.filtrarAbiertos(c.act,c.fins,versiones)));
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
-    previo={DESC,DIFS,FINTRANS};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;
+    previo={DESC,DIFS,FINTRANS,INGRESOS:globalThis._PY_INGRESOS_PARCIALES};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;globalThis._PY_INGRESOS_PARCIALES=datos.ingresos;
     const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[];
     // Cada trabajador con la semana de SU centro para las fechas elegidas (diferenciales, incidencias y créditos).
     const semDe=w=>pcSemanaTrabajador(w,sem,d1);
     const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits,semDe)}));
-    DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;previo=null;
+    DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;previo=null;
+    modelos.forEach(c=>proyExigirIngresos(c.modelo));
     // Primero validar y construir TODOS; un desglose incompleto no deja un lote parcial.
     for(const c of modelos){
       let m=c.modelo;
@@ -379,11 +421,15 @@ async function exportProyContratista(eleccion){
       if(window.PLATINUM_FLOWS)m=await window.PLATINUM_FLOWS.versionarModelo(m,{obras:oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,periodo,contratista:c.ct,desde:d1,hasta:d2,versiones});
       aguinaldoExigirCompleto(m,datos.aguinaldos,{periodo,trabajadores:c.ids});jornadaExigirCompleto(m,datos.jornadas,{periodo,trabajadores:c.ids});
       if(!m.filas.length)continue;
-      if(rot.startsWith('NOI'))m.rotulo=rot;
-      const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${rot} · ${rangoTexto(d1,d2)}`,
-        sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}`,
-        pie:`${rot.replace(/^SEMANA/,'Semana')} · ${fmtD(d1)} – ${fmtD(d2)} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
-      for(const d of destinos)libros.push({wb:proyLibro(m,d,meta),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rot.replace(/\s+/g,'')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
+      // El libro se rotula con el número del centro cuando es uno solo; con numeraciones distintas mandan las fechas.
+      const centros=rot.startsWith('NOI')?[]:pcSemanasCentros(m.filas,semDe),numeros=[...new Set(centros.map(x=>x[1]))];
+      const rotulo=numeros.length>1?`DEL ${d1} AL ${d2}`:numeros.length===1?'SEMANA '+numeros[0].replace('S',''):rot;
+      const detalle=numeros.length>1?' · '+centros.map(([n,s])=>`${n}: ${s}`).join(' · '):'';
+      if(rot.startsWith('NOI'))m.rotulo=rot;else if(rotulo!==rot)m.rotulo=rotulo;
+      const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${numeros.length>1?'':rotulo+' · '}${rangoTexto(d1,d2)}`,
+        sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}${detalle}`,
+        pie:`${numeros.length>1?'':rotulo.replace(/^SEMANA/,'Semana')+' · '}${fmtD(d1)} – ${fmtD(d2)} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
+      for(const d of destinos)libros.push({wb:proyLibro(m,d,meta),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rotulo.replace(/\s+/g,'_').replace(/^SEMANA_/,'SEMANA').replace(/^NOI_/,'NOI')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
       registros.push(...proyAuditoria(m,destinos));
     }
     if(!libros.length)throw Error('No hay personal para esos contratistas y fechas.');
@@ -392,5 +438,5 @@ async function exportProyContratista(eleccion){
     for(const x of libros)await dl(x.wb,x.nombre);
     closeModal();toast(`${libros.length} archivo(s) generado(s) con detalle de retenciones.`,'ok');
   }catch(e){toast('No se generó la proyección: '+e.message,'err');}
-  finally{if(previo){DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;}window._PROY_EXPORTANDO=false;for(const id of ['pc-btn','pc-ambas'])if($(id))$(id).disabled=false;}
+  finally{if(previo){DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;}window._PROY_EXPORTANDO=false;for(const id of ['pc-btn','pc-ambas'])if($(id))$(id).disabled=false;}
 }

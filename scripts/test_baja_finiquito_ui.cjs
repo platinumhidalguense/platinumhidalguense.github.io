@@ -55,7 +55,7 @@ caja=vm.createContext({window,document,$,WORKERS:[w],OBRA:{id:'p',nombre:'CENTRO
  SOLO_CONTRATOS:false,MOTIVOS_BAJA:['RENUNCIA VOLUNTARIA','OTRO'],today:()=> '2026-11-10',_uuid:()=> 'op-fixture',
  esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
  fullName:()=> 'PERSONA FICTICIA',razonSocialEmpresa:()=> 'EMPRESA FICTICIA',empresaDeTrabajador:()=> 'PLATINUM',
- iniAntig:x=>x.fecha_reingreso||x.fecha_alta,puedeEditarTrabajador:()=>edita,toast:m=>toasts.push(String(m)),markWrite:()=>{},
+ iniAntig:x=>x.fecha_reingreso||x.fecha_alta,puedeEditarTrabajador:()=>edita,puedeEliminarCheque:()=>edita,toast:m=>toasts.push(String(m)),markWrite:()=>{},
  prAntiguedadLegal:()=>({completos:0}),prFechaUTC:x=>new Date(x),prHuellaRevision:()=>'',prMontoLegal:x=>Number(x),
  prMotivoSeparacion:()=> 'OTRO',modal,modal2,closeModal:cerrar,closeModal2:cerrar,
  calcPrestaciones:calcular,faltasAguinaldo:()=>0,confirm:m=>{afirmaciones.push(m);return true;},structuredClone,
@@ -159,6 +159,8 @@ async function click(accion){
  assert(!$('bf-d001-vista').textContent.includes('D001 recomendado para NOI'));
  await click('cerrar');
  const calculoReal=vm.createContext({});
+ vm.runInContext(fs.readFileSync('frontend/modulos/27-fiscal-costos.js','utf8'),calculoReal);
+ vm.runInContext(fs.readFileSync('frontend/modulos/33-finiquitos.js','utf8').match(/function prVacacionesImportes\([\s\S]*?\n}\n/)[0],calculoReal);
  vm.runInContext(fs.readFileSync('frontend/modulos/46-papeles-prestaciones.js','utf8'),calculoReal);
  calculoReal.e={...ppfBase,fecha_alta:'2026-08-24',fecha_baja:'2026-09-21',fecha_pago:'2026-09-21',sd:'329',dias_aguinaldo:'28',dias_vacaciones:'29'};
  const real=vm.runInContext('ppfModelo(e)',calculoReal);

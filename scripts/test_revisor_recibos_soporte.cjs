@@ -12,6 +12,7 @@
 // Datos 100 % sintéticos (RFC/CURP/UUID ficticios). Requiere los archivos privados; si faltan, ALCANCE PÚBLICO y sale 0.
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm');
+const {LOCAL,sinSello,clave}=require('./soporte_librerias.cjs');
 const REPO=path.resolve(__dirname,'..');
 const MIG=path.join(REPO,'supabase/migrations/20261208100000_recibos_lectura_conservada.sql');
 const LIBRE=path.join(REPO,'work/fixtures_privadas/control_recibo_libre_20261204.sql');
@@ -210,7 +211,7 @@ function paginaFuentes(){
  if(versions.length!==1||versions[0][1]!==manifest.version)throw Error('APP_VERSION debe coincidir con frontend/modulos.json');
  const sha=crypto.createHash('sha256').update(source).digest('hex'),sri=crypto.createHash('sha384').update(source).digest('base64');
  const entry='assets/platinum-app.'+sha.slice(0,16)+'.js',template=leerFuente('frontend/index.template.html');
- return {html:template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`),entry:'/'+entry,source,version:manifest.version};
+ return {html:sinSello(template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`)),entry:'/'+entry,source,version:manifest.version};
 }
 const DOBLE=String.raw`(function(){
  'use strict';
@@ -257,8 +258,8 @@ async function iniciar({servidor}){
  const ctx=await navegador.newContext({viewport:{width:1366,height:900}});
  const errores=[],dialogos=[],bloqueadas=[];
  await ctx.exposeFunction('__rvServidor',(t,c)=>servidor.atender(t,c));
- await ctx.route('**/*',route=>{const u=route.request().url();if(u.startsWith(base+'/'))return route.continue();
-  const lib=LIB.find(([k])=>u.includes(k));if(lib&&/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(u))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:lib[1]});
+ await ctx.route('**/*',route=>{const u=route.request().url();if(u.startsWith(base+'/')&&!LOCAL.test(u))return route.continue();
+  const lib=LIB.find(([k])=>clave(u).includes(k));if(lib&&(LOCAL.test(u)||/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(u)))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:lib[1]});
   bloqueadas.push(u.slice(0,120));return route.abort('blockedbyclient');});
  await ctx.addInitScript(INIT);
  const page=await ctx.newPage();

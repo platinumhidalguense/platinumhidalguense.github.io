@@ -11,6 +11,7 @@ vm.createContext(box);
 vm.runInContext('function periodoPago(w){return w.periodo_pago||"SEMANAL";}\n'+
  pick('frontend/modulos/27-fiscal-costos.js',['FISC','redondearCentavos','ISR_M'])+
  pick('frontend/modulos/53-motor-nomina-quincenal.js',['nominaQuincenalParametros','perfilNominaQuincenal','isrOrdinarioQuincenal','nominaQuincenal'])+
+ pick('frontend/modulos/10-proyeccion-nomina.js',['proyOrdenRetencion','proyRepartirRetenciones','proySumarRetenciones'])+
  pick('frontend/modulos/48-isr-mensual-quincenal.js',['isrQNumero','isrQPeriodo','isrQCalcular','isrQNormalizar','isrQFechasNOI','isrQIdentificar','isrQParsearLibro','isrQCompletarDesdeQ1','isrQAplicarFila']),box);
 const r2=x=>Math.round(x*100)/100;
 // Personal ficticio (mismos salarios que un centro quincenal real; nombres inventados).

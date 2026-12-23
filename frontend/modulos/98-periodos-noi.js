@@ -11,6 +11,10 @@
   return {...p,obra_id:o??p.obra_id??null,ejercicio:p.anio,numero_noi:p.numero_noi==null?null:Number(p.numero_noi),clave_operativa:clave,
    alias:[...new Set([clave,...(p.claves_compatibles||[]).map(Number)])].filter(Number.isInteger)};
  }
+ /* Desde 2027 cada quincena usa una clave propia de cuatro cifras (año y quincena: 2701 = 1–15 ene 2027), que nunca coincide
+    con las semanas corridas del centro. Misma regla que clave_quincenal y semana_valida en el servidor. */
+ const SEMANA_TOPE=520,claveQ=f=>{const [y,m,d]=f.split('-').map(Number);return (y-2000)*100+(m-1)*2+(d<=15?1:2);},esClaveQ=n=>n>=2701&&n<=9924&&n%100>=1&&n%100<=24;
+ const MINIMO_PERIODOS=8;
  function crear(dep){
   const memorias=new Map(),pendientes=new Map(),estados=new Map();let generacion=0;
   const key=(o,an)=>[dep.usuario(),o,an||'todos'].join('|');
@@ -20,7 +24,7 @@
    estados.set(k,{estado:'CARGANDO'});
    const p=(async()=>{const r=await dep.rpc('control_periodos_nomina',{p_accion:'LISTAR',p_datos:{obra_id:o,anio:an}});
     if(g!==generacion||k!==key(o,an))throw Error('Se descartó un calendario de otra sesión');
-    if(r.error)throw Error(r.error.message);if(r.data?.obra_id!==o||!Array.isArray(r.data?.periodos))throw Error('Calendario incompleto');
+    if(r.error)throw Error(typeof textoError==='function'?textoError(r.error):r.error.message);if(r.data?.obra_id!==o||!Array.isArray(r.data?.periodos))throw Error('Calendario incompleto');
     // Una respuesta anterior (lectura reemplazada por una forzada) no sobrescribe la vigente.
     if(pendientes.get(k)!==p)return memorias.get(k)||r.data;
     memorias.set(k,r.data);estados.set(k,{estado:'LISTO'});return r.data;
@@ -38,7 +42,7 @@
    /* Centros no estrictos (PLATINUM) con nóminas quincenales documentadas (p. ej. ADMON QUINCENAL): sin periodicidad
       explícita sólo se consideran periodos SEMANALES, como en el servidor; así la semana de sus semanales no cambia. */
    const datos=memorias.get(key(o,null));
-   if(!periodicidad&&!periodo_id&&datos&&datos.estricto===false)periodicidad='SEMANAL';
+   if(!periodicidad&&!periodo_id&&datos&&datos.estricto===false)periodicidad=!fecha&&numero_noi==null&&esClaveQ(Number(k))?'QUINCENAL':'SEMANAL';
    return lista(o).filter(p=>(!periodicidad||periodicidad==='TODOS'||p.periodicidad===periodicidad)&&(!anio||p.anio===Number(anio))&&(!clase||p.clase===clase)&&
     (periodo_id?p.periodo_id===periodo_id:numero_noi!=null&&numero_noi!==''?p.numero_noi!=null&&Number(p.numero_noi)===Number(numero_noi):
      fecha?p.desde<=fecha&&p.hasta>=fecha:k!=null&&k!==''&&(Number(p.semana)===Number(k)||(p.claves_compatibles||[]).map(Number).includes(Number(k)))));
@@ -69,12 +73,31 @@
    else if(u.periodicidad==='QUINCENAL'){const [y,m,d]=desde.split('-').map(Number);hasta=d<=15?`${y}-${String(m).padStart(2,'0')}-15`:new Date(Date.UTC(y,m,0,12)).toISOString().slice(0,10);}
    else return null;
    const ocupadas=new Set(lista(o).flatMap(p=>[Number(p.semana),...(p.claves_compatibles||[]).map(Number)]));
-   const clave=Number(u.semana)+1<=53&&!ocupadas.has(Number(u.semana)+1)?Number(u.semana)+1:null;
+   const posible=u.periodicidad==='QUINCENAL'&&desde>='2027-01-01'?claveQ(desde):Number(u.semana)+1<=SEMANA_TOPE?Number(u.semana)+1:null;
+   const clave=posible!=null&&!ocupadas.has(posible)?posible:null;
    const mismoEjercicio=desde.slice(0,4)===String(u.anio);
    return {numero_noi:mismoEjercicio?Number(u.numero_noi)+1:null,desde,hasta,clave_operativa:clave,periodicidad:u.periodicidad,anterior:contrato(u,o),cambio_ejercicio:!mismoEjercicio};
   }
+  /* Calendarios que se están agotando: menos de 8 periodos por delante. Sólo donde el calendario manda (JIRE, y las quincenas
+     documentadas de PLATINUM); las semanas de PLATINUM siguen corriendo solas. */
+  function porAgotarse(o,hoy){
+   const datos=memorias.get(key(o,null));if(!datos)return [];
+   const g=new Map();
+   for(const p of datos.periodos){
+    if(p.clase!=='ORDINARIO'||p.numero_noi==null||datos.estricto===false&&p.periodicidad!=='QUINCENAL')continue;
+    const x=g.get(p.periodicidad)||{periodicidad:p.periodicidad,restantes:0,hasta:p.hasta};
+    if(p.desde>hoy)x.restantes++;if(p.hasta>x.hasta)x.hasta=p.hasta;g.set(p.periodicidad,x);
+   }
+   const dias=x=>(Date.parse(hoy+'T12:00:00Z')-Date.parse(x.hasta+'T12:00:00Z'))/86400000;
+   return [...g.values()].filter(x=>x.restantes<MINIMO_PERIODOS&&dias(x)<=180);
+  }
+  /* Siguientes periodos consecutivos: el servidor los propone y, ya revisados por la persona, los agrega. */
+  async function siguientes(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'SIGUIENTES',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(typeof textoError==='function'?textoError(r.error):r.error.message);return r.data;}
+  async function agregarSiguientes(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'AGREGAR_SIGUIENTES',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(typeof textoError==='function'?textoError(r.error):r.error.message);memorias.delete(key(o,null));await cargar(o,null,true);return r.data;}
+  /* Consulta qué número interno recibiría un periodo, sin guardarlo. */
+  async function previsar(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'INCORPORAR',p_datos:{obra_id:o,...datos,previsar:true}});if(r.error)throw Error(r.error.message);return r.data;}
   async function incorporar(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'INCORPORAR',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(r.error.message);memorias.delete(key(o,null));await cargar(o,null,true);return r.data;}
-  return Object.freeze({cargar,lista,estado,candidatos,resolver,porRango,propuesta,incorporar,invalidar:()=>{generacion++;memorias.clear();pendientes.clear();estados.clear();}});
+  return Object.freeze({cargar,lista,estado,candidatos,resolver,porRango,propuesta,porAgotarse,siguientes,agregarSiguientes,previsar,incorporar,invalidar:()=>{generacion++;memorias.clear();pendientes.clear();estados.clear();}});
  }
  const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
  const rango=(d,h)=>{const [a,m,x]=String(d).split('-').map(Number),[b,n,y]=String(h).split('-').map(Number);
@@ -82,12 +105,11 @@
  const perTexto=p=>p==='QUINCENAL'?'Quincenal':p==='SEMANAL'?'Semanal':p==='MENSUAL'?'Mensual':String(p||'');
  /* Texto visible: número NOI, rango, periodicidad y ejercicio. La clave operativa sólo aparece si no hay número NOI documentado. */
  const visible=p=>`${p.numero_noi?'NOI '+p.numero_noi:'Clave histórica S'+p.semana+' · NOI sin documentar'} · ${rango(p.desde,p.hasta)} · ${perTexto(p.periodicidad)} · Ejercicio ${p.anio}`;
- const etiqueta=(o,p)=>`${o.empresa_codigo} · ${o.nombre} · Ejercicio ${p.anio} · ${p.numero_noi?'Periodo NOI '+p.numero_noi:'Clave histórica S'+p.semana+' · NOI sin documentar'} · ${p.desde} al ${p.hasta}`;
+ const dma=v=>String(v??'').split('-').reverse().join('/');
+ const etiqueta=(o,p)=>`${o.empresa_codigo} · ${o.nombre} · Ejercicio ${p.anio} · ${p.numero_noi?'Periodo NOI '+p.numero_noi:'Clave histórica S'+p.semana+' · NOI sin documentar'} · ${dma(p.desde)} al ${dma(p.hasta)}`;
  const rotulo=p=>p?.numero_noi?`NOI ${p.numero_noi}`:`SEMANA ${p?.semana??''}`;
  const estricto=o=>o?.empresa_codigo==='JIRE';
- // Formateador único: construir Intl.DateTimeFormat por llamada costaba ~45 µs (3.4 s en el tablero ejecutivo).
- let FECHA_LOCAL_FMT=null;
- const fechaLocal=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)?d:(FECHA_LOCAL_FMT||(FECHA_LOCAL_FMT=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}))).format(new Date(d));
+ const fechaLocal=d=>fechaMexico(d);
  const hayDom=typeof document!=='undefined';
  const servicio=crear({usuario:()=>typeof USER==='undefined'?null:USER?.id,rpc:(...a)=>sb.rpc(...a)});
  /* Mensaje según el estado real del calendario: cargando, error de consulta o periodo inexistente. */
@@ -98,6 +120,14 @@
   const que=solicitud?.numero_noi!=null?'NOI '+solicitud.numero_noi:solicitud?.fecha?'la fecha '+solicitud.fecha:solicitud?.periodo_id?'el periodo seleccionado':'la clave '+(solicitud?.clave??solicitud?.semana);
   return `Periodo NOI no documentado: no existe en el calendario de ${o?.nombre||'este centro'} para ${que}. Incorpora las fechas respaldadas en Recibos PDF y XML → Calendario NOI.`;
  }
+ /* Aviso visible al abrir el centro cuando su calendario está por terminarse. */
+ function avisoVigencia(o,hoy=typeof today==='function'?today():fechaLocal(new Date())){
+  const x=servicio.porAgotarse(o?.id,hoy)[0];if(!x)return null;
+  const f=x.hasta.split('-'),fin=`${Number(f[2])} ${MESES[f[1]-1]} ${f[0]}`,que=x.periodicidad==='QUINCENAL'?'quincena(s)':'semana(s)';
+  return {...x,corto:x.hasta<hoy?`Calendario terminado el ${fin}`:`Quedan ${x.restantes} ${que} (hasta ${fin})`,texto:x.hasta<hoy?`El calendario ${perTexto(x.periodicidad).toLowerCase()} de este centro terminó el ${fin}. Agrega los siguientes periodos para seguir trabajando.`
+   :`Al calendario ${perTexto(x.periodicidad).toLowerCase()} de este centro le quedan ${x.restantes} ${que} por delante (termina el ${fin}). Agrega los siguientes periodos.`};
+ }
+ function abrirCalendario(periodicidad){return root.PLATINUM_ARCHIVO_LIBRE?.abrir({obra_id:OBRA?.id,calendario:true,periodicidad});}
  function de(o,solicitud){const p=servicio.resolver(o?.id,solicitud);if(!p&&estricto(o))throw Error(motivo(o,solicitud));return p;}
  async function cargar(o,an=null,forzar=false){const d=await servicio.cargar(o,an,forzar);if(typeof OBRAS!=='undefined'){const centro=OBRAS.find(x=>x.id===o);if(centro&&centro.empresa_codigo===d.empresa_codigo)centro.periodos_noi=d.periodos;}return d;}
 
@@ -114,7 +144,7 @@
  }
  function campo(x,{obra,clave,periodo_id,fecha,etiquetaNumero='No. de semana',cb='',valorNumero}={}){
   const o=obra||centroDe(x),esc2=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  if(!estricto(o))return `<div><label>${etiquetaNumero}</label><input id="${x}-sem" type="number" value="${esc2(valorNumero??clave??'')}" oninput="semSincroniza('${x}-sem','${x}-d1','${x}-d2'${cb?','+cb:''})"></div>`;
+  if(!estricto(o))return `<div><label>${etiquetaNumero}</label><input id="${x}-sem" type="number" value="${esc2(valorNumero??clave??'')}" oninput="semSincroniza('${x}-sem','${x}-d1','${x}-d2'${cb?','+cb:''})"><p class="fhint" id="${x}-sem-ayuda" role="status" style="margin:2px 0 0"></p></div>`;
   const lst=opciones(o),hoy=typeof today==='function'?today():fechaLocal(new Date());
   const porClave=p=>Number(p.semana)===Number(clave)||(p.claves_compatibles||[]).map(Number).includes(Number(clave)),enFecha=p=>!fecha||p.desde<=fecha&&p.hasta>=fecha;
   let sel=periodo_id?lst.find(p=>p.periodo_id===periodo_id):clave!=null&&clave!==''?lst.find(p=>porClave(p)&&enFecha(p))||null:null;
@@ -172,5 +202,5 @@
    aplicar(x,servicio.porRango(o?.id,document.getElementById(x+'-d1').value,document.getElementById(x+'-d2').value,per),{fechas:false});
   },true);
  }
- root.PLATINUM_PERIODOS=Object.freeze({...servicio,cargar,crear,contrato,etiqueta,visible,rotulo,estricto,de,motivo,fechaLocal,campo,montar,aplicar,seleccionado,opciones});
+ root.PLATINUM_PERIODOS=Object.freeze({...servicio,cargar,crear,contrato,etiqueta,visible,rotulo,estricto,de,motivo,fechaLocal,campo,montar,aplicar,seleccionado,opciones,avisoVigencia,abrirCalendario});
 })(typeof window!=='undefined'?window:globalThis);

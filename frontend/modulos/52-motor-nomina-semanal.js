@@ -10,9 +10,11 @@ function calendarioNominaSemanal(desde,hasta){
   if(!Number.isFinite(+a)||!Number.isFinite(+b)||Math.round((b-a)/86400000)!==6)throw Error('Calendario semanal inválido.');
   return {motor:'SEMANAL_V1',desde,hasta,dias:7,fecha_pago:retSumarDias(desde,4)};
 }
+/* Día que fija los valores fiscales del periodo: su fecha de pago. Sin periodo conocido se usa el día de hoy. */
+function fechaFiscalSemanal(c){return c?.fecha_pago||c?.fecha||(c?.desde?retSumarDias(c.desde,4):undefined);}
 function nominaSemanal(w,opts){
   if(periodoPago(w)!=='SEMANAL')throw Error('El motor semanal sólo admite periodicidad SEMANAL.');
-  const o=opts||{}; const f=FISC(); const P=nominaSemanalParametros(o.dias);
+  const o=opts||{}; const f=FISC(fechaFiscalSemanal(o)); const P=nominaSemanalParametros(o.dias);
   const faltas=Math.max(0,Math.min(P.dias,Math.round(Number(o.faltas)||0)));
   const incapacidadIMSS=Math.max(0,Math.min(P.dias-faltas,Math.round(Number(o.incapacidadIMSS)||0)));
   const sd=Number(w.sd)||0;
@@ -35,9 +37,9 @@ function nominaSemanal(w,opts){
   const obrDia=Math.max(0,sbc-3*f.uma)*0.0040+sbc*(0.0025+0.00375+0.00625+0.01125);
   const imssObr=Math.round(obrDia*diasPag*100)/100;
   
-  const isrBrutoRaw=isrPeriodo(bruto,P.dias,true);
+  const isrBrutoRaw=isrPeriodo(bruto,P.dias,true,f.fecha);
   const isrBruto=redondearCentavos(isrBrutoRaw);
-  const subPct=Number(f.subsidio_pct)||15.02, subTopeM=Number(f.subsidio_tope_mensual)||11492.66;
+  const subPct=Number(f.subsidio_pct), subTopeM=Number(f.subsidio_tope_mensual);
   const topeSem=Math.round(subTopeM/30.4*P.dias*100)/100;
   
   
@@ -64,9 +66,10 @@ function nominaSemanal(w,opts){
 }
 
 /* Incidencias semanales: contrato financiero conservado. */
-function descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS){
-  const N=nominaSemanal(w,{faltas:0,premios:premios,dias});
-  const F=nominaSemanal(w,{faltas:faltas,incapacidadIMSS,premios:premios,dias});
+function descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contexto){
+  const fecha=fechaFiscalSemanal(contexto);
+  const N=nominaSemanal(w,{faltas:0,premios:premios,dias,fecha});
+  const F=nominaSemanal(w,{faltas:faltas,incapacidadIMSS,premios:premios,dias,fecha});
   
   
   

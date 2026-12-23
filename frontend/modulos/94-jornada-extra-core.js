@@ -50,8 +50,11 @@
  const UMA=Object.freeze([
   {desde:'2025-02-01',hasta:'2026-01-31',diaria:113.14,fuente:'INEGI, UMA 2025'},
   {desde:'2026-02-01',hasta:'2027-01-31',diaria:117.31,fuente:'INEGI, UMA 2026'}]);
- function smVigente(f){fecha(f);const s=SM.find(x=>f>=x.desde&&f<=x.hasta);if(!s)throw Error('No hay salario mínimo validado para '+f+'.');return s;}
- function umaVigente(f){fecha(f);const u=UMA.find(x=>f>=x.desde&&f<=x.hasta);if(!u)throw Error('No hay UMA validada para la fecha de pago '+f+'.');return u;}
+ // En la aplicación se lee la tabla de Sistema → Valores fiscales; las listas de arriba sólo sirven si el núcleo se usa por separado.
+ const enTabla=typeof valoresFiscalesDe==='function',tabla=(clave,campo)=>valoresFiscalesDe(clave).map(v=>({desde:v.desde,hasta:v.hasta,[campo]:Number(v.valor),fuente:v.fuente}));
+ const DONDE=' El administrador lo captura en Sistema → Valores fiscales.';
+ function smVigente(f){fecha(f);const s=(enTabla?tabla('SM_GENERAL','general'):SM).find(x=>f>=x.desde&&f<=x.hasta);if(!s)throw Error('No hay salario mínimo validado para '+f+'.'+DONDE);return s;}
+ function umaVigente(f){fecha(f);const u=(enTabla?tabla('UMA','diaria'):UMA).find(x=>f>=x.desde&&f<=x.hasta);if(!u)throw Error('No hay UMA validada para la fecha de pago '+f+'.'+DONDE);return u;}
 
  /* ---------- jornada documentada (art. 60 y 61 LFT) ---------- */
  const JORNADAS=Object.freeze({DIURNA:8,NOCTURNA:7,MIXTA:7.5});

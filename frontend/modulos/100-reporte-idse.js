@@ -7,6 +7,7 @@
    Altas (2026-12-16): después de la CURP va el sueldo base de cotización (SDI) del ingreso; ver sdiIngreso. */
 (function(root){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  /* ---------------- Núcleo puro (sin DOM ni red) ---------------- */
  const ISO=/^\d{4}-\d{2}-\d{2}$/;
  const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -39,9 +40,10 @@
  /* Semanas del centro. Mismo criterio que periodo_semana_de_fecha / semRange / isoWeekDe:
     - JIRE (calendario estricto): sólo periodos NOI documentados ORDINARIOS (cualquier periodicidad); nunca aritmética.
     - PLATINUM: periodos SEMANALES documentados y, fuera de ellos, la numeración del centro: semana n = base + 7(n−1),
-      base = semana_base, fecha_inicio o 30/03/2026 (semanaBaseObra). El ejercicio de esa numeración es el año de base+6
-      (recibo_contexto) y llega a la semana 53: el ejercicio siguiente requiere periodos documentados. */
- function semanasCentro({periodos=[],estricto=false,base=null}={}){
+      base = semana_base, fecha_inicio o 30/03/2026 (semanaBaseObra). La numeración sigue corriendo al cambiar de año (53, 54,
+      55…) y el ejercicio de cada semana es el de su jueves (ejercicio_semana en el servidor). `hasta` = última fecha que debe
+      quedar numerada; siempre se numeran por lo menos 53 semanas. */
+ function semanasCentro({periodos=[],estricto=false,base=null,hasta:limite=null}={}){
   const docs=(periodos||[]).filter(p=>p&&(p.clase||'ORDINARIO')==='ORDINARIO'&&p.es_principal!==false&&fechaValida(p.desde)&&fechaValida(p.hasta)&&p.desde<=p.hasta
    &&(estricto||(p.periodicidad||'SEMANAL')==='SEMANAL'));
   const semanas=docs.map(p=>({id:'p:'+p.periodo_id,documentado:true,clave:Number(p.semana),
@@ -49,10 +51,10 @@
    desde:p.desde,hasta:p.hasta,periodicidad:p.periodicidad||'SEMANAL',fuente:estricto?'NOI':'DOCUMENTADO'}));
   if(!estricto){
    if(!fechaValida(base))throw Error('El centro no tiene una semana 1 válida para numerar sus semanas.');
-   const ejercicio=Number(dia(base,6).slice(0,4));
    const claves=new Set(docs.flatMap(p=>[Number(p.semana),...(p.claves_compatibles||[]).map(Number)]));
-   for(let n=1;n<=53;n++){
-    const desde=dia(base,(n-1)*7),hasta=dia(desde,6);
+   const total=Math.max(53,fechaValida(limite)?Math.floor((Date.parse(limite+'T00:00:00Z')-Date.parse(base+'T00:00:00Z'))/604800000)+1:0);
+   for(let n=1;n<=Math.min(total,520);n++){
+    const desde=dia(base,(n-1)*7),hasta=dia(desde,6),ejercicio=Number(dia(desde,3).slice(0,4));
     if(claves.has(n)||docs.some(p=>p.desde<=hasta&&p.hasta>=desde))continue;
     semanas.push({id:'n:'+n,documentado:false,clave:n,numero:n,ejercicio,desde,hasta,periodicidad:'SEMANAL',fuente:'NUMERACION'});
    }
@@ -227,7 +229,7 @@
   BAJA_SIN_FECHA_NUEVA:'Baja registrada sin fecha nueva: conserva la fecha de la baja del ciclo anterior',
   REACTIVACION_SIN_FECHA:'Reactivación sin fecha de reingreso (la ficha no registra cuándo volvió)',
   ANTES_CALENDARIO:'Anterior a la primera semana del calendario del centro',
-  DESPUES_CALENDARIO:'Posterior a la última semana del calendario del centro (el nuevo ejercicio requiere periodos documentados)',
+  DESPUES_CALENDARIO:'Posterior a la última semana del calendario del centro',
   SIN_PERIODO:'Sin periodo NOI documentado del centro para esa fecha',
   AMBIGUA:'La fecha cae en más de un periodo documentado del centro',
   CAMBIO_CENTRO_ENTRADA:'Ingreso por cambio directo de centro con registro patronal distinto: no hay fecha efectiva registrada como dato',
@@ -261,7 +263,7 @@
    const w=fichaDe.get(id);
    if(w?.eliminado){papelera++;continue;}
    const hs=(porTrab.get(id)||[]).slice().sort(ordenHist);
-   if(!hs.some(h=>h.obra_id===obraId)&&w?.obra_id!==obraId)continue;
+   if(!hs.some(h=>h.obra_id===obraId||h.a_obra===obraId)&&w?.obra_id!==obraId)continue;
    const persona=identidadDe(w,hs),r=reconstruir(id,hs,w);
    const conserva=w&&/REINGRESO POR TRANSFERENCIA/i.test(w.observaciones||'')&&/CONSERVA ANTIG/i.test(w.observaciones||'');
    for(const e of r.eventos){
@@ -345,13 +347,15 @@
  async function leerCentro(obra,c,turno,avance){
   const P=root.PLATINUM_PERSONAL,k='idse:'+obra.id+':'+turno,leer=(t,clave,f)=>P.leer(t,k+':'+clave,f).then(r=>r.filas);
   avance?.('Consultando calendario y personas del centro…');
-  const [cal,fichasCentro,conMovimiento]=await Promise.all([
+  const [cal,fichasCentro,conMovimiento,salidas]=await Promise.all([
    root.PLATINUM_PERIODOS.cargar(obra.id),
    leer('trabajadores','fichas',q=>q.select(COLS_FICHA).eq('obra_id',obra.id).eq('eliminado',false)),
-   leer('historial','personas',q=>q.select('id,trabajador_id').eq('obra_id',obra.id).in('accion',ACCIONES))
+   leer('historial','personas',q=>q.select('id,trabajador_id').eq('obra_id',obra.id).in('accion',ACCIONES)),
+   // Un cambio directo de centro se guarda en el destino: aquí se buscan las personas que salieron de este centro.
+   leer('historial','salidas',q=>q.select('id,trabajador_id').eq('datos_antes->>obra_id',obra.id).neq('obra_id',obra.id).eq('accion','MODIFICACION'))
   ]);
   const enCentro=new Set(fichasCentro.map(w=>w.id));
-  const ids=[...new Set([...fichasCentro.map(w=>w.id),...conMovimiento.map(h=>h.trabajador_id)])].filter(Boolean).sort();
+  const ids=[...new Set([...fichasCentro.map(w=>w.id),...conMovimiento.map(h=>h.trabajador_id),...salidas.map(h=>h.trabajador_id)])].filter(Boolean).sort();
   const fuera=ids.filter(id=>!enCentro.has(id));
   const fichasFuera=fuera.length?await enLotes(fuera,(lote,i)=>leer('trabajadores','fuera'+i,q=>q.select(COLS_FICHA).in('id',lote))):[];
   const filas=await enLotes(ids,(lote,i)=>leer('historial_laboral_efectivo','lote'+i,q=>q.select(COLS_HIST).in('trabajador_id',lote).in('accion',ACCIONES)),
@@ -398,7 +402,7 @@
   const P=root.PLATINUM_PERSONAL;
   return t===st.turno&&el('idse-root')?.dataset.turno===String(t)&&(!P||P.vigente(c))&&obraActual()?.id===obra.id;
  }
- function hoyCentro(){return root.PLATINUM_PERIODOS?.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):new Date().toISOString().slice(0,10);}
+ function hoyCentro(){return root.PLATINUM_PERIODOS?.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):today();}
  function abrir(){
   const obra=obraActual();if(!obra){aviso('Selecciona un centro de trabajo.','err');return;}
   const t=++st.turno,c=root.PLATINUM_PERSONAL?.contexto();
@@ -435,7 +439,7 @@
    if(!vigente(t,c,obra))return;
    const estricto=!!root.PLATINUM_PERIODOS?.estricto(obra);
    const base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
-   st.semanas=semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10)});
+   st.semanas=semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:dia(hoyCentro(),91)});
    st.resultado=construir({obraId:obra.id,filas:datos.filas,fichas:datos.fichas,obras:catalogoObras().length?catalogoObras():[obra],semanas:st.semanas,observaciones:datos.observaciones});
    st.datos=datos;
    if(!st.semanas.length)throw Error(estricto?'El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.':'No se pudo construir el calendario del centro.');
@@ -449,7 +453,7 @@
    cambiar();
   }catch(e){
    if(!vigente(t,c,obra))return;
-   st.error=e.message;el('idse-estado').textContent='No se pudo consultar el reporte: '+e.message;el('idse-estado').setAttribute('role','alert');
+   st.error=e.message;el('idse-estado').textContent='No se pudo consultar el reporte: '+textoError(e);el('idse-estado').setAttribute('role','alert');
    el('idse-recargar').disabled=false;el('idse-excel').disabled=true;
   }
  }
@@ -495,7 +499,7 @@
   det.querySelector('div').innerHTML=xs.length?'<p class="fhint">No se incluyen en la tabla ni en el Excel: corrige el dato en la ficha o en el calendario del centro para que se asignen a su semana.</p><div class="tbl-card idse-tabla-exc"><table class="idse"><thead><tr><th scope="col">Persona</th><th scope="col">NSS</th><th scope="col">Movimiento</th><th scope="col">Fecha registrada</th><th scope="col">Motivo</th></tr></thead><tbody>'
    +xs.map(x=>'<tr><td>'+escH([x.primer_apellido,x.segundo_apellido,x.nombres].filter(Boolean).join(' ')||'Sin nombre')+'</td><td class="idse-clave">'+escH(x.nss||'—')+'</td><td>'+escH(x.subtipo==='REINGRESO'?'Reingreso':x.subtipo==='BAJA'?'Baja':'Alta')+'</td><td>'
     +escH(fechaTexto(x.fecha)||x.fecha||(x.fecha_previa?'Conserva '+fechaTexto(x.fecha_previa):'—'))+'</td><td>'+escH(MOTIVOS[x.motivo]||x.motivo)+(x.centro_relacionado?' ('+escH(x.centro_relacionado)+')':'')+'. '+escH(sem(x))
-    +(x.baja_relacionada?'Baja previa: '+escH(fechaTexto(x.baja_relacionada)||x.baja_relacionada)+'. ':'')+(x.capturado?'<small>Captura: '+escH(String(x.capturado).slice(0,10))+'</small>':'')+'</td></tr>').join('')+'</tbody></table></div>':'';
+    +(x.baja_relacionada?'Baja previa: '+escH(fechaTexto(x.baja_relacionada)||x.baja_relacionada)+'. ':'')+(x.capturado?'<small>Captura: '+escH(fechaMexico(String(x.capturado)))+'</small>':'')+'</td></tr>').join('')+'</tbody></table></div>':'';
  }
  function generar(){
   if(!st.resultado||!st.semana)return;
@@ -503,8 +507,11 @@
   // Se vuelve a calcular con los filtros vigentes: el archivo y la tabla salen de la misma selección.
   const filas=seleccion(st.resultado,st.semana.id,st.tipo);
   if(filas.length!==st.filas.length||filas.some((f,i)=>f.evento!==st.filas[i].evento)){st.filas=filas;pintar();}
-  try{X.writeFile(libro(X,st.tipo,filas),nombreArchivo(st.tipo,st.obra,st.semana));aviso('Excel generado: '+filas.length+' '+(st.tipo==='ALTAS'?'altas':'bajas')+'. Es un apoyo de captura; no marca nada como presentado.','ok');}
-  catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
+  const wb=libro(X,st.tipo,filas),archivo=nombreArchivo(st.tipo,st.obra,st.semana),bajar=()=>{X.writeFile(wb,archivo);aviso('Excel generado: '+filas.length+' '+(st.tipo==='ALTAS'?'altas':'bajas')+'. Es un apoyo de captura; no marca nada como presentado.','ok');};
+  try{
+   if(typeof root.registrarExportacion!=='function')bajar();
+   else root.registrarExportacion(wb,archivo,{centros:[st.obra?.id],renglones:filas.length}).then(bajar).catch(e=>aviso(e.message,'err'));
+  }catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
  }
  root.PLATINUM_IDSE=Object.freeze({abrir,ACCIONES,COLUMNAS,fechaValida,semanasCentro,etiquetaSemana,semanaDe,semanaInicial,reconstruir,construir,sdiIngreso,seleccion,faltantes,libro,nombreArchivo,serialExcel,fechaTransferencia,leerCentro,leerHistorial,eventosPersonas,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

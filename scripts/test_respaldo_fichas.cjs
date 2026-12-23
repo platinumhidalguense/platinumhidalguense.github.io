@@ -6,7 +6,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const {document,window:win}=parseHTML('<html><body><div id="modals"></div><div id="modals2"></div></body></html>');
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(a,b,m);n++;};
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
-const constantes=['ISR_M','F_SEM','PERIODOS','ISR_TABLA','SEMANA1','MES','RF_TEXTO','RF_DINERO','RF_COLUMNAS_TRAB','PUESTOS_NOI','CATALOGO_PUESTOS'];
+const constantes=['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','SEMANA1','MES','RF_TEXTO','RF_DINERO','RF_COLUMNAS_TRAB','RESPALDO_ALCANCES','PUESTOS_NOI','CATALOGO_PUESTOS'];
 for(const p of mods){const s=fs.readFileSync(p,'utf8');
  for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.id.type==='Identifier'&&x.init&&
   (constantes.includes(x.id.name)||['ArrowFunctionExpression','FunctionExpression'].includes(x.init.type)&&!['$','today'].includes(x.id.name))))code.push(s.slice(node.start,node.end));}
@@ -26,10 +26,11 @@ const B=(fecha,motivo)=>({tipo:'BAJA',fecha,motivo}),R=fecha=>({tipo:'REINGRESO'
 const movs=trab.filter(w=>w.id!=='j2').map(w=>({trabajador_id:w.id,ingreso:w.fecha_alta,movimientos:
  w.id==='a3'?[B('2026-05-10','RENUNCIA'),R('2026-06-01'),B('2026-08-15','ABANDONO'),R('2026-09-01'),B('2026-10-10',null),R('2026-10-20'),B('2026-11-20','RENUNCIA VOLUNTARIA')]:
  w.id==='j90'?[R('2026-07-01')]:[]}));
-let rpcFalla=null,rpcFallaUnaVez=null;
-function rpc(nombre){consultas.push({rpc:nombre});
+let rpcFalla=null,rpcFallaUnaVez=null,rpcPorCentro=false;
+function rpc(nombre,args){consultas.push({rpc:nombre});
  if(nombre!=='respaldo_movimientos_laborales')return Promise.resolve({data:null,error:{message:'RPC no permitida: '+nombre}});
  if(rpcFallaUnaVez){const m=rpcFallaUnaVez;rpcFallaUnaVez=null;return Promise.resolve({data:null,error:{message:m}});}
+ if(rpcPorCentro&&args?.p_obra_id){const ids=new Set(trab.filter(w=>w.obra_id===args.p_obra_id).map(w=>w.id));return Promise.resolve({data:JSON.parse(JSON.stringify(movs.filter(m=>ids.has(m.trabajador_id)))),error:null});}
  return Promise.resolve(rpcFalla?{data:null,error:{message:rpcFalla}}:{data:JSON.parse(JSON.stringify(movs)),error:null});}
 const consultas=[];
 function q(tabla){const st={tabla,filtros:[],orden:null,rango:null,campos:null};const api={
@@ -51,7 +52,8 @@ const tick=async(k=40)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r
 (async()=>{
  await vm.runInContext('exportRespaldo()',box);
  ok(document.getElementById('rf-generar'),'ventana con «Generar Excel»');
- document.getElementById('rf-generar').dispatchEvent(new win.Event('click'));
+ ok(/Incluye/.test(document.getElementById('rf-alcance').textContent)&&/No incluye.*Nóminas, pagos y cheques/.test(document.getElementById('rf-alcance').textContent),'la ventana dice qué incluye y qué no');
+ document.getElementById('rf-banco').checked=true; // cuentas completas sólo si se piden
  await vm.runInContext('generarRespaldoFichas()',box);await tick();
  eq(descargas.length,1,'un solo Excel descargado: '+document.getElementById('rf-estado')?.textContent);
  // Sólo padrón: centros, trabajadores (sin eliminados) y cuadrillas; ninguna tabla documental.
@@ -97,16 +99,24 @@ const tick=async(k=40)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r
  ok(descargas.length===antes&&/No se generó el respaldo: No se pudo leer el padrón: tiempo de espera agotado/.test(document.getElementById('rf-estado').textContent),'error de lectura sin archivo parcial');
  box.sb={from:q,rpc};rpcFalla='canceling statement due to statement timeout';
  await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
- ok(descargas.length===antes&&/No se generó el respaldo: No se pudieron leer las fechas de ingreso, bajas y reingresos: canceling statement/.test(document.getElementById('rf-estado').textContent),'error de movimientos sin archivo parcial: '+document.getElementById('rf-estado').textContent);
+ ok(descargas.length===antes&&/No se generó el respaldo: No se pudieron leer las fechas de ingreso, bajas y reingresos: el servidor tardó demasiado en contestar/.test(document.getElementById('rf-estado').textContent),'error de movimientos sin archivo parcial: '+document.getElementById('rf-estado').textContent);
  // Primera lectura en frío agota el tiempo: un reintento y el respaldo sale completo.
  rpcFalla=null;rpcFallaUnaVez='canceling statement due to statement timeout';const llamadas=consultas.filter(c=>c.rpc).length;
  await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
  ok(descargas.length===antes+1&&consultas.filter(c=>c.rpc).length===llamadas+2,'timeout en frío: un solo reintento y descarga completa');
  const re=XLSX.read(XLSX.write(descargas[descargas.length-1].wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
  eq(XLSX.utils.sheet_to_json(re.Sheets['ADMINISTRATIVOS SUR ESTE'],{defval:'',raw:false})[0]['Baja 4'],'20/11/2026','tras el reintento conserva todas las bajas');
+ // Sin pedir las cuentas completas: 4 últimos dígitos y encabezado que lo dice.
+ const tapado=XLSX.utils.sheet_to_json(re.Sheets['OBRA NORTE'],{defval:'',raw:false})[0];eq([tapado['CLABE (últimos 4)'],tapado['Cuenta (últimos 4)'],'CLABE' in tapado],['•••• 7890','•••• 6789',false],'cuentas tapadas por omisión');
+ // Agotado dos veces: se lee centro por centro y sale completo.
+ rpcFalla='canceling statement due to statement timeout';rpcPorCentro=true;const porCentro=consultas.filter(c=>c.rpc).length;
+ await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
+ ok(descargas.length===antes+2&&consultas.filter(c=>c.rpc).length===porCentro+2+obras.length,'historial grande: movimientos centro por centro');
+ const ce=XLSX.read(XLSX.write(descargas[descargas.length-1].wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ eq(XLSX.utils.sheet_to_json(ce.Sheets['ADMINISTRATIVOS SUR ESTE'],{defval:'',raw:false})[0]['Baja 4'],'20/11/2026','centro por centro conserva todas las bajas');rpcFalla=null;rpcPorCentro=false;
  // Otro error (permisos) no se reintenta.
  rpcFallaUnaVez='permission denied for function';const ll2=consultas.filter(c=>c.rpc).length;
  await vm.runInContext('exportRespaldo()',box);await vm.runInContext('generarRespaldoFichas()',box);
- ok(descargas.length===antes+1&&consultas.filter(c=>c.rpc).length===ll2+1&&/permission denied/.test(document.getElementById('rf-estado').textContent),'error de permisos: sin reintento ni descarga');
+ ok(descargas.length===antes+2&&consultas.filter(c=>c.rpc).length===ll2+1&&/no tiene permiso/.test(document.getElementById('rf-estado').textContent),'error de permisos: sin reintento ni descarga');
  console.log('PASS respaldo de trabajadores (fichas): '+n+' comprobaciones; 1,205 fichas ficticias en 3 hojas, sólo padrón y movimientos (4 bajas / 3 reingresos detallados).');
 })().catch(e=>{console.error(e);process.exit(1);});

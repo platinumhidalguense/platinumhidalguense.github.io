@@ -62,32 +62,50 @@
   return [{pagina,texto:lineas.map(l=>l.texto).join(' '),lineas}];
  }
  let libreria=null,cola=Promise.resolve();
+ // Lector de imágenes local: programa, motor y diccionario salen del propio sitio (assets/vendor).
+ const rutaOCR=f=>new URL('assets/vendor/tesseract-5.1.1/'+f,document.baseURI).href;
  async function cargarOCR(){
   if(root.Tesseract)return root.Tesseract;
-  libreria??=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=()=>resolve(root.Tesseract);s.onerror=()=>{s.remove();libreria=null;reject(Error('No se pudo cargar el OCR local. Conserva el original y reintenta.'));};document.head.appendChild(s);});
+  libreria??=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=rutaOCR('tesseract.min.js');s.integrity='sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';s.onload=()=>resolve(root.Tesseract);s.onerror=()=>{s.remove();libreria=null;reject(Error('No se pudo cargar el OCR local. Conserva el original y reintenta.'));};document.head.appendChild(s);});
   return libreria;
  }
  function ocr(imagen){const tarea=cola.catch(()=>{}).then(async()=>{
-  const t=await cargarOCR(),worker=await t.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1'});
+  const t=await cargarOCR(),worker=await t.createWorker('eng',1,{workerPath:rutaOCR('worker.min.js'),corePath:rutaOCR(''),langPath:rutaOCR('')});
   try{const r=await worker.recognize(imagen,{}, {text:true,blocks:true,tsv:true});return {text:r.data.text,confidence:r.data.confidence,words:(r.data.words||[]).map(w=>({text:w.text,bbox:w.bbox,confidence:w.confidence})),lines:(r.data.lines||[]).map(w=>({text:w.text,bbox:w.bbox,confidence:w.confidence})),tsv:r.data.tsv};}
   catch(e){throw Error('El OCR no completó la región: '+e.message);}finally{await worker.terminate();}
  });cola=tarea;return tarea;}
+ // Límites que también revisa el servidor: 5,000,000 de puntos y 2 MB por imagen.
+ const PUNTOS=5000000,PESO=2097152;
+ // Un escaneo con ruido pesa de más en PNG: 16 tonos de gris conservan el texto y quitan el ruido.
+ function grises(canvas){
+  const c=canvas.getContext('2d'),d=c.getImageData(0,0,canvas.width,canvas.height),p=d.data;
+  for(let i=0;i<p.length;i+=4){const g=Math.round((p[i]*.299+p[i+1]*.587+p[i+2]*.114)/17)*17;p[i]=p[i+1]=p[i+2]=g;}
+  c.putImageData(d,0,0);
+ }
  async function renderizar(file,pagina=1,region=null,escala=3){
   const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
-  try{if(pagina<1||pagina>doc.numPages)throw Error('Página fuera del original');const p=await doc.getPage(pagina),vp=p.getViewport({scale:escala});
+  try{if(pagina<1||pagina>doc.numPages)throw Error('Página fuera del original');const p=await doc.getPage(pagina),fija=!!region&&!region.coordenadas_pdf;
+   // Hoja oficio, legal o plano grande: baja la escala hasta caber (una región ya medida en puntos conserva la suya).
+   if(!fija){const base=p.getViewport({scale:1}),w=region?region.ancho+24:base.width,h=region?region.alto+24:base.height,tope=Math.sqrt(PUNTOS/(w*h))*.998;if(tope<escala)escala=Math.max(1,Math.floor(tope*100)/100);}
+   for(let intento=0;;intento++){const vp=p.getViewport({scale:escala});
    const r=region?.coordenadas_pdf?{x:Math.max(0,(region.x-12)*escala),y:Math.max(0,vp.height-(region.y+region.alto+12)*escala),ancho:Math.min(vp.width-Math.max(0,(region.x-12)*escala),(region.ancho+24)*escala),alto:Math.min(vp.height-Math.max(0,vp.height-(region.y+region.alto+12)*escala),(region.alto+24)*escala)}:region||{x:0,y:0,ancho:vp.width,alto:vp.height};
-   if(![r.x,r.y,r.ancho,r.alto].every(Number.isFinite)||r.x<0||r.y<0||r.ancho<=0||r.alto<=0||r.x+r.ancho>vp.width+1||r.y+r.alto>vp.height+1||r.ancho*r.alto>5000000)throw Error('Región de lectura inválida');
+   if(![r.x,r.y,r.ancho,r.alto].every(Number.isFinite)||r.x<0||r.y<0||r.ancho<=0||r.alto<=0||r.x+r.ancho>vp.width+1||r.y+r.alto>vp.height+1||r.ancho*r.alto>PUNTOS)throw Error('Región de lectura inválida');
    const canvas=document.createElement('canvas');canvas.width=Math.ceil(r.ancho);canvas.height=Math.ceil(r.alto);
    await p.render({canvasContext:canvas.getContext('2d'),viewport:vp,transform:[1,0,0,1,-r.x,-r.y]}).promise;
-   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob||blob.size>2097152)throw Error('La región supera 2 MB; selecciona un recorte menor');
+   if(intento)grises(canvas);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+   if(!blob||blob.size>PESO){
+    // Primero en grises con la misma nitidez; después, menos escala. Sólo se rinde cuando ya no se podría leer.
+    if(blob&&!fija&&intento<6&&(intento===0||escala>1.5)){if(intento)escala=Math.max(1.5,Math.round(escala*.82*100)/100);continue;}
+    throw Error('La imagen de esta página pesa más de 2 MB. Escanéala en blanco y negro o sube el XML del mismo recibo.');}
    const bytes=new Uint8Array(await blob.arrayBuffer()),huella=await sha256Hex(bytes);
-   return {blob,bytes,huella,pagina,region:r,escala,alto_pagina:vp.height/escala,ancho_pagina:vp.width/escala};
+   return {blob,bytes,huella,pagina,region:r,escala,alto_pagina:vp.height/escala,ancho_pagina:vp.width/escala};}
   }finally{await doc.destroy();}
  }
  const base64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);};
  let pausaVision=0;
  async function recuperar(f,dep){
-  if(f.formato!=='PDF'||!f.id||!f.lectura)return;
+  if(f.formato!=='PDF'||!f.id||!f.lectura)return;f.vision_pausada=false;
   const seguro=()=>{if(dep.vigente&&!dep.vigente())throw Error('Cambió el contexto de lectura; no se incorporaron resultados tardíos');};
   const avisar=texto=>dep.progreso?.(texto),lector=root.PLATINUM_RESPALDO_RECIBO;seguro();
   const xml=respaldarXML(f,dep.archivos||[]);if(xml.conflicto){f.lectura.avisos_hibridos=[xml.conflicto];return;}
@@ -109,7 +127,7 @@
     for(const k of r.aplicados||[])fallos.add(k);
    }catch(e){(f.lectura.avisos_hibridos??=[]).push(e.message);}
    if(!dep.vision)throw Error('La lectura visual no está disponible en esta sesión');
-   if(Date.now()<pausaVision)throw Error('Gemini está temporalmente en pausa; conserva los originales y reintenta después');
+   if(Date.now()<pausaVision){f.vision_pausada=true;throw Error('Gemini está temporalmente en pausa; conserva los originales y reintenta después');}
    avisar('Cotejando con Gemini la imagen real de los campos recuperados…');
    let campos=[...fallos].filter(k=>Object.hasOwn(mapa,k)).sort(),r,j;
    // 08/12/2026: escalamiento por campo. Si Gemini devuelve un campo fuera de formato, el servidor rechaza toda la propuesta;
@@ -123,12 +141,12 @@
     break;
    }
    f.campos_recuperacion=campos;f.region_recuperacion_id=j.id||null;
-   if(r.error||!j.ok){if(j.temporal||[429,503].includes(r.error?.context?.status))pausaVision=Date.now()+45000;throw Error(j.error||r.error?.message||'No se completó la lectura visual');}
+   if(r.error||!j.ok){if(j.temporal||[429,503].includes(r.error?.context?.status)){pausaVision=Date.now()+45000;f.vision_pausada=true;}throw Error(j.error||r.error?.message||'No se completó la lectura visual');}
    (f.propuestas_visuales??=[]).push({id:j.id,propuesta:j.propuesta,imagen_huella:imagen.huella,pagina,region:imagen.region});
    const aplicado=aplicarVisual(f.lectura,j.propuesta,{metodo:'VISION',region_id:j.id,original_huella:f.huella,imagen_huella:imagen.huella,pagina,region:imagen.region,resultado:'PENDIENTE_COTEJO'},lector);
    if(aplicado.conflicto)(f.lectura.avisos_hibridos??=[]).push(aplicado.conflicto);
    avisar(aplicado.conflicto||'Lectura complementaria disponible; se cotejarán identidad, periodo e importes.');
   }catch(e){(f.lectura.avisos_hibridos??=[]).push(e.message);avisar(e.message);}
  }
- root.PLATINUM_LECTURA_HIBRIDA=Object.freeze({VERSION,normalizar,cotejar,agregar,aplicarVisual,respaldarXML,paginasOCR,ocr,renderizar,recuperar});
+ root.PLATINUM_LECTURA_HIBRIDA=Object.freeze({VERSION,normalizar,cotejar,agregar,aplicarVisual,respaldarXML,paginasOCR,ocr,renderizar,recuperar,pausaRestante:()=>Math.max(0,pausaVision-Date.now())});
 })(typeof window==='undefined'?globalThis:window);

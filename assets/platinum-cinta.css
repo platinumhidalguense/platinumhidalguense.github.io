@@ -510,6 +510,7 @@
   .appbar #burger{width:44px;height:44px}
   .nav-brand b{display:none}
   .app-shell .appbar .crumbs :is(.c-i:not(.cur),.sep){display:none}
+  .app-shell .appbar .crumbs .cur{flex-shrink:1}
   #rt-status{display:none}
   .app-shell[data-nav="trabajadores"] #view-trab:not(.hide){
     grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto auto auto minmax(0,1fr) auto;

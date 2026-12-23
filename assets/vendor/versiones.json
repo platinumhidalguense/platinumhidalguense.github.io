@@ -1,0 +1,72 @@
+{
+  "nota": "Copias exactas de los paquetes publicados en npm. Para actualizar una: descarga la versión nueva, guárdala con su versión en el nombre, cambia la ruta y el sello en la plantilla o el módulo que la usa y actualiza esta lista. scripts/construir_frontend.cjs comprueba los sellos.",
+  "librerias": [
+    {
+      "paquete": "@supabase/supabase-js",
+      "version": "2.121.0",
+      "licencia": "MIT",
+      "archivos": {
+        "supabase-js-2.121.0.js": "sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p"
+      }
+    },
+    {
+      "paquete": "xlsx-js-style",
+      "version": "1.2.0",
+      "licencia": "Apache-2.0",
+      "archivos": {
+        "xlsx-js-style-1.2.0.bundle.js": "sha384-OUW9euuUyxyHcAhTqbhI+Iyb8LMssXt/cpz0yXhs9UWG2/R/uaWdakx/4cfww7Vb"
+      }
+    },
+    {
+      "paquete": "pdfjs-dist",
+      "version": "3.11.174",
+      "licencia": "Apache-2.0",
+      "archivos": {
+        "pdfjs-3.11.174/pdf.min.js": "sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e",
+        "pdfjs-3.11.174/pdf.worker.min.js": "sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2"
+      }
+    },
+    {
+      "paquete": "pdf-lib",
+      "version": "1.17.1",
+      "licencia": "MIT",
+      "archivos": {
+        "pdf-lib-1.17.1.min.js": "sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI"
+      }
+    },
+    {
+      "paquete": "jszip",
+      "version": "3.10.1",
+      "licencia": "MIT",
+      "archivos": {
+        "jszip-3.10.1.min.js": "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"
+      }
+    },
+    {
+      "paquete": "tesseract.js",
+      "version": "5.1.1",
+      "licencia": "Apache-2.0",
+      "archivos": {
+        "tesseract-5.1.1/tesseract.min.js": "sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F",
+        "tesseract-5.1.1/worker.min.js": "sha384-zxn+VqofFzXpH99dUb3fa4ywoSBQJPy6/6oEaJHPlblZXr53a0g1Jl6720vgSzB7"
+      }
+    },
+    {
+      "paquete": "tesseract.js-core",
+      "version": "5.1.1",
+      "licencia": "Apache-2.0",
+      "archivos": {
+        "tesseract-5.1.1/tesseract-core-simd-lstm.wasm.js": "sha384-YM1G+zaWYy9VSRP2C101LCgzh7n3Hqb6OEm9qDoZYgCADsni3nnECskC3WialQB7",
+        "tesseract-5.1.1/tesseract-core-lstm.wasm.js": "sha384-EKWY5JDwphQoyxhvYU7eaCcyQ0EdV6fZK3L2vzfZcv2ichRdNd6pSnyWPNv6fMuR"
+      }
+    },
+    {
+      "paquete": "@tesseract.js-data/eng",
+      "version": "1.0.0 (4.0.0_best_int)",
+      "licencia": "MIT",
+      "archivos": {
+        "tesseract-5.1.1/eng.traineddata.gz": "sha384-JI+fraGAoc5GBGIliuqzHRnP1nJyrukg5ggNSBv/TO+YOVj+6Te6XXQOx7ia10xq"
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 /* Recorrido de baja. Sólo Confirmar envía la transacción de escritura. */
 const BAJA_PAPELES_CAMPOS=['fecha_alta','fecha_baja','fecha_pago','sd','dias_aguinaldo','dias_vacaciones','tabla_vacaciones',
-  'aguinaldo_acreditado','dias_pendientes','credito','dias_infonavit','numero_credito','exento_ag_usado','exento_pv_usado','isr_precision','d001'];
+  'aguinaldo_acreditado','dias_pendientes','credito','dias_infonavit','numero_credito','exento_ag_usado','exento_pv_usado','isr_precision','d001',
+  'vacaciones_pendientes','prima_pendiente','vacaciones_anteriores','vacaciones_anticipadas','prima_anticipada'];
 let BAJA_FLUJO=null;
 // Destinos de pago de la baja. Transferencias exitosas ya importadas en su semana (CONTEXTO.transferencias_finiquito):
 // si una paga este finiquito (concepto finiquito o mismo importe) no se ofrece cheque; el servidor también lo rechaza.
@@ -11,7 +12,7 @@ function bajaTransferenciasFiniquito(c,n){
     c.corta&&c.servicio!=='CON_SERVICIO'||cubre.length?['GESTION_POSTERIOR']:['CHEQUE','GESTION_POSTERIOR'];
   const aviso=n>0&&!c.transferencia&&importadas.length?`<div role="alert" class="bf-aviso-transferencia" style="background:var(--amber-bg);padding:8px;border-radius:8px;margin:8px 0">
       <b>Hay ${importadas.length} transferencia(s) importada(s) en esta semana${cubre.length?' que pueden pagar este finiquito':''}.</b>
-      <ul>${importadas.map(t=>`<li>$${money(t.importe)} · ${esc(t.fecha||'sin fecha')} · ${esc(t.folio||'sin folio')} · ${t.concepto==='FINIQUITO'?'finiquito':t.concepto?esc(t.concepto):'sin concepto'}</li>`).join('')}</ul>
+      <ul>${importadas.map(t=>`<li>$${money(t.importe)} · ${esc(typeof fechaClara==='function'?fechaClara(t.fecha||'sin fecha'):t.fecha||'sin fecha')} · ${esc(t.folio||'sin folio')} · ${t.concepto==='FINIQUITO'?'finiquito':t.concepto?esc(t.concepto):'sin concepto'}</li>`).join('')}</ul>
       ${cubre.length?'No se creará cheque: registra la baja con gestión de pago posterior y concilia la transferencia en Importar pagos bancarios.':'Revisa que no correspondan a este finiquito antes de elegir cheque.'}</div>`:'';
   return {importadas,cubre,metodos,aviso};
 }
@@ -26,6 +27,14 @@ function bajaTrabajadorCalculo(id){
   const s=BAJA_FLUJO;
   return s?.w.id===id&&s.host?.contains($('pr-out'))?s.w:null;
 }
+function bajaMotivoCalculo(id){
+  const s=BAJA_FLUJO;
+  return s?.w.id===id&&s.host?.contains($('pr-out'))?s.motivo:'';
+}
+// Ajuste al neto que ya no es redondeo: rebasa el mayor entre 1 % del cálculo y 50 pesos (misma regla en el servidor).
+function bajaAjusteMayor(a){
+  return a?.entradas?.noi_manual!=null&&Math.abs(redondearCentavos(a.monto_aplicado-a.monto_modelo))>Math.max(redondearCentavos(a.monto_modelo*0.01),50);
+}
 function bajaDescuentos(w){
   const s=BAJA_FLUJO;
   return s?.w===w&&s.c?.descuentos?s.c.descuentos:(typeof DESC!=='undefined'?DESC:[]);
@@ -37,6 +46,16 @@ function bajaPapelCompatible(p,e){
     if(texto.has(k)||a===''||b==='')return String(a)===String(b);
     return Number(a)===Number(b);
   });
+}
+function bajaDesgloseRevision(s,a){
+  const e=a.entradas,r=a.resultado;if(!r||e.dias_salario_pendiente==null||e.vacaciones_pendientes==null)return '';
+  const p=s.c.dias_semana,v=s.c.prestaciones_fuente?.vacaciones,n=Number(v?.anteriores_dias)||0,fila=(k,x)=>`<dt>${k}</dt><dd>${x}</dd>`;
+  return fila('Días trabajados por pagar',`${Number(e.dias_salario_pendiente)} · $${money(r.salarios_pendientes)}${p&&Number(p.propuestos)!==Number(e.dias_salario_pendiente)?' (propuestos '+Number(p.propuestos)+')':''}`)+
+    fila('Vacaciones',`$${money(r.vacaciones)} · ${Number(e.vacaciones_pendientes)} día(s) ganados y no gozados más la parte proporcional`)+
+    fila('Prima vacacional',`$${money(r.prima_vacacional)}`)+
+    (n?fila('Vacaciones de años anteriores',Number(e.vacaciones_anteriores)?`Se pagan ${Number(e.vacaciones_anteriores)} de ${n} día(s) pendientes según el registro`:`No se incluyen ${n} día(s) pendientes según el registro`):'')+
+    (e.vacaciones_motivo?fila('Motivo del cambio en vacaciones',esc(e.vacaciones_motivo)):'')+
+    (Number(r.indemnizacion?.prima_antiguedad)?fila('Prima de antigüedad',`$${money(r.indemnizacion.prima_antiguedad)}`):e.prima_antiguedad_motivo?fila('Prima de antigüedad','No se paga: '+esc(e.prima_antiguedad_motivo)):'');
 }
 function bajaDocumento(motivo,escenario){
   if(escenario==='SI'||escenario==='ART50')return 'Convenio de separación sujeto a revisión jurídica';
@@ -56,7 +75,7 @@ function bajaDocumento(motivo,escenario){
  const el=(s,id)=>s.host.querySelector('#'+id);
  async function rpc(accion,datos){
   const {data,error}=await sb.rpc('control_baja_finiquito',{p_accion:accion,p:datos});
-  if(error)throw Error(error.message);
+  if(error)throw Error(typeof textoError==='function'?textoError(error):error.message);
   if(!data)throw Error('La base devolvió una respuesta incompleta.');
   return data;
  }
@@ -94,17 +113,17 @@ function bajaDocumento(motivo,escenario){
     <div><label for="bf-causal">Motivo</label><select id="bf-causal"><option value="">Elige el motivo</option>
       ${MOTIVOS_BAJA.map(m=>`<option value="${esc(m)}" ${s.motivo===m?'selected':''}>${esc(m)}</option>`).join('')}</select></div>
     <div><label for="bf-detalle">Detalle u observación</label><input id="bf-detalle" maxlength="600" value="${esc(s.detalle)}"></div></div>
-    <p>Ciclo vigente desde <b>${esc(inicio||'Por verificar')}</b> · ${s.w.fecha_reingreso?'Reingreso':'Alta inicial'}
-      ${s.w.fecha_baja?' · Baja anterior '+esc(s.w.fecha_baja):''}</p><div id="bf-periodo" aria-live="polite"></div>`;
+    <p>Ciclo vigente desde <b>${esc(typeof fechaClara==='function'?fechaClara(inicio||'Por verificar'):inicio||'Por verificar')}</b> · ${s.w.fecha_reingreso?'Reingreso':'Alta inicial'}
+      ${s.w.fecha_baja?' · Baja anterior '+esc(typeof fechaClara==='function'?fechaClara(s.w.fecha_baja):s.w.fecha_baja):''}</p><div id="bf-periodo" aria-live="polite"></div>`;
   acciones(s,'<button type="button" class="btn" data-bf="cerrar">Cancelar</button><button class="btn dark" type="button" data-bf="calcular">Continuar a cálculo</button>');
   if(s.c)periodo(s,s.c);
  }
  function periodo(s,c){
   const r=el(s,'bf-periodo');
   if(!r)return;
-  r.innerHTML=`<p>${esc(c.periodicidad)} · S${esc(c.semana_fecha)} · ${esc(c.periodo.desde)} al ${esc(c.periodo.hasta)}
+  r.innerHTML=`<p>${esc(c.periodicidad)} · ${esc(typeof periodoBreve==='function'?periodoBreve(c.semana_fecha):'S'+c.semana_fecha)} · ${esc(typeof fechaClara==='function'?fechaClara(c.periodo.desde):c.periodo.desde)} al ${esc(typeof fechaClara==='function'?fechaClara(c.periodo.hasta):c.periodo.hasta)}
     · ${esc(prAntiguedadLegal(c.inicio_ciclo,c.fecha).completos)} año(s) de antigüedad reconocida.</p>
-    ${c.corta?`<p class="fhint">Alta o reingreso y baja en la misma semana · servicio ${esc(c.servicio||'pendiente de verificar')}.
+    ${c.corta?`<p class="fhint">Alta o reingreso y baja en la misma ${c.periodicidad==='QUINCENAL'?'quincena':'semana'} · servicio ${esc(c.servicio||'pendiente de verificar')}.
       La coincidencia de fechas no confirma falta de servicio. <button type="button" class="btn" data-bf="servicio">Seguimiento de altas y bajas</button></p>`:''}
     ${c.protegido?'<p role="alert">Periodo protegido. Usa el flujo vigente de reapertura.</p>':''}`;
  }
@@ -115,7 +134,7 @@ function bajaDocumento(motivo,escenario){
   if(!MOTIVOS_BAJA.includes(motivo))throw Error('Elige el motivo del catálogo.');
   if(['OTRO','ABANDONO DE TRABAJO','DESPIDO JUSTIFICADO (ART. 47 LFT)'].includes(motivo)&&!detalle)throw Error('Captura la observación de esta causal.');
   if(s.fecha!==f||s.motivo!==motivo&&s.motivo){
-    s.campos=[];s.papelEntrada=null;s.referencia='';s.fonacot='';s.precision='';s.c=null;s.servicio=null;s.confirmacionServicio=false;
+    s.campos=[];s.papelEntrada=null;s.referencia='';s.fonacot='';s.precision='';s.motivoAjuste='';s.c=null;s.servicio=null;s.confirmacionServicio=false;
   }
   Object.assign(s,{fecha:f,motivo,detalle});
  }
@@ -162,12 +181,12 @@ function bajaDocumento(motivo,escenario){
  }
  function dibujarServicio(s){
   etapa(s,1);
-  el(s,'bf-panel').innerHTML=`<h3>Servicio efectivo del ciclo</h3><p>El alta o reingreso y la baja corresponden a la misma semana. ¿Confirmas que el trabajador no prestó servicios en este ciclo?</p><dl class="bf-resumen"><dt>Alta / reingreso</dt><dd>${esc(s.c.inicio_ciclo)}</dd><dt>Baja efectiva real</dt><dd>${esc(s.fecha)}</dd><dt>Semana del centro</dt><dd>S${esc(s.c.semana_fecha)} · ${esc(s.c.semana_inicio)}</dd></dl><p class="fhint">La coincidencia de fechas sólo activa esta pregunta. Los derechos y pagos de ciclos anteriores se conservan.</p>`;
+  el(s,'bf-panel').innerHTML=`<h3>Servicio efectivo del ciclo</h3><p>El alta o reingreso y la baja corresponden a la misma ${s.c.periodicidad==='QUINCENAL'?'quincena':'semana'}. ¿Confirmas que el trabajador no prestó servicios en este ciclo?</p><dl class="bf-resumen"><dt>Alta / reingreso</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.c.inicio_ciclo):s.c.inicio_ciclo)}</dd><dt>Baja efectiva real</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.fecha):s.fecha)}</dd><dt>Semana del centro</dt><dd>${esc(typeof periodoBreve==='function'?periodoBreve(s.c.semana_fecha):'S'+s.c.semana_fecha)} · ${esc(typeof fechaClara==='function'?fechaClara(s.c.semana_inicio):s.c.semana_inicio)}</dd></dl><p class="fhint">La coincidencia de fechas sólo activa esta pregunta. Los derechos y pagos de ciclos anteriores se conservan.</p>`;
   acciones(s,'<button type="button" class="btn" data-bf="volver">Cambiar fecha</button><button type="button" class="btn dark" data-bf="sin-servicio">Sí, sin servicio</button><button type="button" class="btn" data-bf="con-servicio">No, sí prestó servicios</button><button type="button" class="btn" data-bf="servicio-pendiente">Pendiente de verificar</button>');
  }
  function dibujarSinServicio(s){
   etapa(s,2);
-  el(s,'bf-panel').innerHTML=`<h3>Resultado del ciclo confirmado sin servicio</h3><dl class="bf-resumen"><dt>Inicio del ciclo</dt><dd>${esc(s.c.inicio_ciclo)}</dd><dt>Fecha efectiva real de baja</dt><dd><strong>${esc(s.fecha)}</strong></dd><dt>Total a pagar de este ciclo</dt><dd>$0.00</dd><dt>Destino</dt><dd>Sin pago</dd></dl><p>Se guardarán la clasificación, el papel justificativo en cero y la baja en una sola operación. No se genera cheque ni pago. Los ciclos anteriores conservan sus derechos y comprobantes.</p><label><input id="bf-confirma-servicio" type="checkbox" ${s.confirmacionServicio?'checked':''}> Confirmo que no hubo trabajo efectivo en este ciclo y que la fecha de baja mostrada es la real.</label>`;
+  el(s,'bf-panel').innerHTML=`<h3>Resultado del ciclo confirmado sin servicio</h3><dl class="bf-resumen"><dt>Inicio del ciclo</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.c.inicio_ciclo):s.c.inicio_ciclo)}</dd><dt>Fecha efectiva real de baja</dt><dd><strong>${esc(typeof fechaClara==='function'?fechaClara(s.fecha):s.fecha)}</strong></dd><dt>Total a pagar de este ciclo</dt><dd>$0.00</dd><dt>Destino</dt><dd>Sin pago</dd></dl><p>Se guardarán la clasificación, el papel justificativo en cero y la baja en una sola operación. No se genera cheque ni pago. Los ciclos anteriores conservan sus derechos y comprobantes.</p><label><input id="bf-confirma-servicio" type="checkbox" ${s.confirmacionServicio?'checked':''}> Confirmo que no hubo trabajo efectivo en este ciclo y que la fecha de baja mostrada es la real.</label>`;
   acciones(s,'<button type="button" class="btn" data-bf="volver">Regresar</button><button type="button" class="btn dark" id="pr-usar" data-bf="revisar">Continuar a revisión</button>');
  }
  // Datos del crédito FONACOT activo para orientar la captura; el importe del finiquito sale de NOI o de la cédula.
@@ -177,6 +196,14 @@ function bajaDocumento(motivo,escenario){
   const txt=ds.map(d=>{const m=Number(d.cuota_mensual),c=Number(d.monto);return [Number.isFinite(m)&&m>0?'cuota mensual $'+money(m):'',Number.isFinite(c)&&c>0?'retención por periodo $'+money(c):''].filter(Boolean).join(' · ')||'crédito activo';}).join(' | ');
   return `<p class="fhint">Crédito FONACOT activo: ${esc(txt)}. Captura el importe que NOI o la cédula retienen en este finiquito.</p>`;
  }
+ // El tipo de separación sale del motivo y de los años cumplidos; se puede cambiar. Con «OTRO» hay que elegirlo.
+ function proponerEscenario(s){
+  const lista=el(s,'pr-despido');if(!lista||typeof prEscenarioSugerido!=='function')return;
+  const sugerido=prEscenarioSugerido(s.motivo,prAntiguedadLegal(s.c.inicio_ciclo,s.fecha).completos);
+  if(sugerido==='')lista.insertAdjacentHTML('afterbegin','<option value="">Elige el tipo de separación</option>');
+  lista.value=sugerido;
+  if(!['NO',''].includes(sugerido)&&el(s,'pr-planta-legal'))el(s,'pr-planta-legal').value='SI';
+ }
  function dibujarCalculo(s){
   if(s.servicio==='SI')return dibujarSinServicio(s);
   etapa(s,2);
@@ -185,7 +212,7 @@ function bajaDocumento(motivo,escenario){
   globalThis._PR_REVISION_ENTRADAS=null;
   const requiereFonacot=s.c.descuentos.some(d=>d.tipo==='FONACOT'&&d.activo);
   const p=s.c.papel;
-  el(s,'bf-panel').innerHTML=`<h3>Calcular finiquito y vincular el papel</h3>${prFormulario(s.w,s.fecha,true)}
+  el(s,'bf-panel').innerHTML=`<h3>Calcular finiquito y vincular el papel</h3>${prFormulario(s.w,s.fecha,true,s.c.dias_semana||null)}
     <section class="bf-papel"><h4>Papel de prestaciones</h4>
       <p>${p?`Revisión ${esc(p.revision)} localizada para esta fecha · huella ${esc(p.huella)}`:'Se preparará un papel versionado.'}</p>
       ${p?'<button type="button" class="btn" data-bf="papel">Cargar datos del papel</button>':''}
@@ -203,6 +230,8 @@ function bajaDocumento(motivo,escenario){
     <button type="button" class="btn" id="bf-d001-aplicar" data-bf="d001" disabled>Usar D001 recomendado</button>
   </section>`);
   acciones(s,'<button type="button" class="btn" data-bf="volver">Regresar</button><button type="button" class="btn dark" id="pr-usar" data-bf="revisar">Continuar a revisión</button>');
+  if(typeof prPrepararVacaciones==='function')prPrepararVacaciones(s.w,s.c.prestaciones_fuente);
+  proponerEscenario(s);
   for(const [k,v] of s.campos){const n=el(s,k);if(n){if(n.type==='checkbox')n.checked=v;else n.value=v;}}
   if(el(s,'pr-validado-legal')?.checked)globalThis._PR_REVISION_ENTRADAS=prHuellaRevision();
   if(s.papelEntrada&&s.papelEntrada.id===p?.id&&s.papelEntrada.huella===p.huella)cargarPapel(s);
@@ -218,6 +247,10 @@ function bajaDocumento(motivo,escenario){
   const p=s.c.papel,e=p?.entradas;
   if(!e||e.fecha_alta!==s.c.inicio_ciclo||Number(e.sd)!==Number(s.w.sd))throw Error('El papel tiene otra base salarial o ciclo.');
   el(s,'f-pr-dias').value=e.dias_pendientes;
+  if(el(s,'pr-dias-ok'))el(s,'pr-dias-ok').checked=false;
+  for(const [k,campo] of [['pr-vac-pend','vacaciones_pendientes'],['pr-prima-pend','prima_pendiente'],['pr-vac-ant','vacaciones_anteriores'],['pr-vac-motivo','vacaciones_motivo']])
+   if(el(s,k)&&e[campo]!=null&&e[campo]!=='')el(s,k).value=e[campo];
+  if(el(s,'pr-vac-decision')&&Number(e.vacaciones_anteriores)>0)el(s,'pr-vac-decision').value='INCLUIR';
   el(s,'pr-isr-noi').value=p.resultado.d001;
   if(el(s,'f-pr-info-dias'))el(s,'f-pr-info-dias').value=e.dias_infonavit??'';
   el(s,'bf-precision').value=e.isr_precision??'';
@@ -236,6 +269,7 @@ function bajaDocumento(motivo,escenario){
   calcPrestaciones(s.w.id);
   const a=structuredClone(globalThis._PR_AUDIT);
   if(!a||a.invalido||a.trabajador_id!==s.w.id||a.periodo!==s.fecha||!Number.isFinite(a.monto_modelo)||!Number.isFinite(a.monto_aplicado))throw Error('El cálculo del finiquito está incompleto.');
+  if(a.entradas.escenario_separacion==='')throw Error(a.falta_confirmar);
   if(a.requiere_noi_manual||a.requiere_revision_legal)throw Error('Confirma el neto NOI y las validaciones que corresponden a este caso.');
   const legal=a.entradas.escenario_separacion!=='NO';
   if(legal&&s.motivo!==prMotivoSeparacion(a.entradas.escenario_separacion))throw Error('La causal de la baja y el escenario jurídico no coinciden.');
@@ -301,6 +335,9 @@ function bajaDocumento(motivo,escenario){
   const revision=s.edicion;
   try{
     const q=propuesta(s);
+    if(q.a.falta_confirmar)throw Error(q.a.falta_confirmar);
+    if(s.c.dias_semana)q.a.entradas.dias_salario_propuestos=Number(s.c.dias_semana.propuestos);
+    if(bajaAjusteMayor(q.a)&&!esAdmin())throw Error('El neto capturado difiere $'+money(Math.abs(q.a.ajuste_noi))+' del cálculo. Un ajuste de ese tamaño requiere que el administrador revise y confirme esta baja.');
     comparar(s,q);
     const ev=await s.lectura;
     if(!vigente(s)||s.paso!==2)return;
@@ -308,7 +345,7 @@ function bajaDocumento(motivo,escenario){
     if(!ev)throw Error('No se verificaron faltas y aguinaldo del ciclo.');
     window.PLATINUM_PRESTACIONES_FUENTES.decision(ev);
     if(!q.legal&&(q.r.d001!==q.a.resultado.isr||q.r.neto_con_credito!==q.a.monto_modelo)){
-      throw Error('El papel y el cálculo individual difieren. Revisa el D001, los créditos y el neto antes de continuar.');
+      throw Error('El papel y el cálculo individual difieren. Pulsa «Usar D001 recomendado» para igualar el redondeo; si sigue igual, revisa los créditos y el neto.');
     }
     q.confirmar_isr=!!(q.e&&(q.e.d001!==''||q.e.isr_precision!=='')&&!q.reutiliza);
     if(q.confirmar_isr&&!confirm('¿Confirmas el ISR de este papel? ISR matemático '+q.r.isr_calculado.toFixed(6)+' · D001 $'+money(q.r.d001)+'.'))return;
@@ -317,17 +354,18 @@ function bajaDocumento(motivo,escenario){
   }finally{if(boton.isConnected)boton.disabled=false;}
  }
  function dibujarRevision(s){
-  const q=s.propuesta,c=s.c,n=q.a.monto_aplicado,{metodos,aviso}=bajaTransferenciasFiniquito(c,n);
+  const q=s.propuesta,c=s.c,n=q.a.monto_aplicado,{metodos,aviso}=bajaTransferenciasFiniquito(s.servicio==='NO'?{...c,servicio:'CON_SERVICIO'}:c,n);
   if(c.transferencia&&Number(c.transferencia.importe)!==n)throw Error('El destino por transferencia tiene otro importe. Concilia antes de confirmar.');
   etapa(s,3);
   el(s,'bf-panel').innerHTML=`<h3>Revisar y confirmar</h3><dl class="bf-resumen">
-    <dt>Ciclo</dt><dd>${esc(c.inicio_ciclo)}</dd><dt>Fecha efectiva</dt><dd>${esc(s.fecha)}</dd><dt>Motivo</dt><dd>${esc(s.motivo)} ${esc(s.detalle)}</dd>
-    <dt>Periodo</dt><dd>${esc(c.periodicidad)} · S${esc(c.semana_fecha)} · ${esc(c.periodo.desde)} a ${esc(c.periodo.hasta)}</dd>
+    <dt>Ciclo</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(c.inicio_ciclo):c.inicio_ciclo)}</dd><dt>Fecha efectiva</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.fecha):s.fecha)}</dd><dt>Motivo</dt><dd>${esc(s.motivo)} ${esc(s.detalle)}</dd>
+    <dt>Periodo</dt><dd>${esc(c.periodicidad)} · ${esc(typeof periodoBreve==='function'?periodoBreve(c.semana_fecha):'S'+c.semana_fecha)} · ${esc(typeof fechaClara==='function'?fechaClara(c.periodo.desde):c.periodo.desde)} a ${esc(typeof fechaClara==='function'?fechaClara(c.periodo.hasta):c.periodo.hasta)}</dd>
+    ${bajaDesgloseRevision(s,q.a)}
     <dt>Papel</dt><dd>${q.legal?'Respaldo jurídico revisado':q.reutiliza?'Revisión '+esc(c.papel.revision)+' · '+esc(c.papel.huella):'Se guardará revisión '+((c.papel?.revision||0)+1)}</dd>
     <dt>Neto del cálculo</dt><dd>$${money(q.a.monto_modelo)}</dd><dt>Importe que se aplicará</dt><dd><strong>$${money(n)}</strong>
       ${q.a.entradas.noi_manual!=null?' · conciliado con NOI':''}</dd><dt>Documento</dt><dd>${esc(bajaDocumento(s.motivo,q.a.entradas.escenario_separacion))}</dd>
     </dl>${aviso}<label for="bf-destino">Destino de pago</label><select id="bf-destino">${metodos.map(m=>`<option value="${m}">${destinos[m]}</option>`).join('')}</select>
-    ${q.a.entradas.noi_manual!=null?`<p>Referencia: ${esc(s.referencia)}</p><label class="bf-check"><input type="checkbox" id="bf-neto-confirmado"> Confirmo el neto conciliado de $ ${money(n)}</label>`:''}
+    ${q.a.entradas.noi_manual!=null?`<p>Referencia: ${esc(s.referencia)}</p>${bajaAjusteMayor(q.a)?`<p role="alert" style="color:var(--amber)">El neto difiere $${money(Math.abs(q.a.ajuste_noi))} del cálculo: requiere tu visto bueno como administrador.</p><label for="bf-motivo-ajuste">Motivo del ajuste (obligatorio)</label><input id="bf-motivo-ajuste" maxlength="400" value="${esc(s.motivoAjuste)}" placeholder="Qué concepto cambia y por qué">`:''}<label class="bf-check"><input type="checkbox" id="bf-neto-confirmado"> Confirmo el neto conciliado de $ ${money(n)}</label>`:''}
     <p class="fhint">${c.corta&&c.servicio!=='CON_SERVICIO'?'Se registrará o conservará el seguimiento de servicio efectivo. ':''}
       El movimiento IMSS y la entrega o dispersión se gestionan en sus controles correspondientes.</p>`;
   acciones(s,`<button class="btn" type="button" data-bf="volver">Regresar</button><button class="btn danger" id="baja-btn" type="button" onclick="doBaja('${esc(s.w.id)}')">Confirmar baja</button>`);
@@ -354,7 +392,9 @@ function bajaDocumento(motivo,escenario){
     ${b?.neto!=null?'$'+money(b.neto):misma&&w.monto_finiquito!=null?'$'+money(w.monto_finiquito):'Importe aplicado por consultar'}</p>
     ${b?`<p>${esc(destinos[b.destino]||b.destino)} ${b.cheque_id?'· cheque pendiente registrado':''}
       ${b.servicio?'· servicio '+esc(b.servicio):''}</p><p class="fhint">Operación ${esc(b.operacion_id)} · ${b.papel_revision?'papel revisión '+esc(b.papel_revision):'consultar el respaldo registrado'}.</p>`:''}
+    ${(b?.correcciones||[]).map(x=>`<p class="fhint">Importe corregido de $${money(x.importe_anterior)} a <b>$${money(x.importe_nuevo)}</b> por ${esc(x.por)} el ${esc(fmtD(x.fecha))} · ${esc(x.motivo)}</p>`).join('')}
     ${misma&&puedeEditarTrabajador()?'<button type="button" class="btn" data-bf="revertir">Revertir baja por error</button>':''}
+    ${misma&&puedeEditarTrabajador()&&puedeEliminarCheque()?'<button type="button" class="btn" data-bf="corregir-importe">Corregir importe</button>':''}
     ${misma?'<button type="button" class="btn" data-bf="documento">Generar documento de separación</button>':''}
     ${b?.papel_id||fecha?'<button type="button" class="btn" data-bf="ver-papel">Ver papel de prestaciones</button>':''}
     <button type="button" class="btn" data-bf="expediente">Expediente</button>
@@ -372,7 +412,7 @@ function bajaDocumento(motivo,escenario){
   if(error||!p||p.fecha_baja!==f||p.huella!==b.papel_huella)throw Error(error?.message||'El papel no coincide con la baja confirmada.');
   const r=p.resultado;
   modal2(`<div class="m-head"><h2>Papel aplicado · revisión ${esc(p.revision)}</h2><button class="x" onclick="closeModal2()" aria-label="Cerrar">×</button></div>
-    <div class="m-body"><p>#${esc(s.w.no_trab)} ${esc(fullName(s.w))} · baja efectiva ${esc(p.fecha_baja)}</p>
+    <div class="m-body"><p>#${esc(s.w.no_trab)} ${esc(fullName(s.w))} · baja efectiva ${esc(typeof fechaClara==='function'?fechaClara(p.fecha_baja):p.fecha_baja)}</p>
     <dl class="bf-resumen"><dt>ISR matemático</dt><dd>${esc(r.isr_calculado)}</dd>
     <dt>ISR del papel</dt><dd>${esc(r.isr_precision)}</dd><dt>D001</dt><dd>$${money(r.d001)}</dd>
     <dt>Neto del papel</dt><dd>$${money(r.neto_con_credito)}</dd><dt>Neto aplicado</dt><dd>$${money(b.neto)}</dd></dl>
@@ -383,8 +423,10 @@ function bajaDocumento(motivo,escenario){
   if(!s||id!==s.w.id||s.paso!==3||s.enviando||s.resultado||!vigente(s)||!puedeEditarTrabajador())return;
   const q=s.propuesta, destino=el(s,'bf-destino').value, confirmar_neto=!!el(s,'bf-neto-confirmado')?.checked;
   if(q.a.entradas.noi_manual!=null&&!confirmar_neto){mensaje(s,'Confirma el neto conciliado.');return;}
+  s.motivoAjuste=el(s,'bf-motivo-ajuste')?.value.trim()||'';
+  if(bajaAjusteMayor(q.a)&&s.motivoAjuste.length<10){mensaje(s,'Escribe el motivo del ajuste al neto (mínimo 10 letras).');return;}
   const payload={...identidad(s),motivo:s.motivo,detalle:s.detalle,referencia:s.referencia,destino,
-    firma:s.c.firma,servicio_respuesta:s.c.corta?s.servicio:null,confirmar_sin_servicio:s.servicio==='SI'&&s.confirmacionServicio,calculo:q.a,entradas_papel:q.e,confirmar_isr:q.confirmar_isr,confirmar_neto};
+    firma:s.c.firma,servicio_respuesta:s.c.corta?s.servicio:null,confirmar_sin_servicio:s.servicio==='SI'&&s.confirmacionServicio,calculo:q.a,entradas_papel:q.e,confirmar_isr:q.confirmar_isr,confirmar_neto,motivo_ajuste:s.motivoAjuste||null};
   const boton=el(s,'baja-btn');s.enviando=true;boton.disabled=true;
   try{
     if(s.intento){
@@ -416,13 +458,15 @@ function bajaDocumento(motivo,escenario){
   if(!ver&&(!puedeEditarTrabajador()||!['ACTIVO','PENDIENTE'].includes(w.estatus)))return toast('No puedes registrar una baja para esta ficha.','err');
   if(BAJA_FLUJO?.host?.isConnected)return;
   const s={w,obra:w.obra_id,usuario:USER.id,fecha:o.papel?.fecha_baja||o.fecha||(ver?w.fecha_baja:today()),
-    motivo:'',detalle:'',referencia:'',fonacot:'',precision:'',campos:o.campos||[],papelEntrada:o.papel,op:_uuid(),edicion:0};
+    motivo:'',detalle:'',referencia:'',fonacot:'',precision:'',motivoAjuste:'',campos:o.campos||[],papelEntrada:o.papel,op:_uuid(),edicion:0};
   const html='<div id="bf-flujo">'+encabezado(w,ver)+'</div>';
   s.anidado=!o.reemplazar&&!!$('modals').querySelector('.overlay');
   if(s.anidado)modal2(html,'lg prestaciones-form baja-finiquito-form');else modal(html,'lg prestaciones-form baja-finiquito-form');
   s.host=$('bf-flujo');BAJA_FLUJO=s;
   const cerrar=()=>s.anidado?closeModal2():closeModal();
-  s.host.oninput=()=>{if(!s.resultado&&!ver){s.cambios=true;s.edicion++;if(s.paso===2)actualizarD001(s);}};
+  // La casilla «He revisado…» dispara input antes que change: recalcular en medio la desmarcaba y ninguna separación con
+  // prima o indemnización podía confirmarse. Su propio change ya recalcula.
+  s.host.oninput=e=>{if(!s.resultado&&!ver){s.cambios=true;s.edicion++;if(s.paso===2&&e?.target?.id!=='pr-validado-legal')actualizarD001(s);}};
   s.host.onclick=async e=>{
     const accion=e.target.closest('[data-bf]')?.dataset.bf;
     if(!accion||s.enviando||!vigente(s))return;
@@ -432,7 +476,7 @@ function bajaDocumento(motivo,escenario){
       if(accion==='calendario'){
         if(!antesCerrar())return;
         return window.PLATINUM_ARCHIVO_LIBRE?.abrir({obra_id:s.obra,fecha:s.fecha,calendario:true,volver:'baja',trabajador_id:s.w.id,fecha_baja:s.fecha,
-          aviso:'Incorpora en «Calendario NOI» el periodo que contiene '+s.fecha+' con su número y fechas del reporte NOI. Después pulsa «Volver».'});
+          aviso:'Incorpora en «Calendario NOI» el periodo que contiene '+(typeof fechaClara==='function'?fechaClara(s.fecha):s.fecha)+' con su número y fechas del reporte NOI. Después pulsa «Volver».'});
       }
       if(['sin-servicio','con-servicio','servicio-pendiente'].includes(accion)){
        s.servicio=accion==='sin-servicio'?'SI':accion==='con-servicio'?'NO':'PENDIENTE';
@@ -451,12 +495,31 @@ function bajaDocumento(motivo,escenario){
       }
       if(accion==='revisar')return await revisar(s);
       if(accion==='volver'){if(s.paso===1){dibujarDatos(s);}else if(s.paso===2){if(s.servicio!=='SI')guardarCampos(s);s.servicio=null;dibujarDatos(s);}else dibujarCalculo(s);return;}
-      if(accion==='documento')return generarBajaDoc(s.w.id);
+      if(accion==='corregir-importe')return await openCorregirFiniquito(s.w.id,d=>{
+        if(!vigente(s))return;
+        s.w=d.trabajador;if(s.resultado?.operacion_id)s.resultado={...s.resultado,neto:Number(d.correccion.importe_nuevo),correcciones:[...(s.resultado.correcciones||[]),d.correccion]};
+        dibujarRegistrada(s,s.resultado);mensaje(s,'Importe corregido.');
+      });
+      if(accion==='documento'){
+        // La carta sustituye esta ventana: al cerrarla o imprimirla se vuelve a la baja, con su pago y su papel.
+        const capa=s.host.closest?.('.overlay');if(capa&&s.resultado)capa._reabrir=()=>abrir(s.w.id,{ver:true});
+        return generarBajaDoc(s.w.id);
+      }
       if(accion==='ver-papel')return await verPapel(s);
       if(accion==='expediente'||accion==='historial'){cerrar();return openDetail(s.w.id,undefined,{seccion:accion});}
       if(accion==='pagos'){
         const sem=s.resultado?.semana_fecha||(s.fecha?isoWeekDe(OBRA,new Date(s.fecha+'T12:00')):null);
-        cerrar();return window.PLATINUM_CONCILIADOR_SEMANAL?.abrir(null,sem);
+        let esCheque=s.resultado?.cheque_id||s.resultado?.destino==='CHEQUE';
+        // Bajas anteriores, sin la operación ligada: se busca si la persona tiene cheque de finiquito.
+        if(!esCheque&&!s.resultado?.destino&&typeof loadChequesRapido==='function'){
+          await loadChequesRapido(OBRA?.id);if(!vigente(s))return;
+          esCheque=(CHEQUES||[]).some(c=>c.trabajador_id===s.w.id&&c.tipo_pago==='FINIQUITO');
+        }
+        cerrar();if(s.anidado&&typeof closeModal==='function')closeModal();
+        if(!esCheque||!window.PLATINUM_CONCILIADOR_SEMANAL?.cheques)return window.PLATINUM_CONCILIADOR_SEMANAL?.abrir(null,sem);
+        await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();
+        const persona=$('gq-trabajador');if(persona){persona.value=s.w.id;persona.dispatchEvent(new Event('change',{bubbles:true}));}
+        return;
       }
       if(accion==='servicio'){
         if(!s.resultado&&!confirm('¿Salir del borrador para consultar servicio efectivo?'))return;
@@ -481,3 +544,56 @@ function bajaDocumento(motivo,escenario){
  }
  window.PLATINUM_BAJA=Object.freeze({abrir,confirmar,antesCerrar});
 })();
+
+/* Corrección del importe de una baja ya registrada. El servidor guarda motivo, quién y valor anterior; con un cheque
+   expedido o una transferencia sólo permite igualar la ficha a ese documento. */
+async function openCorregirFiniquito(id,luego){
+  const w=WORKERS.find(x=>x.id===id),obra=OBRA?.id,capa=()=>document.querySelector('#cf-importe')?.closest('.overlay');
+  if(!w||!obra)return toast('No se encontró al trabajador en este centro.','err');
+  const {data:d,error}=await sb.rpc('control_finiquito_correccion',{p_accion:'CONSULTAR',p:{obra_id:obra,trabajador_id:id}});
+  if(error)return toast('No se pudo consultar el finiquito: '+error.message,'err');
+  if(OBRA?.id!==obra||capa())return;
+  const c=d.cheque,fijo=d.importe_fijo!=null?Number(d.importe_fijo):null,impide=d.bloqueo||(!d.puede_corregir?'Sólo administración o la contadora autorizada pueden corregir un finiquito registrado.':'');
+  ($('modals').querySelector('.overlay')?modal2:modal)(`<div class="m-head"><h2>Corregir importe del finiquito</h2><button class="x" onclick="closeModal2()" aria-label="Cerrar">×</button></div>
+    <div class="m-body"><p>#${esc(w.no_trab)} ${esc(fullName(w))} · baja del ${esc(fmtD(d.fecha_baja))}</p>
+    <dl class="bf-resumen"><dt>Importe en la ficha</dt><dd>${d.importe_actual!=null?'$'+money(d.importe_actual):'Sin importe'}</dd>
+    <dt>Cheque de finiquito</dt><dd>${c?`${esc(c.semana)} · ${esc(c.estatus)}${c.numero?' · '+esc(c.numero):''} · $${money(c.importe)}`:'Sin cheque'}</dd>
+    <dt>Cálculo guardado</dt><dd>${d.importe_calculado!=null?'$'+money(d.importe_calculado):'Sin cálculo registrado'}</dd></dl>
+    ${fijo!=null?`<p role="note">Este finiquito ya tiene respaldo en ${esc(d.respaldo)}: la ficha sólo se puede igualar a <b>$${money(fijo)}</b>.</p>`
+      :c?'<p class="fhint">También se corrige el cheque pendiente, para que ficha y cheque digan lo mismo.</p>':''}
+    <label for="cf-importe">Importe correcto ($)</label><input id="cf-importe" type="number" min="0" step=".01" value="${esc(fijo??'')}" ${fijo!=null?'readonly':''}>
+    <label for="cf-motivo">Motivo de la corrección (mínimo 10 letras)</label><input id="cf-motivo" maxlength="400" placeholder="Qué estaba mal y con qué documento se comprobó">
+    <p id="cf-aviso" role="alert" style="color:var(--red);margin-top:10px">${esc(impide)}</p></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="cf-guardar" ${impide?'disabled':''}>Guardar corrección</button></div>`,'md');
+  const boton=$('cf-guardar'),avisar=t=>{if($('cf-aviso'))$('cf-aviso').textContent=t;};
+  boton.onclick=async()=>{
+    const importe=$('cf-importe').value.trim(),motivo=$('cf-motivo').value.trim();
+    if(!/^\d+(\.\d{1,2})?$/.test(importe))return avisar('Captura un importe válido con máximo dos decimales.');
+    if(motivo.length<10)return avisar('Escribe el motivo de la corrección (mínimo 10 letras).');
+    if(!confirm(`¿Cambiar el finiquito de ${fullName(w)} de $${money(d.importe_actual||0)} a $${money(importe)}?`))return;
+    boton.disabled=true;avisar('');
+    try{
+      markWrite();
+      const {data:r,error:e}=await sb.rpc('control_finiquito_correccion',{p_accion:'CORREGIR',p:{obra_id:obra,trabajador_id:id,importe,motivo,firma:d.firma,confirmado:true}});
+      if(e)throw e;
+      if(OBRA?.id===obra){window.PLATINUM_PERSONAL?.aplicarFila(r.trabajador,undefined,true);window.PLATINUM_FICHA?.actualizar?.(r.trabajador);
+        if(r.cheque)window.PLATINUM_DATOS?.aplicar({table:'cheques',eventType:'UPDATE',new:r.cheque});}
+      closeModal2();toast('Importe del finiquito corregido.','ok');luego?.(r);
+    }catch(e){avisar('No se guardó la corrección: '+(typeof textoError==='function'?textoError(e):e.message));boton.disabled=false;}
+  };
+}
+/* Bajas cuyo importe en la ficha no coincide con su cheque de finiquito, comparando sólo el cheque de ese mismo ciclo. */
+async function openFiniquitosDistintos(){
+  const obra=OBRA?.id;if(!obra)return;
+  const {data:d,error}=await sb.rpc('control_finiquito_correccion',{p_accion:'DIFERENCIAS',p:{obra_id:obra}});
+  if(error)return toast('No se pudo consultar: '+error.message,'err');
+  if(OBRA?.id!==obra)return;
+  modal(`<div class="m-head"><h2>Ficha distinta del cheque · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
+    <div class="m-body"><p class="fhint">Compara cada baja con el cheque de finiquito de ese mismo ciclo. No incluye cheques de una relación laboral anterior.</p>
+    ${d.filas.length?ctrlTabla(['No.','Trabajador','Baja','Ficha','Cheque','Diferencia',''],d.filas.map(f=>`<tr><td>${esc(f.numero??'—')}</td><td>${esc(f.nombre)}</td><td>${esc(fmtD(f.fecha_baja))}</td>
+      <td>${f.importe_actual!=null?'$'+money(f.importe_actual):'Sin importe'}</td><td>$${money(f.cheque.importe)}<br><small>${esc(f.cheque.semana)} · ${esc(f.cheque.estatus)}</small></td>
+      <td>$${money(Number(f.cheque.importe)-(Number(f.importe_actual)||0))}</td>
+      <td>${d.puede_corregir?`<button class="btn" onclick="openCorregirFiniquito('${esc(f.trabajador_id)}',openFiniquitosDistintos)">Corregir</button>`:''}</td></tr>`))
+      :'<div class="empty">Todas las bajas con cheque de finiquito tienen el mismo importe en la ficha.</div>'}</div>
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+}

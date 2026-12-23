@@ -60,18 +60,18 @@ async function openChequerasFisicas(){
   if(window._CQ?.ocupado){toast('Espera a que termine el archivo en preparación.','err');return;}
   const e={obra:{...OBRA},empresa:empresaDeObra(OBRA),seleccion:new Set(),cheques:[],plan:null,ocupado:false};window._CQ=e;
   modal(`<div class="m-head"><h2>📚 Chequeras físicas · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body">
-    <p>Selecciona bloques de <b>50 consecutivos</b>. La liberación y los legajos conservan la misma selección y orden.</p>
+    <p>Selecciona chequeras de <b>50 consecutivos</b>. La liberación y los legajos conservan la misma selección y orden.</p>
     <p style="font-size:12px;color:var(--mut)">Se incluyen expedidos. Los cancelados van aparte, sin legajo. Las cartas y recibos de finiquito llevan el domingo de su semana, aunque la baja o la generación tenga otra fecha.</p>
-    <label style="display:flex;gap:9px;align-items:center;margin:12px 0"><input id="cq-entregados" type="checkbox" onchange="cqInvalidar()">Incluir entregados para reimpresión</label>
-    <div style="display:flex;gap:8px;margin:10px 0"><button class="btn" onclick="cqSeleccionarTodos(true)">Seleccionar todos los bloques</button><button class="btn" onclick="cqSeleccionarTodos(false)">Quitar selección</button></div>
+    <label style="display:flex;gap:9px;align-items:center;margin:12px 0"><input id="cq-entregados" type="checkbox" style="width:auto;flex:none" onchange="cqInvalidar()">Incluir entregados para reimpresión</label>
+    <div style="display:flex;gap:8px;margin:10px 0"><button class="btn" onclick="cqSeleccionarTodos(true)">Seleccionar todas las chequeras</button><button class="btn" onclick="cqSeleccionarTodos(false)">Quitar selección</button></div>
     <div id="cq-bloques" style="max-height:260px;overflow:auto"><span class="spin"></span> Consultando chequeras...</div><div id="cq-resumen" role="status" style="margin:12px 0"></div>
     <button class="btn" id="cq-preparar" onclick="cqPreparar()">Revisar selección y recibos</button><button class="btn" id="cq-solo-pendientes" onclick="cqSoloPendientes()">Seleccionar sólo pendientes del último archivo</button><div id="cq-previa" style="margin-top:12px;max-height:360px;overflow:auto"></div></div>
     <div class="m-foot" style="flex-wrap:wrap"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" id="cq-control" onclick="cqDescargarControl()">⬇ Control de incluidos y pendientes</button><button class="btn" id="cq-excel" onclick="cqGenerar('excel')">⬇ Liberación Excel</button><button class="btn" id="cq-pdf" onclick="cqGenerar('pdf')">Generar legajos disponibles</button><button class="btn dark" id="cq-ambos" onclick="cqGenerar('ambos')">⬇ Ambos archivos (ZIP)</button></div>`,'lg');
-  try{e.cheques=await cqLeerCheques(e.obra);cqContexto(e);cqPintarBloques();}catch(err){if(window._CQ===e&&$('cq-bloques'))$('cq-bloques').textContent='No se pudieron consultar los cheques: '+err.message;}
+  try{e.cheques=await cqLeerCheques(e.obra);cqContexto(e);cqPintarBloques();}catch(err){if(window._CQ===e&&$('cq-bloques'))$('cq-bloques').textContent='No se pudieron consultar los cheques: '+(typeof textoError==='function'?textoError(err):err.message);}
 }
 function cqPintarBloques(){
   const e=window._CQ;if(!e||!$('cq-bloques'))return;const bs=cqCatalogo(e.cheques,e.obra);
-  $('cq-bloques').innerHTML=bs.length?bs.map(b=>`<label style="display:flex;gap:10px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:7px;cursor:pointer"><input type="checkbox" class="cq-bloque" value="${b.inicio}" ${e.seleccion.has(b.inicio)?'checked':''} onchange="cqSeleccionar(${b.inicio},this.checked)"><span><b>Consecutivos ${cqEtiqueta(b.inicio)}</b><small style="display:block;color:var(--mut)">${b.expedidos} expedidos · ${b.entregados} entregados · ${b.cancelados} cancelados · ${b.pendientes} sin expedir · ${b.sinRegistro} sin registro físico</small></span></label>`).join(''):'<div class="empty">No hay cheques con número y consecutivo capturados en este centro.</div>';
+  $('cq-bloques').innerHTML=bs.length?bs.map(b=>`<label style="display:flex;gap:10px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:7px;cursor:pointer"><input type="checkbox" style="width:auto;flex:none" class="cq-bloque" value="${b.inicio}" ${e.seleccion.has(b.inicio)?'checked':''} onchange="cqSeleccionar(${b.inicio},this.checked)"><span><b>Consecutivos ${cqEtiqueta(b.inicio)}</b><small style="display:block;color:var(--mut)">${b.expedidos} expedidos · ${b.entregados} entregados · ${b.cancelados} cancelados · ${b.pendientes} sin expedir · ${b.sinRegistro} sin registro físico</small></span></label>`).join(''):'<div class="empty">No hay cheques con número y consecutivo capturados en este centro.</div>';
   cqResumen();
 }
 function cqInvalidar(){const e=window._CQ;if(!e||e.ocupado)return;e.plan=null;e.soloPendientes=null;e.ultimoResultado=null;if($('cq-previa'))$('cq-previa').innerHTML='';cqResumen();}
@@ -79,7 +79,7 @@ function cqSeleccionar(n,checked){const e=window._CQ;if(!e||e.ocupado)return;if(
 function cqSeleccionarTodos(checked){const e=window._CQ;if(!e||e.ocupado)return;e.seleccion=new Set(checked?cqCatalogo(e.cheques,e.obra).map(b=>b.inicio):[]);cqInvalidar();cqPintarBloques();}
 function cqResumen(){
   const e=window._CQ;if(!e||!$('cq-resumen'))return;const p=cqPlan(e.cheques,[...e.seleccion],!!$('cq-entregados')?.checked,e.obra);
-  $('cq-resumen').textContent=p.bloques.length+' bloque(s) · '+p.activos.length+' cheques · $'+money(p.activos.reduce((n,c)=>n+Math.round(Number(c.importe||0)*100),0)/100)+' · '+p.cancelados.length+' cancelados excluidos.';
+  $('cq-resumen').textContent=p.bloques.length+' chequera(s) · '+p.activos.length+' cheques · $'+money(p.activos.reduce((n,c)=>n+Math.round(Number(c.importe||0)*100),0)/100)+' · '+p.cancelados.length+' cancelados excluidos.';
 }
 function cqOcupado(e,valor){e.ocupado=valor;if(window._CQ===e)document.querySelectorAll('#cq-bloques input,#cq-entregados,#cq-preparar,#cq-excel,#cq-pdf,#cq-ambos,#cq-control,#cq-solo-pendientes,.cq-recibo,.cq-legajo').forEach(el=>el.disabled=valor);}
 async function cqLeerExpedientes(p){
@@ -92,23 +92,24 @@ async function cqLeerExpedientes(p){
   }
   const fiscales=new Map(),docIds=[...new Set(docs.map(d=>d.id))];
   for(let i=0;i<docIds.length;i+=100){const r=await sb.rpc('control_revision_recibo',{p_accion:'LEGAJOS',p_datos:{obra_id:p.obra.id,documentos:docIds.slice(i,i+100)}});if(r.error)throw Error('No se pudo comprobar la lectura fiscal guardada: '+r.error.message);for(const x of r.data||[])fiscales.set(x.id,x);}
+  const finiquitos=p.activos.filter(c=>c.tipo_pago==='FINIQUITO').map(c=>c.id),motivos=finiquitos.length?await leerMotivosFiniquito(p.obra.id,finiquitos):new Map();
   const byId=new Map(workers.map(w=>[w.id,w]));
   p.filas=p.activos.map(c=>{const vistos=new Set(),recs=docs.filter(d=>d.trabajador_id===c.trabajador_id&&normSem(d.semana)===(c.calendario?.semana||normSem(c.semana))&&!d.anulado&&d.archivo)
     .sort((a,b)=>String(a.id).localeCompare(String(b.id))).filter(d=>{const k=d.hash||d.archivo;if(vistos.has(k))return false;vistos.add(k);return true;});
-    return {cheque:c,w:byId.get(c.trabajador_id)||null,recs,fiscales:Object.fromEntries(recs.map(d=>[d.id,fiscales.get(d.id)||null])),reciboId:recs.length===1?recs[0].id:'',seleccionada:true,estado:'PENDIENTE',motivo:'Pendiente de comprobar'};});return p;
+    return {cheque:c,w:byId.get(c.trabajador_id)||null,separacion:c.tipo_pago==='FINIQUITO'?separacionDeCheque(motivos.get(c.id)):null,recs,fiscales:Object.fromEntries(recs.map(d=>[d.id,fiscales.get(d.id)||null])),reciboId:recs.length===1?recs[0].id:'',seleccionada:true,estado:'PENDIENTE',motivo:'Pendiente de comprobar'};});return p;
 }
 async function cqPreparar(){
-  const e=window._CQ;if(!e||e.ocupado)return false;if(!e.seleccion.size){toast('Selecciona al menos un bloque físico.','err');return false;}
+  const e=window._CQ;if(!e||e.ocupado)return false;if(!e.seleccion.size){toast('Selecciona al menos una chequera.','err');return false;}
   cqOcupado(e,true);e.plan=null;
   try{
     cqContexto(e);const cheques=await cqLeerCheques(e.obra);cqContexto(e);e.cheques=cheques;
     const p=cqPlan(cheques,[...e.seleccion],!!$('cq-entregados')?.checked,e.obra);if(p.errores.length)throw Error(p.errores.join(' '));
-    if(!p.activos.length&&!p.cancelados.length)throw Error('No hay cheques expedidos en estos bloques. Revisa la opción de reimpresión.');
+    if(!p.activos.length&&!p.cancelados.length)throw Error('No hay cheques expedidos en estas chequeras. Revisa la opción de reimpresión.');
     await cqLeerExpedientes(p);cqContexto(e);if(e.soloPendientes)p.filas.forEach(f=>f.seleccionada=e.soloPendientes.has(f.cheque.id));
     try{await cqPrepararDisponibles(await pfCargarPDF(),p,(i,n)=>{cqContexto(e);if($('cq-resumen'))$('cq-resumen').textContent='Revisando legajo '+i+' de '+n;});}
-    catch(err){p.filas.forEach(f=>{f.estado='PENDIENTE';f.motivo='No se pudo cargar el generador PDF: '+err.message;});}
+    catch(err){p.filas.forEach(f=>{f.estado='PENDIENTE';f.motivo='No se pudo cargar el generador PDF: '+(typeof textoError==='function'?textoError(err):err.message);});}
     cqContexto(e);e.plan=p;cqPintarBloques();cqPintarPrevia();return true;
-  }catch(err){if(window._CQ===e&&$('cq-previa'))$('cq-previa').textContent='No se pudo preparar: '+err.message;toast(err.message,'err');return false;}
+  }catch(err){if(window._CQ===e&&$('cq-previa'))$('cq-previa').textContent='No se pudo preparar: '+(typeof textoError==='function'?textoError(err):err.message);toast(err.message,'err');return false;}
   finally{cqOcupado(e,false);}
 }
 function cqElegirRecibo(id,reciboId){const e=window._CQ;if(!e||e.ocupado)return;const f=e.plan?.filas.find(r=>r.cheque.id===id);if(f){f.reciboId=f.recs.some(d=>d.id===reciboId)?reciboId:'';f.preparado=null;f.estado='PENDIENTE';f.motivo='Recibo cambiado; se comprobará al generar.';cqPintarPrevia();}}
@@ -118,8 +119,8 @@ function cqPintarPrevia(){
   const p=window._CQ?.plan;if(!p||!$('cq-previa'))return;const seleccion=p.filas.filter(f=>f.seleccionada!==false),completos=seleccion.filter(f=>f.estado==='COMPLETO').length,faltan=seleccion.length-completos;
   $('cq-previa').innerHTML=`<p><b>${completos} legajos completos disponibles</b> · ${faltan} pendientes de recibo, lectura, identidad u otra documentación. Conservan su consecutivo físico.</p>
     ${p.omitidos.length?`<p>${p.omitidos.length} capturas pendientes o entregadas no seleccionadas quedan fuera.</p>`:''}
-    <table class="tb"><thead><tr><th>Incluir / consecutivo</th><th>Trabajador / semana</th><th>Separación</th><th>Recibo PDF / resultado</th></tr></thead><tbody>${p.filas.map(f=>{const c=f.cheque;return `<tr><td><input type="checkbox" class="cq-legajo" ${window._CQ?.ocupado?'disabled':''} ${f.seleccionada!==false?'checked':''} aria-label="Incluir legajo ${esc(c.consecutivo)}" onchange="cqElegirLegajo('${c.id}',this.checked)"> ${esc(c.consecutivo)}</td><td><b>${esc(c.nombre)}</b><br>${esc(c.semana)} · $${money(c.importe)}</td><td>${c.tipo_pago==='FINIQUITO'?'Carta + finiquito<br>'+fmtD(c.calendario?.hasta):'Sólo recibo'}</td><td>${!f.w?'No se pudo consultar la ficha':!f.recs.length?'Falta importar recibo de esta semana':f.recs.length===1?esc(f.recs[0].nombre_archivo||'Recibo archivado'):`<select class="cq-recibo" ${window._CQ?.ocupado?'disabled':''} aria-label="Recibo del consecutivo ${esc(c.consecutivo)}" onchange="cqElegirRecibo('${c.id}',this.value)"><option value="">Elige el recibo correspondiente</option>${f.recs.map(d=>`<option value="${d.id}"${f.reciboId===d.id?' selected':''}>${esc(d.nombre_archivo||d.archivo)}</option>`).join('')}</select>`}<p><b>${f.estado==='COMPLETO'?'Completo y verificado':'Pendiente'}</b> · ${esc(f.motivo||'')}</p></td></tr>`;}).join('')}</tbody></table>
-    <p style="font-size:12px;color:var(--mut)">Sólo se imprimen legajos completos. El control de incluidos y omitidos se descarga aparte. La liberación Excel conserva todos los cheques elegibles de los bloques, aunque su legajo esté pendiente.</p>`;
+    <table class="tb"><thead><tr><th>Incluir / consecutivo</th><th>Trabajador / semana</th><th>Separación</th><th>Recibo PDF / resultado</th></tr></thead><tbody>${p.filas.map(f=>{const c=f.cheque;return `<tr><td><input type="checkbox" style="width:auto;flex:none" class="cq-legajo" ${window._CQ?.ocupado?'disabled':''} ${f.seleccionada!==false?'checked':''} aria-label="Incluir legajo ${esc(c.consecutivo)}" onchange="cqElegirLegajo('${c.id}',this.checked)"> ${esc(c.consecutivo)}</td><td><b>${esc(c.nombre)}</b><br>${esc(c.semana)} · $${money(c.importe)}</td><td style="white-space:normal;min-width:190px">${f.separacion?esc(f.separacion.etiqueta||'Sin documento: '+f.separacion.falta)+'<br>'+fmtD(c.calendario?.hasta):'Sólo recibo'}</td><td>${!f.w?'No se pudo consultar la ficha':!f.recs.length?'Falta importar recibo de esta semana':f.recs.length===1?esc(f.recs[0].nombre_archivo||'Recibo archivado'):`<select class="cq-recibo" ${window._CQ?.ocupado?'disabled':''} aria-label="Recibo del consecutivo ${esc(c.consecutivo)}" onchange="cqElegirRecibo('${c.id}',this.value)"><option value="">Elige el recibo correspondiente</option>${f.recs.map(d=>`<option value="${d.id}"${f.reciboId===d.id?' selected':''}>${esc(d.nombre_archivo||d.archivo)}</option>`).join('')}</select>`}<p><b>${f.estado==='COMPLETO'?'Completo y verificado':'Pendiente'}</b> · ${esc(f.motivo||'')}</p></td></tr>`;}).join('')}</tbody></table>
+    <p style="font-size:12px;color:var(--mut)">Sólo se imprimen legajos completos. El control de incluidos y omitidos se descarga aparte. La liberación Excel conserva todos los cheques elegibles de las chequeras, aunque su legajo esté pendiente.</p>`;
 }
 function cqLibro(p){
   const wb=XLSX.utils.book_new(),head=['NO. TRAB.','CONTRATISTA','NOMBRE COMPLETO','PUESTO','CURP','SEMANA','PERIODO','IMPORTE','TIPO PAGO','NÚMERO DE CHEQUE','CONSECUTIVO','ESTATUS'];
@@ -150,7 +151,7 @@ function cqValidarRecibo(info,f,obra=OBRA){
   if(Math.round(info.neto*100)!==Math.round(Number(c.importe)*100))throw Error('El neto del recibo no coincide al centavo con el cheque. Revisa sus fuentes.');
   const ids=new Set((d.identificadores||[]).map(n));if(![w.rfc,w.curp,w.nss,c.curp].map(n).filter(Boolean).some(id=>ids.has(id)))throw Error('El recibo no acredita la identidad del trabajador.');
   const emisor=n((CFGEMP['empresa_'+empresaDeObra(obra)]||{}).rfc);if(emisor&&d.rfc_emisor&&n(d.rfc_emisor)!==emisor)throw Error('El recibo pertenece a otra razón social.');
-  if(!d.periodo_inicio||!d.periodo_fin||d.periodo_inicio>d.periodo_fin||d.periodo_inicio<c.calendario.desde||d.periodo_fin>c.calendario.hasta)throw Error('El periodo del recibo no corresponde a S'+c.calendario.semana+' ('+c.calendario.desde+' al '+c.calendario.hasta+').');
+  if(!d.periodo_inicio||!d.periodo_fin||d.periodo_inicio>d.periodo_fin||d.periodo_inicio<c.calendario.desde||d.periodo_fin>c.calendario.hasta)throw Error('El periodo del recibo no corresponde a S'+c.calendario.semana+' ('+(typeof fechaClara==='function'?fechaClara(c.calendario.desde):c.calendario.desde)+' al '+(typeof fechaClara==='function'?fechaClara(c.calendario.hasta):c.calendario.hasta)+').');
 }
 /* La plantilla individual es la única fuente del texto y las negritas. */
 function cqTramos(n,bold=false){
@@ -166,8 +167,10 @@ function cqLineas(tramos,fonts,size,width){
   }nueva();return lines;
 }
 async function cqSeparacionPDF(doc,lib,f,obra,fonts){
-  const c=f.cheque,w={...f.w,obra_id:obra.id,puesto:c.puesto||f.w.puesto},html=renunciaPagesHTML(w,renunciaOpts(w,Number(c.importe),c.calendario.hasta));
-  const pages=[...new DOMParser().parseFromString(html,'text/html').querySelectorAll('.pg')];if(pages.length!==2)throw Error('No se pudieron preparar los dos documentos de separación.');
+  const s=f.separacion;if(!s?.tipo)throw Error('Documento de separación pendiente: '+(s?.falta||'no se consultó el motivo de la baja')+'.');
+  const c=f.cheque,w={...f.w,obra_id:obra.id,puesto:c.puesto||f.w.puesto},monto=Number(c.importe),fechaDoc=c.calendario.hasta,convenio=s.tipo==='CONVENIO';
+  const html=convenio?'<div class="pg">'+convenioHTML(w,{monto,fecha:fechaDoc,motivo:s.motivo,baja:s.baja})+'</div>':renunciaPagesHTML(w,renunciaOpts(w,monto,fechaDoc));
+  const pages=[...new DOMParser().parseFromString(html,'text/html').querySelectorAll('.pg')];if(pages.length!==(convenio?1:2))throw Error('No se pudieron preparar los documentos de separación.');
   const texto=(p,t,x,y,size=10.125,bold=false)=>p.drawText(t,{x,y,size,font:bold?fonts.bold:fonts.normal,color:lib.rgb(.067,.067,.067)});
   for(const [i,pg]of pages.entries()){
     const paras=[...pg.children].filter(n=>n.tagName==='P'),titulo=pg.querySelector('h1').textContent,fecha=pg.querySelector('.fecha').textContent;
@@ -175,8 +178,15 @@ async function cqSeparacionPDF(doc,lib,f,obra,fonts){
     do{lh=size*1.62;layout=paras.map(p=>cqLineas(cqTramos(p),fonts,size,516));altura=layout.reduce((n,ls)=>n+ls.length*lh+11,0);if(altura<=475)break;size-=.25;}while(size>=9);
     if(altura>475)throw Error('El texto de separación es demasiado extenso para una hoja. Revisa la ficha.');
     const p=doc.addPage([612,792]);texto(p,titulo,(612-fonts.bold.widthOfTextAtSize(titulo,11.25))/2,739,11.25,true);
+    const falta=pg.querySelector('.falta-patron')?.textContent;if(falta)pfPDFLineas(falta.replaceAll('→','›'),fonts.bold,7.5,516).slice(0,3).forEach((l,k)=>texto(p,l,48,776-k*9,7.5,true));
     let y=711;for(const l of pfPDFLineas(fecha,fonts.normal,10.125,516)){texto(p,l,564-fonts.normal.widthOfTextAtSize(l,10.125),y);y-=16;}y-=17;
     for(const ls of layout){for(const line of ls){let x=48;for(const r of line){texto(p,r.texto,x,y,size,r.bold);x+=r.ancho;}y-=lh;}y-=11;}
+    if(convenio){
+      const firmas=[...pg.querySelectorAll('.firmas>div')].map(d=>cqLineas(cqTramos(d),fonts,9,222)),fy=Math.min(y-70,250);if(fy<150)throw Error('Falta espacio para las firmas. Revisa el texto.');
+      firmas.forEach((ls,k)=>{const x=k%2?342:48;let ny=k<2?fy:89;p.drawLine({start:{x,y:ny+13},end:{x:x+222,y:ny+13},thickness:.65});
+        for(const l of ls){let lx=x+(222-l.reduce((n,r)=>n+r.ancho,0))/2;for(const r of l){texto(p,r.texto,lx,ny,9,r.bold);lx+=r.ancho;}ny-=13;}});
+      continue;
+    }
     const nombres=pfPDFLineas(fullName(w),fonts.bold,10.125,330),fy=i===0?Math.min(y-95,265):Math.min(y-60,159);
     if(fy<70||fy-nombres.length*14<55)throw Error('Falta espacio para la firma. Revisa el texto.');
     if(i===0)texto(p,'ATENTAMENTE',(612-fonts.bold.widthOfTextAtSize('ATENTAMENTE',10.125))/2,fy+50,10.125,true);
@@ -200,17 +210,22 @@ async function cqConstruirLegajos(lib,p,progreso=()=>{}){
     }catch(err){while(doc.getPageCount()>antes)doc.removePage(doc.getPageCount()-1);f.estado='PENDIENTE';f.motivo=err.message;f.preparado=null;omitidos.push(cqControlItem(f,'PENDIENTE',err.message));}
   }
   const parcial=indice.length!==p.activos.length;
-  doc.setTitle((parcial?'PARCIAL - ':'')+'Legajos para entrega de cheques - '+p.obra.nombre);doc.setSubject('Bloques '+p.bloques.map(cqEtiqueta).join(', '));return {bytes:indice.length?await doc.save():null,indice,omitidos,parcial,paginas:doc.getPageCount()};
+  doc.setTitle((parcial?'PARCIAL - ':'')+'Legajos para entrega de cheques - '+p.obra.nombre);doc.setSubject('Chequeras '+p.bloques.map(cqEtiqueta).join(', '));return {bytes:indice.length?await doc.save():null,indice,omitidos,parcial,paginas:doc.getPageCount()};
 }
 function cqControlItem(f,estado,motivo){const c=f.cheque;return {cheque_id:c.id,consecutivo:c.consecutivo,trabajador:c.nombre,semana:c.semana,estado,motivo};}
-function cqSelloLegajo(f){return JSON.stringify([f.cheque,f.w,f.recs.find(x=>x.id===f.reciboId)||null,f.fiscales?.[f.reciboId]?.revision||null]);}
+function cqSelloLegajo(f){return JSON.stringify([f.cheque,f.w,f.separacion||null,f.recs.find(x=>x.id===f.reciboId)||null,f.fiscales?.[f.reciboId]?.revision||null]);}
+// Un tropiezo de red se reintenta una vez antes de dejar el legajo fuera del archivo.
+async function cqBajar(ruta){
+  const una=async()=>{try{return await sb.storage.from('expedientes').download(ruta);}catch(e){return {data:null,error:e};}};
+  const r=await una();return r.error||!r.data?una():r;
+}
 async function cqPrepararLegajo(lib,f,obra){
   if(f.impedido)throw Error(f.impedido);
   if(!f.w)throw Error('Falta consultar o vincular la ficha del trabajador.');
   if(!f.cheque.calendario)throw Error(f.cheque.pendiente_legajo||'Calendario del cheque pendiente.');
   const d=f.recs.find(x=>x.id===f.reciboId);if(!d)throw Error(f.recs.length?'Elige el recibo correspondiente.':'Falta importar el recibo PDF de esta semana.');
   const sello=cqSelloLegajo(f);if(f.preparado?.sello===sello)return f.preparado;
-  const r=await sb.storage.from('expedientes').download(d.archivo);if(r.error||!r.data)throw Error('No se pudo descargar el recibo privado: '+(r.error?.message||'sin respuesta'));
+  const r=await cqBajar(d.archivo);if(r.error||!r.data)throw Error('No se pudo descargar el recibo privado: '+(r.error?.message||'sin respuesta'));
   const bytes=new Uint8Array(await r.data.arrayBuffer()),huella=await sha256Hex(bytes);
   if(d.hash&&huella.toLowerCase()!==String(d.hash).toLowerCase())throw Error('La huella del archivo difiere de su registro.');
   const fiscal=f.fiscales?.[d.id];let info;
@@ -245,19 +260,22 @@ function cqControlCSV(p,resultado){const celda=v=>'"'+String(v??'').replace(/^[=
 function cqDescargarControl(){const e=window._CQ;if(!e?.plan||e.ocupado)return;const csv=cqControlCSV(e.plan,e.ultimoResultado||e.plan.resultado);cqDescargar(csv,'CONTROL_LEGAJOS_'+cqArchivoBase(e.plan)+'.csv','text/csv;charset=utf-8');}
 async function cqRevalidarDisponibles(e,p,lib){
   cqContexto(e);const fresh=cqPlan(await cqLeerCheques(p.obra),p.bloques,p.incluirEntregados,p.obra);cqContexto(e);await cqLeerExpedientes(fresh);cqContexto(e);
-  const cambios=[];
+  const cambios=[],porBajar=[];
   for(const f of p.filas.filter(x=>x.seleccionada!==false&&x.preparado)){
     const actual=fresh.filas.find(x=>x.cheque.id===f.cheque.id),d=f.recs.find(x=>x.id===f.reciboId);
     if(!actual||JSON.stringify(actual.cheque)!==JSON.stringify(f.cheque)||fresh.errores.length){f.impedido='Cambió el cheque o sus folios. Revisa esta captura y vuelve a preparar el legajo.';f.preparado=null;f.estado='PENDIENTE';f.motivo=f.impedido;cambios.push(f.cheque.consecutivo);continue;}
     const actualDoc=actual.recs.find(x=>x.id===d.id);actual.reciboId=actualDoc?.id||actual.reciboId;
     if(cqSelloLegajo(actual)!==cqSelloLegajo(f)){
-      f.w=actual.w;f.recs=actual.recs;f.fiscales=actual.fiscales;f.reciboId=actual.reciboId;f.preparado=null;
+      f.w=actual.w;f.separacion=actual.separacion;f.recs=actual.recs;f.fiscales=actual.fiscales;f.reciboId=actual.reciboId;f.preparado=null;
       try{await cqPrepararLegajo(lib,f,p.obra);}catch(err){f.estado='PENDIENTE';f.motivo=err.message;}cambios.push(f.cheque.consecutivo);
-    }else{
-      try{const r=await sb.storage.from('expedientes').download(d.archivo);if(r.error||!r.data)throw Error('No se pudo revalidar el original privado.');const h=await sha256Hex(new Uint8Array(await r.data.arrayBuffer()));if(h!==f.preparado.huella)throw Error('El original cambió durante la generación; solicita reprocesar su lectura.');}
-      catch(err){f.preparado=null;f.impedido=err.message;f.estado='PENDIENTE';f.motivo=err.message;cambios.push(f.cheque.consecutivo);}
-    }
+    }else porBajar.push({f,ruta:d.archivo});
   }
+  // Los originales se releen de cinco en cinco.
+  await Promise.all(Array.from({length:Math.min(5,porBajar.length)},async()=>{
+    for(let x;(x=porBajar.shift());){const {f,ruta}=x;
+      try{const r=await cqBajar(ruta);if(r.error||!r.data)throw Error('No se pudo revalidar el original privado.');const h=await sha256Hex(new Uint8Array(await r.data.arrayBuffer()));if(h!==f.preparado.huella)throw Error('El original cambió durante la generación; solicita reprocesar su lectura.');}
+      catch(err){f.preparado=null;f.impedido=err.message;f.estado='PENDIENTE';f.motivo=err.message;cambios.push(f.cheque.consecutivo);}
+    }}));
   return cambios;
 }
 async function cqRevalidar(e,p,conRecibos){
@@ -282,7 +300,7 @@ async function cqGenerar(destino){
       const disponibles=p.filas.filter(f=>f.seleccionada!==false&&f.estado==='COMPLETO').length;
       if(typeof confirm==='function'&&!confirm('Se generarán sólo los legajos completos disponibles ('+disponibles+'). Los pendientes y no seleccionados quedarán identificados en un control separado. ¿Continuar?'))return;
       const progreso=(i,n,t)=>{cqContexto(e);if($('cq-resumen'))$('cq-resumen').textContent='Preparando '+i+' de '+n+' · '+t;};
-      await cqRevalidarDisponibles(e,p,lib);
+      // Los cheques, las fichas y los originales incluidos se releen una vez, ya armado el archivo y antes de descargarlo.
       legajos=await cqConstruirLegajos(lib,p,progreso);
       const cambios=await cqRevalidarDisponibles(e,p,lib);
       if(cambios.length){legajos=await cqConstruirLegajos(lib,p,progreso);const otraVez=await cqRevalidarDisponibles(e,p,lib);if(otraVez.length){for(const f of p.filas.filter(f=>otraVez.includes(f.cheque.consecutivo))){f.impedido='Cambio concurrente repetido; vuelve a preparar este legajo.';f.preparado=null;}legajos=await cqConstruirLegajos(lib,p,progreso);}}
@@ -292,11 +310,10 @@ async function cqGenerar(destino){
     if(excel)await cqRevalidar(e,p,false);
     const wb=excel?cqLibro(p):null,xbytes=excel?await cqExcelBytes(wb):null,marca=legajos?.parcial?'PARCIAL_':'';
     const csv=cqControlCSV(p,legajos),nombreControl='CONTROL_LEGAJOS_'+base+'.csv';cqContexto(e);
-    if(destino==='ambos'){const zip=new JSZip();zip.file('LIBERACION_CHEQUES_'+base+'.xlsx',xbytes);if(legajos.bytes)zip.file('LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf',legajos.bytes);zip.file(nombreControl,csv);const bytes=await zip.generateAsync({type:'uint8array'});cqContexto(e);cqDescargar(bytes,'CHEQUERAS_'+marca+base+'.zip','application/zip');}
-    else if(excel)cqDescargar(xbytes,'LIBERACION_CHEQUES_'+base+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');else{cqDescargar(legajos.bytes,'LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf','application/pdf');cqDescargar(csv,nombreControl,'text/csv;charset=utf-8');}
-    if(excel)await registrarExportacion(wb,'LIBERACION_CHEQUES_'+base+'.xlsx');
+    if(destino==='ambos'){const zip=new JSZip();zip.file('LIBERACION_CHEQUES_'+base+'.xlsx',xbytes);if(legajos.bytes)zip.file('LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf',legajos.bytes);zip.file(nombreControl,csv);const bytes=await zip.generateAsync({type:'uint8array'});cqContexto(e);await registrarExportacion(wb,'CHEQUERAS_'+marca+base+'.zip',{tipo:'ZIP',centros:[p.obra.id]});cqDescargar(bytes,'CHEQUERAS_'+marca+base+'.zip','application/zip');}
+    else if(excel){await registrarExportacion(wb,'LIBERACION_CHEQUES_'+base+'.xlsx');cqDescargar(xbytes,'LIBERACION_CHEQUES_'+base+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');}else{if(typeof registrarDescarga==='function')await registrarDescarga('LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf',{tipo:'PDF',centros:[p.obra.id],renglones:legajos.indice.length});cqDescargar(legajos.bytes,'LEGAJOS_'+marca+'CHEQUES_'+base+'.pdf','application/pdf');cqDescargar(csv,nombreControl,'text/csv;charset=utf-8');}
     if(legajos&&$('cq-resumen'))$('cq-resumen').textContent=(legajos.parcial?'Generación PARCIAL: ':'Generación completa: ')+legajos.indice.length+' incluidos · '+legajos.omitidos.length+' omitidos · '+legajos.paginas+' páginas. Descarga el control para consultar los motivos.';
     toast('Archivo generado'+(legajos?.parcial?' PARCIAL':'')+': '+p.activos.length+' cheques en liberación'+(legajos?' · '+legajos.indice.length+' legajos completos · '+legajos.omitidos.length+' omitidos':'')+'.','ok');
-  }catch(err){toast('No se generó el archivo: '+err.message,'err');if(window._CQ===e&&$('cq-resumen'))$('cq-resumen').textContent=err.message;}
+  }catch(err){toast('No se generó el archivo: '+err.message,'err');if(window._CQ===e&&$('cq-resumen'))$('cq-resumen').textContent=(typeof textoError==='function'?textoError(err):err.message);}
   finally{cqOcupado(e,false);}
 }

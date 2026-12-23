@@ -12,7 +12,7 @@ function fn(marker){
 const elem={}, calls=[];
 const caseRow={id:'case-1',trabajador_id:'worker-1',certificado_desde:'2026-09-28',
   certificado_hasta:'2026-10-04',control_casos_imss_semanas:[]};
-const box={Date,Number,Math,window:{_CTRLIMSS:[caseRow],_CTRLIMSS_DIAS:[]},
+const box={...require('./soporte_semana_operativa.cjs'),Date,Number,Math,window:{_CTRLIMSS:[caseRow],_CTRLIMSS_DIAS:[]},
   WORKERS:[{id:'worker-1',sal_semanal:2400.26}],OBRA:{id:'obra-1'},
   $:id=>elem[id],semRange:n=>n===27?['2026-09-28','2026-10-04']:['2026-09-21','2026-09-27'],
   isoWeekDe:(_o,d)=>d.toISOString().slice(0,10)>='2026-09-28'?27:26,

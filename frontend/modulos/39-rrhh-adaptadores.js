@@ -14,7 +14,7 @@ function rrhhReferenciasModelo(filas,audits,sem,fuente){
       const ds=retencionesDePeriodo(w,sem).ds;
       if(ds.length!==f.items.length)throw Error('Cambió la fuente de retenciones durante la captura. Actualiza e intenta de nuevo.');
       refs.retenciones=f.items.map((i,n)=>{const d=ds[n];if(String(d.tipo||'').toUpperCase()!==i.tipo)throw Error('Las referencias de retenciones no coinciden con el motor.');
-        return {tabla:'descuentos',id:d.id,tipo:i.tipo,clase:i.clase,monto_usado:i.monto,estado:i.estado,
+        return {tabla:'descuentos',id:d.id,tipo:i.tipo,clase:i.clase,monto_usado:i.monto,...(i.no_alcanzo?{solicitado:i.solicitado,no_alcanzo:i.no_alcanzo}:{}),estado:i.estado,
           entradas:{monto_capturado:d.monto,recurrente:d.recurrente,periodicidad:d.periodicidad,cuota_mensual:d.cuota_mensual,modalidad:d.modalidad,factor:d.factor,numero_credito:d.numero_credito,prorrateo_fonacot:d.fonacot_prorrateo,
             ajuste_semana:d.ajustes_semana?.[sem]?Object.fromEntries(['importe_base','dias_extra','dias_extra_desde'].filter(k=>d.ajustes_semana[sem][k]!=null).map(k=>[k,d.ajustes_semana[sem][k]])):null,excepcion_semana:d.excepciones?.[sem]||null}};
       });
@@ -74,7 +74,7 @@ async function rrhhAbrirOrigen(tipo,id,entidad,periodo){
 }
 if(window.PLATINUM_RRHH)window.PLATINUM_RRHH.configure({
   context:()=>({sb,obra:OBRA,usuario:USER?.id,empresaNombre:OBRA?razonSocialEmpresa(empresaDeObra(OBRA)):''}),
-  $,esc,money,table:ctrlTabla,modal,toast,week:isoWeek,range:semRange,preview:rrhhVistaActual,
+  $,esc,money,table:ctrlTabla,modal,toast,week:()=>window.PLATINUM_CONCILIADOR?.semanaPago?.()??isoWeek(),range:semRange,preview:rrhhVistaActual,
   document:rrhhAbrirDocumento,openClosure:rrhhAbrirCierre,route:rrhhAbrirOrigen,
   preparacion:(...args)=>window.PLATINUM_RECORRIDO?.abrir(...args)
 });

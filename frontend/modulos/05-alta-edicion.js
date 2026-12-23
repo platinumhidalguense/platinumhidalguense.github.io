@@ -86,7 +86,7 @@ function dibujarFormularioTrabajador(id){
     <div class="m-body" id="worker-form-body" data-worker-id="${w?w.id:''}" data-worker-version="${esc(w?.updated_at||'')}" data-worker-obra="${esc(w?.obra_id||'')}" data-user-id="${esc(USER.id)}">
       <div class="sect">Obra y puesto</div>
       <div class="grid">
-        <div class="c2"><label>Centro de trabajo · ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}</label><select id="f-obra_id" onchange="sirocFormularioRefresca()">${obrasAlta.map(o=>`<option value="${o.id}" ${(w?w.obra_id:OBRA.id)===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select><div class="fhint">Para cambiar de razón social usa “Transferir” y genera la baja/reingreso correspondiente.</div></div>
+        <div class="c2"><label>Centro de trabajo · ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}</label><select id="f-obra_id" onchange="sirocFormularioRefresca()">${(w?OBRAS.filter(o=>o.id===w.obra_id):obrasAlta).map(o=>`<option value="${o.id}" ${(w?w.obra_id:OBRA.id)===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select><div class="fhint">${w?`El centro no se cambia aquí, para que no se pierdan su número, sus créditos ni sus capturas. <a href="#" onclick="event.preventDefault();personaIr('${w.estatus==='BAJA'?'traer':'mover'}','${w.id}','${w.obra_id}',null)">${w.estatus==='BAJA'?'Reingresar en otro centro':'Transferir a otro centro'}</a>`:'Si la persona ya trabajó aquí o en otro centro, captura su CURP y podrás abrir, reingresar o transferir su ficha.'}</div></div>
         ${fld('contratista','Contratista',w?w.contratista:'',{list:'dl-contr',extra:'oninput="cuadRefresca()"'})}
         <div id="f-siroc-wrap">${sirocCampoFormulario(w?w.obra_id:OBRA.id,w?.siroc)}</div>
         <div><label>Cuadrilla</label>
@@ -108,16 +108,17 @@ function dibujarFormularioTrabajador(id){
         <div><label>Periodo de pago</label><select id="f-periodo_pago" onchange="nominaFormularioPeriodo()">${['SEMANAL','QUINCENAL'].map(p=>`<option ${((w&&w.periodo_pago)||'SEMANAL')===p?'selected':''}>${p}</option>`).join('')}</select></div>
         ${w&&w.estatus==='BAJA'?`
         <div class="c4" style="grid-column:span 4;background:var(--red-bg);border-radius:8px;padding:10px 12px">
+          <p class="fhint">El importe del finiquito ya no se cambia aquí: usa «Ver baja y finiquito» → «Corregir importe», que guarda el motivo y el valor anterior.</p>
           <div style="display:grid;grid-template-columns:1fr 1fr 2fr;gap:12px">
             <div><label>Fecha de baja</label><input id="f-fecha_baja" type="date" value="${esc(w.fecha_baja||'')}"></div>
             <div><label>Monto finiquito ($)</label><input id="f-monto_finiquito" type="number" step="0.01" value="${w.monto_finiquito??''}"></div>
-            <div><label>Motivo de baja</label><select id="f-motivo_baja">${MOTIVOS_BAJA.map(m2=>`<option ${(w.motivo_baja||'')===m2?'selected':''}>${m2}</option>`).join('')}</select></div>
+            <div><label>Motivo de baja</label><select id="f-motivo_baja">${w.motivo_baja?(MOTIVOS_BAJA.includes(w.motivo_baja)?'':`<option selected>${esc(w.motivo_baja)}</option>`):'<option value="" selected>Selecciona…</option>'}${MOTIVOS_BAJA.map(m2=>`<option ${(w.motivo_baja||'')===m2?'selected':''}>${m2}</option>`).join('')}</select></div>
           </div>
         </div>`:''}
         <div class="c2"><label>Tipo de contrato</label><select id="f-tipo_contrato" ${contratoFijo?'disabled':''}>${['OBRA DETERMINADA','TIEMPO INDETERMINADO','TIEMPO DETERMINADO'].map(t2=>`<option ${contratoFormulario.tipo_contrato===t2?'selected':''}>${t2}</option>`).join('')}</select></div>
         ${fld('fecha_fin_contrato','Fin contrato (si es det.)',contratoFormulario.fecha_fin_contrato,{type:'date',extra:contratoFijo?'readonly':''})}
         <div><label>SD ($)</label><input id="f-sd" type="number" step="0.01" value="${esc(w?(w.sd??''):'')}">
-          <div class="fhint" id="h-sd">Mín. CONASAMI 2026: $315.04 · 
+          <div class="fhint" id="h-sd">SM: ${minimoVigente(w?.fecha_reingreso||w?.fecha_alta).texto} · 
           <a href="#" onclick="event.preventDefault();smAssist(10)">SM+10</a> · <a href="#" onclick="event.preventDefault();smAssist(20)">SM+20</a> · <a href="#" onclick="event.preventDefault();smAssist(30)">SM+30</a></div></div>
         ${fld('sdi','SDI ($)',w?(w.sdi??''):'',{type:'number',extra:'step="any"',hint:'Conserva los decimales completos del reporte NOI; no redondear al capturar.'})}
         ${fld('sal_semanal','Salario del periodo ($)',w?(w.sal_semanal??''):'',{type:'number',extra:'step="0.01"',hint:'Monto que cobra por semana o por quincena según su periodo.'})}
@@ -132,9 +133,9 @@ function dibujarFormularioTrabajador(id){
         ${fld('rfc','RFC',w?w.rfc:'',{hint:'13 caracteres con homoclave.',extra:'maxlength="13" oninput="rfcAssist()"'})}
         ${fld('nss','NSS',w?w.nss:'',{hint:'11 dígitos.',extra:'maxlength="11"'})}
         ${fld('fecha_nacimiento','Fecha nacimiento (DD/MM/AAAA)',w?isoADMY(w.fecha_nacimiento):'',{ph:'DD/MM/AAAA',hint:'Formato: día / mes / año',extra:'maxlength="10" inputmode="numeric" oninput="fechaDMYinput(this)"'})}
-        <div><label>Género</label><select id="f-genero"><option value=""></option>${['MASCULINO','FEMENINO'].map(g=>`<option ${(w&&w.genero)===g?'selected':''}>${g}</option>`).join('')}</select><div class="fhint" id="h-genero"></div></div>
-        <div><label>Estado civil</label><select id="f-estado_civil"><option value=""></option>${['SOLTERO','CASADO','UNION LIBRE','DIVORCIADO','VIUDO'].map(x=>`<option ${(w&&w.estado_civil)===x?'selected':''}>${x}</option>`).join('')}</select></div>
-        <div><label>Escolaridad</label><select id="f-escolaridad"><option value=""></option>${['SIN ESTUDIOS','PRIMARIA','SECUNDARIA','PREPA','CARRERA TECNICA','LICENCIATURA','POSGRADO'].map(x=>`<option ${(w&&w.escolaridad)===x?'selected':''}>${x}</option>`).join('')}</select></div>
+        <div><label>Género</label><select id="f-genero"><option value=""></option>${[...new Set(['MASCULINO','FEMENINO',w?.genero].filter(Boolean))].map(g=>`<option ${(w&&w.genero)===g?'selected':''}>${esc(g)}</option>`).join('')}</select><div class="fhint" id="h-genero"></div></div>
+        <div><label>Estado civil</label><select id="f-estado_civil"><option value=""></option>${[...new Set(['SOLTERO','CASADO','UNION LIBRE','DIVORCIADO','VIUDO',w?.estado_civil].filter(Boolean))].map(x=>`<option ${(w&&w.estado_civil)===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+        <div><label>Escolaridad</label><select id="f-escolaridad"><option value=""></option>${[...new Set(['SIN ESTUDIOS','PRIMARIA','SECUNDARIA','PREPA','CARRERA TECNICA','LICENCIATURA','POSGRADO',w?.escolaridad].filter(Boolean))].map(x=>`<option ${(w&&w.escolaridad)===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
         ${fld('nacionalidad','Nacionalidad',w?w.nacionalidad:'MEXICANA')}
         <div><label>Edo. nacimiento</label>
           <input id="f-edo_nacimiento" value="${esc(w?w.edo_nacimiento:'HIDALGO')}" ${(w&&String(w.edo_nacimiento||'').trim())?'':'data-default="1"'} oninput="this.removeAttribute('data-default')">
@@ -195,6 +196,14 @@ function dibujarFormularioTrabajador(id){
   organizarFormularioTrabajador();
   cuentaModo();
   const form=$('worker-form-body');
+  if(form){
+    // La ficha tal como se abrió: permite guardar sólo lo que esta persona cambió si alguien más la edita a la vez.
+    form._wfOriginal=w?JSON.parse(JSON.stringify(w)):null;
+    try{form._wfInicial=w?collectForm():null;}catch(e){form._wfInicial=null;}
+    $('wf-b-'+wfBloqueDe('curp'))?.querySelector('.wf-grid')?.insertAdjacentHTML('beforebegin','<div id="wf-persona" role="status" aria-live="polite"></div>');
+    ['curp','nss'].forEach(k=>$('f-'+k)?.addEventListener('input',()=>personaBuscar(id)));
+    if(!w)numeroSiguienteCentro(nextNo);
+  }
   actualizarResumenFormulario();
   med?.marca('navegable');med?.marca('utilizable');
   if(personal){
@@ -211,7 +220,7 @@ function dibujarFormularioTrabajador(id){
         actualizarResumenFormulario();m?.marca('secundarios');m?.fin();
       }).catch(e=>{
         if(!vigente())return;
-        form.dataset.cuadrillas='error';info.textContent=e.message+' ';
+        form.dataset.cuadrillas='error';info.textContent=(typeof textoError==='function'?textoError(e):e.message)+' ';
         const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='Reintentar';b.onclick=()=>confirmar();info.appendChild(b);m?.fin('error');
       });
     };
@@ -257,13 +266,26 @@ function organizarFormularioTrabajador(){
   root.replaceChildren(inicio,...secciones,...datalists);
   root.querySelectorAll('label').forEach(label=>{if(!label.htmlFor&&!label.querySelector('input')){const control=label.parentElement.querySelector('input:not([type="hidden"]),select');if(control&&control.id)label.htmlFor=control.id;}});
   wfEtiquetarCampos();
+  let semanaSugerida=$('f-semana_ingreso')?.value;
   const cambio=ev=>{
     root.dataset.dirty='1';
     const m=$('wf-error-msg'),t=ev?.target;
+    // En un alta, la semana sugerida sigue a la fecha de ingreso; una escrita a mano se conserva.
+    if(ev?.type==='change'&&t?.id==='f-fecha_alta'&&!root.dataset.workerId&&/^\d{4}-\d{2}-\d{2}$/.test(t.value)){
+      const s=$('f-semana_ingreso'),n=isoWeek(new Date(t.value+'T12:00'));if(s&&s.value===semanaSugerida&&n>0)semanaSugerida=s.value='NOMINA '+n;
+    }
     if(m&&t&&t.id===m.dataset.campo){m.remove();t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');}
     actualizarResumenFormulario();
   };
   root.addEventListener('input',cambio);root.addEventListener('change',cambio);
+  // SD escrito a mano: el SDI y el salario del periodo que aún son la sugerencia del puesto se calculan con ese SD.
+  $('f-sd')?.addEventListener('change',()=>{
+    const sd=Number($('f-sd').value),sdi=$('f-sdi'),sal=$('f-sal_semanal'),libre=el=>!!el.value&&el.dataset.sugerido===el.value;
+    if(!(sd>0)||!(libre(sdi)||libre(sal)))return;
+    if(libre(sdi))sdi.dataset.sugerido=sdi.value=sdiInicialSugerido(sd);
+    try{const nn=sueldoNetoPeriodo(sd,sdi.value,trabajadorNominaFormulario());if(libre(sal))sal.dataset.sugerido=sal.value=nn.neto.toFixed(2);}
+    catch(e){$('h-puesto').textContent=e.message;}
+  });
   wfSeguirBloque();
 }
 /* Etiqueta cada campo como obligatorio, requerido para ACTIVO u opcional, y marca los derivados. Idempotente: se vuelve
@@ -520,7 +542,7 @@ function curpAssist(){
   // Automático = vacío, valor predeterminado (data-default, p. ej. HIDALGO) o la última sugerencia tomada de la CURP.
   // Lo escrito o elegido a mano NUNCA se pisa: sólo se avisa la diferencia con un enlace para usar el de la CURP.
   const automatico=el=>!String(el.value||'').trim()||el.hasAttribute('data-default')||(el.dataset.sugerido!=null&&el.value===el.dataset.sugerido);
-  const igual=(a,b)=>String(a||'').trim().toUpperCase()===String(b||'').trim().toUpperCase();
+  const nd=v=>{v=String(v||'').trim().toUpperCase();return {HOMBRE:'MASCULINO',MUJER:'FEMENINO'}[v]||v;},igual=(a,b)=>nd(a)===nd(b);
   const derivar=(id,v,etiqueta)=>{
     const el=$('f-'+id),h=$('h-'+id);if(!el||!v)return;
     if(igual(el.value,v)&&!el.hasAttribute('data-default')){if(h)h.innerHTML='<span style="color:var(--green)">✔ Coincide con la CURP.</span>';return;}
@@ -651,6 +673,19 @@ function aplicarDireccion(){
   toast('Dirección aplicada en formato oficial.','ok');
 }
 /* ---------- v32: autorrelleno masivo de los trabajadores YA capturados ---------- */
+/* El estado de nacimiento como lo escribe RENAPO: sin acentos y con los nombres equivalentes de uso común. */
+function edoNacimientoComparable(v){
+  const t=String(v||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f.]/g,'').replace(/\s+/g,' ').trim();
+  return {CDMX:'CIUDAD DE MEXICO','DISTRITO FEDERAL':'CIUDAD DE MEXICO',DF:'CIUDAD DE MEXICO','ESTADO DE MEXICO':'MEXICO','EDO DE MEXICO':'MEXICO',EDOMEX:'MEXICO','COAHUILA DE ZARAGOZA':'COAHUILA',
+    'MICHOACAN DE OCAMPO':'MICHOACAN','VERACRUZ DE IGNACIO DE LA LLAVE':'VERACRUZ','QUERETARO DE ARTEAGA':'QUERETARO',QROO:'QUINTANA ROO',NL:'NUEVO LEON',SLP:'SAN LUIS POTOSI'}[t]||t;
+}
+/* La CURP podría ser de otra persona: su fecha no coincide con la del RFC ni con el año del NSS. */
+function curpSospechosa(w){
+  const c=String(w.curp||'').toUpperCase(),rfc=String(w.rfc||'').toUpperCase(),nss=String(w.nss||'');
+  if(RX.rfc.test(rfc)&&rfc.length===13&&rfc.slice(4,10)!==c.slice(4,10))return 'Su RFC tiene otra fecha de nacimiento: revisa que la CURP sea suya.';
+  if(RX.nss.test(nss)&&!RX.rfc.test(rfc)&&nss.slice(4,6)!==c.slice(4,6))return 'Su NSS indica otro año de nacimiento: revisa que la CURP sea suya.';
+  return '';
+}
 async function openAutorrellenar(){
   window._AUTOF={vacios:[],discrep:[]};
   toast('Revisando expedientes...');
@@ -659,20 +694,21 @@ async function openAutorrellenar(){
   const vacios=[],discrep=[];
   (tw||[]).forEach(w=>{
     if(!w.curp||!RX.curp.test(String(w.curp).toUpperCase()))return;
-    const d=datosDeCurp(w.curp);
+    const d=datosDeCurp(w.curp),sospecha=curpSospechosa(w);
     const upd={},dif={};
     if(d.fecha&&!w.fecha_nacimiento)upd.fecha_nacimiento=d.fecha;
     else if(d.fecha&&w.fecha_nacimiento&&String(w.fecha_nacimiento).slice(0,10)!==d.fecha)dif.fecha_nacimiento=[String(w.fecha_nacimiento).slice(0,10),d.fecha];
     if(d.genero&&!String(w.genero||'').trim())upd.genero=d.genero;
-    else if(d.genero&&String(w.genero||'').trim().toUpperCase()!==d.genero)dif.genero=[w.genero,d.genero];
+    else if(d.genero&&({HOMBRE:'MASCULINO',MUJER:'FEMENINO'}[String(w.genero).trim().toUpperCase()]||String(w.genero).trim().toUpperCase())!==d.genero)dif.genero=[w.genero,d.genero];
     if(d.edo&&!String(w.edo_nacimiento||'').trim())upd.edo_nacimiento=d.edo;
-    else if(d.edo&&String(w.edo_nacimiento||'').trim().toUpperCase()!==d.edo)dif.edo_nacimiento=[w.edo_nacimiento,d.edo];
-    if(Object.keys(upd).length)vacios.push({w,upd});
-    if(Object.keys(dif).length)discrep.push({w,dif,upd:Object.fromEntries(Object.entries(dif).map(([k,v])=>[k,v[1]]))});
+    else if(d.edo&&edoNacimientoComparable(w.edo_nacimiento)!==d.edo)dif.edo_nacimiento=[w.edo_nacimiento,d.edo];
+    if(Object.keys(upd).length)vacios.push({w,upd,sospecha});
+    if(Object.keys(dif).length)discrep.push({w,dif,sospecha,upd:Object.fromEntries(Object.entries(dif).map(([k,v])=>[k,v[1]]))});
   });
   window._AUTOF={vacios,discrep};
   const sinCurp=(tw||[]).filter(w=>!w.curp||!RX.curp.test(String(w.curp).toUpperCase())).length;
   const etq={fecha_nacimiento:'Fecha nac.',genero:'Género',edo_nacimiento:'Edo. nacimiento'};
+  const quien=(c,modo,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:0;text-transform:none"><input type="checkbox" id="af-${modo}-${i}" style="width:18px;height:18px;flex:none;margin:1px 0 0" ${c.sospecha||modo==='discrep'?'':'checked'}><span><b>${esc(fullName(c.w))}</b><br><span style="color:var(--mut);font-size:11px">${esc(c.w.curp)}</span>${c.sospecha?`<br><span style="color:var(--red);font-size:11px">⚠ ${esc(c.sospecha)}</span>`:''}</span></label>`;
   modal(`
     <div class="m-head"><h2>🪄 Autorrellenar desde CURP · todas las obras</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -683,8 +719,8 @@ async function openAutorrellenar(){
       ${vacios.length?`
         <div class="imp-row head" style="grid-template-columns:2fr 1fr 1fr 1.2fr"><span>Trabajador</span><span>Fecha nac.</span><span>Género</span><span>Edo. nacimiento</span></div>
         <div style="max-height:220px;overflow:auto">
-        ${vacios.map(c=>`<div class="imp-row" style="grid-template-columns:2fr 1fr 1fr 1.2fr">
-          <span><b>${esc(fullName(c.w))}</b><br><span style="color:var(--mut);font-size:11px">${esc(c.w.curp)}</span></span>
+        ${vacios.map((c,i)=>`<div class="imp-row" style="grid-template-columns:2fr 1fr 1fr 1.2fr">
+          ${quien(c,'vacios',i)}
           <span style="color:var(--green)">${c.upd.fecha_nacimiento?fmtD(c.upd.fecha_nacimiento):'—'}</span>
           <span style="color:var(--green)">${esc(c.upd.genero||'—')}</span>
           <span style="color:var(--green)">${esc(c.upd.edo_nacimiento||'—')}</span>
@@ -697,12 +733,12 @@ async function openAutorrellenar(){
           Estos expedientes tienen un dato distinto al que dice su CURP. Ojo: hasta la versión anterior el campo
           <b>Edo. nacimiento venía precargado con "HIDALGO"</b> en las altas nuevas, así que es normal que aparezcan
           varios así aunque el trabajador haya nacido en otro estado. <b>Aplicar la corrección sobrescribe</b> el dato
-          guardado con el de la CURP.
+          guardado con el de la CURP. <b>Marca sólo a quien ya revisaste.</b>
         </div>
         <div class="imp-row head" style="grid-template-columns:2fr 1.2fr 1.6fr"><span>Trabajador</span><span>Campo</span><span>Guardado → CURP</span></div>
         <div style="max-height:240px;overflow:auto">
-        ${discrep.map(c=>Object.entries(c.dif).map(([k,v])=>`<div class="imp-row" style="grid-template-columns:2fr 1.2fr 1.6fr">
-          <span><b>${esc(fullName(c.w))}</b><br><span style="color:var(--mut);font-size:11px">${esc(c.w.curp)}</span></span>
+        ${discrep.map((c,i)=>Object.entries(c.dif).map(([k,v],n)=>`<div class="imp-row" style="grid-template-columns:2fr 1.2fr 1.6fr">
+          ${n?'<span></span>':quien(c,'discrep',i)}
           <span>${etq[k]||k}</span>
           <span><span style="color:var(--red)">${esc(k==='fecha_nacimiento'?fmtD(v[0]):v[0])||'(vacío)'}</span> → <b style="color:var(--green)">${esc(k==='fecha_nacimiento'?fmtD(v[1]):v[1])}</b></span>
         </div>`).join('')).join('')}
@@ -710,25 +746,27 @@ async function openAutorrellenar(){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>
-      ${vacios.length?`<button class="btn dark" onclick="aplicarAutorrellenar('vacios')">🪄 Llenar ${vacios.length} vacío(s)</button>`:''}
-      ${discrep.length?`<button class="btn danger" onclick="aplicarAutorrellenar('discrep')">⚠ Corregir ${discrep.length} discrepancia(s) con la CURP</button>`:''}
+      ${puedeEditarTrabajador()&&vacios.length?`<button class="btn dark" onclick="unaVez(this,()=>aplicarAutorrellenar('vacios'))">Llenar los marcados</button>`:''}
+      ${puedeEditarTrabajador()&&discrep.length?`<button class="btn danger" onclick="unaVez(this,()=>aplicarAutorrellenar('discrep'))">Corregir los marcados con la CURP</button>`:''}
     </div>`,'lg');
 }
 async function aplicarAutorrellenar(modo){
-  const lote=(window._AUTOF||{})[modo]||[];
-  if(!lote.length)return;
+  if(!exigeEdicion())return;
+  const lote=((window._AUTOF||{})[modo]||[]).filter((c,i)=>$(`af-${modo}-${i}`)?.checked);
+  if(!lote.length){toast('Marca al menos a una persona.','err');return;}
   const msg=modo==='discrep'
     ? `Se van a SOBRESCRIBIR datos ya guardados en ${lote.length} expediente(s) con lo que dice su CURP.\n\nEsta acción sí reemplaza información existente. ¿Continuar?`
     : `Se van a completar ${lote.length} expediente(s) con los datos de su CURP.\n\nSolo se llenan campos vacíos; nada se sobrescribe. ¿Continuar?`;
   if(!confirm(msg))return;
   markWrite();
-  let ok=0,fail=0;
+  let ok=0,causa='';const fallas=[];
   for(const c of lote){
-    const {error}=await sb.from('trabajadores').update({...c.upd,actualizado_por:USER.email}).eq('id',c.w.id);
-    if(error)fail++;else ok++;
+    // Sólo si la ficha sigue igual a como se revisó: no pisa lo que otra persona capturó mientras tanto.
+    const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({...c.upd,actualizado_por:USER.email}).eq('id',c.w.id).eq('updated_at',c.w.updated_at));
+    if(fallo){fallas.push(fullName(c.w));if(!/^no se guardó: el registro cambió/.test(fallo))causa=typeof textoError==='function'?textoError(fallo):fallo;}else ok++;
   }
   closeModal();
-  toast(`${ok} expediente(s) ${modo==='discrep'?'corregidos':'completados'}${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');
+  toast(`${ok} expediente(s) ${modo==='discrep'?'corregidos':'completados'}.${fallas.length?` No se guardó: ${fallas.slice(0,5).join(', ')}${fallas.length>5?` y ${fallas.length-5} más`:''}. ${causa||'Su ficha cambió mientras la revisabas o tu usuario no puede modificarla.'}`:''}`,fallas.length?'err':'ok');
   await loadObraData(OBRA.id);
 }
 function clabeAssist(){
@@ -792,7 +830,8 @@ function collectForm(){
   // edición de baja (solo si el formulario los muestra)
   if($('f-fecha_baja'))out.fecha_baja=g('fecha_baja')||null;
   if($('f-monto_finiquito'))out.monto_finiquito=g('monto_finiquito')?parseFloat(g('monto_finiquito')):null;
-  if($('f-motivo_baja'))out.motivo_baja=$('f-motivo_baja').value;
+  // Sin motivo registrado no se inventa uno: queda como estaba hasta que se elija.
+  if($('f-motivo_baja')&&($('f-motivo_baja').value||!anterior?.motivo_baja))out.motivo_baja=$('f-motivo_baja').value||(anterior?.motivo_baja??null);
   // fecha de reingreso editable (solo al editar; vacío = quitarla)
   if($('f-fecha_reingreso'))out.fecha_reingreso=g('fecha_reingreso')||null;
   // registro patronal / prima RT PROPIOS del trabajador (override; vacío = usa el de la obra)
@@ -832,7 +871,7 @@ async function cuentaDeOtraPersona(w,editId){
     if(error)throw error;
     r=data||{};
   }catch(e){
-    return {campo:clabe?'clabe':'cuenta',mensaje:`No se pudo comprobar que la ${clabe?'CLABE':'cuenta'} no pertenezca a otro trabajador (${e?.message||e}). No se guardó; tu captura sigue abierta. Revisa la conexión e intenta guardar otra vez.`};
+    return {campo:clabe?'clabe':'cuenta',mensaje:`No se pudo comprobar que la ${clabe?'CLABE':'cuenta'} no pertenezca a otro trabajador (${typeof textoError==='function'?textoError(e):e?.message||e}). No se guardó; tu captura sigue abierta. Revisa la conexión e intenta guardar otra vez.`};
   }
   const donde=r.centro?` (centro ${r.centro})`:' (en un centro que no tienes asignado)';
   for(const [campo,dato,n] of [['clabe','La CLABE '+clabe,Number(r.clabe)],['cuenta','La cuenta '+cuenta,Number(r.cuenta)]])
@@ -890,13 +929,32 @@ function validateWorker(w,editId,{marcar=true}={}){
   if(w.curp&&w.rfc&&RX.curp.test(w.curp)&&RX.rfc.test(w.rfc)&&w.curp.slice(0,4)!==w.rfc.slice(0,4))
     warns.push('El inicio de la CURP y el RFC no coincide. Puede ser correcto (hay casos válidos así en RENAPO y SAT); solo verifica que ambos estén bien capturados.');
   if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!w.siroc){marca('siroc',false);errs.push('Selecciona el SIROC del trabajador (este centro tiene varios registros SIROC).');campos.push('siroc');}
+  // Fechas en desorden: bloquean lo que se captura hoy; en una ficha antigua que ya venía así sólo se avisa.
+  const FECHAS=['fecha_nacimiento','fecha_alta','fecha_reingreso','fecha_baja'],cambioFecha=!previo||FECHAS.some(k=>k in w&&String(w[k]||'').slice(0,10)!==String(previo[k]||'').slice(0,10));
+  fechasIncongruentes(w,previo).forEach(({k,m})=>{if(!cambioFecha){warns.push(m);return;}marca(k,false);errs.push(m);campos.push(k);});
+  if(!w.fecha_nacimiento&&typeof $==='function'&&String($('f-fecha_nacimiento')?.value||'').trim()){marca('fecha_nacimiento',false);errs.push('La fecha de nacimiento no existe o está incompleta. Escríbela como día/mes/año, por ejemplo 05/02/1990, o borra el campo.');campos.push('fecha_nacimiento');}
   const dup=WORKERS.find(x=>x.curp&&w.curp&&x.curp===w.curp&&x.id!==editId);
-  if(dup&&!editId){marca('curp',false);errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);campos.push('curp');}
-  if(OBRA?.empresa_codigo==='PLATINUM'&&(w.fecha_reingreso||w.fecha_alta)>(w.fecha_fin_contrato||'2026-12-31'))warns.push('El inicio contractual supera el 31/12/2026. Resuelve la vigencia antes de generar su contrato.');
+  if(dup&&(!editId||w.curp!==previo?.curp)){marca('curp',false);errs.push(`Ya existe un trabajador con esa CURP en esta obra: ${fullName(dup)} (${dup.estatus}).`);campos.push('curp');}
+  if(OBRA?.empresa_codigo==='PLATINUM'&&(w.fecha_reingreso||w.fecha_alta)>(w.fecha_fin_contrato||''))warns.push(w.fecha_fin_contrato?`Entra después del término configurado para los contratos de PLATINUM (${fmtD(w.fecha_fin_contrato)}). La ficha se puede guardar, pero su contrato no se generará hasta que el administrador actualice esa fecha en Sistema → Contratos PLATINUM.`:'Falta la fecha de término de los contratos de PLATINUM: el administrador la captura en Sistema → Contratos PLATINUM.');
   return {errs,warns,campos};
 }
-/* Campos que deben estar completos para que un alta quede ACTIVO */
-const CAMPOS_ALTA=[['primer_apellido','PRIMER APELLIDO'],['nombres','NOMBRE(S)'],['contratista','CONTRATISTA'],['puesto','PUESTO'],['fecha_alta','FECHA ALTA'],['sal_semanal','SALARIO'],['curp','CURP'],['rfc','RFC'],['nss','NSS'],['telefono','TELÉFONO'],['correo','CORREO']];
+/* Orden lógico de las fechas laborales: de ellas salen la antigüedad, las vacaciones, el aguinaldo y el finiquito. */
+function fechasIncongruentes(w,previo){
+  const f=k=>String((k in w?w[k]:previo?.[k])||'').slice(0,10),mas=(iso,n)=>`${+iso.slice(0,4)+n}${iso.slice(4)}`,r=[];
+  const nac=f('fecha_nacimiento'),alta=f('fecha_alta'),re=f('fecha_reingreso'),baja=f('fecha_baja'),tope=mas(today(),1),estatus=w.estatus||previo?.estatus||'';
+  for(const [k,v,t] of [['fecha_alta',alta,'ingreso'],['fecha_reingreso',re,'reingreso'],['fecha_baja',baja,'baja']])
+    if(v&&(v<'1960-01-01'||v>tope))r.push({k,m:`Revisa el año de la fecha de ${t}: ${fmtD(v)}.`});
+  if(nac&&(nac>today()||nac<'1920-01-01'))r.push({k:'fecha_nacimiento',m:`Revisa la fecha de nacimiento: ${fmtD(nac)}.`});
+  else if(nac&&alta&&mas(nac,15)>alta)r.push({k:'fecha_nacimiento',m:`Con esa fecha de nacimiento (${fmtD(nac)}) tendría menos de 15 años al ingresar el ${fmtD(alta)}. Revisa las dos fechas.`});
+  if(re&&alta&&re<alta)r.push({k:'fecha_reingreso',m:`El reingreso (${fmtD(re)}) no puede ser anterior a su fecha de alta (${fmtD(alta)}).`});
+  if(estatus==='BAJA'){
+    if(!baja)r.push({k:'fecha_baja',m:'Una persona en BAJA necesita su fecha de baja.'});
+    else if((re||alta)&&baja<(re||alta))r.push({k:'fecha_baja',m:`La baja (${fmtD(baja)}) no puede ser anterior a su ${re?'reingreso':'ingreso'} (${fmtD(re||alta)}).`});
+  }else if(re&&baja&&re<=baja)r.push({k:'fecha_reingreso',m:`El reingreso (${fmtD(re)}) debe ser posterior a la baja anterior (${fmtD(baja)}).`});
+  return r;
+}
+/* Campos que deben estar completos para que un alta quede ACTIVO. El correo no: se ve como pendiente, pero no detiene a la persona. */
+const CAMPOS_ALTA=[['primer_apellido','PRIMER APELLIDO'],['nombres','NOMBRE(S)'],['contratista','CONTRATISTA'],['puesto','PUESTO'],['fecha_alta','FECHA ALTA'],['sal_semanal','SALARIO'],['curp','CURP'],['rfc','RFC'],['nss','NSS'],['telefono','TELÉFONO']];
 function datosFaltantes(w){
   const f=CAMPOS_ALTA.filter(([k])=>w[k]==null||w[k]==='').map(([,l])=>l);
   if(String(w.cuenta||'').toUpperCase()!=='CREAR'&&!w.cuenta&&!w.clabe)f.push('CUENTA/CLABE');
@@ -923,10 +981,11 @@ async function activarProgramados(personal=WORKERS){
   if(resultados.some(ok=>!ok))toast('No se confirmó la activación de algunas altas programadas; su estado no se cambió en pantalla. Actualiza y revisa sus fichas.','err');
 }
 function formPedirSesion(){
-  const root=$('worker-form-body');if(!root||!USER?.email)return;
-  window._WF_RECONEXION={root,user_id:root.dataset.userId||USER.id,email:USER.email};
+  // Sirve para cualquier ventana: si hay una ficha en captura, se comprueba además que siga siendo la misma.
+  const root=$('worker-form-body')||null;if(!USER?.email)return;
+  window._WF_RECONEXION={root,user_id:root?.dataset.userId||USER.id,email:USER.email};
   modal2(`<div class="m-head"><h2>Reconectar sesión</h2><button class="x" onclick="closeModal2()">×</button></div>
-    <div class="m-body"><p class="fhint">Tu captura permanece intacta. Inicia sesión con la misma cuenta y después vuelve a presionar Guardar.</p>
+    <div class="m-body"><p class="fhint">Tu sesión se cerró (venció o se cerró desde otro equipo). Lo que estabas capturando sigue aquí: inicia sesión con la misma cuenta y después vuelve a presionar Guardar.</p>
       <label>Correo</label><input type="email" value="${esc(USER.email)}" readonly autocomplete="username">
       <label>Contraseña</label><input id="wf-sesion-pass" type="password" autocomplete="current-password">
       <div id="wf-sesion-error" class="fhint" style="color:var(--red)" role="alert"></div></div>
@@ -934,7 +993,7 @@ function formPedirSesion(){
 }
 async function formReconectarSesion(){
   const ctx=window._WF_RECONEXION,btn=$('wf-sesion-conectar'),pass=$('wf-sesion-pass'),out=$('wf-sesion-error');
-  if(!ctx||!btn||btn.disabled||$('worker-form-body')!==ctx.root)return;
+  if(!ctx||!btn||btn.disabled||($('worker-form-body')||null)!==ctx.root)return;
   if(!pass?.value){if(out)out.textContent='Captura tu contraseña.';return;}
   btn.disabled=true;if(out)out.textContent='';
   try{
@@ -942,10 +1001,10 @@ async function formReconectarSesion(){
     if(error)throw error;
     if(!data?.session||data.user?.id!==ctx.user_id)throw Error('La sesión no corresponde a la cuenta que inició esta captura.');
     USER=data.user;await cargaPermisos();
-    if($('worker-form-body')!==ctx.root)return;
+    if(($('worker-form-body')||null)!==ctx.root)return;
     closeModal2();window._WF_RECONEXION=null;
-    toast('Sesión reconectada. Tus datos siguen capturados; vuelve a presionar Guardar.','ok');
-  }catch(e){if(out)out.textContent='No se pudo reconectar. Verifica tu contraseña y conexión.';}
+    toast('Sesión reconectada. Tus datos siguen capturados; vuelve a presionar Guardar.');
+  }catch(e){if(out)out.textContent=typeof textoErrorAcceso==='function'?textoErrorAcceso(e):'No se pudo reconectar. Verifica tu contraseña y conexión.';}
   finally{if(pass)pass.value='';if($('wf-sesion-conectar')===btn)btn.disabled=false;}
 }
 async function formValidarSesion(){
@@ -1012,6 +1071,15 @@ async function saveWorker(id){
   const otraCuenta=await cuentaDeOtraPersona(w,id);
   if($('worker-form-body')!==formularioGuardando)return;
   if(otraCuenta){formEnfocarError(otraCuenta.campo,otraCuenta.mensaje);toast(otraCuenta.mensaje,'err');return;}
+  const abierta=id?WORKERS.find(x=>x.id===id):null;
+  if(!id||w.curp!==abierta?.curp||w.nss!==abierta?.nss){
+    const otras=await personaFichas(w,id);
+    if($('worker-form-body')!==formularioGuardando)return;
+    if(otras.fichas.length||otras.otros){
+      personaPintar(otras);
+      if(!confirm(`Esta persona ya tiene ficha:\n\n${personaTexto(otras)}\n\nLo normal es abrir, reingresar o transferir esa ficha (los botones están junto a la CURP). Dos fichas de la misma persona parten su antigüedad y detienen su aguinaldo.\n\n¿Guardar ${id?'este cambio':'otra ficha'} de todos modos?`))return;
+    }
+  }
   markWrite();
   const falt=datosFaltantes(w);
   // v19: corte semanal — si la fecha de alta cae DESPUÉS del domingo de la semana
@@ -1052,21 +1120,9 @@ async function saveWorker(id){
       ?'Guardado, pero SIN CUADRILLA: falta correr el Script 56 en Supabase. Vuelve a asignársela después de correrlo.'
       :'Guardado, pero algunos campos nuevos (registro patronal/prima o datos del beneficiario) NO se aplicaron: falta correr el Script 42 o 47 en Supabase.','err');
   }
-  if(error){toast('Error al guardar: '+error.message,'err');return;}
-  if(personal&&!personal.vigente(contexto))return;
-  closeModal(true);toast(msg,'ok');
-  const guardado=data?.[0];
-  if(!personal||!guardado?.obra_id)await loadObraData(OBRA.id);
-  else if(guardado.obra_id===OBRA.id)personal.aplicarFila(guardado,contexto);
-  else if(id)window.PLATINUM_DATOS?.aplicar({table:'trabajadores',eventType:'UPDATE',new:guardado});
-  refreshCounts();
-  if(personal&&guardado?.obra_id===OBRA.id&&personal.vigente(contexto)){
-    modal(`<div class="m-head"><h2>Registro confirmado</h2></div><div class="m-body"><p>${esc(msg)}</p></div>
-      <div class="m-foot"><button class="btn" onclick="closeModal()">Volver al padrón</button>
-      <button class="btn dark" onclick="closeModal();openDetail('${esc(guardado.id)}')">Abrir ficha</button></div>`,'sm');
-  }
-  // Alta NUEVA: ¿esta persona ya venía en el control de papeles?
-  if(!id)await cpAvisaAlta(fullName(w),guardado?.obra_id===OBRA.id?guardado.id:null);
+  if(error?.conflicto&&await compararFichaCambiada(w,id,{msg,contexto}).catch(()=>false))return;
+  if(error){toast(await errorGuardarTrabajador(error,w),'err');return;}
+  await trasGuardarTrabajador(data?.[0],id,msg,contexto,fullName(w));
   }catch(e){toast('No se pudo guardar: '+e.message,'err');}
   finally{if($('worker-form-body')===formularioGuardando)formGuardando(false);}
 }
@@ -1082,10 +1138,157 @@ async function guardarRegistroTrabajador(valores,id){
     :sb.from('trabajadores').insert(valores);
   const {data,error}=await q.select('*');
   if(error)return {error};
-  if(!data||data.length!==1)return {error:{message:id
+  if(!data||data.length!==1)return {error:{conflicto:!!id,message:id
     ?'La ficha cambió desde que la abriste o ya no tienes acceso. No se sobrescribió ningún dato. Conserva tu captura y vuelve a abrir la ficha para revisar los cambios.'
     :'No se confirmó el registro. Verifica tus permisos y actualiza la ficha antes de reintentar.'}};
   return {data,error:null};
+}
+async function trasGuardarTrabajador(guardado,id,msg,contexto,nombre){
+  const personal=window.PLATINUM_PERSONAL;
+  if(personal&&!personal.vigente(contexto))return;
+  const papel=id?'':$('worker-form-body')?.dataset.papel||''; // renglón del control de papeles desde el que se abrió el alta
+  closeModal(true);
+  if(!personal||!guardado?.obra_id)await loadObraData(OBRA.id);
+  else if(guardado.obra_id===OBRA.id)personal.aplicarFila(guardado,contexto);
+  else if(id)window.PLATINUM_DATOS?.aplicar({table:'trabajadores',eventType:'UPDATE',new:guardado});
+  refreshCounts();
+  if(personal&&guardado?.obra_id===OBRA.id&&personal.vigente(contexto))siguientesPasos(guardado,{msg,alta:!id});
+  else toast(msg,'ok');
+  // Alta NUEVA: ¿esta persona ya venía en el control de papeles?
+  if(!id)await cpAvisaAlta(nombre,guardado?.obra_id===OBRA.id?guardado.id:null,{papel,ficha:guardado?.id});
+}
+/* Una sola ventana al terminar un alta, un reingreso o una corrección: qué falta y a dónde ir. */
+function siguientesPasos(w,{msg='',alta=false,reingreso=false}={}){
+  const id=esc(w.id),p=[],ir=(accion,texto)=>`<button class="btn" style="flex:none" onclick="pasoSiguiente('${accion}','${id}')">${texto}</button>`;
+  const paso=(t,d,b)=>p.push(`<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-top:8px"><span style="min-width:0"><b>${t}</b><br><span class="fhint">${d}</span></span>${b}</div>`);
+  if(w.estatus!=='BAJA'){
+    const falta=datosFaltantes(w);
+    if(falta.length)paso('Completar sus datos',`Falta: ${esc(falta.join(', ').toLowerCase())}.${w.estatus==='PENDIENTE'?' Mientras tanto queda PENDIENTE.':''}`,ir('datos','Completar'));
+    if(reingreso)paso('Confirmar sus datos de trabajo',`${esc(w.puesto||'sin puesto')} · ${esc(w.contratista||'sin contratista')} · SD $${money(w.sd)} · neto $${money(w.sal_semanal)} · ${esc(String(w.cuenta||'').toUpperCase()==='CREAR'?'tarjeta por crear':w.cuenta||w.clabe||'sin cuenta')} · ${esc(w.semana_ingreso||'sin semana de ingreso')}.`,ir('datos','Revisar'));
+    if(alta||reingreso){
+      if(reingreso||w.movimiento_imss!=='ALTA CON ACUSE')paso('Alta ante el IMSS',reingreso?'El reingreso necesita un alta nueva, con su propio acuse.':'Preséntala y sube el acuse.',ir('imss','Registrar'));
+      paso('Contrato',reingreso?'El reingreso necesita un contrato nuevo.':'Genera el contrato para firma.',ir('contrato','Generar'));
+      const docs=DOCS.filter(k=>!['ENTREGADO','NO APLICA'].includes((w.docs||{})[k]));
+      if(docs.length)paso('Documentos',`${docs.length} por recibir.`,ir('documentos','Abrir'));
+      if(!w.correo)paso('Correo','No tiene. Puedes agregarlo después: no detiene su alta ni su pago.',ir('datos','Agregar'));
+    }
+    if(reingreso)DESC.filter(d=>d.trabajador_id===w.id&&d.recurrente&&d.activo).forEach(d=>
+      paso(`${esc(d.tipo)}${d.numero_credito?' '+esc(d.numero_credito):''} · $${money(d.monto)}`,'Se volverá a descontar con la cuota que tenía al salir. Compárala con el aviso vigente antes de la primera nómina.',`<button class="btn" style="flex:none" onclick="closeModal();openDescuento('${id}','${esc(d.id)}')">Revisar cuota</button>`));
+  }
+  modal(`<div class="m-head"><h2>Registro confirmado</h2><button class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
+    <div class="m-body"><p><b>${esc(fullName(w))}</b></p><p>${esc(msg)}</p><div id="alta-papeles"></div>${p.length?`<h3 style="margin-top:14px">Qué sigue</h3>${p.join('')}`:''}</div>
+    <div class="m-foot"><button class="btn" onclick="closeModal.ficha=null;closeModal()">Volver al padrón</button>
+      ${alta?`<button class="btn" onclick="closeModal();openForm(null)">Capturar otra alta</button>`:''}
+      <button class="btn dark" onclick="closeModal();openDetail('${id}')">Abrir ficha</button></div>`,p.length?'md':'sm');
+}
+function pasoSiguiente(accion,id){
+  closeModal();
+  if(accion==='datos')return openForm(id);
+  if(accion==='contrato')return openContrato(id);
+  if(accion==='imss')return openIMSSWorker(id);
+  return openDetail(id,undefined,{seccion:'expediente'});
+}
+/* ---------- LA MISMA PERSONA EN OTRA FICHA (CURP o NSS, en todos los centros) ---------- */
+async function personaFichas(w,id){
+  const curp=RX.curp.test(String(w.curp||''))?w.curp:'',nss=RX.nss.test(String(w.nss||''))?w.nss:'',nada={fichas:[],otros:0};
+  if(!curp&&!nss)return nada;
+  try{const {data,error}=await sb.rpc('control_buscar_persona',{p:{curp,nss,excluir:id||null}});return error||!data?nada:{fichas:data.fichas||[],otros:Number(data.otros)||0};}
+  catch(e){return nada;}
+}
+const personaTexto=r=>[...r.fichas.map(f=>`• ${f.nombre} · #${f.no_trab??'—'} · ${f.obra} · ${f.papelera?'EN LA PAPELERA':f.estatus}${f.estatus==='BAJA'&&f.fecha_baja?' desde el '+fmtD(f.fecha_baja):''}`),
+  ...(r.otros?[`• ${r.otros} ficha(s) activa(s) en centros que no tienes asignados: consúltalo con el administrador.`]:[])].join('\n');
+let PERSONA_TURNO=0;
+function personaBuscar(id){
+  const root=$('worker-form-body');if(!root||!$('wf-persona'))return;
+  const curp=String($('f-curp')?.value||'').trim().toUpperCase(),nss=String($('f-nss')?.value||'').trim(),clave=(RX.curp.test(curp)?curp:'')+'|'+(RX.nss.test(nss)?nss:'');
+  if(root._wfPersona===clave)return;
+  root._wfPersona=clave;$('wf-persona').innerHTML='';
+  if(clave==='|')return;
+  const turno=++PERSONA_TURNO;
+  personaFichas({curp,nss},id).then(r=>{if(turno===PERSONA_TURNO&&$('worker-form-body')===root)personaPintar(r);});
+}
+function personaPintar(r){
+  const out=$('wf-persona');if(!out)return;
+  if(!r.fichas.length&&!r.otros){out.innerHTML='';return;}
+  const boton=(a,f,t,fuerte)=>`<button type="button" class="btn${fuerte?' dark':''}" onclick="personaIr('${a}','${esc(f.id)}','${esc(f.obra_id)}')">${t}</button>`;
+  out.innerHTML=`<div style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:11px 13px;margin-bottom:12px"><b>Esta persona ya tiene ficha. No hace falta capturarla de nuevo.</b>
+    ${r.fichas.map(f=>{const aqui=f.obra_id===OBRA.id;return `<div style="margin-top:9px"><span><b>${esc(f.nombre)}</b> · #${f.no_trab??'—'} · ${esc(f.obra)} · ${f.papelera?'en la papelera':esc(f.estatus)}${f.estatus==='BAJA'&&f.fecha_baja?' desde el '+fmtD(f.fecha_baja):''}${f.coincide==='NSS'?' · mismo NSS':''}</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px">${f.papelera?'<span class="fhint">Pide al administrador que la restaure.</span>':boton('abrir',f,'Abrir ficha')+(f.estatus==='BAJA'?(aqui?boton('reingresar',f,'Reingresar',1):boton('traer',f,'Reingresar en este centro',1)):aqui?'':boton('mover',f,'Transferir a este centro',1))}</div></div>`;}).join('')}
+    ${r.otros?`<div style="margin-top:9px">Hay ${r.otros} ficha(s) activa(s) en centros que no tienes asignados: consúltalo con el administrador.</div>`:''}</div>`;
+}
+/* Sale de la captura hacia la ficha que ya existe. «mover» y «traer» abren el traslado con el centro de esta captura como destino. */
+async function personaIr(accion,id,obraId,destino){
+  if(destino===undefined)destino=$('f-obra_id')?.value||OBRA.id;
+  if($('worker-form-body')?.dataset.dirty==='1'&&!confirm('Se cierra esta captura para seguir con la ficha que ya existe. ¿Continuar?'))return;
+  closeModal(true);
+  if(OBRA.id!==obraId){await selectObra(obraId);if(OBRA?.id!==obraId)return;}
+  if(accion==='abrir')return openDetail(id);
+  if(accion==='reingresar')return doReactivar(id);
+  return openTransferencia(id,{reingreso:accion==='traer',destino});
+}
+/* El número siguiente cuenta también las fichas en papelera: la base no permite repetirlos. */
+async function numeroSiguienteCentro(propuesto){
+  const campo=$('f-no_trab'),obra=OBRA.id;if(!campo)return;
+  try{
+    const {data}=await sb.rpc('control_numero_centro',{p_obra:obra});
+    if($('f-no_trab')===campo&&OBRA?.id===obra&&campo.value===String(propuesto)&&data?.siguiente>propuesto)campo.value=data.siguiente;
+  }catch(e){}
+}
+async function errorGuardarTrabajador(error,w){
+  if(!/uq_trab_obra_num|no_trab/.test(error.message||'')||!w.no_trab)return 'No se guardó: '+error.message;
+  try{
+    const {data}=await sb.rpc('control_numero_centro',{p_obra:w.obra_id,p_numero:w.no_trab});
+    if(data?.ocupado)return `No se guardó: el número ${w.no_trab} ya es de ${data.nombre}${data.papelera?', que está en la papelera':''}. El siguiente número libre es ${data.siguiente}.`;
+  }catch(e){}
+  return `No se guardó: el número ${w.no_trab} ya está ocupado en este centro.`;
+}
+/* ---------- DOS PERSONAS EDITANDO LA MISMA FICHA ----------
+   Nunca se reintenta solo sobre otra versión: se comparan los cambios de cada quien y decide quien captura. Sólo se envían
+   los datos que esta persona cambió. Devuelve false si no hay nada que comparar (la ficha ya no está en el centro). */
+async function compararFichaCambiada(w,id,extra){
+  const root=$('worker-form-body'),original=root?._wfOriginal,inicial=root?._wfInicial||{};if(!original)return false;
+  const {data:hoy,error}=await sb.from('trabajadores').select('*').eq('id',id).maybeSingle();
+  if(error||!hoy||hoy.obra_id!==original.obra_id||$('worker-form-body')!==root)return false;
+  const mio={...w},docs=k=>Object.keys({...(original.docs||{}),...(k||{})});
+  // Los documentos entregados se comparan uno por uno; si no chocan, se conservan los de ambos.
+  const misDocs=docs(w.docs).filter(k=>!histIgual((w.docs||{})[k],(inicial.docs||original.docs||{})[k])),susDocs=docs(hoy.docs).filter(k=>!histIgual((hoy.docs||{})[k],(original.docs||{})[k]));
+  if(misDocs.length&&!misDocs.some(k=>susDocs.includes(k)))mio.docs={...(hoy.docs||{}),...Object.fromEntries(misDocs.map(k=>[k,w.docs[k]]))};
+  const mios=Object.keys(mio).filter(k=>!IGNORE_H.includes(k)&&(k==='docs'?misDocs.length>0:!(k in inicial&&histIgual(mio[k],inicial[k]))&&!histIgual(mio[k],original[k]))&&!histIgual(mio[k],hoy[k]));
+  const suyos=Object.keys(hoy).filter(k=>!IGNORE_H.includes(k)&&!histIgual(hoy[k],original[k]));
+  const choques=mios.filter(k=>suyos.includes(k)&&!(k==='docs'&&!misDocs.some(x=>susDocs.includes(x)))),libres=mios.filter(k=>!choques.includes(k));
+  const quien={};
+  try{const h=await sb.from('historial').select('usuario,fecha,datos_antes,datos_despues').eq('trabajador_id',id).gte('fecha',original.updated_at).order('fecha',{ascending:true}).limit(50);
+    (h.data||[]).forEach(x=>Object.keys(x.datos_despues||{}).forEach(k=>{if(!histIgual(x.datos_antes?.[k],x.datos_despues[k]))quien[k]=`${x.usuario||'otra persona'}, ${new Date(x.fecha).toLocaleString('es-MX',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`;}));}catch(e){}
+  if($('worker-form-body')!==root)return true;
+  root._wfCompara={hoy,mio,libres,choques,id,extra,nombre:fullName(w)};
+  const autor=k=>quien[k]?` <span class="fhint">(${esc(quien[k])})</span>`:'';
+  modal2(`<div class="m-head"><h2>Otra persona cambió esta ficha</h2><button class="x" onclick="closeModal2()" aria-label="Volver a la captura">×</button></div>
+    <div class="m-body"><p style="margin-bottom:8px">Tu captura sigue abierta y no se ha guardado nada. Esto es lo que cambió mientras la tenías abierta:</p>
+      ${suyos.filter(k=>!choques.includes(k)).length?`<p><b>Cambió la otra persona</b> (se conserva):</p><ul style="padding-left:20px">${suyos.filter(k=>!choques.includes(k)).map(k=>`<li>${esc(campoFicha(k))}: ahora dice <b>${esc(valorFicha(k,hoy[k]))}</b>${autor(k)}</li>`).join('')}</ul>`:''}
+      ${libres.length?`<p style="margin-top:10px"><b>Tus cambios que se guardarán:</b></p><ul style="padding-left:20px">${libres.map(k=>`<li>${esc(campoFicha(k))}: <b>${esc(valorFicha(k,mio[k]))}</b></li>`).join('')}</ul>`:''}
+      ${choques.length?`<p style="margin-top:10px"><b>Los dos cambiaron lo mismo: elige cuál queda.</b></p>${choques.map(k=>`<div style="border:1px solid var(--amber);border-radius:8px;padding:9px 12px;margin-top:8px"><b>${esc(campoFicha(k))}</b>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;margin-top:5px"><input type="radio" name="cf-${k}" value="suyo" checked style="width:18px;flex:none;margin:0"> <span>${esc(valorFicha(k,hoy[k]))}${autor(k)}</span></label>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;margin-top:5px"><input type="radio" name="cf-${k}" value="mio" style="width:18px;flex:none;margin:0"> <span>${esc(valorFicha(k,mio[k]))} <span class="fhint">(lo que capturaste)</span></span></label></div>`).join('')}`:''}
+      ${mios.length?'':'<p style="margin-top:10px"><b>Tus datos ya son iguales a los de la ficha: no falta guardar nada.</b></p>'}</div>
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Volver a mi captura</button>${mios.length?'<button class="btn dark" id="cf-guardar" onclick="guardarSobreFichaNueva()">Guardar sobre la ficha actual</button>':''}</div>`,'md');
+  return true;
+}
+async function guardarSobreFichaNueva(){
+  const root=$('worker-form-body'),c=root?._wfCompara,btn=$('cf-guardar');if(!c||!btn||btn.disabled||!exigeEdicion())return;
+  const elegidos=[...c.libres,...c.choques.filter(k=>document.querySelector(`input[name="cf-${k}"]:checked`)?.value==='mio')];
+  if(!elegidos.length){closeModal2();closeModal(true);toast('Quedó la ficha como la dejó la otra persona.','ok');return;}
+  const cambios=Object.fromEntries(elegidos.map(k=>[k,c.mio[k]??null]));
+  const mal=fechasIncongruentes(cambios,c.hoy)[0];if(mal&&elegidos.includes(mal.k)){toast(mal.m,'err');return;}
+  btn.disabled=true;
+  try{
+    markWrite();
+    const {data,error}=await sb.from('trabajadores').update({...cambios,actualizado_por:USER.email}).eq('id',c.id).eq('updated_at',c.hoy.updated_at).select('*');
+    if(error){toast(await errorGuardarTrabajador(error,{...c.hoy,...cambios}),'err');return;}
+    if(!data?.length){closeModal2();if(!await compararFichaCambiada(c.mio,c.id,c.extra))toast('La ficha volvió a cambiar o ya no tienes acceso. No se guardó nada.','err');return;}
+    closeModal2();
+    await trasGuardarTrabajador(data[0],c.id,'Se guardaron tus cambios junto con los de la otra persona. Quedó registrado en el historial.',c.extra?.contexto,c.nombre);
+  }catch(e){toast('No se confirmó el guardado: '+(e?.message||e),'err');}
+  finally{if($('cf-guardar')===btn)btn.disabled=false;}
 }
 /* ---------- ¿EL QUE ACABO DE DAR DE ALTA VENÍA EN PAPELES? -------------
    El control de papeles es la antesala del padrón, así que dar de alta a
@@ -1095,8 +1298,13 @@ async function guardarRegistroTrabajador(valores,id){
    Se avisa DESPUÉS de guardar, no antes: el alta no se bloquea ni se
    condiciona a esto. Y no se cierra solo — un nombre parecido no es una
    prueba, así que se pregunta. */
-async function cpAvisaAlta(nombre,trabajadorId=null){
-  if(!OBRA||!nombre)return;
+async function cpAvisaAlta(nombre,trabajadorId=null,{papel='',ficha=trabajadorId}={}){
+  if(!OBRA||!nombre||!ficha)return;
+  // Se dio de alta desde su renglón: ya se sabe quién es, se cierra sin preguntar.
+  if(papel){
+    if(await cpCerrarPorAlta(papel,ficha)&&$('alta-papeles'))$('alta-papeles').innerHTML='<p style="background:var(--green-bg);border-radius:8px;padding:9px 12px;margin-top:10px">✔ Su renglón del control de papeles quedó cerrado: ya está en el padrón.</p>';
+    return;
+  }
   const obra=OBRA.id,uid=USER?.id,origen=$('modals')?.firstElementChild;
   let r=null;
   try{
@@ -1105,7 +1313,13 @@ async function cpAvisaAlta(nombre,trabajadorId=null){
     r=data;
   }catch(e){ return; }   // sin el Script 65 el alta sigue funcionando igual
   if(!r||!r.encontrado||!r.fila||OBRA?.id!==obra||USER?.id!==uid||$('modals')?.firstElementChild!==origen)return;
-  const f=r.fila, n=Number(f.semanas_adeudadas)||0;
+  const f=r.fila, n=Number(f.semanas_adeudadas)||0,sitio=$('alta-papeles');
+  // Si sigue abierta la ventana de «qué sigue», se avisa ahí mismo: una sola ventana al terminar el alta.
+  if(sitio){
+    sitio.innerHTML=`<div style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:10px 12px;margin-top:10px"><b>Ya venía en el control de papeles:</b> ${esc(f.nombre_completo)}, ${n} semana(s) sin entregar documentación.${r.exacto?'':` Lo diste de alta como ${esc(nombre)}: confirma que sea la misma persona.`} Si no se cierra ese renglón, seguirá contando semanas.
+      <div style="margin-top:7px"><button class="btn" onclick="closeModal();cpCerrarPorAlta('${esc(f.id)}','${esc(ficha)}')">Sí es la misma persona: cerrar su renglón</button></div></div>`;
+    return;
+  }
   modal(`
     <div class="m-head" style="background:var(--amber-bg)"><h2>📂 Ya venía en el control de papeles</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -1118,16 +1332,16 @@ async function cpAvisaAlta(nombre,trabajadorId=null){
     <div class="m-foot">
       ${trabajadorId?`<button class="btn" onclick="closeModal();openDetail('${esc(trabajadorId)}')">Abrir ficha</button>`:''}
       <button class="btn" onclick="closeModal()">No es la misma persona</button>
-      <button class="btn dark" onclick="closeModal();cpCerrarPorAlta('${f.id}')">✔ Sí, cerrar su renglón</button>
+      <button class="btn dark" onclick="closeModal();cpCerrarPorAlta('${f.id}','${esc(ficha)}')">✔ Sí, cerrar su renglón</button>
     </div>`,'sm');
 }
-async function cpCerrarPorAlta(id){
+async function cpCerrarPorAlta(id,trabajadorId){
   markWrite();
-  const {error}=await sb.rpc('marcar_estado_pendiente',
-    {p_id:id,p_estado:'ENTREGADO',p_semana:null,p_usuario:USER.email});
-  if(error){toast('Error: '+error.message,'err');return;}
-  toast('Cerrado en el control de papeles: ya quedó dado de alta.','ok');
+  const {error}=await sb.rpc('marcar_pendiente_en_padron',{p_id:id,p_trabajador:trabajadorId,p_usuario:USER.email});
+  if(error){toast('No se cerró su renglón del control de papeles: '+error.message,'err');return false;}
+  toast('Cerrado en el control de papeles: ya está en el padrón.','ok');
   if(typeof PAPELES!=='undefined'&&VIEW==='papeles')await cpCargar();
+  return true;
 }
 async function doActivar(id){
   const w=WORKERS.find(x=>x.id===id);
@@ -1135,11 +1349,11 @@ async function doActivar(id){
   const msg=falt.length
     ?`A este trabajador aún le falta: ${falt.join(', ')}.\n\n¿Marcarlo como ACTIVO de todos modos?`
     :'¿Marcar a este trabajador como ACTIVO?';
-  if(!confirm(msg))return;
+  if(!exigeEdicion()||!confirm(msg))return;
   markWrite();
-  const {error}=await sb.from('trabajadores').update({estatus:'ACTIVO',pendiente_manual:false,motivo_pendiente:''}).eq('id',id);
-  if(error){toast('Error: '+error.message,'err');return;}
+  const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({estatus:'ACTIVO',pendiente_manual:false,motivo_pendiente:'',actualizado_por:USER.email}).eq('id',id).eq('estatus','PENDIENTE').eq('updated_at',w.updated_at));
+  if(fallo){toast('Sigue PENDIENTE: '+fallo,'err');return;}
   closeModal();toast('Trabajador marcado como ACTIVO.','ok');
-  await loadObraData(OBRA.id);refreshCounts();
+  await loadObraData(OBRA.id,{trasGuardar:['trabajadores','control_altas_bajas_cortas']});refreshCounts();
 }
 

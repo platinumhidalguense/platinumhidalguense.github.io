@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),acorn=require('acorn'),assert=require('node:assert/strict');
-const names=['PERIODOS','periodoPago','perDe','retFecha','retISO','retSumarDias','rangoRetencion','cuotaFonacotCalendario','montoDescuento','montoDobleDescuento','retencionDiasExtra','retencionEvaluada','sdiInicialSugerido','tabAssist','diasBimestreActual','cuotaPeriodoInfonavit','retencionInfonavitDesdeAviso'];
+const names=['PERIODOS','periodoPago','perDe','retFecha','retISO','retSumarDias','rangoRetencion','cuotaFonacotCalendario','montoDescuento','montoDobleDescuento','retencionDiasExtra','retencionCapturada','retencionEvaluada','sdiInicialSugerido','tabAssist','diasBimestreActual','cuotaPeriodoInfonavit','retencionInfonavitDesdeAviso'];
 let src='';for(const f of ['05-alta-edicion','08-retenciones-incidencias','27-fiscal-costos']){const s=fs.readFileSync('frontend/modulos/'+f+'.js','utf8');for(const n of acorn.parse(s,{ecmaVersion:'latest'}).body)
  if(n.type==='FunctionDeclaration'&&names.includes(n.id.name)||n.type==='VariableDeclaration'&&n.declarations.some(d=>names.includes(d.id.name)))src+=s.slice(n.start,n.end)+'\n';}
 const el={'f-puesto':{value:'OFICIAL'},'f-sd':{value:''},'f-sdi':{value:''},'f-sal_semanal':{value:''},'h-puesto':{},'worker-form-body':{dataset:{}}};

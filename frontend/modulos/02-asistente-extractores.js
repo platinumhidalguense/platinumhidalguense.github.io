@@ -29,12 +29,8 @@ async function iaLlamar(fn,cuerpo,ms=45000){
        internet. Aquí se traduce a algo accionable. */
     if(e&&e.name==='AbortError')throw new Error('Se tardó demasiado. Intenta otra vez.');
     if(e instanceof TypeError||/failed to fetch|networkerror|load failed/i.test(String(e.message||''))){
-      throw new Error(`No pude comunicarme con la función «${fn}».\n\n`+
-        `Casi siempre es una de estas tres:\n`+
-        `1. La función todavía no está desplegada en Supabase.\n`+
-        `2. Está desplegada pero con "Verify JWT" encendido (bloquea la llamada antes de que entre).\n`+
-        `3. No hay internet.\n\n`+
-        `Usa ⚙ Administración → 🤖 Asistente e índice de IA → "Probar conexión" y te digo cuál es.`);
+      throw new Error('No pude comunicarme con el asistente. Revisa el internet y vuelve a intentar.\n\n'+
+        'Si lo demás del sistema sí funciona, avisa a quien lo administra: en ⚙ Administración → 🤖 Asistente e índice de IA → «Probar conexión» se ve la causa.');
     }
     throw e;
   }finally{clearTimeout(t);}
@@ -140,33 +136,34 @@ const _n2=v=>Math.round((Number(v)||0)*100)/100;
    Aquí NO se reescribe ninguna fórmula: se llaman las funciones de la app. */
 const IA_CALCULOS={
   proyeccion_semana:{
-    desc:'Proyección de nómina de una semana: a cuántos se paga, sueldos, descuentos por tipo (INFONAVIT, FONACOT...), finiquitos y total a dispersar. Parámetro: semana (número).',
-    fn:(a)=>{
-      const W=parseInt(a&&a.semana)||semObra(), sem='S'+W;
-      const [D1,D2]=semRange(W);
-      const {act,fins}=pyCandidatos(D1,D2,'TODOS');
-      const sueldos=act.reduce((s,w)=>s+(Number(w.sal_semanal)||0),0);
-      const finiq=fins.reduce((s,w)=>s+(Number(w.monto_finiquito)||0),0);
-      let desc=0;const porTipo={};
-      act.forEach(w=>{desc+=retencionesDePeriodo(w,sem).total;});
-      (retFilasDe(sem)||[]).forEach(f=>{if(!act.some(w=>w.id===f.w.id))return;
-        const t=(f.d.tipo||'OTRO').toUpperCase();porTipo[t]=porTipo[t]||{cuantos:0,total:0};
-        porTipo[t].cuantos++;porTipo[t].total=_n2(porTipo[t].total+(Number(f.monto)||0));});
-      return {semana:sem,del:D1,al:D2,obra:OBRA.nombre,trabajadores_a_pagar:act.length,
-        suma_sueldos:_n2(sueldos),total_descuentos:_n2(desc),descuentos_por_tipo:porTipo,
-        finiquitos:{cuantos:fins.length,importe:_n2(finiq)},total_a_dispersar:_n2(sueldos-desc+finiq)};}},
+    desc:'Proyección de nómina de una semana, con las mismas cifras de la pantalla Proyección de nómina: a cuántos se paga, sueldos, descuentos por tipo (INFONAVIT, FONACOT...), finiquitos y total a dispersar. Parámetros: semana (número), periodo (SEMANAL, QUINCENAL o TODOS; opcional).',
+    // La misma fotografía que usan la pantalla y los cierres (vigencia proporcional, previsión, tope por persona,
+    // aguinaldo, jornada extra, ISR quincenal). Una semana autorizada responde con su versión sellada.
+    fn:(a)=>iaConCentroCompleto(async()=>{
+      const pedido=String(a&&a.periodo||'').toUpperCase(),mezcla=proyPeriodoCentro();
+      const periodo=['SEMANAL','QUINCENAL','TODOS'].includes(pedido)?pedido:mezcla==='TODOS'?'SEMANAL':mezcla;
+      const quincena=periodo==='QUINCENAL'?window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{fecha:today(),periodicidad:'QUINCENAL'}):null;
+      const W=parseInt(a&&a.semana)||Number(quincena?.semana)||semObra(),obra=OBRA;
+      const {modelo:m,snapshot}=await proyModeloVigente(W,periodo);
+      const nom=m.filas.filter(f=>!f.fin),fin=m.filas.filter(f=>f.fin),suma=(xs,fn)=>_n2(xs.reduce((t,f)=>t+(Number(fn(f))||0),0));
+      const porTipo={};nom.forEach(f=>(f.items||[]).forEach(x=>{const t=x.tipo||'OTRO';porTipo[t]=porTipo[t]||{cuantos:0,total:0};porTipo[t].cuantos++;porTipo[t].total=_n2(porTipo[t].total+(Number(x.monto)||0));}));
+      const prevision=suma(nom,f=>f.prevision);
+      return {semana:'S'+W,periodo_de_pago:periodo,del:snapshot.desde,al:snapshot.hasta,obra:obra.nombre,trabajadores_a_pagar:nom.length,
+        suma_sueldos:suma(nom,f=>f.sueldo),total_descuentos:suma(nom,f=>(Number(f.incidencias)||0)+(Number(f.creditos)||0)+(Number(f.otras)||0)),descuentos_por_tipo:porTipo,
+        ...(esVip()&&prevision?{prevision_social:prevision}:{}),
+        finiquitos:{cuantos:fin.length,importe:suma(fin,f=>f.neto)},total_a_dispersar:_n2(m.neto),
+        version:m.versiones?.length?'Semana autorizada: cifras de su versión guardada.':'Cálculo con los datos actuales; todavía puede cambiar.',...iaDatosAl()};})},
   folios_saltados:{
-    desc:'Folios de cheque que se saltaron en el consecutivo GLOBAL, cuáles están justificados y cuáles no. Sin parámetros.',
-    fn:async()=>{const r=await cfCargar();
-      const sin=r.huecos.filter(n=>!r.just.has(String(n))),con=r.huecos.filter(n=>r.just.has(String(n)));
-      return {del:_cfPad(r.min),al:_cfPad(r.max),cheques_capturados:r.total,
-        total_saltados:r.huecos.length,sin_justificar:sin.length,justificados:con.length,
-        cuales_sin_justificar:sin.slice(0,50).map(n=>_cfPad(n)),
-        cuales_justificados:con.slice(0,50).map(n=>_cfPad(n))};}},
+    desc:'Folios de cheque que se saltaron en el consecutivo del centro abierto, cuáles están justificados y cuáles no. Sin parámetros.',
+    fn:async()=>{const obra=OBRA,r=await cfCargar(obra.id),lista=j=>r.rangos.filter(x=>!!x.j===j);
+      return {centro:obra.nombre,del:_cfPad(r.min,r),al:_cfPad(r.max,r),folios_usados:r.total,
+        total_saltados:r.sin+r.con,sin_justificar:r.sin,justificados:r.con,folios_repetidos:r.repetidos.length,
+        cuales_sin_justificar:lista(false).slice(0,50).map(x=>cfRango(x,r)),
+        cuales_justificados:lista(true).slice(0,50).map(x=>cfRango(x,r)),...iaDatosAl()};}},
   revision_pagos_semana:{
     desc:'Cruce de una semana: quién tiene pago, quién cheque, a quién le rebotó y a quién NO se le pagó. Parámetro: semana (número).',
     // Asegura el desglose de la fotografía de esa semana (sólo las 8 recientes se precargan con el centro).
-    fn:async(a)=>{const S='S'+(parseInt(a&&a.semana)||semObra());
+    fn:(a)=>iaConCentroCompleto(async()=>{const S='S'+(parseInt(a&&a.semana)||semObra());
       await window.PLATINUM_CIERRES?.asegurarSemana(Number(S.slice(1)));
       const f=conciliaSemanaDatos(S);
       return {semana:S,con_pago:f.filter(x=>x.estado==='OK').length,
@@ -174,7 +171,8 @@ const IA_CALCULOS={
         cheques_entregados:f.filter(x=>x.estado==='CHEQUE ENTREGADO').length,
         cheques_sin_expedir:f.filter(x=>x.estado==='CHEQUE PENDIENTE').length,
         rechazados_sin_reponer:f.filter(x=>x.estado==='RECHAZADO').map(x=>fullName(x.w)),
-        sin_ningun_pago:f.filter(x=>x.estado==='SIN PAGO').map(x=>fullName(x.w))};}},
+        sin_ningun_pago:f.filter(x=>x.estado==='SIN PAGO').map(x=>fullName(x.w)),
+        otros_por_revisar:f.filter(x=>!['OK','CHEQUE EXPEDIDO','CHEQUE ENTREGADO','CHEQUE PENDIENTE','RECHAZADO','SIN PAGO'].includes(x.estado)).map(x=>fullName(x.w)+' · '+x.estado),...iaDatosAl()};})},
   nomina_de_trabajador:{
     desc:'Estimación ordinaria del periodo de UN trabajador (bruto, IMSS, ISR, subsidio, neto), con su motor semanal o quincenal. No sustituye la conciliación ni el ajuste mensual. Parámetros: nombre (texto), faltas (número, opcional).',
     fn:(a)=>{const q=String(a&&a.nombre||'').toUpperCase();
@@ -186,12 +184,12 @@ const IA_CALCULOS={
         subsidio:_n2(n.subsidio),neto:_n2(n.neto)};}},
   vacaciones_de_todos:{
     desc:'Saldo de vacaciones de los activos: derecho, gozados, saldo y vigencia. Sin parámetros.',
-    fn:()=>{const v=(WORKERS||[]).filter(w=>w.estatus==='ACTIVO').map(w=>{
+    fn:()=>iaConCentroCompleto(()=>{const v=(WORKERS||[]).filter(w=>w.estatus==='ACTIVO').map(w=>{
         const s=saldoVac(w);return {trabajador:fullName(w),antiguedad:s.anios,derecho:s.derecho,
           gozados:s.gozados,saldo:s.saldo,vigencia:s.vigencia};});
       return {total_activos:v.length,con_saldo:v.filter(x=>x.saldo>0).length,
         dias_pendientes_en_total:v.reduce((s,x)=>s+(x.saldo||0),0),
-        detalle:v.filter(x=>x.saldo>0).sort((a,b)=>b.saldo-a.saldo).slice(0,30)};}},
+        detalle:v.filter(x=>x.saldo>0).sort((a,b)=>b.saldo-a.saldo).slice(0,30),...iaDatosAl()};})},
   recibos_faltantes:{
     desc:'Trabajadores a los que les falta archivar el recibo de nómina de alguna semana. Sin parámetros.',
     fn:()=>iaConCentroCompleto(()=>{const set=recSetGlobal();
@@ -205,14 +203,24 @@ const IA_CALCULOS={
         ejemplos:a.items.slice(0,8).map(x=>x.nombre||(x.primer_apellido?fullName(x):String(x)))})))},
   resumen_general:{
     desc:'Panorama rápido de la obra abierta: activos, bajas, cheques por estatus, semana actual. Sin parámetros.',
-    fn:()=>{const act=(WORKERS||[]).filter(w=>w.estatus==='ACTIVO');
-      const chq={};(CHEQUES||[]).forEach(c=>{const k=c.estatus||'?';
+    fn:()=>iaConCentroCompleto(()=>{const act=(WORKERS||[]).filter(w=>w.estatus==='ACTIVO');
+      const chq={};(CHEQUES||[]).filter(c=>!c.eliminado).forEach(c=>{const k=c.estatus||'?';
         chq[k]=chq[k]||{cuantos:0,importe:0};chq[k].cuantos++;
         chq[k].importe=_n2(chq[k].importe+(Number(c.importe)||0));});
       return {obra:OBRA?OBRA.nombre:'—',semana_actual:semObra(),hoy:today(),
         activos:act.length,bajas:(WORKERS||[]).filter(w=>w.estatus==='BAJA').length,
-        pendientes:(WORKERS||[]).filter(w=>w.estatus==='PENDIENTE').length,cheques:chq};}}
+        pendientes:(WORKERS||[]).filter(w=>w.estatus==='PENDIENTE').length,cheques:chq,...iaDatosAl()};})}
 };
+/* Proyección de un periodo tal como la ven la pantalla y los cierres; una semana autorizada responde con su versión sellada. */
+function proyPeriodoCentro(){const q=new Set((WORKERS||[]).filter(w=>w.estatus==='ACTIVO').map(w=>periodoPago(w)));return q.size>1?'TODOS':q.has('QUINCENAL')?'QUINCENAL':'SEMANAL';}
+async function proyModeloVigente(sem,periodo=proyPeriodoCentro()){
+  const obra=OBRA,{snapshot}=await proySnapshotIntegrado(sem,periodo);
+  const modelo=window.PLATINUM_FLOWS?.versionarModelo?await window.PLATINUM_FLOWS.versionarModelo(snapshot.modelo,{obras:[obra.id],sem:'S'+sem,periodo,desde:snapshot.desde,hasta:snapshot.hasta}):snapshot.modelo;
+  if(OBRA?.id!==obra.id)throw Error('Cambió el centro durante el cálculo.');
+  return {modelo,snapshot,periodo};
+}
+/* Momento de los datos: acompaña a cada cálculo para que la respuesta diga a qué hora corresponde. */
+function iaDatosAl(){return {datos_al:new Date().toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'})};}
 
 /* El catálogo de cálculos ya no se manda: el modelo los pide por herramienta
    (calculo_del_motor) dentro de la misma llamada. Así se ahorra una petición a
@@ -265,33 +273,44 @@ async function openIA(){
 async function iaEstadoIndice(){
   const el=$('ia-stats'); if(!el)return;
   try{
-    const [{data:emb,error:e1},{data:cola}]=await Promise.all([
-      sb.from('ia_embeddings').select('tabla'),
-      sb.from('ia_cola_embeddings').select('id').is('procesado_en',null)
-    ]);
+    // Conteo del servidor: una lectura de filas se corta en 1,000 y mostraba menos pendientes de los reales.
+    const contar=(t,f=q=>q)=>f(sb.from(t).select('id',{count:'exact',head:true}));
+    const [emb,cola,conError]=await Promise.all([contar('ia_embeddings'),contar('ia_cola_embeddings',q=>q.is('procesado_en',null)),
+      contar('ia_cola_embeddings',q=>q.is('procesado_en',null).not('error','is',null))]),e1=emb.error;
     if(e1&&/does not exist/i.test(e1.message||'')){
-      el.innerHTML='<div class="empty">Todavía no corres el <b>Script 54</b> en Supabase. El asistente funcionará con los datos en vivo, pero sin búsqueda por parecido.</div>';return;
+      el.innerHTML='<div class="empty">La búsqueda por parecido todavía no está activada en el servidor. El asistente sí responde con los datos en vivo.</div>';return;
     }
-    const por={};(emb||[]).forEach(r=>{por[r.tabla]=(por[r.tabla]||0)+1;});
+    if(e1||cola.error||conError.error)throw Error((e1||cola.error||conError.error).message);
+    const por=await Promise.all(['trabajadores','cheques'].map(async t=>[t,await contar('ia_embeddings',q=>q.eq('tabla',t))]));
+    let motivo='';
+    if(conError.count){const u=await sb.from('ia_cola_embeddings').select('error').is('procesado_en',null).not('error','is',null).order('id',{ascending:false}).limit(1);motivo=iaMotivoIndice(u.data?.[0]?.error);}
     el.innerHTML=`<div class="stats">
-      <div class="stat g"><div class="n">${(emb||[]).length}</div><div class="l">Registros indexados</div></div>
-      <div class="stat ${(cola||[]).length?'a':''}"><div class="n">${(cola||[]).length}</div><div class="l">Pendientes de indexar</div></div>
+      <div class="stat g"><div class="n">${(emb.count||0).toLocaleString('es-MX')}</div><div class="l">Registros indexados</div></div>
+      ${esVip()?`<div class="stat ${cola.count?'a':''}"><div class="n">${(cola.count||0).toLocaleString('es-MX')}</div><div class="l">Pendientes de indexar</div></div>`:''}
+      ${conError.count?`<div class="stat r"><div class="n">${conError.count.toLocaleString('es-MX')}</div><div class="l">Con error al indexar</div></div>`:''}
     </div>
-    ${Object.entries(por).map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')||'<div class="kv"><b>—</b><span>Aún no hay nada indexado.</span></div>'}`;
-  }catch(e){el.innerHTML='<div class="empty">No pude leer el estado: '+esc(e.message)+'</div>';}
+    ${motivo?`<p class="fhint" style="color:var(--red)">Último rechazo: ${esc(motivo)}</p>`:''}
+    ${por.filter(([,c])=>c.count).map(([k,c])=>`<div class="kv"><b>${esc(k)}</b><span>${c.count.toLocaleString('es-MX')}</span></div>`).join('')||'<div class="kv"><b>—</b><span>Aún no hay nada indexado.</span></div>'}`;
+  }catch(e){el.innerHTML='<div class="empty">No pude leer el estado: '+esc(typeof textoError==='function'?textoError(e):e.message)+'</div>';}
 }
+function iaMotivoIndice(e){const t=String(e||'').trim();
+  return !t?'':/429|quota|exceeded/i.test(t)?'el servicio de Google rechazó los registros porque se agotó la cuota contratada. Repetir ahora no avanza: hay que esperar a que se renueve o ampliarla.':t.slice(0,240);}
 async function iaReindexar(){
   const b=$('ia-reindex'); if(b){b.disabled=true;b.innerHTML='<span class="spin"></span> Indexando...';}
-  let total=0;
+  let total=0,errores=0,aviso='';
   try{
-    for(let v=0;v<10;v++){
+    // Avanza mientras el servicio procese. Una tanda con rechazos detiene el recorrido: repetir chocaría con lo mismo.
+    for(let v=0;v<60;v++){
       const j=await iaLlamar(IA_FN.embed,{limite:50},60000);
       if(!j||!j.ok)throw new Error(j&&j.error?j.error:'El servicio no respondió bien');
-      total+=j.procesados||0;
+      total+=j.procesados||0;errores=Number(j.con_error)||0;
+      if(b&&$('ia-reindex')===b)b.innerHTML=`<span class="spin"></span> ${total} indexados...`;
+      if(errores){aviso=iaMotivoIndice(j.motivo||j.ultimo_error||(Array.isArray(j.errores)?j.errores[0]?.error||j.errores[0]:''));break;}
       if(!j.procesados)break;
     }
-    toast(total?`Indexados ${total} registro(s).`:'No había nada pendiente.','ok');
-  }catch(e){toast('No se pudo indexar: '+e.message,'err');}
+    if(errores)toast(`${total?`Se indexaron ${total}, pero ${errores}`:errores} registro(s) no se pudieron indexar y siguen pendientes.${aviso?' Motivo: '+aviso:' El motivo aparece en esta ventana.'}`,'err');
+    else toast(total?`Indexados ${total} registro(s).`:'No había nada pendiente.','ok');
+  }catch(e){toast((total?`Se indexaron ${total} y luego se detuvo: `:'No se pudo indexar: ')+(iaMotivoIndice(e.message)||e.message),'err');}
   if(b){b.disabled=false;b.textContent='⚙ Indexar pendientes';}
   iaEstadoIndice();
 }
@@ -359,6 +378,10 @@ function iaEscribiendo(on){
   }
 }
 function iaPreguntar(txt){const i=$('ia-input');if(i){i.value=txt;iaEnviar();}}
+/* Motivo técnico en corto: sin direcciones web ni identificadores largos, que no le dicen nada al usuario. */
+function iaDetalleCorto(t){
+  return String(t??'').replace(/https?:\/\/[^\s)"']+/gi,'(servicio)').replace(/[\w-]{30,}/g,'…').slice(0,300);
+}
 async function iaEnviar(){
   const i=$('ia-input'); if(!i||IA_OCUPADO)return;
   const q=i.value.trim(); if(!q)return;
@@ -396,7 +419,7 @@ async function iaEnviar(){
     let txt=j&&j.respuesta?j.respuesta:'No pude responder en este momento.';
     /* Nunca se le enseña al usuario el JSON de una consulta: la función siempre
        manda texto ya redactado. Aquí solo se agrega el motivo técnico si falló. */
-    if(j&&j.ok===false&&j.detalle)txt+='\n\n**Motivo técnico:** '+String(j.detalle).slice(0,300);
+    if(j&&j.ok===false&&j.detalle)txt+='\n\n**Motivo técnico:** '+iaDetalleCorto(j.detalle);
     iaPinta(j&&j.ok===false?'err':'bot',iaFormato(txt),j&&j.fuentes);
     IA_HIST.push({rol:'bot',texto:txt});
     if(j&&j.sugerencias&&j.sugerencias.length)iaSugerencias(j.sugerencias);

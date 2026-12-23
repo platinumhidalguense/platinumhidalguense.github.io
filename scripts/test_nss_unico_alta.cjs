@@ -17,7 +17,7 @@ const box={console,String,Number,Array,Object,RegExp,Set,Map,marcas,OBRA:{id:'o1
   {id:'h',obra_id:'o1',no_trab:null,primer_apellido:'HISTORICO',nombres:'SIN CURP',curp:null,nss:dv('9916850003'),estatus:'BAJA'}]};
 vm.createContext(box);
 vm.runInContext(`${rx}\nfunction valMark(id,ok){marcas.push([id,ok]);}\nfunction fullName(w){return [w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' ');}
- function bankFromClabe(){return 'BBVA';}\n${fns.nssDigitoOk}\n${fns.nssDeOtraPersona}\n${fns.validateWorker}`,box);
+ function bankFromClabe(){return 'BBVA';}\n${fns.nssDigitoOk}\n${fns.nssDeOtraPersona}\nconst today=()=>'2026-12-01',fmtD=v=>String(v||'').slice(0,10).split('-').reverse().join('/');\n${fns.fechasIncongruentes}\n${fns.validateWorker}`,box);
 const base={nombres:'DOS',primer_apellido:'OTRO',curp:'XEXX021217HHGRLHA2',rfc:'',nss:NSS02,clabe:'',cp:'',telefono:'',correo:'',cuenta:'',observaciones:'',fecha_alta:'2026-11-30'};
 const val=(w,id)=>JSON.parse(JSON.stringify(vm.runInContext(`validateWorker(${JSON.stringify(w)},${JSON.stringify(id??null)})`,box)));
 // Dígito verificador.

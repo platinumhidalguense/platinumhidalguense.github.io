@@ -13,7 +13,7 @@ const ctx={window:{PLATINUM_IMPORTACION_BANCARIA:{abrir:()=>ctx.flowOpened++},PL
  sb:{from:()=>({select(){return this},eq(){return this},limit:async()=>({data:[{full_access:true,activo:true,puede_escribir:true}]})}),
  rpc:async(name,args)=>{ctx.calls.push({name,args});return name==='control_puede_eliminar_cheques'?{data:true,error:null}:{data:{id:args.p_cheque_id,eliminado:true},error:null}}},calls:[]};
 vm.createContext(ctx);
-vm.runInContext(['async function cargaPermisos(','function puedeEliminarCheque(','function chqServicio(','async function pagoCancelarCheque(','async function eliminarChequeErroneo(','async function doEliminarCheque('].map(fn).join('\n'),ctx);
+vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0]+'\n'+['async function cargaPermisos(','function puedeEliminarCheque(','function chqServicio(','async function pagoCancelarCheque(','async function eliminarChequeErroneo(','async function doEliminarCheque('].map(fn).join('\n'),ctx);
 (async()=>{
  assert.equal(ctx.puedeEliminarCheque(),false);
  await ctx.cargaPermisos();assert.equal(ctx.puedeEliminarCheque(),true);assert.equal(ctx.esAdmin(),false);assert.equal(ctx.PUEDE_EDITAR_TRABAJADORES,true);

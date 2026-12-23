@@ -39,6 +39,11 @@ function asFaltantes(lst,d1,d2){
   const sinServicio=asSinServicioSemana(d1);
   return (WORKERS||[]).filter(w=>w.estatus==='ACTIVO'&&!sinServicio.has(w.id)&&asVigenteSemana(w,d1,d2)&&!dentro.has(w.id));
 }
+/* La lista y su folio llevan el número de semana: si se cambia la fecha a mano, el número la sigue. */
+function asSemanaDeFecha(){
+  const e=$('as-sem'),d=$('as-d1')?.value;if(!d||e?.type!=='number')return;
+  const n=isoWeekDe(OBRA,new Date(d+'T12:00'));if(semanaValida(n))e.value=n;
+}
 function asUpdateStat(){
   const d1=$('as-d1')?$('as-d1').value:'', d2=$('as-d2')?$('as-d2').value:'';
   asPintarExcluir(d1,d2);   // casillas «Excluir días» del rango vigente
@@ -62,7 +67,7 @@ function openAsistencia(){
       <p style="color:var(--mut);margin-bottom:14px">Genera el Excel con hojas ajustadas a cada cuadrilla (hasta 11 trabajadores), más las hojas de <b>NUEVO INGRESO</b> en blanco que pidas, y el <b>directorio alfabético para vigilancia</b>. Incluye solo a quienes tuvieron vigencia en la semana elegida, incluso pendientes que ya ingresaron; excluye altas y reingresos de semanas futuras y casos confirmados sin servicio. Cada hoja va <b>ordenada por número de trabajador</b> dentro de su cuadrilla. Los días que marques en <b>Excluir días</b> (p. ej. un descanso obligatorio) no llevan columna de firma.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
         ${window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.campo('as',{obra:OBRA,cb:'asUpdateStat'}):`<div><label>No. de semana</label><input id="as-sem" type="number" value="${semObra()}" oninput="semSincroniza('as-sem','as-d1','as-d2');asUpdateStat()"></div>`}
-        <div><label>Del (lunes)</label><input id="as-d1" type="date" value="${d1}" onchange="asUpdateStat()"></div>
+        <div><label>Del (lunes)</label><input id="as-d1" type="date" value="${d1}" onchange="asSemanaDeFecha();asUpdateStat()"></div>
         <div><label>Al (domingo)</label><input id="as-d2" type="date" value="${d2}" onchange="asUpdateStat()"></div>
         <div><label>Hojas NUEVO INGRESO</label><input id="as-extra" type="number" min="0" value="3"></div>
       </div>
@@ -377,7 +382,7 @@ function asSheet(grupo,cfg,blanco){
     styles.push(w&&!blanco?wSt:bSt); hs.push({hpt:altoFila});
   }
   rows.push(mrow([blanco?'TOTAL DE TRABAJADORES: ______':'TOTAL DE TRABAJADORES: '+grupo.length])); styles.push(AS.f); hs.push({hpt:15});
-  rows.push(mrow([Number.isInteger(cfg.hoja)?`HOJA ${cfg.hoja}`:''])); styles.push(AS.pagina); hs.push({hpt:18});
+  rows.push(mrow([Number.isInteger(cfg.hoja)?`HOJA ${cfg.hoja}${cfg.folio?` · FOLIO ${cfg.folio}`:''}`:''])); styles.push(AS.pagina); hs.push({hpt:18});
   // Leyenda de la hora de comida en el espacio en blanco del pie (cabe sin cambiar la escala de la hoja).
   rows.push(mrow([asLeyendaJornada(cfg)])); styles.push(AS.leyenda); hs.push({hpt:12});
   const last=nc-1;
@@ -431,6 +436,20 @@ function hojaNombre(base,usados){
   if(usados.has(n)){let i=2;while(usados.has((n.slice(0,28)+'~'+i)))i++;n=n.slice(0,28)+'~'+i;}
   usados.add(n); return n;
 }
+/* Folio de la lista impresa (2026-12-23): se calcula con el orden exacto de los renglones, así que volver a generar la misma
+   lista da el mismo folio y un cambio de cuadrilla o un ingreso da otro. Con él, «Revisar firmas» usa los renglones que
+   de verdad se imprimieron y no los del padrón del día en que se sube la foto. */
+function asFolioImpresion(sem,d1,d2,excluir,paginas){
+  let h=2166136261;for(const c of [OBRA.id,d1,d2,(excluir||[]).join(','),...paginas.map(p=>p.gente.map(w=>w.id).join(','))].join('|')){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0;}
+  return `${parseInt(sem)||0}-${h.toString(36).toUpperCase().padStart(7,'0').slice(-6)}`;
+}
+async function asGuardarImpresion(folio,d1,d2,excluir,paginas){
+  try{
+    const {error}=await sb.from('asistencia_listas_impresas').insert({obra_id:OBRA.id,folio,desde:d1,hasta:d2,excluidos:excluir||[],
+      hojas:paginas.map(p=>({numero:p.numero,contratista:p.grupo.contratista,cuadrilla:p.grupo.cuadrilla||'',gente:p.gente.map(w=>({id:w.id,no:w.no_trab??null,nombre:fullName(w)}))}))});
+    if(error&&error.code!=='23505')throw Error(error.message);
+  }catch(e){toast('La lista se generó, pero no se guardó su folio: al revisar las firmas compara los nombres con la hoja. '+(e?.message||''),'err');}
+}
 function exportAsistencia(){
   const sem=$('as-sem').value||semObra(), d1=$('as-d1').value, d2=$('as-d2').value;
   const extra=Math.max(0,parseInt($('as-extra').value)||0);
@@ -451,15 +470,16 @@ function exportAsistencia(){
   wb.__asistencia=true;
   /* Páginas equilibradas dentro de cada cuadrilla, sin mezclar trabajadores de
      otras cuadrillas; la numeración es la misma que usa el directorio. */
-  const paginas=asPaginas(grupos);
+  const paginas=asPaginas(grupos),folio=puedeEditarTrabajador()?asFolioImpresion(sem,d1,d2,excluir,paginas):'';
   paginas.forEach(p=>{
-      const g=p.grupo,c2={...cfg,grupo:g,parte:p.partes>1?`${p.parte}/${p.partes}`:'',hoja:p.numero};
+      const g=p.grupo,c2={...cfg,folio,grupo:g,parte:p.partes>1?`${p.parte}/${p.partes}`:'',hoja:p.numero};
       const etq=(g.contratista+(g.cuadrilla?' '+g.cuadrilla:''))+(p.partes>1?` ${p.parte}`:'');
       XLSX.utils.book_append_sheet(wb,asSheet(p.gente,c2,false),hojaNombre(etq,usados));
   });
   for(let i=0;i<extra;i++)
     XLSX.utils.book_append_sheet(wb,asSheet([],{...cfg,hoja:paginas.length+i+1},true),hojaNombre(`NUEVO INGRESO ${i+1}`,usados));
   dl(wb,`LISTA_DE_ASISTENCIA_SEMANA_${sem}.xlsx`);
+  if(folio)asGuardarImpresion(folio,d1,d2,excluir,paginas);
   const nCu=grupos.filter(g=>g.cuadrilla).length;
   const nPend=act.filter(w=>w.estatus==='PENDIENTE').length;
   toast(`Listas generadas: ${paginas.length} hojas (${grupos.length} grupo(s)${nCu?`, ${nCu} con cuadrilla`:''}) + ${extra} de nuevo ingreso${nPend?` · incluye ${nPend} sin expediente completo`:''}${noLab?` · ${noLab}`:''}. Imprimir HORIZONTAL. Generando directorio...`,'ok');
@@ -475,8 +495,7 @@ function exportDirectorio(){
   const act=asActivosSemana(rango[0],rango[1])
     .slice().sort((a,b)=>fullName(a).localeCompare(fullName(b),'es'));
   if(!act.length){toast('No hay trabajadores activos.','err');return;}
-  const empKey='PLATINUM';
-  const emp=CFGEMP['empresa_'+empKey]||{razon:'Comercializadora Platinum Hidalguense'};
+  const empKey=empresaDeObra(OBRA),emp={razon:CFGEMP['empresa_'+empKey]?.razon||razonSocialEmpresa(empKey)};
   const html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Directorio S${sem}</title>
   <style>
   body{font-family:'Segoe UI',Arial,sans-serif;margin:0;color:#111}
@@ -571,14 +590,14 @@ function openRevisarFirmas(){
   const act=paginas.flatMap(p=>p.gente);
   // Mismos días que la hoja impresa: sin domingo ni los días excluidos.
   const excl=asExcluidosEn(d1,d2),diasRF=asDiasRango(d1,d2,excl);
-  window._RF={corners:[],nRows:paginas[0]?Math.max(6,paginas[0].gente.length):10,nDias:diasRF.length||6,etiquetas:diasRF.map(asDiaCorto),cut:120,thr:0.03,pag:0,d1,d2,paginas,actAll:act,workers:paginas[0]?paginas[0].gente:[]};
-  const opts=paginas.map((p,i)=>`<option value="${i}">HOJA ${p.numero} — ${esc(p.grupo.contratista)}${p.grupo.cuadrilla?' · '+esc(p.grupo.cuadrilla):''}</option>`);
+  window._RF={corners:[],nRows:paginas[0]?Math.max(6,paginas[0].gente.length):10,nDias:diasRF.length||6,etiquetas:diasRF.map(asDiaCorto),fechas:diasRF.map(asIso),excl,revisadas:new Map(),padron:paginas,cut:120,thr:0.03,pag:0,d1,d2,paginas,actAll:act,workers:paginas[0]?paginas[0].gente:[]};
   modal(`
     <div class="m-head"><h2>🖊️ Revisar firmas de lista escaneada · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Sube la <b>foto de UNA hoja</b> de la lista de asistencia de ${esc(fmtD(d1))} a ${esc(fmtD(d2))}${excl.length?` (${esc(asNoLaborable(excl).toLowerCase())})`:''}. Elige el mismo número de hoja que aparece impreso; solo detecta en qué celdas hay firma y en cuáles no. Ajusta la sensibilidad si hace falta; la cuadrícula azul muestra dónde está midiendo.</p>
+      <div id="rf-impresa" role="status" style="margin-bottom:10px"></div>
       <div class="grid" style="grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
-        <div><label>¿Qué hoja es?</label><select id="rf-pag" onchange="rfSetPag()">${opts.join('')}</select></div>
+        <div><label>¿Qué hoja es?</label><select id="rf-pag" onchange="rfSetPag()">${rfHojas(paginas)}</select></div>
         <div><label>Días en la hoja</label><input id="rf-dias" type="number" min="1" max="7" value="${window._RF.nDias}" onchange="window._RF.nDias=Math.max(1,Math.min(7,parseInt(this.value)||6));rfRedraw()"></div>
         <div><input type="file" id="rf-file" accept="image/*" onchange="rfFile(this)"></div>
       </div>
@@ -594,6 +613,30 @@ function openRevisarFirmas(){
       <div id="rf-out" style="margin-top:12px"></div>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+  rfImpresas();
+}
+const rfHojas=paginas=>paginas.map((p,i)=>`<option value="${i}">HOJA ${p.numero} — ${esc(p.grupo.contratista)}${p.grupo.cuadrilla?' · '+esc(p.grupo.cuadrilla):''}</option>`).join('');
+/* Listas impresas de ese rango: se elige el folio que trae la hoja y se usan sus renglones. */
+async function rfImpresas(){
+  const rf=window._RF,host=$('rf-impresa');if(!host)return;
+  const aviso=t=>`<div class="kv" style="background:var(--amber-bg)"><b>Compara los nombres</b><span>${t} Se usa el padrón de hoy: si después de imprimir alguien entró o cambió de cuadrilla, los renglones pueden estar recorridos.</span></div>`;
+  let data=null,error=null;
+  try{({data,error}=await sb.from('asistencia_listas_impresas').select('folio,excluidos,hojas,creado_email,created_at').eq('obra_id',OBRA.id).eq('desde',rf.d1).eq('hasta',rf.d2).order('created_at',{ascending:false}).limit(20));}catch(e){error=e;}
+  if(window._RF!==rf||!host.isConnected)return;
+  rf.impresas=Array.isArray(data)?data:[];
+  if(!rf.impresas.length){host.innerHTML=aviso(error?'No se pudieron consultar las listas impresas.':'No hay una lista con folio guardada para estas fechas.');return;}
+  host.innerHTML=`<label for="rf-folio">Folio impreso al pie de la hoja</label><select id="rf-folio" onchange="rfUsarImpresa(this.value)">${rf.impresas.map(x=>`<option value="${esc(x.folio)}">${esc(x.folio)} · generada el ${esc(new Date(x.created_at).toLocaleString('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))}</option>`).join('')}<option value="">La hoja no trae folio</option></select><div id="rf-folio-aviso"></div>`;
+  rf.aviso=aviso;rfUsarImpresa(rf.impresas[0].folio);
+}
+function rfUsarImpresa(folio){
+  const rf=window._RF,x=(rf.impresas||[]).find(i=>i.folio===folio),porId=new Map(WORKERS.map(w=>[w.id,w]));
+  // Quien ya no está en este centro conserva su renglón con el nombre impreso; no se le propone falta aquí.
+  rf.paginas=x?x.hojas.map(h=>({numero:h.numero,grupo:{contratista:h.contratista,cuadrilla:h.cuadrilla},gente:h.gente.map(g=>porId.get(g.id)||{id:null,no_trab:g.no,nombres:g.nombre})})):rf.padron;
+  const dias=asDiasRango(rf.d1,rf.d2,x?x.excluidos:rf.excl);
+  Object.assign(rf,{folio:x?folio:'',actAll:rf.paginas.flatMap(p=>p.gente),nDias:dias.length||6,etiquetas:dias.map(asDiaCorto),fechas:dias.map(asIso),revisadas:new Map()});
+  if($('rf-dias'))$('rf-dias').value=rf.nDias;if($('rf-pag'))$('rf-pag').innerHTML=rfHojas(rf.paginas);
+  if($('rf-folio-aviso'))$('rf-folio-aviso').innerHTML=x?'':rf.aviso('Elegiste una hoja sin folio.');
+  rfSetPag();
 }
 function rfSetPag(){const i=parseInt($('rf-pag').value)||0;window._RF.pag=i;window._RF.workers=window._RF.paginas[i]?window._RF.paginas[i].gente:[];window._RF.nRows=Math.max(6,window._RF.workers.length);window._RF.corners=[];if($('rf-out'))$('rf-out').innerHTML='';rfRedraw();}
 function rfFile(inp){
@@ -661,18 +704,31 @@ function rfAnalizar(){
   /* Encabezados con los días reales de la hoja (sin domingo ni días excluidos). Si se
      cambió a mano el número de días, no se adivina cuál es cuál: «DÍA 1», «DÍA 2»… */
   const et=window._RF.etiquetas||[];
-  const DN=et.length===nD?et.slice():Array.from({length:nD},(_,i)=>'DÍA '+(i+1));
-  const faltan=DN.map(()=>[]);
+  const conFechas=et.length===nD,fechas=conFechas?window._RF.fechas||[]:[];
+  const DN=conFechas?et.slice():Array.from({length:nD},(_,i)=>'DÍA '+(i+1));
+  const faltan=DN.map(()=>[]),medias=DN.map(()=>[]),otros=DN.map(()=>0),hoja={faltas:[],dudas:[]};
+  /* Entrada y salida se miden por separado: las dos = completo; una = la decide quien revisa; ninguna = sin firma.
+     Quien ese día no estaba de alta, o tiene vacaciones, permiso o incapacidad, no cuenta como falta. */
+  const TIPO={'VACACIONES':'V','PERMISO CON GOCE':'P','PERMISO SIN GOCE':'S','INCAPACIDAD':'I'};
   let body='';
   for(let r=0;r<R;r++){
     const w=ws[r]; let cells='';
     for(let dd=0;dd<nD;dd++){
-      const firmo=Math.max(rfInkCell(r,2*dd,R,C),rfInkCell(r,2*dd+1,R,C))>thr;
-      if(w&&!firmo)faltan[dd].push(fullName(w));
-      cells+=`<td style="text-align:center;font-weight:700;color:${firmo?'var(--green)':'var(--red)'}">${w?(firmo?'✓':'✗'):''}</td>`;
+      const entro=rfInkCell(r,2*dd,R,C)>thr,salio=rfInkCell(r,2*dd+1,R,C)>thr,f=fechas[dd];
+      let marca='',color='var(--mut)',titulo='';
+      if(w){
+        const fuera=w.id&&f&&!asVigenteSemana(w,f,f),aus=w.id&&f?(VAC||[]).find(v=>v.trabajador_id===w.id&&v.activo&&!vacEsAjuste(v)&&String(v.fecha_inicio).slice(0,10)<=f&&String(v.fecha_fin).slice(0,10)>=f):null;
+        if(entro&&salio){marca='✓';color='var(--green)';titulo='Entrada y salida firmadas';}
+        else if(entro||salio){marca='½';color='var(--amber)';titulo=entro?'Falta la firma de salida':'Falta la firma de entrada';medias[dd].push(fullName(w)+(entro?' (salida)':' (entrada)'));if(w.id&&f&&!fuera)hoja.dudas.push({trabajador_id:w.id,fecha:f,texto:titulo});}
+        else if(fuera){marca='—';titulo='No estaba dado de alta ese día';}
+        else if(aus&&TIPO[aus.tipo]){marca=TIPO[aus.tipo];titulo=aus.tipo;otros[dd]++;}
+        else{marca='✗';color='var(--red)';titulo='Sin firma';faltan[dd].push(fullName(w));if(w.id&&f)hoja.faltas.push({trabajador_id:w.id,fecha:f});}
+      }
+      cells+=`<td style="text-align:center;font-weight:700;color:${color}" title="${esc(titulo)}">${marca}</td>`;
     }
     body+=`<tr><td style="font-size:11px;white-space:nowrap">${w?esc(fullName(w)):'<span style="color:var(--mut)">(fila '+(r+1)+')</span>'}</td>${cells}</tr>`;
   }
+  window._RF.revisadas?.set(window._RF.pag,hoja);
   // La revisión de una lista histórica no debe mezclar altas de hoy.
   const nuevos=window._RF.actAll.filter(w=>(w.fecha_alta>=window._RF.d1&&w.fecha_alta<=window._RF.d2)
     ||(w.fecha_reingreso>=window._RF.d1&&w.fecha_reingreso<=window._RF.d2));
@@ -681,13 +737,25 @@ function rfAnalizar(){
       const ingreso=w.fecha_reingreso>=window._RF.d1&&w.fecha_reingreso<=window._RF.d2?w.fecha_reingreso:w.fecha_alta;
       return `<div class="kv"><b>${esc(fullName(w))}</b><span>ingreso ${fmtD(ingreso)} · <b style="color:${ok<tot?'var(--red)':'var(--green)'}">${ok}/${tot} docs</b></span></div>`;}).join(''):
     '<div class="sect">🆕 Ingresos de la semana</div><div style="color:var(--mut);font-size:12px">Sin ingresos en la semana revisada.</div>';
-  const resumen=DN.map((dn,i)=>`<div class="kv"><b>${dn}</b><span>${faltan[i].length?('<b style="color:var(--red)">'+faltan[i].length+' sin firma</b>: '+faltan[i].map(esc).join(', ')):'<b style="color:var(--green)">todos firmaron</b>'}</span></div>`).join('');
+  const resumen=DN.map((dn,i)=>`<div class="kv"><b>${dn}</b><span>${faltan[i].length?('<b style="color:var(--red)">'+faltan[i].length+' sin firma</b>: '+faltan[i].map(esc).join(', ')):medias[i].length?'':`<b style="color:var(--green)">${otros[i]?'sin faltas':'todos firmaron'}</b>`}${medias[i].length?`${faltan[i].length?' · ':''}<b style="color:var(--amber)">${medias[i].length} con una sola firma</b>: ${medias[i].map(esc).join(', ')}`:''}</span></div>`).join('');
   $('rf-out').innerHTML=`
     <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
       <thead><tr><th style="text-align:left;padding:4px 6px;border-bottom:2px solid var(--border)">TRABAJADOR</th>${DN.map(d=>`<th style="padding:4px 6px;border-bottom:2px solid var(--border)">${d}</th>`).join('')}</tr></thead>
       <tbody>${body}</tbody></table></div>
     <div class="sect">Resumen: quién NO firmó cada día</div>${resumen}
+    ${rfPasarHtml(conFechas)}
     ${nuevosHtml}
-    <p style="font-size:11px;color:var(--mut);margin-top:10px">✓ = se detectó trazo en la casilla · ✗ = casilla en blanco. Si ves errores, ajusta la <b>sensibilidad</b> o el <b>umbral de oscuro</b> y vuelve a analizar. Verifica siempre contra la hoja física antes de descontar.</p>`;
+    <p style="font-size:11px;color:var(--mut);margin-top:10px">✓ = entrada y salida con trazo · ½ = sólo una de las dos · ✗ = ambas en blanco · V, P, S, I = vacaciones, permiso con goce, permiso sin goce o incapacidad ya registrados · — = no estaba de alta. Si ves errores, ajusta la <b>sensibilidad</b> o el <b>umbral de oscuro</b> y vuelve a analizar. Verifica siempre contra la hoja física antes de descontar.</p>`;
 }
-
+/* Lo revisado en cada hoja se junta y se pasa como propuesta a «Faltas de la semana»; ahí se confirma con su importe. */
+function rfPasarHtml(conFechas){
+  if(typeof puedeEditarTrabajador!=='function'||!puedeEditarTrabajador()||!window.PLATINUM_CALENDARIO?.faltasSemana)return '';
+  if(!conFechas)return '<p class="fhint">Para pasar las faltas a la nómina, «Días en la hoja» debe coincidir con los días de la lista.</p>';
+  const rf=window._RF,h=[...rf.revisadas.entries()],n=h.reduce((s,[,x])=>s+x.faltas.length,0),m=h.reduce((s,[,x])=>s+x.dudas.length,0);
+  return `<div class="kv" style="background:var(--head-bg);align-items:center"><b>Pasar a la nómina</b><span>Hojas revisadas: ${h.map(([i])=>rf.paginas[i]?.numero).sort((a,b)=>a-b).join(', ')} de ${rf.paginas.length}. Puedes revisar otra hoja; se van juntando. <button class="btn dark" ${n+m?'':'disabled'} onclick="rfPasarFaltas()">${n?`Proponer ${n} falta(s)`:m?`Revisar ${m} día(s) con una firma`:'Sin faltas que proponer'}</button></span></div>`;
+}
+function rfPasarFaltas(){
+  const h=[...window._RF.revisadas.values()],[y,mo,d]=window._RF.d1.split('-').map(Number),l=new Date(Date.UTC(y,mo-1,d));
+  l.setUTCDate(l.getUTCDate()-(l.getUTCDay()+6)%7);
+  return window.PLATINUM_CALENDARIO.faltasSemana({desde:l.toISOString().slice(0,10),propuestas:h.flatMap(x=>x.faltas),dudas:h.flatMap(x=>x.dudas)});
+}

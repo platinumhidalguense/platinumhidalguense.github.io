@@ -5,7 +5,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(a,b,m);n++;};
 const src=fs.readFileSync('frontend/modulos/23-vacaciones.js','utf8'),fns={};
 for(const nd of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nd.type==='FunctionDeclaration')fns[nd.id.name]=src.slice(nd.start,nd.end);
-for(const k of ['detalleDiasVac','diasHabilesVac','vcDias','saveVac'])ok(fns[k],'función '+k+' presente en 23');
+for(const k of ['detalleDiasVac','diasHabilesVac','vcDias','saveVac','vacEsAjuste'])ok(fns[k],'función '+k+' presente en 23');
 const J=require('../frontend/modulos/94-jornada-extra-core.js');
 function caja(conCalendario){
  const {document}=parseHTML(`<html><body><input id="vc-tipo" value="VACACIONES">
@@ -18,8 +18,8 @@ function caja(conCalendario){
  vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const fmtD=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';
   function toast(){} function markWrite(){} function closeModal(){} async function loadObraData(){} function confirm(m){confirmaciones.push(m);return false;}
-  function saldoVac(){return {saldo:20};}
-  ${fns.detalleDiasVac}\n${fns.diasHabilesVac}\n${fns.vcDias}\n${fns.saveVac}`,box);
+  function saldoVac(){return {saldo:20};} function _uuid(){return 'op-'+(++uuids);} let uuids=0;function openVacForm(){}
+  ${fns.detalleDiasVac}\n${fns.diasHabilesVac}\n${fns.vcDias}\n${fns.vacEsAjuste}\n${fns.saveVac}`,box);
  return box;
 }
 const b=caja(true),det=(a,z,o)=>JSON.parse(vm.runInContext(`JSON.stringify(detalleDiasVac(${JSON.stringify(a)},${JSON.stringify(z)},${JSON.stringify(o||{})}))`,b));

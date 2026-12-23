@@ -9,11 +9,11 @@ const c={id:'caso',trabajador_id:w.id,obra_id:w.obra_id,certificado_desde:'2026-
 for(let n=20;n<=31;n++)c.control_casos_imss_semanas.push({semana:n,estado:'PENDIENTE',detalle_dias:dias(...semRange(n)).map(fecha=>({fecha,pagador:'IMSS'}))});
 const llamadas=[];const box={window:{_CTRLIMSS:[c]},WORKERS:[w],DESC:[],periodoPago:w=>w.periodo_pago,semRange,rangoRetencion:rango,
  redondearCentavos:v=>Math.round(v*100)/100,descuentoFaltasNOI:(...args)=>{llamadas.push(args);return{monto:args[4]*200};},
- perDe:w=>({dias:w.periodo_pago==='QUINCENAL'?15:7,cve:w.periodo_pago}),descuentoVigenteSemana:()=>true,montoDescuento:d=>d.monto,montoDobleDescuento:d=>d.monto*2,retencionDiasExtra:()=>0};
-vm.createContext(box);
+ perDe:w=>({dias:w.periodo_pago==='QUINCENAL'?15:7,cve:w.periodo_pago}),montoDescuento:d=>d.monto,montoDobleDescuento:d=>d.monto*2,retencionDiasExtra:()=>0};
+box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 vm.runInContext(funciones('frontend/modulos/08-retenciones-incidencias.js',['retFecha','retISO','retSumarDias','rangoRetencion']),box);
-vm.runInContext(funciones('frontend/modulos/36-imss-sin-servicio-st7.js',['ctrlFechasIMSS','ctrlImporteIMSSPeriodo','ctrlQuincenaIMSSAplicada'])+'\n'+funciones('frontend/modulos/08-retenciones-incidencias.js',['retencionEvaluada','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo','descuentosDe']),box);
+vm.runInContext(funciones('frontend/modulos/36-imss-sin-servicio-st7.js',['ctrlFechasIMSS','ctrlImporteIMSSPeriodo','ctrlQuincenaIMSSAplicada'])+'\n'+funciones('frontend/modulos/08-retenciones-incidencias.js',['retencionCapturada','retencionEvaluada','descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo','descuentosDe']),box);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,28),7000);assert.equal(llamadas.length,0);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,30),7000);assert.equal(llamadas.length,0);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,31),7000);assert.equal(llamadas.length,0);
@@ -22,6 +22,8 @@ const d={id:'periodo',trabajador_id:w.id,activo:true,recurrente:false,semana:'S3
 box.DESC=[d];const originales=box.DESC;for(const s of ['S32','S33'])assert.equal(box.retencionesDePeriodo(w,s).total,200);assert.equal(box.retencionesDePeriodo(w,'S31').total,0);assert.equal(box.retencionesDePeriodo(w,'S30').total,0);assert.equal(box.retencionesDePeriodo(w,'S34').total,0);assert.strictEqual(box.DESC,originales);assert.equal(d.semana,'S31');
 const credito={...d,id:'credito',recurrente:true,tipo:'FONACOT',monto:1000,ajustes_semana:{_periodos:[{desde:'2026-10-01',hasta:'2026-10-15',importe_base:900}]}};
 assert.equal(box.retencionAplicadaPeriodo(credito,w,'S28',box.perDe(w)).monto,900);assert.equal(box.retencionAplicadaPeriodo(credito,w,'S30',box.perDe(w)).monto,1000);assert.equal(credito.ajustes_semana.S28,undefined);
+// Vigencia por fechas: dado de alta el 14/10, retiene en la quincena 1–15 de octubre (S28) y no en la del 16–30 de septiembre (S26).
+box.DESC=[{...credito,created_at:'2026-10-14T18:00:00Z'}];assert.equal(box.retencionesDePeriodo(w,'S28').total,900);assert.equal(box.retencionesDePeriodo(w,'S26').total,0);box.DESC=originales;
 const copia=JSON.parse(JSON.stringify(c));copia.control_casos_imss_semanas=copia.control_casos_imss_semanas.filter(s=>s.semana!==30);box.window._CTRLIMSS=[copia];assert.throws(()=>box.ctrlImporteIMSSPeriodo(copia,30),/Completa el calendario/);
 box.window._CTRLIMSS=[c,{...c,id:'duplicado',control_casos_imss_semanas:c.control_casos_imss_semanas.map(s=>({...s,detalle_dias:s.detalle_dias.map(d=>({...d,pagador:'EMPRESA'}))}))}];assert.throws(()=>box.ctrlImporteIMSSPeriodo(c,28),/contradictorios/);
 box.window._CTRLIMSS=[c,{id:'sin-fechas',trabajador_id:w.id,obra_id:w.obra_id}];assert.equal(box.ctrlImporteIMSSPeriodo(c,28),7000);

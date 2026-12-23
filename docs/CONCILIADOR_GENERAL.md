@@ -47,7 +47,7 @@ Para archivar recibos, usa **Pagos y conciliación → Recibos de nómina → Im
 
 ### Lectura de originales y revisión por cheque
 
-La vista previa lee PDF y XML al seleccionarlos. En **Revisar campos**, compara el original y la región detectada. La transcripción manual o asistida sólo se incorpora si coincide literalmente con esa región. Un conflicto de identidad, un bloque sin límites fiables o una región sin texto comprobable queda en revisión. Cuando cada página tiene un resumen y una identidad comprobables, la vista previa distingue los bloques. Para el archivo canónico se requieren originales individuales.
+La vista previa lee PDF y XML al seleccionarlos. En **Revisar campos**, compara el original y la región detectada. Un valor legible se confirma con un botón. Un valor dañado (por ejemplo, una letra dentro del RFC) no se ofrece para confirmar: se corrige con el recorte del original a la vista y lo confirma una persona. Un conflicto de identidad, un bloque sin límites fiables o una región sin texto comprobable queda en revisión. Cuando cada página tiene un resumen y una identidad comprobables, la vista previa distingue los bloques. Para el archivo canónico se requieren originales individuales: un PDF con varios recibos indica cuántos trae y de quién es cada página, para guardarlos por separado o subir sus XML.
 
 Confirmar intenta el archivo privado y la comprobación fiscal del mismo original. La lectura fiscal del servidor comprueba la huella y usa la fuente fiscal que consulta Gestión de Cheques. Los pendientes archivados aparecen al volver al cierre y se pueden retomar desde la misma vista. Si Gemini devuelve 429 o 503, se conservan las filas anteriores. La ayuda sólo envía la etiqueta y el fragmento solicitado. No consulta el estado del CFDI ante el SAT.
 
@@ -70,6 +70,10 @@ El menú lateral contiene un único **Conciliador General**. Las rutas anteriore
 - `control_conciliacion_semanal`: consulta estable del paquete SQL privado. Reutiliza las fuentes históricas existentes para unir fotografía, obligaciones, finiquitos, transferencias, cheques y archivos. No crea estado ni aplica correcciones al abrir un histórico.
 
 La semana actual permite las acciones autorizadas. El contexto histórico o futuro es de consulta: no ofrece importaciones, autorizaciones, creación de cheques ni formularios de modificación. Permite consultar evidencia y exportar. Los permisos generales de la cuenta y las protecciones financieras existentes siguen vigentes; este cambio no reescribe motores ni pagos.
+
+**Terminar una semana pasada.** Un cierre que quedó AUTORIZADO o TIMBRADO se puede terminar desde el paso 3: verificar recibos archivados, marcar timbrado, vincular comprobantes y marcar pagado (otra persona con acceso total). La consulta devuelve `seguimiento` con lo que falta y quién puede hacerlo; `solo_lectura` y `permisos` no cambian. Los importes, la fotografía, la autorización, los cheques nuevos y la reapertura siguen sin ofrecerse en una semana pasada. Vincular comprobantes de un histórico conserva la regla de confirmación del administrador.
+
+**Cheques.** La lista indica qué obligaciones muestra y cuántas hay en total. Las personas que se quitan siguen quitadas aunque la pantalla se actualice, y la confirmación muestra nombres, total y cuántas faltan por revisar.
 
 Folios, reuniones de entrega, bloques y otras herramientas de modificación se abren desde el menú en el contexto actual, con sus permisos originales. Chequeras de 50, legajos y exportaciones permanecen accesibles para consulta y documentación. Un cheque EXPEDIDO conserva su distinción de entrega física; un CANCELADO no se transforma ni cuenta como pendiente.
 

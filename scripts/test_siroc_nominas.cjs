@@ -65,7 +65,7 @@ eq([caja.noiDepartamento({obra_id:'o',siroc:'URBANIZACION'}),caja.noiDepartament
 eq(caja.sirocEtiqueta({obra_id:'o',siroc:'CONSTRUCCION'}),'OBRA FICTICIA CONSTRUCCION · SIROC C0000001','etiqueta del SIROC');
 // 8) Alta: SIROC obligatorio en centros con catálogo (código real de 05).
 const s05=fs.readFileSync('frontend/modulos/05-alta-edicion.js','utf8'),rx=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/const RX = \{[^\n]*\};/)[0];
-vm.runInContext(rx+'\nfunction valMark(){} function bankFromClabe(){return "BBVA";} var WORKERS=[];\n'+pick('frontend/modulos/05-alta-edicion.js',['nssDigitoOk','nssDeOtraPersona','validateWorker','sirocCampoFormulario']),caja);
+vm.runInContext(rx+'\nfunction valMark(){} function bankFromClabe(){return "BBVA";} var WORKERS=[],today=()=>"2026-12-01",fmtD=v=>v;\n'+pick('frontend/modulos/05-alta-edicion.js',['nssDigitoOk','nssDeOtraPersona','fechasIncongruentes','validateWorker','sirocCampoFormulario']),caja);
 const base={nombres:'X',primer_apellido:'Y',curp:'',rfc:'',nss:'',clabe:'',cp:'',telefono:'',correo:'',cuenta:'',observaciones:'',fecha_alta:'2026-12-01'};
 ok(caja.validateWorker({...base,obra_id:'o'}).errs.some(e=>/Selecciona el SIROC/.test(e)),'alta sin SIROC en centro con catálogo: bloquea');
 ok(!caja.validateWorker({...base,obra_id:'o',siroc:'URBANIZACION'}).errs.length,'con SIROC: sin errores');

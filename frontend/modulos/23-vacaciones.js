@@ -36,13 +36,42 @@ function saldoVac(w){
   const anivISO=aniv.toISOString().slice(0,10);
   const vig=new Date(ini);vig.setFullYear(ini.getFullYear()+anios+1);
   const vigISO=vig.toISOString().slice(0,10);
-  const gozados=VAC.filter(v=>v.trabajador_id===w.id&&v.activo&&v.tipo==='VACACIONES'&&v.fecha_inicio>=anivISO)
-    .reduce((s,v)=>s+(v.dias||0),0);
-  return {anios,derecho,gozados,saldo:Math.max(0,derecho-gozados),aniv:anivISO,vigencia:vigISO};
+  const tomadas=(desde,hasta)=>VAC.filter(v=>v.trabajador_id===w.id&&v.activo&&v.tipo==='VACACIONES'&&v.fecha_inicio>=desde&&v.fecha_inicio<hasta).reduce((s,v)=>s+(v.dias||0),0);
+  // Lo tomado antes del aniversario por encima de lo ganado hasta entonces es anticipo de este año: también se descuenta, como en el finiquito.
+  let ganadas=0;for(let k=1;k<anios;k++)ganadas+=diasVacaciones(k);
+  const gozados=tomadas(anivISO,'9999')+(anios?Math.max(0,tomadas(iniAntig(w),anivISO)-ganadas):0);
+  const pagados=finiquitoPrevio(w,anivISO).dias;
+  return {anios,derecho,gozados,pagados,saldo:Math.round(Math.max(0,derecho-gozados-pagados)*100)/100,aniv:anivISO,vigencia:vigISO};
+}
+/* Días de vacaciones y de prima del periodo que empezó en `aniv` que ya pagó el finiquito de su ficha anterior
+   (registro nuevo que conserva la antigüedad). */
+function finiquitoPrevio(w,aniv){
+  const filas=typeof leerPrestacionesTraslado==='function'&&leerPrestacionesTraslado.previo?.finiquitos.get(w.id)?.filas||[];
+  const antes=String(Number(String(aniv).slice(0,4))-1)+String(aniv).slice(4),t={dias:0,prima:0,filas};
+  for(const x of filas){
+    if(!x.desglosado)continue;
+    if(x.fecha_baja>=aniv){t.dias+=Number(x.dias_ganados)||0;t.prima+=Number(x.prima_ganada)||0;}
+    else if(x.fecha_baja>=antes){t.dias+=Number(x.dias_proporcional)||0;t.prima+=Number(x.prima_proporcional)||0;}
+  }
+  return t;
+}
+/* Finiquitos de fichas anteriores de la misma antigüedad: qué pagaron, si no tienen desglose o si la persona siguió en otra ficha. */
+function avisosFiniquitoPrevio(v){
+  const f=x=>esc(fmtD(x)),n=x=>Math.round((Number(x)||0)*100)/100,de=x=>`en ${esc(x.centro)} (#${esc(x.numero??'s/n')})`;
+  const out=(v?.finiquitos_previos||[]).map(x=>{
+    const dias=n(Number(x.dias_ganados||0)+Number(x.dias_anteriores||0)+Number(x.dias_proporcional||0));
+    if(x.desglosado)return `<b>Su finiquito del ${f(x.fecha_baja)} ${de(x)} ya le pagó ${dias} día(s) de vacaciones, $${money(x.prima)} de prima y $${money(x.aguinaldo)} de aguinaldo: ya están descontados.</b>`
+      +(Number(x.separacion)>0?`<br><b style="color:var(--amber)">También le pagó $${money(x.separacion)} de prima de antigüedad o indemnización, que aquí NO se descuenta. Si la nueva baja también las genera, revisa que no se paguen dos veces por los mismos años.</b>`:'');
+    return Number(x.importe)>0?`<b style="color:var(--amber)">Su baja del ${f(x.fecha_baja)} ${de(x)} tiene un finiquito de $${money(x.importe)} sin desglose en el sistema. Revisa qué pagó: aquí no se descuenta y puede repetirse.</b>`
+      :`Su baja del ${f(x.fecha_baja)} ${de(x)} no tiene finiquito registrado: lo que quedó pendiente se incluye aquí. No lo calcules también en esa ficha.`;
+  });
+  const p=v?.ficha_posterior;
+  if(p)out.push(`<b style="color:var(--amber)">Esta persona siguió ${de(p)} y conserva su antigüedad${Number(p.importe)>0?`; esa ficha ya tiene un finiquito de $${money(p.importe)} del ${f(p.fecha_baja)}`:''}. Revisa que lo mismo no se pague en las dos fichas.</b>`);
+  return out.join('<br>');
 }
 function fueraHoy(w){
   const hoy=today();
-  const v=VAC.find(v=>v.trabajador_id===w.id&&v.activo&&v.fecha_inicio<=hoy&&v.fecha_fin>=hoy);
+  const v=VAC.find(v=>v.trabajador_id===w.id&&v.activo&&v.fecha_inicio<=hoy&&v.fecha_fin>=hoy&&!vacEsAjuste(v));
   return v||null;
 }
 /* Días de VACACIONES gozados por un trabajador dentro de un AÑO calendario. */
@@ -60,8 +89,12 @@ function primaVac(w){
   const periodo=s.vigencia?parseInt(String(s.vigencia).slice(0,4)):null;
   const pagos=(PRIMAS||[]).filter(p=>p.activo!==false&&p.trabajador_id===w.id&&(periodo==null||Number(p.periodo)===periodo));
   const pagado=Math.round(pagos.reduce((a,p)=>a+(Number(p.monto)||0),0)*100)/100;
-  const falta=Math.max(0,Math.round((total-pagado)*100)/100);
-  return {total,pagado,falta,limite:s.vigencia,periodo,derecho:s.derecho,sd,pagos};
+  // Un pago cubre los días que pagó con el sueldo de ese día: un aumento posterior no lo deja incompleto.
+  const sueldos=typeof leerPrestacionesTraslado==='function'?leerPrestacionesTraslado.previo?.sueldos:null;
+  const cubierto=pagos.reduce((a,p)=>{const antes=Number(sueldos?.get(p.id));return a+(Number(p.monto)||0)*(antes>0&&sd>0?sd/antes:1);},0);
+  const finiquito=s.aniv?Math.round(finiquitoPrevio(w,s.aniv).prima*0.25*sd*100)/100:0;
+  const falta=Math.max(0,Math.round((total-cubierto-finiquito)*100)/100);
+  return {total,pagado,finiquito,falta,limite:s.vigencia,periodo,derecho:s.derecho,sd,pagos};
 }
 function vacAnioSel(){const e=$('vac-anio');return e&&e.value?parseInt(e.value):new Date().getFullYear();}
 function renderVacViews(){
@@ -94,7 +127,7 @@ function renderVacViews(){
       ? `$${money(pr.falta)}<span style="color:var(--mut)"> / $${money(pr.total)}</span>${pr.falta<=0.005?' <span style="color:var(--green)">✔</span>':''}${pr.limite?`<br><span style="color:var(--mut);font-size:10px">límite ${fmtD(pr.limite)}</span>`:''}`
       : '—';
     return `<tr onclick="openVacForm('${w.id}')">
-      <td>${w.no_trab??''}</td><td><b>${esc(fullName(w))}</b><br><span style="color:var(--mut);font-size:10.5px">${esc(w.contratista||'')}</span></td>
+      <td>${w.no_trab??''}</td><td><button type="button" class="fila-nombre">${esc(fullName(w))}</button><br><span style="color:var(--mut);font-size:12px">${esc(w.contratista||'')}</span></td>
       <td>${s.anios} año(s)</td><td>${s.derecho}</td>
       <td><b>${gz}</b></td>
       <td><b style="color:${s.saldo>0?'var(--green)':'var(--mut)'}">${s.saldo}</b>${s.vigencia?`<br><span style="color:var(--mut);font-size:10px">vig. ${fmtD(s.vigencia)}</span>`:''}</td>
@@ -103,49 +136,109 @@ function renderVacViews(){
     </tr>`;
   }).join('')||'<tr><td colspan="8"><div class="empty">Sin trabajadores activos.</div></td></tr>';
 }
-function openVacForm(trabId){
+/* Lo que quedó sin gozar o sin pagar antes del último aniversario: mismo cálculo del servidor que usa el finiquito.
+   Sólo informa; si se reconoce o ya prescribió lo decide el asesor laboral. */
+async function vacAnteriores(w){
+  const el=$('vc-anteriores');if(!el)return;
+  try{
+    const v=(await window.PLATINUM_PRESTACIONES_FUENTES.cargar(w,today(),{actualizar:true}))?.vacaciones;if(!el.isConnected||!v)return;
+    const dias=Number(v.anteriores_dias)||0,prima=Number(v.anteriores_prima)||0,previos=avisosFiniquitoPrevio(v);
+    if(previos)el.innerHTML='<br>'+previos;
+    if(dias||prima)el.innerHTML+=`<br><b style="color:var(--amber)">Pendientes de años anteriores según el registro: ${dias} día(s) de vacaciones y $${money(prima)} de prima.</b> Revisa si ya se gozaron o pagaron y falta registrarlos; en una baja habrá que decidir si se pagan.`;
+  }catch(e){if(el.isConnected)el.innerHTML='<br>No se pudieron consultar los pendientes de años anteriores: '+esc(typeof textoError==='function'?textoError(e):e.message);}
+}
+/* Un ajuste de saldo (lo que se trae del Excel de control) suma días gozados, pero su fecha es la del periodo: no quiere
+   decir que la persona haya faltado ese día. */
+function vacEsAjuste(v){return v.origen==='IMPORTACION'||/^IMPORTADO CONTROL VACACIONES/.test(v.notas||'');}
+function vacRenglon(v,trabId,edita){
+  return `<div class="kv"><b>${esc(vacEsAjuste(v)?'AJUSTE DE SALDO':v.tipo)}</b><span>${vacEsAjuste(v)?'periodo '+fmtD(v.fecha_inicio):`${fmtD(v.fecha_inicio)} – ${fmtD(v.fecha_fin)}`} · ${v.dias} día(s) ${v.notas?'· '+esc(v.notas):''}${edita?` <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="vacEditar('${v.id}')">Editar</button> <button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="unaVez(this,()=>quitarVac('${v.id}','${trabId}'))">Anular</button>`:''}</span></div>`;
+}
+/* Todos los registros, por año. El más reciente queda abierto; los demás se abren con un toque. */
+function vacPorAnio(regs,trabId,edita){
+  const anios=[...new Set(regs.map(v=>String(v.fecha_inicio).slice(0,4)))];
+  return anios.map((a,i)=>{const r=regs.filter(v=>String(v.fecha_inicio).slice(0,4)===a),g=r.filter(v=>v.tipo==='VACACIONES').reduce((s,v)=>s+(v.dias||0),0);
+    return `<details ${i?'':'open'} style="margin-bottom:6px"><summary style="cursor:pointer;font-size:12.5px"><b>${esc(a)}</b> · ${r.length} registro(s)${g?` · ${g} día(s) de vacaciones`:''}</summary>${r.map(v=>vacRenglon(v,trabId,edita)).join('')}</details>`;}).join('')||'<div class="kv"><b>—</b><span>Sin registros.</span></div>';
+}
+function vacPrimaRenglon(p,trabId,edita,conPeriodo){
+  return `<div class="kv"><b>$${money(p.monto)}</b><span>${conPeriodo?`periodo ${esc(p.periodo??'sin año')} · `:''}${fmtD(p.fecha_pago)}${p.notas?' · '+esc(p.notas):''}${edita?` <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openPrimaPago('${trabId}','${p.id}')">Editar</button> <button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="unaVez(this,()=>quitarPrimaPago('${p.id}','${trabId}'))">Anular</button>`:''}</span></div>`;
+}
+function openVacForm(trabId,op={}){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  const s=saldoVac(w);
+  const s=saldoVac(w),edita=puedeEditarTrabajador();
   const pr=primaVac(w);
+  window._VACOP=_uuid(); // una clave por ventana: repetir el mismo guardado no crea otro registro
+  window._VACED=null;window._VACW=trabId;
   const regs=VAC.filter(v=>v.trabajador_id===trabId&&v.activo).sort((a,b)=>String(b.fecha_inicio).localeCompare(String(a.fecha_inicio)));
+  const fecha=(a,b)=>String(b.fecha_pago||'').localeCompare(String(a.fecha_pago||'')),delPeriodo=new Set(pr.pagos.map(p=>p.id));
+  const otras=(PRIMAS||[]).filter(p=>p.activo!==false&&p.trabajador_id===trabId&&!delPeriodo.has(p.id)).sort(fecha);
+  if(s.anios>0)setTimeout(()=>vacAnteriores(w));
   modal(`
     <div class="m-head"><h2>🌴 Vacaciones y permisos · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
+      ${op.sinGoce?`<div role="status" style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><b>El permiso sin goce quedó registrado, pero todavía no descuenta en la nómina.</b> Aplícalo en la semana que corresponde con el importe que validó nóminas.<br><button class="btn dark" style="margin-top:8px" onclick="PLATINUM_CALENDARIO.faltasSemana({desde:'${esc(op.sinGoce)}'})">Aplicar en Faltas de la semana</button></div>`:''}
       <div class="stats" style="margin-bottom:8px">
         <div class="stat"><div class="n">${s.anios}</div><div class="l">Años de antigüedad</div></div>
         <div class="stat b"><div class="n">${s.derecho}</div><div class="l">Días por ley (art. 76)</div></div>
-        <div class="stat a"><div class="n">${s.gozados}</div><div class="l">Gozados este periodo</div></div>
+        <div class="stat a"><div class="n">${s.gozados}</div><div class="l">Gozados este periodo${s.pagados?` · ${Math.round(s.pagados*100)/100} pagados en su finiquito anterior`:''}</div></div>
         <div class="stat g"><div class="n">${s.saldo}</div><div class="l">Saldo disponible</div></div>
       </div>
       <div style="background:var(--blue-bg,#eef3fb);border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:14px;line-height:1.6">
         Alta: <b>${fmtD(iniAntig(w))}</b> · Periodo vigente desde <b>${fmtD(s.aniv)}</b> · <b style="color:var(--accent,#c0392b)">vigencia para gozarlos: antes del ${fmtD(s.vigencia)}</b> (al cumplir el siguiente año se renuevan; estos días no se acumulan).
+        <span id="vc-anteriores" role="status">${s.anios>0?'':avisosFiniquitoPrevio({finiquitos_previos:finiquitoPrevio(w,'').filas})}</span>
       </div>
       <div class="sect">Prima vacacional (art. 80 LFT · 25%)</div>
-      <div style="background:var(--green-bg,#e8f5ee);border-radius:8px;padding:10px 12px;font-size:12.5px;margin-bottom:8px;line-height:1.8">
+      <div style="background:var(--green-bg,#e8f5ee);border-radius:8px;padding:10px 12px;font-size:12.5px;margin-bottom:8px;line-height:1.8">${pr.finiquito?`Su finiquito anterior ya le pagó <b>$${money(pr.finiquito)}</b> de esta prima.<br>`:''}
         Corresponde: <b>$${money(pr.total)}</b> <span style="color:var(--mut)">(25% × ${pr.derecho} días × $${money(pr.sd)} SD)</span> · Pagado: <b>$${money(pr.pagado)}</b> · <b style="color:${pr.falta>0.005?'var(--accent,#c0392b)':'var(--green)'}">Falta: $${money(pr.falta)}</b>${pr.limite?` · fecha límite: <b>${fmtD(pr.limite)}</b>`:''}
-        <button class="btn dark" style="padding:3px 10px;font-size:11px;margin-left:8px" onclick="openPrimaPago('${trabId}')">💵 Registrar pago</button>
+        ${edita?`<button class="btn dark" style="padding:3px 10px;font-size:11px;margin-left:8px" onclick="openPrimaPago('${trabId}')">💵 Registrar pago</button>`:''}
       </div>
-      ${pr.pagos.length?`<div style="margin-bottom:14px">${pr.pagos.slice().sort((a,b)=>String(b.fecha_pago||'').localeCompare(String(a.fecha_pago||''))).map(p=>`<div class="kv"><b>$${money(p.monto)}</b><span>${fmtD(p.fecha_pago)}${p.notas?' · '+esc(p.notas):''} <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="quitarPrimaPago('${p.id}','${trabId}')">Quitar</button></span></div>`).join('')}</div>`:'<div style="height:6px"></div>'}
-      <div class="sect">Registrar periodo</div>
-      <div class="grid" style="grid-template-columns:1.4fr 1fr 1fr .6fr">
-        <div><label>Tipo</label><select id="vc-tipo" onchange="vcDias()">${['VACACIONES','PERMISO CON GOCE','PERMISO SIN GOCE','INCAPACIDAD'].map(t=>`<option>${t}</option>`).join('')}</select></div>
-        <div><label>Del</label><input id="vc-d1" type="date" value="${today()}" onchange="vcDias()"></div>
-        <div><label>Al</label><input id="vc-d2" type="date" value="${today()}" onchange="vcDias()"></div>
-        <div><label>Días</label><input id="vc-dias" type="number" min="1" value="1"></div>
+      <div style="margin-bottom:14px">${pr.pagos.slice().sort(fecha).map(p=>vacPrimaRenglon(p,trabId,edita)).join('')}
+      ${otras.length?`<details><summary style="cursor:pointer;font-size:12.5px">Pagos de prima de otros periodos (${otras.length})</summary>${otras.map(p=>vacPrimaRenglon(p,trabId,edita,true)).join('')}</details>`:''}</div>
+      ${edita?`<div class="sect" id="vc-titulo">Registrar periodo</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+        <div><label for="vc-tipo">Tipo</label><select id="vc-tipo" onchange="vcDias()">${['VACACIONES','PERMISO CON GOCE','PERMISO SIN GOCE','INCAPACIDAD'].map(t=>`<option>${t}</option>`).join('')}</select></div>
+        <div><label for="vc-d1">Del</label><input id="vc-d1" type="date" value="${today()}" onchange="vcDias()"></div>
+        <div><label for="vc-d2">Al</label><input id="vc-d2" type="date" value="${today()}" onchange="vcDias()"></div>
+        <div><label for="vc-dias">Días</label><input id="vc-dias" type="number" min="1" value="1"></div>
       </div>
       <p id="vc-detalle" class="fhint" role="status" aria-live="polite"></p>
-      <div style="margin-top:10px"><label>Notas</label><input id="vc-notas" placeholder="Motivo, folio de incapacidad IMSS..."></div>
+      <div id="vc-nomina" class="fhint" role="status"></div>
+      <div style="margin-top:10px"><label for="vc-notas">Notas</label><input id="vc-notas" placeholder="Motivo o referencia"></div>
+      <div id="vc-guardar" style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn hide" id="vc-cancelar" onclick="openVacForm('${trabId}')">Cancelar edición</button><button class="btn dark" id="vc-btn" onclick="unaVez(this,()=>saveVac('${trabId}'))">Registrar</button></div>`:''}
       <div class="sect" style="margin-top:18px">Historial (${regs.length})</div>
-      ${regs.slice(0,10).map(v=>`<div class="kv"><b>${esc(v.tipo)}</b><span>${fmtD(v.fecha_inicio)} – ${fmtD(v.fecha_fin)} · ${v.dias} día(s) ${v.notas?'· '+esc(v.notas):''} <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="quitarVac('${v.id}','${trabId}')">Quitar</button></span></div>`).join('')||'<div class="kv"><b>—</b><span>Sin registros.</span></div>'}
+      ${vacPorAnio(regs,trabId,edita)}
+      <details id="vc-anulados" ontoggle="if(this.open)vacAnulados('${trabId}')" style="margin-top:8px"><summary style="cursor:pointer;font-size:12.5px;color:var(--mut)">Ver anulados</summary><div role="status"></div></details>
     </div>
-    <div class="m-foot">
-      <button class="btn" onclick="closeModal()">Cerrar</button>
-      <button class="btn dark" onclick="saveVac('${trabId}')">💾 Registrar</button>
-    </div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
+}
+/* Lo anulado no cuenta para nada, pero se conserva a la vista con su motivo. Recuperarlo es de administrador. */
+async function vacAnulados(trabId){
+  const host=$('vc-anulados')?.querySelector('div');if(!host)return;host.textContent='Consultando…';
+  const [v,p]=await Promise.all([sb.from('vacaciones').select('*').eq('trabajador_id',trabId).eq('activo',false).order('fecha_inicio',{ascending:false}),sb.from('prima_pagos').select('*').eq('trabajador_id',trabId).eq('activo',false).order('fecha_pago',{ascending:false})]);
+  if(!host.isConnected)return;
+  if(v.error||p.error){host.textContent='No se pudieron consultar los anulados: '+(v.error||p.error).message;return;}
+  const fila=(x,t,tabla)=>`<div class="kv"><b>${t}</b><span>${x.motivo_anulacion?'Motivo: '+esc(x.motivo_anulacion):'Sin motivo registrado'}${x.actualizado_por?' · '+esc(x.actualizado_por):''}${esAdmin()?` <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="unaVez(this,()=>vacRecuperar('${tabla}','${x.id}','${trabId}'))">Recuperar</button>`:''}</span></div>`;
+  host.innerHTML=[...v.data.map(x=>fila(x,`${esc(vacEsAjuste(x)?'AJUSTE DE SALDO':x.tipo)} · ${fmtD(x.fecha_inicio)} – ${fmtD(x.fecha_fin)} · ${x.dias} día(s)`,'vacaciones')),...p.data.map(x=>fila(x,`PRIMA · $${money(x.monto)} · ${fmtD(x.fecha_pago)}`,'prima_pagos'))].join('')||'<p class="fhint">No hay registros anulados.</p>';
+}
+async function vacRecuperar(tabla,id,trabId){
+  if(!esAdmin()||!confirm('¿Recuperar este registro? Volverá a contar en el saldo o en la prima.'))return;
+  markWrite();
+  const fallo=await guardadoSinConfirmar(sb.from(tabla).update({activo:true,motivo_anulacion:null,actualizado_por:USER.email}).eq('id',id).eq('activo',false));
+  if(fallo){toast('Sigue anulado: '+fallo,'err');return;}
+  toast('Registro recuperado.','ok');await loadObraData(OBRA.id);openVacForm(trabId);
+}
+function vacEditar(id){
+  const v=VAC.find(x=>x.id===id);if(!v||!$('vc-tipo'))return;
+  window._VACED={id:v.id,updated_at:v.updated_at,ajuste:vacEsAjuste(v)};
+  $('vc-tipo').value=v.tipo;$('vc-tipo').disabled=vacEsAjuste(v);$('vc-d1').value=String(v.fecha_inicio).slice(0,10);$('vc-d2').value=String(v.fecha_fin).slice(0,10);vcDias();
+  $('vc-dias').value=v.dias;$('vc-notas').value=v.notas||'';
+  $('vc-titulo').textContent=`Editar ${vacEsAjuste(v)?'ajuste de saldo':v.tipo} del ${fmtD(v.fecha_inicio)}`;$('vc-btn').textContent='Guardar cambios';$('vc-cancelar').classList.remove('hide');
+  $('vc-titulo').scrollIntoView({block:'center'});$('vc-dias').focus();
 }
 function vcDias(){
-  const d1=$('vc-d1').value,d2=$('vc-d2').value,tipo=$('vc-tipo')?$('vc-tipo').value:'',det=$('vc-detalle');
+  const d1=$('vc-d1').value,d2=$('vc-d2').value,tipo=$('vc-tipo')?$('vc-tipo').value:'',det=$('vc-detalle'),nom=$('vc-nomina');
   if(det)det.textContent='';
+  if(nom)nom.innerHTML=tipo==='PERMISO SIN GOCE'?'<b>Esto no descuenta en la nómina.</b> Al registrarlo podrás aplicarlo en «Faltas de la semana».'
+    :tipo==='INCAPACIDAD'?`<b>Aquí sólo queda anotada.</b> Los días y quién los paga se capturan con el certificado. <button type="button" class="btn" style="padding:3px 10px;font-size:11.5px" onclick="openFichaIncidentes('${esc(window._VACW||'')}')">Abrir expediente IMSS</button>`:'';
   if(d1&&d2&&d2>=d1){
     // Incapacidad: días naturales (IMSS). Vacaciones y permisos: días laborables, sin descanso semanal ni art. 74.
     if(tipo==='INCAPACIDAD'){$('vc-dias').value=Math.round((new Date(d2+'T12:00')-new Date(d1+'T12:00'))/86400000)+1;return;}
@@ -155,69 +248,105 @@ function vcDias(){
   }
 }
 async function saveVac(trabId){
-  const w=WORKERS.find(x=>x.id===trabId);
-  const tipo=$('vc-tipo').value, d1=$('vc-d1').value, d2=$('vc-d2').value, dias=parseInt($('vc-dias').value);
+  const w=WORKERS.find(x=>x.id===trabId),ed=window._VACED||null;
+  const tipo=$('vc-tipo').value, d1=$('vc-d1').value, d2=$('vc-d2').value, dias=Number($('vc-dias').value);
   if(!d1||!d2||d2<d1){toast('Revisa las fechas.','err');return;}
-  if(!dias||dias<1){toast('Indica los días.','err');return;}
-  if(tipo!=='INCAPACIDAD'){
+  if(!dias||dias<1||!Number.isInteger(dias)){toast('Indica los días completos: el sistema no guarda medios días.','err');return;}
+  if(tipo!=='INCAPACIDAD'&&!ed?.ajuste){
     const r=detalleDiasVac(d1,d2);
     if(dias>r.dias&&!confirm(`El periodo tiene ${r.dias} día(s) laborable(s) (sin descanso semanal ni descansos obligatorios del art. 74 LFT) y vas a registrar ${dias}. ¿Registrar ${dias} de todos modos?`))return;
   }
+  // Al editar, el propio registro no cuenta contra sí mismo.
+  const otros=VAC.filter(v=>v.trabajador_id===trabId&&v.activo&&v.id!==ed?.id),encima=v=>v.fecha_inicio<=d2&&v.fecha_fin>=d1&&!vacEsAjuste(v);
   if(tipo==='VACACIONES'){
-    const s=saldoVac(w);
-    if(dias>s.saldo&&!confirm(`Está pidiendo ${dias} días y su saldo es ${s.saldo}. ¿Registrar de todos modos?`))return;
+    const s=saldoVac(w),propio=ed?VAC.find(v=>v.id===ed.id&&v.activo&&v.tipo==='VACACIONES'&&v.fecha_inicio>=s.aniv):null,saldo=s.saldo+(propio?.dias||0);
+    if(dias>saldo&&!confirm(`Está pidiendo ${dias} días y su saldo es ${saldo}. ¿Registrar de todos modos?`))return;
   }
+  const igual=ed?.ajuste?null:otros.find(v=>v.tipo===tipo&&encima(v)),cruce=ed?.ajuste?null:otros.find(v=>v.tipo!==tipo&&encima(v));
+  // Dos vacaciones en las mismas fechas descuentan el saldo dos veces: se corrige el registro que ya existe.
+  if(igual&&tipo==='VACACIONES'){toast(`Ya tiene vacaciones del ${fmtD(igual.fecha_inicio)} al ${fmtD(igual.fecha_fin)}, que se enciman con estas fechas. Edita ese registro en lugar de capturar otro.`,'err');return;}
+  if(igual&&!confirm(`Ya hay ${tipo} registradas del ${fmtD(igual.fecha_inicio)} al ${fmtD(igual.fecha_fin)}, que se enciman con estas fechas. ¿Registrar de todos modos?`))return;
+  if(cruce&&!confirm(`En esas fechas ya tiene ${cruce.tipo} del ${fmtD(cruce.fecha_inicio)} al ${fmtD(cruce.fecha_fin)}. ¿Guardar de todos modos?`))return;
   markWrite();
-  const {error}=await sb.from('vacaciones').insert({trabajador_id:trabId,obra_id:w.obra_id,tipo,fecha_inicio:d1,fecha_fin:d2,dias,notas:$('vc-notas').value.trim().toUpperCase(),creado_por:USER.email});
-  if(error){toast('Error: '+error.message,'err');return;}
-  closeModal();toast(`${tipo} registrado: ${dias} día(s).`,'ok');
-  await loadObraData(OBRA.id);
+  const datos={tipo,fecha_inicio:d1,fecha_fin:d2,dias,notas:$('vc-notas').value.trim().toUpperCase()};
+  if(ed){
+    let q=sb.from('vacaciones').update({...datos,actualizado_por:USER.email}).eq('id',ed.id).eq('activo',true);if(ed.updated_at)q=q.eq('updated_at',ed.updated_at);
+    const fallo=await guardadoSinConfirmar(q);
+    if(fallo){toast('Sigue como estaba: '+fallo,'err');return;}
+  }else{
+    const {error}=await sb.from('vacaciones').insert({id:window._VACOP||_uuid(),trabajador_id:trabId,obra_id:w.obra_id,...datos,creado_por:USER.email});
+    if(error&&error.code!=='23505'){toast('Error: '+error.message,'err');return;}
+  }
+  toast(ed?`Cambios guardados: ${dias} día(s).`:`${tipo} registrado: ${dias} día(s).`,'ok');
+  await loadObraData(OBRA.id,{trasGuardar:['vacaciones']});
+  openVacForm(trabId,tipo==='PERMISO SIN GOCE'?{sinGoce:vacLunes(d1)}:{});
+    const repetido=$('vc-btn');if(repetido){repetido.disabled=true;setTimeout(()=>{repetido.disabled=false;},700);} // el segundo clic de un doble clic no captura otra vez
+}
+function vacLunes(f){const d=new Date(f+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);}
+async function vacMotivo(que){
+  const m=prompt(`¿Por qué se anula ${que}? El motivo queda en el historial.`,'');
+  if(m===null)return null;
+  if(m.trim().length<4){toast('Escribe el motivo para anularlo.','err');return null;}
+  return m.trim().toUpperCase().slice(0,200);
 }
 async function quitarVac(id,trabId){
-  if(!confirm('¿Quitar este registro? (queda en el historial)'))return;
+  const v=VAC.find(x=>x.id===id),motivo=await vacMotivo(v?`el registro de ${v.tipo.toLowerCase()} del ${fmtD(v.fecha_inicio)} al ${fmtD(v.fecha_fin)}`:'este registro');if(!motivo)return;
   markWrite();
-  const {error}=await sb.from('vacaciones').update({activo:false}).eq('id',id);
-  if(error){toast('Error: '+error.message,'err');return;}
-  closeModal();toast('Registro desactivado.','ok');
-  await loadObraData(OBRA.id);
+  let q=sb.from('vacaciones').update({activo:false,motivo_anulacion:motivo,actualizado_por:USER.email}).eq('id',id).eq('activo',true);if(v?.updated_at)q=q.eq('updated_at',v.updated_at);
+  const fallo=await guardadoSinConfirmar(q);
+  if(fallo){toast('El registro sigue igual: '+fallo,'err');return;}
+  toast('Registro anulado. Está en «Ver anulados».','ok');
+  await loadObraData(OBRA.id,{trasGuardar:['vacaciones']});openVacForm(trabId);
 }
 /* ---------- PRIMA VACACIONAL: registrar pagos (Script 48) ---------- */
-function openPrimaPago(trabId){
+function openPrimaPago(trabId,pagoId=null){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  const pr=primaVac(w);
+  const pr=primaVac(w),p=pagoId?(PRIMAS||[]).find(x=>x.id===pagoId):null;window._PRIMAOP=_uuid();
+  if(pagoId&&!p){toast('Ese pago ya no está. Actualiza la pantalla.','err');return;}
   modal2(`
-    <div class="m-head"><h2>💵 Pago de prima vacacional · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal2()">×</button></div>
+    <div class="m-head"><h2>💵 ${p?'Editar pago':'Pago'} de prima vacacional · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Corresponde <b>$${money(pr.total)}</b> (25% × ${pr.derecho} días × $${money(pr.sd)} SD) · pagado <b>$${money(pr.pagado)}</b> · falta <b style="color:var(--accent,#c0392b)">$${money(pr.falta)}</b>. Fecha límite <b>${fmtD(pr.limite)}</b>${pr.periodo?` (periodo ${pr.periodo})`:''}.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr">
-        <div><label>Monto del pago</label><input id="pp-monto" type="number" step="0.01" value="${pr.falta>0?pr.falta.toFixed(2):''}"></div>
-        <div><label>Fecha del pago</label><input id="pp-fecha" type="date" value="${today()}"></div>
-        <div class="c2" style="grid-column:span 2"><label>Notas</label><input id="pp-notas" placeholder="Ej. pagado con nómina S18, transferencia, efectivo..."></div>
+        <div><label for="pp-monto">Monto del pago</label><input id="pp-monto" type="number" step="0.01" value="${p?Number(p.monto).toFixed(2):pr.falta>0?pr.falta.toFixed(2):''}"></div>
+        <div><label for="pp-fecha">Fecha del pago</label><input id="pp-fecha" type="date" value="${p?esc(String(p.fecha_pago||'').slice(0,10)):today()}"></div>
+        ${p?`<div class="c2" style="grid-column:span 2"><label for="pp-periodo">Periodo (año en que vence)</label><input id="pp-periodo" type="number" min="2000" max="2100" value="${esc(p.periodo??pr.periodo??'')}"></div>`:''}
+        <div class="c2" style="grid-column:span 2"><label for="pp-notas">Notas</label><input id="pp-notas" value="${p?esc(p.notas||''):''}" placeholder="Ej. pagado con nómina S18, transferencia, efectivo..."></div>
       </div>
     </div>
-    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" onclick="savePrimaPago('${trabId}')">💾 Registrar pago</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" onclick="unaVez(this,()=>savePrimaPago('${trabId}'${p?`,'${p.id}'`:''}))">💾 ${p?'Guardar cambios':'Registrar pago'}</button></div>`,'md');
 }
-async function savePrimaPago(trabId){
+async function savePrimaPago(trabId,pagoId=null){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  const monto=parseFloat($('pp-monto').value), fecha=$('pp-fecha').value;
+  const monto=parseFloat($('pp-monto').value), fecha=$('pp-fecha').value,p=pagoId?(PRIMAS||[]).find(x=>x.id===pagoId):null;
   if(!(monto>0)){toast('Indica un monto válido.','err');return;}
   if(!fecha){toast('Indica la fecha del pago.','err');return;}
-  const pr=primaVac(w);
+  const pr=primaVac(w),periodo=p?Number($('pp-periodo').value):pr.periodo,notas=($('pp-notas').value||'').trim().toUpperCase();
+  if(p&&!(Number.isInteger(periodo)&&periodo>=2000&&periodo<=2100)){toast('Indica el año del periodo.','err');return;}
+  const falta=pr.falta+(p&&Number(p.periodo)===pr.periodo?Number(p.monto)||0:0);
+  if(periodo===pr.periodo&&monto>falta+.01&&!confirm(`A ${fullName(w)} le ${falta>0?'faltan $'+money(falta):'falta $0.00'} de prima en este periodo y vas a registrar $${money(monto)}. ¿Registrarlo de todos modos?`))return;
   markWrite();
-  const {error}=await sb.from('prima_pagos').insert({trabajador_id:trabId,obra_id:w.obra_id,periodo:pr.periodo,monto,fecha_pago:fecha,notas:($('pp-notas').value||'').trim().toUpperCase(),creado_por:USER.email});
-  if(error){if(/prima_pagos.*does not exist|relation .*prima_pagos/i.test(error.message||'')){toast('Falta correr el Script 48 (tabla prima_pagos) en Supabase.','err');return;}toast('Error: '+error.message,'err');return;}
-  toast('Pago de prima registrado.','ok');
+  if(p){
+    let q=sb.from('prima_pagos').update({monto,fecha_pago:fecha,periodo,notas,actualizado_por:USER.email}).eq('id',p.id).eq('activo',true);if(p.updated_at)q=q.eq('updated_at',p.updated_at);
+    const fallo=await guardadoSinConfirmar(q);
+    if(fallo){toast('Sigue como estaba: '+fallo,'err');return;}
+  }else{
+    const {error}=await sb.from('prima_pagos').insert({id:window._PRIMAOP||_uuid(),trabajador_id:trabId,obra_id:w.obra_id,periodo,monto,fecha_pago:fecha,notas,creado_por:USER.email});
+    if(error&&error.code!=='23505'){toast('Error: '+error.message,'err');return;}
+  }
+  toast(p?'Pago de prima corregido.':'Pago de prima registrado.','ok');
   closeModal2();
-  await loadObraData(OBRA.id);
+  await loadObraData(OBRA.id,{trasGuardar:['prima_pagos']});
   openVacForm(trabId);
 }
 async function quitarPrimaPago(id,trabId){
-  if(!confirm('¿Quitar este pago de prima? (se puede recuperar en Supabase)'))return;
+  const p=(PRIMAS||[]).find(x=>x.id===id),motivo=await vacMotivo(p?`el pago de prima de $${money(p.monto)} del ${fmtD(p.fecha_pago)}`:'este pago de prima');if(!motivo)return;
   markWrite();
-  const {error}=await sb.from('prima_pagos').update({activo:false}).eq('id',id);
-  if(error){toast('Error: '+error.message,'err');return;}
-  toast('Pago quitado.','ok');
-  await loadObraData(OBRA.id);
+  let q=sb.from('prima_pagos').update({activo:false,motivo_anulacion:motivo,actualizado_por:USER.email}).eq('id',id).eq('activo',true);if(p?.updated_at)q=q.eq('updated_at',p.updated_at);
+  const fallo=await guardadoSinConfirmar(q);
+  if(fallo){toast('El pago sigue igual: '+fallo,'err');return;}
+  toast('Pago anulado. Está en «Ver anulados».','ok');
+  await loadObraData(OBRA.id,{trasGuardar:['prima_pagos']});
   openVacForm(trabId);
 }
 /* ---------- Visualizador de vacaciones + prima POR AÑO (Excel) ---------- */
@@ -239,115 +368,167 @@ function exportVacAnio(){
   dl(wb,`VACACIONES_PRIMA_${anio}_${OBRA.nombre.slice(0,14).replace(/\s+/g,'_')}_${today()}.xlsx`);
   toast('Excel de vacaciones y prima del año generado.','ok');
 }
-/* ---------- v36: IMPORTAR VACACIONES DESDE EXCEL (control de vacaciones) ----------
-   Lee el "CONTROL DE VACACIONES", empareja por RFC y registra los DÍAS GOZADOS
-   de cada periodo (todos los bloques del archivo) como registros de vacaciones,
-   para que el saldo de la base refleje lo ya gozado. Muestra vista previa y NO
-   guarda nada sin confirmar. Evita duplicados: si ya existe un registro del
-   mismo trabajador con la misma fecha de inicio importada, lo omite. */
-let VACIMP=[];
+/* ---------- IMPORTAR VACACIONES DESDE EXCEL (control de vacaciones) ----------
+   Lee todas las hojas del "CONTROL DE VACACIONES", ubica a cada quien por RFC y compara, por periodo de aniversario, los
+   días gozados del Excel contra los que ya tiene el sistema. Sólo registra la DIFERENCIA, como ajuste de saldo: ni repite
+   lo capturado a mano ni ignora una corrección del mismo periodo. Lo que no se pudo leer se enlista con su renglón y su
+   motivo. Nada se guarda sin confirmar. */
+let VACIMP={personas:[],noLeidos:[]};
 function openImportVac(){
+  if(!exigeEdicion())return;
   modal(`
     <div class="m-head"><h2>⬆ Importar vacaciones (Excel)</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px;font-size:12.5px">Sube el <b>Control de Vacaciones</b>. Empareja a cada quien por <b>RFC</b> y registra sus <b>días gozados</b> de cada periodo (todos los bloques). Verás exactamente qué se va a registrar <b>antes de guardar</b>; a quien no encuentre por RFC te lo listo aparte. Los registros que ya existían no se duplican.</p>
-      <div><input type="file" id="vi-file" accept=".xlsx,.xls" onchange="parseImportVac(this)"></div>
-      <div id="vi-prev" style="margin-top:14px;max-height:400px;overflow:auto"></div>
+      <p style="color:var(--mut);margin-bottom:12px;font-size:12.5px">Sube el <b>Control de Vacaciones</b>. Se busca a cada quien por <b>RFC</b> y se comparan sus <b>días gozados</b> de cada periodo con los que ya están en el sistema. Sólo se registra lo que falta, y lo verás <b>antes de guardar</b>.</p>
+      <div><input type="file" data-sin-guardar id="vi-file" accept=".xlsx,.xls" aria-label="Archivo del control de vacaciones" onchange="parseImportVac(this)"></div>
+      <div id="vi-prev" style="margin-top:14px;max-height:56vh;overflow:auto"></div>
     </div>
     <div class="m-foot">
-      <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark hide" id="vi-btn" onclick="applyImportVac()">💾 Registrar vacaciones seleccionadas</button>
+      <button class="btn" onclick="closeModal()">Cerrar</button>
+      <button class="btn dark hide" id="vi-btn" onclick="unaVez(this,applyImportVac)">Registrar</button>
     </div>`,'lg');
 }
-/* convierte una celda a ISO (Date de xlsx con cellDates, o texto dd/mm/aaaa) */
+/* convierte una celda a ISO (Date de xlsx con cellDates, número de serie de Excel, dd/mm/aaaa, aaaa-mm-dd o «5 ENERO 2026») */
 function celdaAiso(v){
-  if(v instanceof Date && !isNaN(v)) return new Date(Date.UTC(v.getFullYear(),v.getMonth(),v.getDate())).toISOString().slice(0,10);
+  const real=(y,m,d)=>{const x=new Date(Date.UTC(y,m-1,d));return y>=1950&&y<=2100&&x.getUTCFullYear()===y&&x.getUTCMonth()===m-1&&x.getUTCDate()===d?x.toISOString().slice(0,10):null;};
+  if(v instanceof Date && !isNaN(v)) return real(v.getFullYear(),v.getMonth()+1,v.getDate());
+  if(typeof v==='number')return v>18000&&v<74000?new Date(Date.UTC(1899,11,30)+Math.floor(v)*86400000).toISOString().slice(0,10):null;
   const s=String(v||'').trim();
-  let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m)return `${m[1]}-${m[2]}-${m[3]}`;
-  m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
-  if(m){let y=+m[3]; if(y<100)y+=2000; return `${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[1]).padStart(2,'0')}`;}
+  let m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?!\d)/); if(m)return real(+m[1],+m[2],+m[3]);
+  m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})$/);
+  if(m)return real(+m[3]+(m[3].length===2?2000:0),+m[2],+m[1]);
+  m=s.toUpperCase().match(/^(\d{1,2})[\s\/\-]+(?:DE\s+)?([A-Z]{3,10})\.?[\s\/\-]+(?:DE(?:L)?\s+)?(\d{4})$/);
+  if(m){const i=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'].indexOf(m[2].slice(0,3));return i<0?null:real(+m[3],i+1,+m[1]);}
   return null;
 }
-const numDe=v=>{const m=String(v??'').match(/-?\d+(\.\d+)?/);return m?Math.round(parseFloat(m[0])):0;};
+/* Días gozados de una celda: número completo, vacío, o el motivo por el que no se puede usar. Nunca se redondea. */
+function vacDiasCelda(v){
+  const s=String(v??'').trim();if(!s||/^[-–—.]+$/.test(s))return {dias:0};
+  const m=s.replace(',','.').match(/^(-?\d+(?:\.\d+)?)\s*(?:D[IÍ]AS?)?\.?$/i);
+  if(!m)return {motivo:`«${s.slice(0,30)}» no es un número de días`};
+  const n=Number(m[1]);
+  if(n<0)return {motivo:`trae ${n} días`};
+  if(!Number.isInteger(n))return {motivo:`trae ${n} días y el sistema sólo guarda días completos`};
+  return n>60?{motivo:`trae ${n} días en un solo periodo`}:{dias:n};
+}
+/* Lectura del archivo, sin tocar la base: renglones utilizables y todo lo que se quedó fuera, con hoja, fila y motivo. */
+function vacLeerHojas(hojas){
+  const norm=r=>String(r||'').toUpperCase().replace(/[^A-ZÑ&0-9]/g,''),filas=[],noLeidos=[];let conEncabezado=0;
+  for(const h of hojas){
+    // la fila de encabezados REAL es la que contiene "DÍAS GOZADOS" (así no se confunde con el "RFC: XXX" del membrete)
+    const hIdx=h.filas.findIndex(r=>r.some(c=>/D[IÍ]AS\s*GOZADOS/i.test(String(c))));
+    if(hIdx<0){if(h.filas.some(r=>r.some(c=>String(c).trim())))noLeidos.push({hoja:h.nombre,fila:'',quien:'Toda la hoja',motivo:'no tiene la columna «DÍAS GOZADOS»'});continue;}
+    const H=h.filas[hIdx].map(c=>String(c).toUpperCase().replace(/\s+/g,' ').trim());
+    const iRfc=H.findIndex(x=>/^R\.?\s*F\.?\s*C\.?$/.test(x)),iNom=H.findIndex(x=>x.includes('NOMBRE'));
+    // cada bloque de vacaciones: columna DÍAS GOZADOS; su periodo (fecha) está 2 columnas antes
+    const cols=H.map((x,i)=>/D[IÍ]AS GOZADOS/.test(x)?i:-1).filter(i=>i>=0);
+    if(iRfc<0){noLeidos.push({hoja:h.nombre,fila:hIdx+1,quien:'Toda la hoja',motivo:'no tiene la columna R.F.C.'});continue;}
+    conEncabezado++;
+    for(let i=hIdx+1;i<h.filas.length;i++){
+      const r=h.filas[i],rfc=norm(r[iRfc]),nombre=String(iNom>=0?r[iNom]||'':'').trim().toUpperCase(),quien=nombre||rfc||'(sin nombre)',fuera=motivo=>noLeidos.push({hoja:h.nombre,fila:i+1,quien,motivo});
+      const periodos=[];
+      for(const gc of cols){
+        const d=vacDiasCelda(r[gc]);if(!d.motivo&&!d.dias)continue;
+        if(rfc.length<10&&!nombre)continue; // renglón de totales
+        if(d.motivo){fuera(d.motivo);continue;}
+        const iso=celdaAiso(r[gc-2]);
+        if(!iso){fuera(`${d.dias} día(s) con periodo «${String(r[gc-2]??'').trim().slice(0,30)||'vacío'}», que no es una fecha`);continue;}
+        periodos.push({iso,dias:d.dias});
+      }
+      if(!periodos.length)continue;
+      if(rfc.length<10){fuera(rfc?`el RFC «${rfc}» está incompleto`:'no trae RFC');continue;}
+      filas.push({hoja:h.nombre,fila:i+1,rfc,nombre,periodos});
+    }
+  }
+  return {filas,noLeidos,conEncabezado};
+}
+/* Periodo de aniversario al que pertenece una fecha del Excel. El control suele traer la fecha del aniversario; una diferencia
+   de pocos días (capturaron la víspera) se toma como ese mismo aniversario. */
+function vacPeriodoDe(inicio,iso){
+  if(!/^\d{4}-\d\d-\d\d$/.test(inicio||''))return null;
+  const [y,m,d]=inicio.split('-').map(Number),aniv=n=>new Date(Date.UTC(y+n,m-1,d)).toISOString().slice(0,10),dias=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000);
+  let n=Number(iso.slice(0,4))-y;if(aniv(n)>iso)n--;
+  if(dias(iso,aniv(n+1))<=15)n++;
+  return n<0?null:{n,desde:aniv(n),hasta:aniv(n+1)};
+}
+/* Por persona y periodo: Excel, sistema y diferencia. Las vacaciones de todas sus fichas (otro centro o ficha anterior) cuentan. */
+function vacComparar(leido,fichas,vacaciones,obraActual){
+  const norm=r=>String(r||'').toUpperCase().replace(/[^A-ZÑ&0-9]/g,''),noLeidos=[...leido.noLeidos],porRfc=new Map(),personas=[];
+  for(const f of leido.filas){if(!porRfc.has(f.rfc))porRfc.set(f.rfc,[]);porRfc.get(f.rfc).push(f);}
+  const orden=w=>(w.estatus==='ACTIVO'?0:w.estatus==='BAJA'?2:1)*2+(w.obra_id===obraActual?0:1);
+  for(const [rfc,filas] of porRfc){
+    const candidatos=fichas.filter(w=>norm(w.rfc)===rfc).sort((a,b)=>orden(a)-orden(b)||String(iniAntig(b)||'').localeCompare(String(iniAntig(a)||'')));
+    if(!candidatos.length){for(const f of filas)noLeidos.push({hoja:f.hoja,fila:f.fila,quien:f.nombre||rfc,motivo:`el RFC ${rfc} no está en el sistema`});continue;}
+    const p={rfc,filas,candidatos,w:candidatos[0],periodos:[],sel:false};vacArmarPersona(p,vacaciones,noLeidos);if(p.periodos.length)personas.push(p);
+  }
+  return {personas,noLeidos};
+}
+function vacArmarPersona(p,vacaciones,noLeidos=[]){
+  const ids=new Set(p.candidatos.map(w=>w.id)),mapa=new Map(),inicio=String(iniAntig(p.w)||'').slice(0,10);
+  for(const f of p.filas)for(const x of f.periodos){
+    const per=vacPeriodoDe(inicio,x.iso);
+    if(!per){noLeidos.push({hoja:f.hoja,fila:f.fila,quien:fullName(p.w),motivo:`el periodo ${fmtD(x.iso)} es anterior a su fecha de ingreso (${fmtD(inicio)||'sin fecha'})`});continue;}
+    const y=mapa.get(per.desde);
+    // El mismo periodo dos veces (otra hoja u otro renglón) no se suma: podría ser la misma captura.
+    if(y&&y.fila!==f){noLeidos.push({hoja:f.hoja,fila:f.fila,quien:fullName(p.w),motivo:`el periodo ${fmtD(per.desde)} ya venía en ${y.fila.hoja}, fila ${y.fila.fila}; se usó el primero`});continue;}
+    if(y)y.excel+=x.dias;else mapa.set(per.desde,{...per,excel:x.dias,fila:f});
+  }
+  p.periodos=[...mapa.values()].sort((a,b)=>b.desde.localeCompare(a.desde)).map(x=>{
+    const sistema=vacaciones.filter(v=>ids.has(v.trabajador_id)&&v.activo!==false&&v.tipo==='VACACIONES'&&String(v.fecha_inicio).slice(0,10)>=x.desde&&String(v.fecha_inicio).slice(0,10)<x.hasta).reduce((s,v)=>s+(Number(v.dias)||0),0);
+    return {...x,sistema,diferencia:x.excel-sistema};
+  });
+  p.sel=p.periodos.some(x=>x.diferencia>0);return p;
+}
 async function parseImportVac(inp){
   const file=inp.files[0]; if(!file)return;
+  $('vi-btn').classList.add('hide');VACIMP={personas:[],noLeidos:[]};
   $('vi-prev').innerHTML=skeletonRows(6,'1.5fr 1fr 1fr 1fr','Leyendo el control de vacaciones...');
-  let wb; try{wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});}catch(e){$('vi-prev').innerHTML='<div class="empty">No pude leer el archivo. ¿Es un Excel válido?</div>';return;}
-  // la fila de encabezados REAL es la que contiene "DÍAS GOZADOS" (así no
-  // confundimos con el "RFC: XXX" del membrete de la empresa)
-  let aoa=null, hIdx=-1;
-  for(const sn of wb.SheetNames){
-    const a=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''});
-    const hi=a.findIndex(r=>r.some(c=>/D[IÍ]AS\s*GOZADOS/i.test(String(c))));
-    if(hi>=0){aoa=a;hIdx=hi;break;}
-  }
-  if(!aoa){$('vi-prev').innerHTML='<div class="empty">No encontré la fila de encabezados (con "DÍAS GOZADOS").</div>';return;}
-  const H=aoa[hIdx].map(c=>String(c).toUpperCase().replace(/\s+/g,' ').trim());
-  const iRfc=H.findIndex(h=>/^R\.?\s*F\.?\s*C\.?$/.test(h)||h==='RFC');
-  const iNom=H.findIndex(h=>h.includes('NOMBRE DEL TRABAJADOR'));
-  // cada bloque de vacaciones: columna DÍAS GOZADOS; su periodo (fecha) está 2 columnas antes
-  const golCols=H.map((h,i)=>/D[IÍ]AS GOZADOS/.test(h)?i:-1).filter(i=>i>=0);
-  if(iRfc<0||!golCols.length){$('vi-prev').innerHTML='<div class="empty">El archivo no trae columnas R.F.C y DIAS GOZADOS reconocibles.</div>';return;}
-  VACIMP=[];
-  $('vi-btn').classList.add('hide');
-  const {data:allW,error}=await leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false));
-  if(error){toast('Error al consultar trabajadores: '+error.message,'err');return;}
-  const {data:vacAll,error:vacError}=await leerPorEmpresa('vacaciones','id,trabajador_id,fecha_inicio,tipo',q=>q.eq('activo',true));
-  if(vacError){toast('No se pudo comprobar si las vacaciones ya existen: '+vacError.message,'err');return;}
-  const norm=r=>String(r||'').toUpperCase().replace(/[^A-ZÑ&0-9]/g,'');
-  VACIMP=[];
-  for(let i=hIdx+1;i<aoa.length;i++){
-    const r=aoa[i]; const rfc=norm(r[iRfc]); if(rfc.length<10)continue;
-    const nom=String(iNom>=0?r[iNom]||'':'').trim().toUpperCase();
-    const w=allW.find(x=>norm(x.rfc)===rfc);
-    const periodos=[];
-    golCols.forEach(gc=>{
-      const goz=numDe(r[gc]); const iso=celdaAiso(r[gc-2]);
-      if(goz>0&&iso)periodos.push({iso,goz});
-    });
-    if(!periodos.length&&w)continue; // trabajador sin gozados que registrar
-    if(!periodos.length&&!w)continue;
-    // marcar cuáles ya existen (mismo trabajador + misma fecha_inicio)
-    periodos.forEach(p=>{p.existe=w&&(vacAll||[]).some(v=>v.trabajador_id===w.id&&String(v.fecha_inicio).slice(0,10)===p.iso&&v.tipo==='VACACIONES');});
-    VACIMP.push({rfc,nom,w,periodos,sel:!!w&&periodos.some(p=>!p.existe)});
-  }
-  if(!VACIMP.length){$('vi-prev').innerHTML='<div class="empty">No encontré filas con RFC y días gozados.</div>';return;}
+  let hojas; try{const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});hojas=wb.SheetNames.map(nombre=>({nombre,filas:XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,raw:true,defval:'',blankrows:true})}));}catch(e){$('vi-prev').innerHTML='<div class="empty">No pude leer el archivo. ¿Es un Excel válido?</div>';return;}
+  const leido=vacLeerHojas(hojas);
+  if(!leido.conEncabezado){$('vi-prev').innerHTML='<div class="empty">No encontré una hoja con las columnas «R.F.C.» y «DÍAS GOZADOS».</div>';return;}
+  const [fichas,vac]=await Promise.all([leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false)),leerPorEmpresa('vacaciones','id,trabajador_id,fecha_inicio,dias,tipo,activo',q=>q.eq('activo',true))]);
+  const fallo=fichas.error||vac.error;if(fallo){$('vi-prev').innerHTML=`<div class="empty">No se pudo comparar con el sistema: ${esc(typeof textoError==='function'?textoError(fallo):fallo.message)}. No se registró nada.</div>`;return;}
+  VACIMP={...vacComparar(leido,fichas.data,vac.data,OBRA?.id),vac:vac.data};
   renderImportVac();
-  $('vi-btn').classList.remove('hide');
+}
+function vacElegirFicha(i,id){
+  const p=VACIMP.personas[i];p.w=p.candidatos.find(w=>w.id===id)||p.w;vacArmarPersona(p,VACIMP.vac);renderImportVac();
 }
 function renderImportVac(){
-  const found=VACIMP.filter(x=>x.w), miss=VACIMP.filter(x=>!x.w);
-  const nNuevos=VACIMP.reduce((s,x)=>s+(x.w?x.periodos.filter(p=>!p.existe).length:0),0);
+  const P=VACIMP.personas,N=VACIMP.noLeidos,centro=w=>OBRAS.find(o=>o.id===w.obra_id)?.nombre||'otro centro';
+  const van=P.filter(p=>p.sel),dias=van.reduce((s,p)=>s+p.periodos.reduce((a,x)=>a+Math.max(0,x.diferencia),0),0),iguales=P.filter(p=>p.periodos.every(x=>!x.diferencia)).length,arriba=$('vi-prev').scrollTop;
   $('vi-prev').innerHTML=`
-    <div style="margin-bottom:8px;font-size:12.5px"><b>${found.length}</b> emparejados por RFC · <b>${nNuevos}</b> registros nuevos por crear · <b>${miss.length}</b> sin encontrar.</div>
-    <div class="imp-row head" style="grid-template-columns:26px 2fr 2.4fr"><span></span><span>Trabajador (RFC)</span><span>Periodos a registrar (fecha · días gozados)</span></div>
-    ${VACIMP.map((x,i)=>`<div class="imp-row" style="grid-template-columns:26px 2fr 2.4fr;${x.w?'':'background:var(--amber-bg)'}">
-      <span>${x.w?`<input type="checkbox" style="width:auto" ${x.sel?'checked':''} onchange="VACIMP[${i}].sel=this.checked">`:''}</span>
-      <span><b>${esc(x.w?fullName(x.w):x.nom||'(sin nombre)')}</b><br><span style="color:var(--mut);font-size:11px">${esc(x.rfc)}${x.w?'':' · <b style="color:var(--amber)">RFC no encontrado en la base</b>'}</span></span>
-      <span style="font-size:11.5px">${x.periodos.map(p=>`${fmtD(p.iso)} · <b>${p.goz}</b> día(s)${p.existe?' <span style="color:var(--mut)">(ya existe)</span>':''}`).join('<br>')||'—'}</span>
-    </div>`).join('')}`;
+    <div style="margin-bottom:8px;font-size:12.5px"><b>${P.length}</b> persona(s) encontradas · <b>${iguales}</b> ya coinciden · <b>${P.filter(p=>p.periodos.some(x=>x.diferencia>0)).length}</b> con días por registrar${N.length?` · <b style="color:var(--amber)">${N.length} renglón(es) que no se pudieron leer</b>`:''}.</div>
+    ${N.length?`<details open style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px"><summary style="cursor:pointer"><b>No se pudo leer (${N.length})</b>: corrígelo en el Excel y vuelve a subirlo, o captúralo a mano</summary>${N.map(x=>`<div style="margin-top:4px">${esc(x.hoja)}${x.fila?`, fila ${x.fila}`:''} · <b>${esc(x.quien)}</b>: ${esc(x.motivo)}.</div>`).join('')}</details>`:''}
+    ${P.map((p,i)=>{const nuevos=p.periodos.some(x=>x.diferencia>0);return `<div class="imp-row" style="grid-template-columns:26px minmax(0,1.4fr) minmax(0,2fr);align-items:start">
+      <span>${nuevos?`<input type="checkbox" style="width:auto" aria-label="Registrar a ${esc(fullName(p.w))}" ${p.sel?'checked':''} onchange="VACIMP.personas[${i}].sel=this.checked;renderImportVac()">`:''}</span>
+      <span><b>${esc(fullName(p.w))}</b><br><span style="color:var(--mut);font-size:11px">${esc(p.rfc)} · ${esc(centro(p.w))} · ${esc(p.w.estatus)}</span>${p.candidatos.length>1?`<br><select aria-label="Ficha en la que se registra" style="font-size:11.5px;padding:4px 6px" onchange="vacElegirFicha(${i},this.value)">${p.candidatos.map(w=>`<option value="${esc(w.id)}" ${w.id===p.w.id?'selected':''}>#${esc(w.no_trab??'—')} · ${esc(centro(w))} · ${esc(w.estatus)}</option>`).join('')}</select>`:''}</span>
+      <span style="font-size:11.5px">${p.periodos.map(x=>`Periodo ${fmtD(x.desde)}: Excel <b>${x.excel}</b> · sistema <b>${x.sistema}</b> · ${x.diferencia>0?`<b style="color:var(--green)">faltan ${x.diferencia}</b>`:x.diferencia<0?`<b style="color:var(--amber)">el sistema tiene ${-x.diferencia} de más: revísalo en su ficha</b>`:'<span style="color:var(--mut)">igual</span>'}`).join('<br>')}</span>
+    </div>`;}).join('')||'<div class="empty">No encontré días gozados que se puedan comparar.</div>'}`;
+  $('vi-prev').scrollTop=arriba;
+  $('vi-btn').classList.toggle('hide',!P.length);$('vi-btn').disabled=!dias;$('vi-btn').textContent=dias?`Registrar ${dias} día(s) de ${van.length} persona(s)`:'No hay días por registrar';
 }
 async function applyImportVac(){
-  const inserts=[];
-  VACIMP.filter(x=>x.sel&&x.w).forEach(x=>{
-    x.periodos.filter(p=>!p.existe).forEach(p=>{
-      const fin=new Date(p.iso+'T12:00'); fin.setDate(fin.getDate()+Math.max(0,p.goz-1));
-      inserts.push({trabajador_id:x.w.id,obra_id:x.w.obra_id,tipo:'VACACIONES',
-        fecha_inicio:p.iso,fecha_fin:fin.toISOString().slice(0,10),dias:p.goz,
-        notas:`IMPORTADO CONTROL VACACIONES · ${p.goz} días gozados del periodo ${p.iso.slice(0,4)}`,creado_por:USER.email});
-    });
-  });
-  if(!inserts.length){toast('No hay registros nuevos seleccionados (o ya existían todos).','err');return;}
-  if(!confirm(`¿Registrar ${inserts.length} periodo(s) de vacaciones gozadas en los expedientes? No se duplican los que ya existían.`))return;
-  $('vi-btn').innerHTML='<span class="spin"></span> Registrando...';
+  const filas=VACIMP.personas.filter(p=>p.sel).flatMap(p=>p.periodos.filter(x=>x.diferencia>0).map(x=>({quien:fullName(p.w)+' · periodo '+fmtD(x.desde),dato:{id:_uuid(),trabajador_id:p.w.id,obra_id:p.w.obra_id,tipo:'VACACIONES',origen:'IMPORTACION',
+    fecha_inicio:x.desde,fecha_fin:x.desde,dias:x.diferencia,notas:`AJUSTE DE SALDO · CONTROL DE VACACIONES · EXCEL ${x.excel}, SISTEMA ${x.sistema}`,creado_por:USER.email}})));
+  if(!filas.length){toast('No hay días por registrar.','err');return;}
+  if(!confirm(`¿Registrar ${filas.length} ajuste(s) de saldo por ${filas.reduce((s,f)=>s+f.dato.dias,0)} día(s) de vacaciones gozadas?`))return;
+  // Entre la vista previa y el guardado alguien pudo capturar: se compara otra vez y no se registra lo que cambió.
+  const hoy=await leerPorEmpresa('vacaciones','id,trabajador_id,fecha_inicio,dias,tipo,activo',q=>q.eq('activo',true));
+  if(hoy.error)throw Error(hoy.error.message);
+  const firma=v=>JSON.stringify(v.map(x=>[x.id,x.fecha_inicio,x.dias,x.tipo]).sort());
+  if(firma(hoy.data)!==firma(VACIMP.vac)){VACIMP.vac=hoy.data;for(const p of VACIMP.personas){const sel=p.sel;vacArmarPersona(p,hoy.data);p.sel=p.sel&&sel;}renderImportVac();toast('Cambiaron las vacaciones registradas mientras revisabas. La comparación ya se actualizó: revísala y vuelve a registrar.','err');return;}
   markWrite();
-  let ok=0,fail=0;
-  for(let k=0;k<inserts.length;k+=100){
-    const {error}=await sb.from('vacaciones').insert(inserts.slice(k,k+100));
-    if(error)fail+=inserts.slice(k,k+100).length; else ok+=inserts.slice(k,k+100).length;
+  const mal=[];let ok=0;const insertar=async l=>{const {error}=await sb.from('vacaciones').insert(l.map(f=>f.dato));return error&&error.code!=='23505'?(typeof textoError==='function'?textoError(error):error.message):'';};
+  for(let k=0;k<filas.length;k+=50){
+    const lote=filas.slice(k,k+50);
+    if(!await insertar(lote)){ok+=lote.length;continue;}
+    // Un renglón con problema no tira a los demás: se intenta de uno en uno para decir exactamente cuál falló.
+    for(const f of lote){const e=await insertar([f]);if(e)mal.push(f.quien+': '+e);else ok++;}
   }
-  closeModal();
-  toast(`Vacaciones importadas: ${ok} registro(s)${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');
-  await loadObraData(OBRA.id);
+  await loadObraData(OBRA.id,{trasGuardar:['vacaciones']});
+  if(!mal.length){closeModal();toast(`Vacaciones importadas: ${ok} ajuste(s) de saldo.`,'ok');return;}
+  VACIMP={personas:[],noLeidos:[]};if($('vi-btn'))$('vi-btn').classList.add('hide');
+  if($('vi-prev'))$('vi-prev').innerHTML=`<p><b>Se registraron ${ok} de ${filas.length}.</b> Estos no se guardaron:</p>${mal.map(x=>`<div class="kv"><span>${esc(x)}</span></div>`).join('')}<p class="fhint">Vuelve a subir el archivo: sólo se propondrá lo que sigue faltando.</p>`;
+  toast(`${mal.length} registro(s) no se guardaron. Revisa la lista.`,'err');
 }
-

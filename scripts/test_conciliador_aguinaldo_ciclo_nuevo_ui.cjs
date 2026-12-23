@@ -13,7 +13,7 @@ const A=W(u(20),1,{nombres:'JUAN',primer_apellido:'PEREZ',curp:'PEJX800101HDFRRN
 const R=W(u(21),8,{nombres:'EVA',primer_apellido:'SOTO',curp:'SOEX900101MDFTVV04',nss:'11110000444',cuenta:'8888884444',fecha_baja:'2026-12-07',fecha_reingreso:'2026-12-14'});
 const N=W(u(22),7,{nombres:'LUIS',primer_apellido:'RUIZ',curp:'RULX900101HDFZSS03',nss:'11110000333',cuenta:'7777773333',fecha_alta:'2026-12-14'});
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
-for(const p of mods){const s=fs.readFileSync(p,'utf8');for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
+for(const p of mods){const s=fs.readFileSync(p,'utf8');for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
 const toasts=[],llamadas=[],confirmaciones=[];let respuestas={},responder=false;
 const box={window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,setImmediate,TextDecoder,TextEncoder,Uint8Array,DOMParser:window.DOMParser,XLSX:{...XLSX,writeFile:()=>{}},
  crypto:require('node:crypto').webcrypto,OBRA,OBRAS:[OBRA],WORKERS:[A,R,N],USER:{id:u(2),email:'contador@prueba.test'},EMPRESA_ACTIVA:'PLATINUM',EMPRESAS:{PLATINUM:{nombre:'PLATINUM'}},

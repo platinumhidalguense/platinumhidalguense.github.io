@@ -238,6 +238,6 @@ async function exportExpedientesGlobal(){
   // El libro queda ligado al centro con el que se armó: razón social de cada hoja y bitácora no dependen de la descarga.
   wb.__auditObraIds=[obra.id];wb.__empresaPorHoja={};wb.SheetNames.forEach(n=>{wb.__empresaPorHoja[n]=empresaHoja(wb,n);});
   const safeObra=String(obra.nombre||'OBRA').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9]+/g,'_').slice(0,50);
-  dl(wb,`EXPEDIENTES_${safeObra}_${new Date().toISOString().slice(0,10)}.xlsx`);
+  dl(wb,`EXPEDIENTES_${safeObra}_${today()}.xlsx`);
   toast(`${gente.length} expediente(s) exportados · ${faltan} campo(s) sin información en total.`,'ok');
 }

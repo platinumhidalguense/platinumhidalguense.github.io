@@ -41,7 +41,7 @@ function escenario(op={}){
   semObra:()=>39,razonSocialEmpresa:()=>'PLATINUM',empresaDeObra:()=>'PLATINUM',puedeEditarTrabajador:()=>escribe,esAdmin:()=>true,fullName:x=>x.nombres,openImportPago(){},openCfdiImport(){},setView(){}};
  // Lector sintético con la misma salida que ctrlLeerArchivoNOI (35): lectura en _CTRLNOI y botones Guardar / Preparar fotografía.
  box.ctrlLeerArchivoNOI=async({files:[f],pasado})=>{s.pasado=pasado;const h=sha(await f.arrayBuffer());window._CTRLNOI={rows:filas(99.5),file:f,hash:h,lector:'AUTOMATICO',registrosNOI:1,finiquitosFuera:['x'],porRevisar:1};$('noi-preview').innerHTML='<button id="noi-save">Guardar conciliación</button>';};
- vm.createContext(box);for(const p of ['60-conciliador-general-stepper','62-conciliador-semanal-interfaz'])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box);
+ Object.assign(globalThis,require('./soporte_semana_operativa.cjs'));vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));for(const p of ['60-conciliador-general-stepper','62-conciliador-semanal-interfaz'])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box);
  const espera=async()=>{for(let i=0;i<25;i++)await new Promise(r=>setImmediate(r));};
  Object.assign(s,{srv,window,$,avisos,confirmaciones,acciones,box,espera,hay:q=>!!document.querySelector(q),texto:id=>$(id)?.textContent||'',
   clic:async q=>{const b=document.querySelector(q);assert.ok(b,'Falta '+q);b.click();await espera();},

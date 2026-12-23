@@ -81,7 +81,7 @@ async function crAnalizar(){
     if(OBRA?.id!==obraConsulta||!$('cr-out'))return;
     if(r.error||r.data?.obra_id!==obraConsulta||!Array.isArray(r.data?.filas))throw Error(r.error?.message||'No se confirmó el catálogo fiscal');
     r.data.filas.forEach(d=>clasificados.set(d.id,d));
-  }}catch(e){if(OBRA?.id===obraConsulta&&$('cr-out')){$('cr-out').textContent='No se pudo consultar la lectura fiscal: '+e.message;$('cr-btn').classList.add('hide');}return;}
+  }}catch(e){if(OBRA?.id===obraConsulta&&$('cr-out')){$('cr-out').textContent='No se pudo consultar la lectura fiscal: '+(typeof textoError==='function'?textoError(e):e.message);$('cr-btn').classList.add('hide');}return;}
   const rows=[];
   for(const d of recs){
     if(OBRA?.id!==obraConsulta||!$('cr-out'))return;
@@ -159,7 +159,7 @@ function chqCapturaExistente(c,w,semana,tipo,neto){
 }
 function chqMostrarRespaldo(r,existente=false){
   const aviso=$('c-neto-fuente');if(!aviso)return;
-  aviso.textContent=`Importe verificado: $${money(r.neto)} · ${r.origen} · ${r.desde} al ${r.hasta}.`;
+  aviso.textContent=`Importe verificado: $${money(r.neto)} · ${typeof textoEstado==='function'?textoEstado(r.origen):r.origen} · ${typeof fechaClara==='function'?fechaClara(r.desde):r.desde} al ${typeof fechaClara==='function'?fechaClara(r.hasta):r.hasta}.`;
   if(r.advertencias?.length){const nota=document.createElement('div');nota.textContent=r.advertencias.join(' ');aviso.appendChild(nota);}
   if(r.reposicion){const nota=document.createElement('div');nota.textContent='Reposición disponible del cheque cancelado '+r.reposicion.numero+' · consecutivo '+r.reposicion.consecutivo+'. Al guardar se pedirá confirmar la reposición; el cancelado conservará su historial.';aviso.appendChild(nota);}
   if(existente){const texto=document.createElement('div');texto.textContent='Cheque existente: puedes capturar su número y consecutivo sin autorizar o reabrir el cierre. La vinculación al cierre se revisa por separado.';aviso.appendChild(texto);}
@@ -189,7 +189,6 @@ async function chqTraerRecibo(){
   toast(Number(previo.importe)===Number(r.neto)?`Importe $${money(r.neto)} verificado contra ${r.origen}.`:'El importe no coincide con el respaldo. No se modificó.',Number(previo.importe)===Number(r.neto)?'ok':'err');
 }
 function renderCheques(){if(!$('chq-tbody'))return $('gq-tbody')?window.PLATINUM_GESTION_CHEQUES.refrescar():window.PLATINUM_CONCILIADOR_SEMANAL?.refrescar();
-  if(!window._FOLIOCHK){window._FOLIOCHK=1;chequeFolioAviso();}
   const rows=chqFiltered();
   if(!rows.length){$('chq-tbody').innerHTML='<tr><td colspan="10"><div class="empty"><div class="big">🧾</div>Sin cheques que coincidan.<br>Usa <b>＋ Nuevo cheque</b> (asistente controlado) o registra una baja con finiquito.</div></td></tr>';return;}
   $('chq-tbody').innerHTML=rows.map(c=>`
@@ -248,6 +247,7 @@ function openChequeForm(id){
         ${puedeEliminarCheque()&&c.estatus==='PENDIENTE'&&!c.num_cheque&&!c.consecutivo?`<div class="c3"><button type="button" class="btn" onclick="openCorregirImporteCheque('${cid}')">✎ Corregir importe manualmente</button></div>`:''}
         ${fld('c-num','Número de cheque',c.num_cheque||'',{hint:c.estatus==='PENDIENTE'?'Al guardar número y consecutivo el cheque pasa a EXPEDIDO automáticamente: el servidor valida el importe contra NOI o recibo y que la obligación no esté pagada; si no procede, no se guarda nada.':'Corregir folios no cambia el estatus: el cheque sigue '+c.estatus+'.',extra:'maxlength="80" disabled'})}
         ${fld('c-consec','No. consecutivo',c.consecutivo||'',{extra:'maxlength="80" disabled'})}
+        <div class="c3" id="c-sugerido" style="font-size:12px;color:var(--mut)"></div>
         <div class="c3"><label>Observaciones</label><div id="c-obs" style="white-space:pre-wrap;font-size:12px">${esc(c.observaciones||'—')}</div></div>
         <div class="c3" id="c-permisos" role="status" style="font-size:12px">Comprobando las acciones permitidas…</div>
       </div>
@@ -270,13 +270,14 @@ async function chqCargarPermisos(estado){
   try{p=await chqServicio().permisos(estado.id);}catch(e){error=e;}
   if(window._CHQ_FORM!==estado||$('c-save')!==form||OBRA?.id!==estado.obra)return;
   const box=$('c-permisos'),c=CHEQUES.find(x=>x.id===estado.id);
-  if(error||!c){if(box)box.textContent='No se pudieron comprobar las acciones permitidas'+(error?': '+error.message:'')+'. Cierra y vuelve a abrir el cheque.';return;}
+  if(error||!c){if(box)box.textContent='No se pudieron comprobar las acciones permitidas'+(error?': '+(typeof textoError==='function'?textoError(error):error.message):'')+'. Cierra y vuelve a abrir el cheque.';return;}
   estado.permisos=p;if(p.version)estado.version=p.version;
   const escribe=puedeEditarTrabajador(),folios=!!(String(c.num_cheque||'').trim()||String(c.consecutivo||'').trim());
   // Una acción no autorizada se retira del pie (no basta `hidden`); su motivo queda en la lista de abajo.
   const mostrar=(id,flag,extra=true)=>{const b=$(id);if(!b)return;const ok=escribe&&extra&&p.puede[flag];if(!ok){b.disabled=true;b.remove();return;}b.hidden=false;b.disabled=false;};
   mostrar('c-expedir','expedir');mostrar('c-entregar','entregar');mostrar('c-cancelar','cancelar');mostrar('c-reponer','reponer');mostrar('c-eliminar','eliminar',puedeEliminarCheque());
   const capturar=escribe&&p.puede.capturar;for(const k of ['f-c-num','f-c-consec','c-save'])if($(k))$(k).disabled=!capturar;
+  if(capturar&&!folios&&typeof cfSugerirEn==='function')cfSugerirEn(estado.obra,'f-c-num','f-c-consec','c-sugerido');
   const cancelado=c.estatus==='CANCELADO';
   const nombres={capturar:'Capturar folios',expedir:'Expedir',entregar:'Marcar entregado',cancelar:'Cancelar sin reponer',reponer:cancelado?'Reponer':'Cancelar y reponer',eliminar:'Eliminar captura'};
   const bloqueos=Object.entries(nombres).filter(([k])=>!p.puede[k]).map(([k,n])=>`<li><b>${esc(n)}:</b> ${esc(p.motivo[k])}</li>`).join('');
@@ -336,7 +337,7 @@ async function chqExpedir(id){
       const out=await chqServicio().expedir({id,version:estado.version});
       if(window._CHQ_EXPEDIR!==estado||OBRA?.id!==estado.obra)return;
       delete window._CHQ_EXPEDIR;chqIncorporar(out);closeModal();const m=chqMensajeExpedido(out);toast(m.texto+' Marca la entrega por separado cuando ocurra.',m.tipo);
-    }catch(err){if($('chx-confirmar')===btn)$('chx-error').textContent=err.message;}
+    }catch(err){if($('chx-confirmar')===btn)$('chx-error').textContent=(typeof textoError==='function'?textoError(err):err.message);}
     finally{estado.ocupado=false;if($('chx-confirmar')===btn){btn.disabled=false;btn.textContent='Expedir cheque';}}
   };
 }
@@ -350,7 +351,7 @@ async function chqEntregar(id){
   let p;try{p=await chqServicio().permisos(id);}catch(err){toast('No se pudo comprobar la entrega: '+err.message,'err');return;}
   if(OBRA?.id!==c.obra_id)return;
   if(!p.puede.entregar){toast(p.motivo.entregar||'El servidor no permite marcar este cheque como entregado.','err');return;}
-  const hoy=new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}),estado={id,obra:c.obra_id,version:p.version||c.updated_at,ocupado:false};window._CHQ_ENTREGA=estado;
+  const hoy=today(),estado={id,obra:c.obra_id,version:p.version||c.updated_at,ocupado:false};window._CHQ_ENTREGA=estado;
   modal(`<div class="m-head"><h2>Marcar cheque entregado</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><div class="kv"><b>Trabajador</b><span>#${esc(c.no_trab??'—')} ${esc(c.nombre)}</span></div><div class="kv"><b>Cheque</b><span>Núm. ${esc(c.num_cheque)} · consecutivo ${esc(c.consecutivo)} · $${money(c.importe)}</span></div>
     <label>Fecha de entrega<input type="date" id="che-fecha" value="${hoy}" max="${hoy}"></label><label>Nota (opcional)<input id="che-nota" maxlength="1000" placeholder="Ejemplo: entregado en obra a la persona"></label>
@@ -365,7 +366,7 @@ async function chqEntregar(id){
       const out=await chqServicio().entregar({id,version:estado.version},{fecha_entrega:fecha||null,nota:$('che-nota')?.value||''});
       if(window._CHQ_ENTREGA!==estado||OBRA?.id!==estado.obra)return;
       window._CHQ_ENTREGA=null;chqIncorporar(out);closeModal();toast('Entrega registrada.','ok');
-    }catch(err){if($('che-confirmar')===btn)$('che-error').textContent=err.message;}
+    }catch(err){if($('che-confirmar')===btn)$('che-error').textContent=(typeof textoError==='function'?textoError(err):err.message);}
     finally{estado.ocupado=false;if($('che-confirmar')===btn){btn.disabled=false;btn.textContent='Marcar entregado';}}
   };
 }
@@ -428,6 +429,11 @@ async function doEliminarCheque(id){
     else if($('cp-out'))cpBuild();
   }catch(error){toast('La captura sí se retiró, pero no se pudo actualizar el listado. Recarga la página.','err');}
 }
+function chqTotales(filas){
+  const grupo=c=>c.eliminado?'EN PAPELERA':String(c.estatus||'').toUpperCase()==='CANCELADO'?'TOTAL CANCELADO':'TOTAL VIGENTE';
+  return ['TOTAL VIGENTE','TOTAL CANCELADO','EN PAPELERA'].map(nombre=>{const l=filas.filter(c=>grupo(c)===nombre);
+    return {nombre,n:l.length,importe:redondearCentavos(l.reduce((a,c)=>a+(Number(c.importe)||0),0))};}).filter((t,i)=>!i||t.n);
+}
 function exportCheques(filas=null){
   const rows_=Array.isArray(filas)?filas:chqFiltered();
   if(!rows_.length){toast('No hay cheques con los filtros actuales.','err');return;}
@@ -443,9 +449,9 @@ function exportCheques(filas=null){
   const rsP=[ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.finMoney,ST.fin,ST.fin,ST.fin,ST.fin,...(conEsc?[ST.fin,ST.fin]:[])];
   rows_.forEach(c=>{rows.push([c.no_trab??'',c.contratista,c.nombre,c.puesto,c.curp,c.semana,c.periodo,Number(c.importe)||0,c.tipo_pago,c.num_cheque,c.consecutivo,c.estatus,...extra(c)]);
     styles.push(c.estatus==='PENDIENTE'?rsP:rs);});
-  const tot=rows_.reduce((s,c)=>s+(Number(c.importe)||0),0);
-  rows.push(['','','','','','','TOTAL',tot,'','','','',...(conEsc?['','']:[])]); styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total,ST.total,ST.total,ST.total,...(conEsc?[ST.total,ST.total]:[])]);
-  const ws=buildSheet(rows,styles,[9,14,36,24,20,8,16,12,12,16,13,12,...(conEsc?[18,16]:[])],[{s:{r:0,c:0},e:{r:0,c:n-1}}],[{hpt:26},{hpt:24}]);
+  // Un cheque cancelado (aunque ya tenga reposición) o en papelera no es dinero vigente: se suma aparte.
+  chqTotales(rows_).forEach(t=>{rows.push(['','','','','','',`${t.nombre} (${t.n})`,t.importe,'','','','',...(conEsc?['','']:[])]); styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total,ST.total,ST.total,ST.total,...(conEsc?[ST.total,ST.total]:[])]);});
+  const ws=buildSheet(rows,styles,[9,14,36,24,20,8,24,13,12,16,13,12,...(conEsc?[18,16]:[])],[{s:{r:0,c:0},e:{r:0,c:n-1}}],[{hpt:26},{hpt:24}]);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'CHEQUES');
   dl(wb,`CHEQUES_${OBRA.nombre.slice(0,20).replace(/\s+/g,'_')}_${today()}.xlsx`);

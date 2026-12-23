@@ -135,7 +135,7 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
   ctrlTabla:(heads,rows)=>'<table><tbody>'+rows.join('')+'</tbody></table>',toast:()=>{},markWrite:()=>{},confirm:t=>{preguntas.push(t);return true;},
   PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:api,parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{extract:'IA'},iaLlamar:async()=>{throw Error('sin IA');},
   sha256Hex:async x=>crypto.createHash('sha256').update(Buffer.from(x)).digest('hex'),sb:{rpc:(...a)=>sv.rpc(...a),storage:{from:()=>({})}}};
- box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
+ box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
  const q=x=>document.querySelector(x),cambio=async el=>{el.dispatchEvent(new window.Event('change',{bubbles:true}));await tick();};
  await box.PLATINUM_IMPORTACION_BANCARIA.abrir({semana:30,archivo_id:'F'});await tick();
  ok(q('[data-bh-todas]')&&!q('[data-bh-todas]').hasAttribute('checked'),'casilla marcar/desmarcar todas visible');ok(/0 de 25/.test(q('[data-bh-global]').textContent),'conteo de marcadas');

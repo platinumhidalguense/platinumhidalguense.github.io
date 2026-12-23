@@ -153,5 +153,6 @@ eq(f.fiscal.isr_detalle.metodo,'ART174');
 f=A.calcularFila({...base,corte:'2026-10-27',tramos:tram('2026-03-30'),evidencias:[],fecha_pago:'2026-12-11',metodo_isr:'ART96'});
 ok(f.observaciones.some(o=>o.codigo==='FISCAL_INCOMPLETO')&&f.estado==='BLOQUEADA'&&f.bruto_a_pagar===4356.16,'sin contexto fiscal: bruto confirmado, neto pendiente');
 f=A.calcularFila({...base,tramos:tram('2026-03-30'),evidencias:[],fecha_pago:'2026-12-31',metodo_isr:'ART174',ingreso_mensual_ordinario:15200,tarifa_mensual:tarifa});
-ok(f.observaciones.some(o=>o.codigo==='FUERA_DE_PLAZO'&&!o.bloquea),'después del 20 de diciembre se advierte');
+ok(f.observaciones.some(o=>o.codigo==='FUERA_DE_PLAZO'&&!o.bloquea),'después del 19 de diciembre se advierte');
+eq(['2026-12-19','2026-12-20'].map(fecha_pago=>A.calcularFila({...base,tramos:tram('2026-03-30'),evidencias:[],fecha_pago,metodo_isr:'ART174',ingreso_mensual_ordinario:15200,tarifa_mensual:tarifa}).observaciones.some(o=>o.codigo==='FUERA_DE_PLAZO')),[false,true],'art. 87 LFT: el 19 es el último día; el 20 ya está fuera de plazo');
 console.log(`PASS aguinaldo núcleo: ${n} comprobaciones (${casos} escenarios del espejo idénticos al motor 52); referencias $4,356.16, $4,315.07, $3,519.30/$480.70; 365/366; filtros, faltas, conciliación, art. 96 y 174.`);

@@ -19,13 +19,15 @@
    por un reingreso corregido después de pagar la nómina); Jardines S18, S19, S20 y S23 iguales; Bancomer igual. */
 (function(root){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  const ISO=/^\d{4}-\d{2}-\d{2}$/;
  const SIN='SIN CONTRATISTA';
  const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
  const I=()=>{const x=root.PLATINUM_IDSE;if(!x)throw Error('No cargó el módulo de movimientos (IDSE). Recarga la plataforma.');return x;};
  function valida(v){if(typeof v!=='string'||!ISO.test(v))return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;}
  function dia(iso,n){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
- const fecha10=v=>v==null?null:String(v).slice(0,10);
+ /* Una marca de tiempo (captura) se lee como el día de la Ciudad de México; una fecha escrita se conserva. */
+ const fecha10=v=>v==null?null:String(v).length>10?fechaMexico(String(v)):String(v);
  const contratistaDe=v=>{const s=String(v??'').trim().toUpperCase();return s||SIN;};
  function rango(d,h){
   const [a,m,x]=d.split('-').map(Number),[b,n,y]=h.split('-').map(Number);
@@ -227,7 +229,7 @@
  const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const st={turno:0,obra:null,datos:null,resultado:null,recientes:false,error:null};
  function vigente(t,c,obra){const P=root.PLATINUM_PERSONAL;return t===st.turno&&el('ps-root')?.dataset.turno===String(t)&&(!P||P.vigente(c))&&obraActual()?.id===obra.id;}
- function hoyCentro(){return root.PLATINUM_PERIODOS?.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):new Date().toISOString().slice(0,10);}
+ function hoyCentro(){return root.PLATINUM_PERIODOS?.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):today();}
  function abrir(){
   const obra=obraActual();if(!obra){aviso('Selecciona un centro de trabajo.','err');return;}
   const t=++st.turno,c=root.PLATINUM_PERSONAL?.contexto();
@@ -235,7 +237,7 @@
   modal(`<div class="m-head"><h2>👷 Personal por semana</h2><span class="fhint" style="margin-left:8px">${escH(obra.nombre)}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="ps-root" data-turno="${t}">
     <style>${ESTILO}</style>
-    <p class="fhint">Personas registradas en el centro cada semana, desde la primera semana con personal hasta la semana en curso. Abre una semana para ver el desglose por contratista. Altas y bajas incluyen los cambios de centro. Se calcula con el padrón y su historial cada vez que abres esta pantalla.</p>
+    <p class="fhint">Personas registradas en el centro <b>al menos un día</b> de cada semana (por eso puede dar más que «Plantilla a una fecha», que cuenta un solo día), desde la primera semana con personal hasta la semana en curso. Abre una semana para ver el desglose por contratista. Altas y bajas incluyen los cambios de centro. Se calcula con el padrón y su historial cada vez que abres esta pantalla.</p>
     <p id="ps-estado" role="status" aria-live="polite">Consultando el personal del centro…</p>
     <div id="ps-resumen"></div>
     <div class="cg-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
@@ -258,14 +260,14 @@
    if(!vigente(t,c,obra))return;
    const X=I(),estricto=!!root.PLATINUM_PERIODOS?.estricto(obra);
    const base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
-   const semanas=X.semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10)});
+   const semanas=X.semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:hoyCentro()});
    if(!semanas.length)throw Error(estricto?'El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.':'No se pudo construir el calendario del centro.');
    st.datos=datos;st.resultado=plantilla({obraId:obra.id,filas:datos.filas,fichas:datos.fichas,observaciones:datos.observaciones,semanas,hasta:hoyCentro()});
    for(const b of ['ps-abrir','ps-cerrar','ps-orden','ps-excel','ps-recargar'])el(b).disabled=false;
    pintar();
   }catch(e){
    if(!vigente(t,c,obra))return;
-   st.error=e.message;el('ps-estado').textContent='No se pudo calcular el personal por semana: '+e.message;el('ps-estado').setAttribute('role','alert');el('ps-recargar').disabled=false;
+   st.error=e.message;el('ps-estado').textContent='No se pudo calcular el personal por semana: '+textoError(e);el('ps-estado').setAttribute('role','alert');el('ps-recargar').disabled=false;
   }
  }
  /* Estilos de la vista (acotados a #ps-root). En pantallas angostas la variación pasa a su propio renglón. */
@@ -316,7 +318,11 @@
  function descargar(){
   const X=root.XLSX;if(!X){aviso('No se cargó el generador de Excel. Recarga la página.','err');return;}
   if(!st.resultado)return;
-  try{X.writeFile(libro(X,st.obra,st.resultado),'PERSONAL_POR_SEMANA_'+String(st.obra?.nombre||'CENTRO').normalize('NFKD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'_')+'.xlsx');}
+  try{
+   const wb=libro(X,st.obra,st.resultado),archivo='PERSONAL_POR_SEMANA_'+String(st.obra?.nombre||'CENTRO').normalize('NFKD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'_')+'.xlsx',bajar=()=>X.writeFile(wb,archivo);
+   if(typeof root.registrarExportacion!=='function')bajar();
+   else root.registrarExportacion(wb,archivo,{centros:[st.obra?.id]}).then(bajar).catch(e=>aviso(e.message,'err'));
+  }
   catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
  }
  root.PLATINUM_PERSONAL_SEMANA=Object.freeze({abrir,tramosPersona,lineaContratista,plantilla,etiqueta,libro,leerCentro,_estado:()=>st});

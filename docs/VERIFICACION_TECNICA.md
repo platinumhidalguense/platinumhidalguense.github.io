@@ -24,11 +24,25 @@ node scripts/guardar_inventario.cjs
 npm test --prefix scripts
 ```
 
-Editar los módulos, no el archivo generado. Publicar juntos el HTML y el archivo identificado en el manifiesto. La verificación de GitHub repite construcción y pruebas aisladas; no reemplaza aceptación visual ni bloquea por sí sola la publicación automática de Pages.
+Editar los módulos, no el archivo generado. Publicar juntos el HTML y el archivo identificado en el manifiesto. La verificación de GitHub repite construcción y pruebas aisladas; no reemplaza aceptación visual ni bloquea por sí sola la publicación automática de Pages mientras la fuente de Pages sea la rama.
+
+Al final de `npm test` aparece un resumen, que GitHub también muestra en la página de la ejecución: pruebas ejecutadas, omitidas (las que necesitan el paquete privado o Chromium), ejecutadas sólo en parte, fuera de la lista y con falla, por nombre. Una omitida no cuenta como aprobada.
+
+Para que sólo se publique lo que pasó las pruebas, el dueño cambia en GitHub **Settings > Pages > Source** a «GitHub Actions» y crea la variable de Actions `PUBLICAR_CON_PRUEBAS` con valor `si`. Entonces el trabajo `publicar` arma con `scripts/armar_publicacion.cjs` la carpeta mínima del sitio (sin documentos, pruebas ni SQL) y la publica. Después de publicar, `node scripts/verificar_publicacion_integracion.cjs` compara el sitio con lo construido.
+
+### Actualizar una librería de `assets/vendor`
+
+1. Descargar el archivo de la versión exacta desde npm y guardarlo con la versión en el nombre.
+2. Anotar en `versiones.json` la versión, el origen y su sello SHA-384, y poner el mismo sello en `frontend/index.template.html` (o la ruta en el módulo que la carga bajo demanda).
+3. Construir: la construcción se detiene si un archivo no coincide con su sello o si la plantilla pide un programa a otro sitio.
+
+### Aviso de versión nueva
+
+La página abierta consulta `frontend/build.json` cada 15 minutos y al volver a la pestaña. Si el programa publicado es otro, muestra el aviso; no recarga sola y pide confirmación si hay una ventana de captura abierta. `config.app_version` queda sólo para forzar el aviso.
 
 La comprobación estructural de fichas utiliza Python y lxml, no un navegador. En otro equipo se puede indicar el ejecutable con `PLATINUM_TEST_PYTHON`; GitHub prepara Python 3.12 y lxml 6.0.2 de forma aislada.
 
-Las 23 suites del paquete público incluyen 68 comprobaciones PostgreSQL y contratos de paginación, alcance de empresa, respuestas tardías, permisos, aprobación, idempotencia, saldos, versiones y botones nuevos. Usan datos ficticios; no conectan a la base operativa ni abren navegador. El paquete privado añade 27 comprobaciones de seguridad, 66 de los cuatro bloques RRHH, 50 de pagos de sábado, 12 de estados físicos de cheques, 30 de rendimiento RLS, 28 de conciliación de transferencias, 49 del visor y 32 de lectura IA: 36 suites y 362 comprobaciones PostgreSQL en conjunto. El visor añade 29 contratos VM; los recibos IA, 21 de interfaz y 22 de Edge Function. La actualización continua añade 24 regresiones VM de conservación de tabla y agrupación. No se cuentan como ejecutadas las que requieren archivos privados ausentes.
+Las pruebas del paquete público usan datos ficticios; no conectan a la base operativa. Las cifras de cobertura vigentes son las del resumen de cada ejecución; las siguientes describen la entrega de noviembre de 2026. Las 23 suites del paquete público incluyen 68 comprobaciones PostgreSQL y contratos de paginación, alcance de empresa, respuestas tardías, permisos, aprobación, idempotencia, saldos, versiones y botones nuevos. Usan datos ficticios; no conectan a la base operativa ni abren navegador. El paquete privado añade 27 comprobaciones de seguridad, 66 de los cuatro bloques RRHH, 50 de pagos de sábado, 12 de estados físicos de cheques, 30 de rendimiento RLS, 28 de conciliación de transferencias, 49 del visor y 32 de lectura IA: 36 suites y 362 comprobaciones PostgreSQL en conjunto. El visor añade 29 contratos VM; los recibos IA, 21 de interfaz y 22 de Edge Function. La actualización continua añade 24 regresiones VM de conservación de tabla y agrupación. No se cuentan como ejecutadas las que requieren archivos privados ausentes.
 
 `scripts/auditar_funciones.cjs` reproduce trazas y callbacks; el informe detallado se conserva como artefacto privado. Análisis estático no significa ejecución universal ni garantía de ausencia de errores. La migración de endurecimiento ya aplicada también se entrega en privado, no dentro del sitio público.
 

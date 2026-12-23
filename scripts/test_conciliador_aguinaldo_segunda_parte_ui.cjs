@@ -11,7 +11,7 @@ const W=(id,no,o)=>({id,obra_id:OBRA.id,no_trab:no,estatus:'ACTIVO',periodo_pago
 const A=W(u(20),1,{nombres:'JUAN',primer_apellido:'PEREZ',curp:'PEJX800101HDFRRN01',rfc:'PEJX800101AB1',nss:'11110000111',cuenta:'0123457890',clabe:'012180001234578901',banco:'BBVA',forma_pago:'TRANSFERENCIA'});
 const B=W(u(21),2,{nombres:'ANA',primer_apellido:'LOPEZ',curp:'LOAX800101MDFPNN02',rfc:'LOAX800101AB2',nss:'11110000222',cuenta:'5555555555',banco:'BBVA',forma_pago:'TRANSFERENCIA',estatus:'BAJA',fecha_baja:'2026-12-07'});
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
-for(const p of mods){const s=fs.readFileSync(p,'utf8');for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
+for(const p of mods){const s=fs.readFileSync(p,'utf8');for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
 const toasts=[],llamadas=[],descargas=[];let respuestas={};
 const box={window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,setImmediate,TextDecoder,TextEncoder,Uint8Array,DOMParser:window.DOMParser,XLSX:{...XLSX,writeFile:(wb,nombre)=>descargas.push({wb,nombre})},
  crypto:require('node:crypto').webcrypto,OBRA,OBRAS:[OBRA],WORKERS:[A,B],USER:{id:u(2),email:'contador@prueba.test'},EMPRESA_ACTIVA:'PLATINUM',EMPRESAS:{PLATINUM:{nombre:'PLATINUM'}},
@@ -47,6 +47,7 @@ const r2=v=>Math.round(v*100)/100,mx=v=>Number(v).toLocaleString('es-MX',{minimu
  let expediente={id:'exp1',folio:1,ejercicio:2026,revision:7,paso_actual:1,estado:'ABIERTO',empresa_codigo:'PLATINUM',snapshot:snap1,snapshot_sha256:'a'.repeat(64),noi:null};
  const abrirResp=()=>({expediente,resumen:{noi:{cero:false,guardado:false,diferencias:0},personas:expediente.snapshot.items.map(i=>({...i,pagado:0,pagado_partes:[0,0],estado_pago:'PENDIENTE',estado_timbrado:i.finiquito?'EN_FINIQUITO':'SIN_TIMBRAR',cfdi:[],cheques:[]})),
   totales:{personas:expediente.snapshot.items.length,transferir:0,isr:0,pagado:0,pagados:0,timbrados_coinciden:0}},pagos:[],archivos:[],timbrados:[],cheques:[],permisos:{aprobar:true},solo_lectura:false});
+ let registro=null;
  box.sb={rpc:async(fn,args)=>{const acc=args.p_accion||'';llamadas.push(fn+(acc?'/'+acc:''));
   if(fn==='control_conciliador_aguinaldo_conflictos')return {data:respuestas.conflictos,error:null};
   if(fn==='control_conciliador_aguinaldo'&&acc==='ABRIR')return {data:abrirResp(),error:null};
@@ -59,6 +60,7 @@ const r2=v=>Math.round(v*100)/100,mx=v=>Number(v).toLocaleString('es-MX',{minimu
   if(fn==='control_conciliador_aguinaldo_segunda_parte'){respuestas.ultima=args.p_datos;
    if(acc==='PREVISUALIZAR')return {data:respuestas.vista,error:null};
    if(acc==='CONFIRMAR'){expediente={...expediente,snapshot:snap2,revision:8,snapshot_sha256:'b'.repeat(64)};return {data:{expediente_id:'exp1',folio:1,revision:8,personas:2},error:null};}}
+  if(fn==='registrar_descarga'){registro=args.p_datos;return {data:'d1',error:null};}
   return {data:null,error:{message:'RPC no simulada '+fn+'/'+acc}};}};
  const conflicto=o=>({conflictos:[{id:'exp1',obra_id:OBRA.id,obra_pedida:OBRA.id,centro:'CENTRO FICTICIO',folio:1,estado:'ABIERTO',pagos:3,timbrados:0,cheques:0,reemplazable:false,en_conflicto:1,
   motivo:'Ya tiene 3 pago(s), 0 CFDI y 0 cheque(s) vigentes: continúa la conciliación en ese expediente',...o}],puede_reemplazar:true});
@@ -85,10 +87,14 @@ const r2=v=>Math.round(v*100)/100,mx=v=>Number(v).toLocaleString('es-MX',{minimu
 
  // 3) Excel de dispersión de la parte 2: cuentas de la ficha y sólo lo que falta transferir.
  click(document.querySelector('.cg-paso[data-paso="2"]'));await tick(20);
- click(document.querySelector('[data-cag="excel-parte"]'));await tick(5);
+ ok(/PARTE_2_11-12-2026\.xlsx$/.test(descargas.at(-1)?.nombre||''),'al registrar la segunda parte se descarga su archivo');
+ eq([...document.querySelectorAll('[data-cag="excel-parte"]')].map(b=>b.dataset.parte),['2','1'],'cada parte tiene su archivo de dispersión');
+ click(document.querySelector('[data-cag="excel-parte"][data-parte="2"]'));await tick(5);
  const d=descargas.at(-1),filas=XLSX.utils.sheet_to_json(d.wb.Sheets['PARTE 2'],{header:1});
  ok(/PARTE_2_11-12-2026\.xlsx$/.test(d.nombre),'archivo de la parte 2 con su fecha');
- eq(filas.slice(2,-1).map(r=>[r[0],r[3],r[6],r[7],r[8]]),[[1,'0123457890',total,pagado,p2]],'sólo personas con importe en la parte 2 (la baja no), con cuenta, total, pagado y neto a transferir');
+ eq([registro.archivo,registro.centros],[d.nombre,[OBRA.id]],'la descarga queda anotada con su centro');
+ ok(filas[2][0].startsWith('AGUINALDO POR TRANSFERENCIA · 1')&&filas[4][0]==='SUBTOTAL AGUINALDO POR TRANSFERENCIA'&&filas[4][8]===p2,'sección de transferencias con su subtotal');
+ eq(filas.slice(3,-2).map(r=>[r[0],r[3],r[6],r[7],r[8]]),[[1,'0123457890',total,pagado,p2]],'sólo personas con importe en la parte 2 (la baja no), con cuenta, total, pagado y neto a transferir');
  eq(filas.at(-1)[8],p2,'total de la dispersión');
 
  // 4) Bloqueos: con timbrados no se recalcula; con fecha no posterior no se ofrece; sin permiso o con errores no se registra.

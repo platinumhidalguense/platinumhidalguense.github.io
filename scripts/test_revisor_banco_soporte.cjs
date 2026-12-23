@@ -14,6 +14,7 @@
 // Datos 100 % sintéticos (centro, personas, cuentas y folios ficticios). Sin el paquete privado: ALCANCE PÚBLICO.
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm');
+const {LOCAL,sinSello,clave}=require('./soporte_librerias.cjs');
 const REPO=path.resolve(__dirname,'..');
 const FIX=path.join(REPO,'work/fixtures_privadas/rendimiento_conciliador');
 const ARCH=['01_esquema.sql','02_funciones_prod.sql','03_funciones_semanal_prod.sql','04_datos.sql','05_banco_prod.sql','06_banco_prod_b.sql'];
@@ -338,7 +339,7 @@ function paginaFuentes(){
  const source=manifest.modules.map(p=>leerFuente(p)).join('');new vm.Script(source);
  const sha=crypto.createHash('sha256').update(source).digest('hex'),sri=crypto.createHash('sha384').update(source).digest('base64');
  const entry='assets/platinum-app.'+sha.slice(0,16)+'.js',template=leerFuente('frontend/index.template.html');
- return {html:template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`),entry:'/'+entry,source,version:manifest.version};
+ return {html:sinSello(template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`)),entry:'/'+entry,source,version:manifest.version};
 }
 const DOBLE=String.raw`(function(){
  'use strict';
@@ -383,10 +384,10 @@ async function iniciar({servidor}){
  const ctx=await navegador.newContext({viewport:{width:1366,height:900}});
  const errores=[],dialogos=[],bloqueadas=[];let respuestaDialogo=true;
  await ctx.exposeFunction('__rvServidor',(t,c)=>servidor.atender(t,c));
- await ctx.route('**/*',async route=>{const req=route.request(),u=req.url();if(u.startsWith(base+'/'))return route.continue();
+ await ctx.route('**/*',async route=>{const req=route.request(),u=req.url();if(u.startsWith(base+'/')&&!LOCAL.test(u))return route.continue();
   if(u.startsWith('https://revisor-local.supabase.co/functions/v1/')){const nombre=u.split('/functions/v1/')[1].split('?')[0];let cuerpo=null;try{cuerpo=JSON.parse(req.postData()||'null');}catch{}
    const r=await servidor.funcionHttp(nombre,cuerpo);return route.fulfill({status:r.status||200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(r.body)});}
-  const lib=LIB.find(([k])=>u.includes(k));if(lib&&/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com/.test(u))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:lib[1]});
+  const lib=LIB.find(([k])=>clave(u).includes(k));if(lib&&(LOCAL.test(u)||/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com/.test(u)))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:lib[1]});
   bloqueadas.push(u.slice(0,120));return route.abort('blockedbyclient');});
  await ctx.addInitScript(INIT);
  const page=await ctx.newPage();

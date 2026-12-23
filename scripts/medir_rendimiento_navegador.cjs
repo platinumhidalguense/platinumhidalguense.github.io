@@ -45,7 +45,7 @@ async function correr(){
  const muestras=[];const solicitudesPorPaso={};const avisosSim=new Set();
  for(let rep=0;rep<REPS;rep++){
   const server=sim.crearServidor({datos,latencia:{base:BASE_MS,porCien:POR100}});
-  const ctx=await browser.newContext({viewport:{width:1366,height:768},acceptDownloads:true});
+  const ctx=await browser.newContext({bypassCSP:true,viewport:{width:1366,height:768},acceptDownloads:true});
   const page=await ctx.newPage();const errores=[];page.on('pageerror',e=>errores.push(e.message.slice(0,160)));page.on('dialog',d=>d.accept().catch(()=>{}));
   let descargas=[];page.on('download',d=>descargas.push({t:Date.now(),n:d.suggestedFilename()}));
   await page.addInitScript(INIT);
@@ -135,7 +135,7 @@ async function correr(){
    ['exports_18',viaBoton('Exports contables · IMSS/IDSE'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
    ['idse_100',viaBoton('Altas y bajas para IDSE'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
    ['dashboard_34',viaBoton('Dashboard ejecutivo'),`!!document.getElementById('dash-body')&&document.getElementById('dash-body').innerHTML.length>0`],
-   ['respaldo_34_modal',viaBoton('Exportar respaldo completo de trabajadores'),`!!document.getElementById('rf-generar')`],
+   ['respaldo_34_modal',viaBoton('Respaldo en Excel'),`!!document.getElementById('rf-generar')`],
    ['cheques_63',`await navGestionCheques()`,`chequesCentroVerificados()&&!!document.getElementById('cs-gestion')&&!document.getElementById('cs-gestion').hidden&&__sinCarga()`],
   ];
   for(const [n,acc,listo] of H){

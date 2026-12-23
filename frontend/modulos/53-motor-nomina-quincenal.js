@@ -30,19 +30,20 @@ function isrOrdinarioQuincenal(bruto,diasFiscales,perfil,fiscal){
   const r=redondearCentavos,factor=diasFiscales/perfil.divisor_isr,base=bruto/factor;
   // La conversión fiscal puede producir fracciones entre dos límites a
   // centavos. Elegir por límite inferior evita huecos artificiales de tarifa.
-  let tramo=null;for(let i=ISR_M.length-1;i>=0;i--)if(base>=ISR_M[i][0]){tramo=ISR_M[i];break;}
+  const mes=String(fiscal.mes||''),v=FISC(mes?mes+'-01':fiscal.fecha),tarifa=v.tarifa;
+  let tramo=null;for(let i=tarifa.length-1;i>=0;i--)if(base>=tarifa[i][0]){tramo=tarifa[i];break;}
   if(bruto>0&&!tramo)throw Error('Base fuera de la tarifa quincenal.');
   const limite=tramo?(perfil.criterio_limite_inferior==='NOI_SUPERIOR_ANTERIOR'&&tramo[0]>.01?r(tramo[0]-.01):tramo[0]):0;
   const impuesto=tramo?(tramo[2]+(base-limite)*tramo[3]/100)*factor:0;
-  const mes=String(fiscal.mes||'');
-  const cuota=mes.endsWith('-01')?r(3439.46*.1559):r(3566.22*(Number(fiscal.subsidio_pct)||15.02)/100);
-  const subsidio=bruto>0&&base<=(Number(fiscal.subsidio_tope_mensual)||11492.66)?Math.min(impuesto,cuota*factor):0;
+  // El subsidio usa la UMA y el porcentaje del mes (enero de 2026 tuvo porcentaje transitorio).
+  const cuota=v.subsidio_mensual;
+  const subsidio=bruto>0&&base<=v.subsidio_tope_mensual?Math.min(impuesto,cuota*factor):0;
   return {isrBruto:r(impuesto),subsidio:r(subsidio),isr:r(Math.max(0,impuesto-subsidio)),factor,limite_inferior:limite};
 }
 function nominaQuincenal(w,opciones){
   if(periodoPago(w)!=='QUINCENAL')throw Error('El motor quincenal sólo admite periodicidad QUINCENAL.');
   const o=opciones||{},perfil=perfilNominaQuincenal(w,o),P=nominaQuincenalParametros(o.dias),r=redondearCentavos;
-  const f=FISC(),fiscal={...f,mes:o.desde?.slice(0,7)};
+  const f=FISC(o.hasta||o.desde),fiscal={fecha:f.fecha,mes:o.desde?.slice(0,7)};
   const faltas=Number(o.faltas??0),incapacidadIMSS=Number(o.incapacidadIMSS??0);
   if(!Number.isInteger(faltas)||!Number.isInteger(incapacidadIMSS)||faltas<0||incapacidadIMSS<0||faltas+incapacidadIMSS>P.dias)throw Error('Días de incidencias quincenales inválidos.');
   const sd=Number(w.sd),sdi=Number(w.sdi);

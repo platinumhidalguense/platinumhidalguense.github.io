@@ -68,7 +68,7 @@
  /* ---------- Interfaz (sólo navegador) ---------- */
  const UI={};
  if(typeof window!=='undefined'){
-  const rpc=async(a,p)=>{const {data,error}=await sb.rpc('control_continuidad_laboral',{p_accion:a,p_datos:p});if(error){const e=Error(error.message);e.details=error.details;throw e;}return data;};
+  const rpc=async(a,p)=>{const {data,error}=await sb.rpc('control_continuidad_laboral',{p_accion:a,p_datos:p});if(error){const e=Error(textoError(error));e.details=error.details;throw e;}return data;};
   UI.abrirLote=async function(empresa){
    const st={empresa:String(empresa||'').toUpperCase(),datos:null,sel:new Set(),refs:{},ocupado:false};
    modal2(`<div class="m-head"><h2>Continuidad laboral entre razones sociales · ${escape(st.empresa)}</h2><button class="x" onclick="closeModal2()" aria-label="Cerrar">×</button></div>

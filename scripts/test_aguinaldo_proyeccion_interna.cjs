@@ -4,7 +4,7 @@ const A=require('../frontend/modulos/72-aguinaldo-nucleo.js'),r2=A.util.r2,J=x=>
 const eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;},ok=(c,m)=>{assert(c,m);n++;};
 const freeze=x=>{if(x&&typeof x==='object'&&!Object.isFrozen(x)){Object.values(x).forEach(freeze);Object.freeze(x);}return x;};
 let llamadas=[];
-const fiscal={uma:117.31,subsidio_pct:15.02,subsidio_tope_mensual:11492.66},tarifa=[[0.01,1e12,0,10]];
+const tarifa=[[0.01,1e12,0,10]],fiscal={uma:117.31,subsidio_pct:15.02,subsidio_tope_mensual:11492.66,tarifa};
 const box={window:null,XLSX,console,Date,Math,Number,String,Array,Object,Set,Map,JSON,redondearCentavos:r2,ISR_M:tarifa,
  fullName:w=>w.nombres,periodoPago:w=>w.periodo_pago,OBRAS:[{id:'o',nombre:'CENTRO PLATINUM'},{id:'j',nombre:'CENTRO JIRE'}],razonSocialEmpresa:()=>'EMPRESA FICTICIA',
  fmtD:v=>String(v).split('-').reverse().join('/'),today:()=>'2026-12-03',money:v=>Number(v).toFixed(2),esc:v=>String(v??''),

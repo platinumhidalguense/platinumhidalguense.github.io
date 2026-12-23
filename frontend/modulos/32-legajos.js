@@ -1,8 +1,8 @@
 /* ---------- LEGAJOS PARA ENTREGA DE CHEQUES (2026-08-03) ----------
    Un solo documento para imprimir de golpe: por cada trabajador con cheque de la
    semana elegida, su RECIBO DE NÓMINA (PDF archivado en el expediente, renderizado
-   a imagen con pdf.js) y, si es BAJA/finiquito, su CARTA DE RENUNCIA + RECIBO DE
-   FINIQUITO (mismo texto oficial que el generador individual). */
+   a imagen con pdf.js) y, sólo si el cheque es de FINIQUITO, el documento de
+   separación que corresponde al motivo de la baja ligada a ese cheque. */
 /* Canoniza la semana EXACTAMENTE como norm_semana() en la base: quita todo lo
    que no sea dígito y luego el cero a la izquierda. "S08" → "8", "S8" → "8",
    8 → "8", "" → "".
@@ -61,16 +61,47 @@ async function pdfBytesToImgs(bytes,scale){
    AHORA: el usuario arma la fila trabajador por trabajador, cada uno con SU
    semana, y la fila conserva el orden de captura. No hay ningún sort. */
 
-/* Fila de impresión: [{tid, sem}] en el orden EXACTO en que se capturó. */
+/* Fila de impresión: [{tid, sem, cid}] en el orden EXACTO en que se capturó. cid es el cheque: la misma persona puede
+   tener en una semana su cheque de nómina y el de finiquito, y cada uno lleva su importe y sus documentos. */
 function lgFila(){ return (window._LGQ=window._LGQ||[]); }
+function lgClave(r){return r.tid+'|'+r.sem+'|'+(r.cid||'');}
+function lgCheques(tid,sem){
+  return (CHEQUES||[]).filter(c=>!c.eliminado&&c.trabajador_id&&(!tid||c.trabajador_id===tid)
+    &&normSem(c.semana)===sem&&String(c.estatus||'').toUpperCase()!=='CANCELADO');
+}
+/* Documento de separación de un cheque de finiquito según el motivo de SU baja (nunca el de otra relación laboral).
+   La misma regla sirve a los legajos y a las chequeras de 50. */
+function separacionDeCheque(m){
+  const motivo=String(m?.motivo||'').trim().toUpperCase();
+  if(!motivo)return {falta:'no hay un motivo de baja ligado a este cheque'};
+  if(m.indemnizacion)return {motivo,falta:'separación con indemnización: requiere el convenio revisado jurídicamente'};
+  if(motivo==='RENUNCIA VOLUNTARIA')return {motivo,tipo:'RENUNCIA',etiqueta:'carta de renuncia + recibo de finiquito'};
+  if(motivo==='TERMINO DE CONTRATO U OBRA'||motivo==='MUTUO ACUERDO')return {motivo,tipo:'CONVENIO',etiqueta:'convenio de terminación',baja:m.fecha_baja||undefined};
+  return {motivo,falta:motivo+': imprime su documento desde «Ver baja y finiquito»; no lleva renuncia'};
+}
+async function leerMotivosFiniquito(obra,ids){
+  const out=new Map();
+  for(let i=0;i<ids.length;i+=200){
+    const {data,error}=await sb.rpc('control_finiquito_motivos',{p_obra:obra,p_cheques:ids.slice(i,i+200)});
+    if(error)throw Error('No se pudo comprobar el motivo de la baja de los cheques de finiquito: '+error.message);
+    for(const m of data||[])out.set(m.cheque_id,m);
+  }
+  return out;
+}
+/* Motivos ya consultados para la lista previa; al generar se vuelven a leer. */
+async function lgLeerMotivos(actualizar=false){
+  const m=window._LGM=window._LGM||new Map(),ids=[...new Set(lgFila().map(r=>lgDatos(r)).filter(x=>x.esBaja).map(x=>x.chq.id))].filter(id=>actualizar||!m.has(id));
+  if(ids.length){const leidos=await leerMotivosFiniquito(OBRA.id,ids);for(const id of ids)m.set(id,leidos.get(id)||{});}
+  return ids.length;
+}
 
 /* Datos de una entrada de la fila, resueltos al vuelo contra el padrón. */
 function lgDatos(r){
   const w=WORKERS.find(x=>x.id===r.tid)||null;
   const recs=recibosDe(r.tid,r.sem);
-  const chq=(CHEQUES||[]).find(c=>!c.eliminado&&c.trabajador_id===r.tid
-    &&normSem(c.semana)===r.sem&&String(c.estatus||'').toUpperCase()!=='CANCELADO')||null;
-  const esBaja=!!(w&&(w.estatus==='BAJA'||String((chq&&chq.tipo_pago)||'').toUpperCase()==='FINIQUITO'));
+  const chq=r.cid?lgCheques(r.tid,r.sem).find(c=>c.id===r.cid)||null:null;
+  // Que hoy esté en BAJA no convierte un cheque de nómina en finiquito.
+  const esBaja=!!(w&&chq&&String(chq.tipo_pago||'').toUpperCase()==='FINIQUITO');
   return {w,recs,chq,esBaja,nombre:w?fullName(w):'(trabajador fuera del padrón)'};
 }
 
@@ -93,12 +124,14 @@ function openLegajos(){
   window._LGQ=window._LGQ||[];
   const hoy=semObra();
   const sems=[]; for(let s=hoy;s>=1;s--)sems.push(s);
+  // Quincenas de oficina (2701…) y claves NOI mayores a la vigente: se ofrecen las que ya tienen cheque.
+  sems.unshift(...[...new Set((CHEQUES||[]).filter(c=>!c.eliminado).map(c=>Number(normSem(c.semana))))].filter(s=>s>hoy).sort((a,b)=>b-a));
   const ops=WORKERS.slice().sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9))
     .map(w=>`<option value="#${w.no_trab??''} · ${esc(fullName(w))}"></option>`).join('');
   modal(`
     <div class="m-head"><h2>🗂 Legajos para entrega de cheques · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Arma la fila <b>en el mismo orden en que traes los cheques en la mano</b>: busca al trabajador, elige su semana y agrégalo. La lista <b>respeta el orden en que la capturas</b> —no se reordena sola— y el documento se imprime en ese mismo orden. Por cada uno se adjunta su <b>recibo de nómina</b> y, si es <b>baja</b> esa semana, su <b>carta de renuncia + recibo de finiquito</b>.</p>
+      <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Arma la fila <b>en el mismo orden en que traes los cheques en la mano</b>: busca al trabajador, elige su semana y agrégalo. La lista <b>respeta el orden en que la capturas</b> —no se reordena sola— y el documento se imprime en ese mismo orden. Por cada cheque se adjunta su <b>recibo de nómina</b> y, sólo si el cheque es de <b>finiquito</b>, el documento que corresponde al motivo de esa baja (renuncia y recibo, o convenio de terminación).</p>
       <div class="grid" style="grid-template-columns:2.2fr .9fr auto auto;align-items:end;gap:10px">
         <div><label>Trabajador — nombre o número</label>
           <input id="lg-q" list="dl-lg-trab" placeholder="Escribe y elige de la lista..." autocomplete="off"
@@ -110,9 +143,9 @@ function openLegajos(){
       </div>
       <div style="margin-top:10px"><label>¿Qué imprimir?</label>
         <select id="lg-modo" style="max-width:340px" onchange="lgPinta()">
-          <option value="ambos">Recibo + renuncia y finiquito (todo)</option>
+          <option value="ambos">Recibo + documento de separación (todo)</option>
           <option value="recibo">Solo recibo de nómina</option>
-          <option value="renuncia">Solo renuncia + finiquito (bajas)</option>
+          <option value="renuncia">Solo documento de separación (cheques de finiquito)</option>
         </select></div>
       <div id="lg-out" style="margin-top:12px;max-height:340px;overflow:auto"></div>
     </div>
@@ -131,9 +164,10 @@ function lgAgregar(){
   if(!w){toast('No identifiqué al trabajador. Elige uno del desplegable.','err');return;}
   const sem=normSem($('lg-sem').value);
   if(!sem){toast('Elige la semana.','err');return;}
-  const q=lgFila();
-  if(q.some(r=>r.tid===w.id&&r.sem===sem)){toast(fullName(w)+' ya está en la fila con la semana S'+sem+'.','err');return;}
-  q.push({tid:w.id,sem});                       // al final: la fila es el orden
+  const q=lgFila(),chs=lgCheques(w.id,sem),nuevas=(chs.length?chs.map(c=>({tid:w.id,sem,cid:c.id})):[{tid:w.id,sem,cid:null}])
+    .filter(n=>!q.some(r=>lgClave(r)===lgClave(n)));
+  if(!nuevas.length){toast(fullName(w)+' ya está en la fila con la semana S'+sem+'.','err');return;}
+  q.push(...nuevas);                            // al final: la fila es el orden (un renglón por cheque)
   $('lg-q').value=''; $('lg-q').focus();
   lgPinta();
 }
@@ -144,15 +178,13 @@ function lgAgregar(){
    pueden reacomodar a mano. */
 function lgAgregarSemana(){
   const sem=normSem($('lg-sem').value); if(!sem){toast('Elige la semana.','err');return;}
-  const q=lgFila(), ya=new Set(q.map(r=>r.tid+'|'+r.sem));
+  const q=lgFila(), ya=new Set(q.map(lgClave));
   const num=c=>{const n=parseInt(String(c.consecutivo??c.num_cheque??'').replace(/\D/g,''));return isNaN(n)?9e9:n;};
-  const chs=(CHEQUES||[]).filter(c=>!c.eliminado&&c.trabajador_id&&normSem(c.semana)===sem
-      &&String(c.estatus||'').toUpperCase()!=='CANCELADO')
-    .sort((a,b)=>num(a)-num(b));
+  const chs=lgCheques(null,sem).sort((a,b)=>num(a)-num(b));
   let add=0;
   for(const c of chs){
-    const k=c.trabajador_id+'|'+sem; if(ya.has(k))continue;
-    ya.add(k); q.push({tid:c.trabajador_id,sem}); add++;
+    const r={tid:c.trabajador_id,sem,cid:c.id},k=lgClave(r); if(ya.has(k))continue;
+    ya.add(k); q.push(r); add++;
   }
   lgPinta();
   toast(add?`Agregados ${add} de la semana S${sem}, en el orden del consecutivo de cheque.`
@@ -181,24 +213,32 @@ function lgPinta(){
     return;
   }
   const modo=($('lg-modo')&&$('lg-modo').value)||'ambos';
-  const filas=q.map(lgDatos);
+  const filas=q.map(lgDatos),motivos=window._LGM||new Map();
+  // El motivo se consulta una vez por cheque y la lista se vuelve a pintar con él.
+  if(filas.some(x=>x.esBaja&&!motivos.has(x.chq.id))&&!lgPinta.leyendo){
+    lgPinta.leyendo=true;
+    lgLeerMotivos().then(n=>{lgPinta.leyendo=false;if(n&&$('lg-out')===out)lgPinta();})
+      .catch(e=>{lgPinta.leyendo=false;const a=$('lg-aviso');if(a)a.textContent=typeof textoError==='function'?textoError(e):e.message;});
+  }
+  const separacion=x=>{const m=motivos.get(x.chq.id);if(!m)return '<b style="color:var(--amber)">separación: consultando el motivo</b>';
+    const s=separacionDeCheque(m);return s.falta?`<b style="color:var(--amber)">⚠ sin documento: ${esc(s.falta)}</b>`:esc(s.etiqueta);};
   const sinRec=filas.filter(x=>!x.recs.length).length, bajas=filas.filter(x=>x.esBaja).length;
   out.innerHTML=`
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
       <span class="imp-tag imp-COINCIDE"><b>${q.length}</b> legajo(s) en la fila</span>
       <span class="imp-tag imp-ASIGNAR">${q.length-sinRec} con recibo</span>
       ${sinRec?`<span class="imp-tag imp-CONFLICTO">${sinRec} SIN recibo archivado</span>`:''}
-      ${bajas?`<span class="imp-tag imp-SINREGISTRO">${bajas} baja(s) → carta + finiquito</span>`:''}
+      ${bajas?`<span class="imp-tag imp-SINREGISTRO">${bajas} cheque(s) de finiquito → documento según su motivo</span>`:''}
       <span style="margin-left:auto;font-size:11px;color:var(--mut)">Se imprime de arriba hacia abajo, en este orden.</span>
-    </div>
+    </div><p id="lg-aviso" role="alert" style="color:var(--red);font-size:12px"></p>
     <div class="imp-row head" style="grid-template-columns:34px 1.7fr .7fr 1fr 1fr 92px"><span>#</span><span>Trabajador</span><span>Semana</span><span>Documentos</span><span>Se imprime</span><span>Orden</span></div>
     ${filas.map((x,i)=>{
       const qué=modo==='recibo'?'solo recibo'
-        :modo==='renuncia'?(x.esBaja?'carta + finiquito':'— (no es baja)')
-        :(x.esBaja?'recibo + carta + finiquito':'solo recibo');
+        :modo==='renuncia'?(x.esBaja?separacion(x):'— (no es cheque de finiquito)')
+        :(x.esBaja?'recibo + '+separacion(x):'solo recibo');
       return `<div class="imp-row" style="grid-template-columns:34px 1.7fr .7fr 1fr 1fr 92px">
         <span style="font-weight:700;color:var(--mut)">${i+1}</span>
-        <span><b>${esc(x.nombre)}</b> ${x.esBaja?'<span class="badge BAJA" style="font-size:9.5px">BAJA</span>':''}
+        <span><b>${esc(x.nombre)}</b> ${x.esBaja?'<span class="badge BAJA" style="font-size:9.5px">FINIQUITO</span>':''}
           <br><span style="color:var(--mut);font-size:11px">#${(x.w&&x.w.no_trab)??'—'}${x.chq?' · cheque '+esc(x.chq.num_cheque||x.chq.consecutivo||'—')+' · $'+money(x.chq.importe):' · sin cheque capturado'}</span></span>
         <span>S${esc(q[i].sem)}</span>
         <span style="font-size:11.5px">${x.recs.length
@@ -219,13 +259,21 @@ async function generarLegajos(){
   const modo=($('lg-modo')&&$('lg-modo').value)||'ambos';
   const incRecibo=(modo==='ambos'||modo==='recibo'), incRenuncia=(modo==='ambos'||modo==='renuncia');
   const btn=$('lgj-btn');
-  let body='', faltan=[];
+  let body='', faltan=[], motivos=null, separaciones=0;
+  const impresos=new Set();                     // dos cheques de la misma semana no repiten el mismo recibo
+  if(incRenuncia&&q.some(r=>lgDatos(r).esBaja)){
+    if(btn)btn.disabled=true;
+    try{await lgLeerMotivos(true);motivos=window._LGM;}
+    catch(e){toast(e.message,'err');if(modo==='renuncia')return;faltan.push('Documentos de separación — '+(typeof textoError==='function'?textoError(e):e.message));}
+    finally{if(btn)btn.disabled=false;}
+  }
   for(let i=0;i<q.length;i++){                  // índice explícito: no se reordena
     if(btn)btn.innerHTML=`<span class="spin"></span> Armando... (${i+1}/${q.length})`;
     const r=q[i], x=lgDatos(r), nombre=x.nombre;
     if(incRecibo){
       if(!x.recs.length)faltan.push(`${nombre} — S${r.sem} (sin recibo archivado)`);
       for(const d of x.recs){
+        if(impresos.has(d.id))continue;impresos.add(d.id);
         try{
           const {data:blob,error}=await sb.storage.from('expedientes').download(d.archivo);
           if(error||!blob){faltan.push(`${nombre} — S${r.sem} (no se pudo descargar el recibo)`);continue;}
@@ -234,22 +282,28 @@ async function generarLegajos(){
         }catch(e){faltan.push(`${nombre} — S${r.sem} (recibo ilegible)`);}
       }
     }
-    if(incRenuncia&&x.esBaja&&x.w){
-      const monto=Number(x.chq&&x.chq.importe)||Number(x.w.monto_finiquito)||0;
-      body+=renunciaPagesHTML(x.w,renunciaOpts(x.w,monto,domingoDeSemana(r.sem)));
+    if(motivos&&x.esBaja){
+      const m=motivos.get(x.chq.id),s=separacionDeCheque(m),monto=Number(x.chq.importe)||0,fecha=domingoDeSemana(r.sem);
+      if(s.falta||!monto)faltan.push(`${nombre} — S${r.sem} (${s.falta||'el cheque de finiquito no tiene importe'})`);
+      else{
+        separaciones++;
+        body+=s.tipo==='RENUNCIA'?renunciaPagesHTML(x.w,renunciaOpts(x.w,monto,fecha)):`<div class="pg">${convenioHTML(x.w,{monto,fecha,motivo:s.motivo,baja:s.baja})}</div>`;
+      }
     }
   }
   if(btn)btn.innerHTML=`🖨 Generar documento (${q.length})`;
-  if(!body){toast('No se armó nada (¿ningún recibo archivado y ninguna baja?).','err');return;}
+  if(!body){toast('No se armó nada (¿ningún recibo archivado y ningún cheque de finiquito?).','err');if(faltan.length)alert('Pendientes:\n\n• '+faltan.join('\n• '));return;}
   const css=`.pg-img{page-break-after:always;text-align:center;margin:0}
 .pg-img img{width:100%;max-width:800px;display:block;margin:0 auto}
-${RENUNCIA_CSS}`;
+${RENUNCIA_CSS}
+.firmas{display:flex;justify-content:space-between;gap:26px;margin-top:80px;text-align:center}
+.firmas div{flex:1;border-top:1px solid #111;padding-top:6px;font-size:11px}`;
   const html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Legajos ${esc(OBRA.nombre)}</title><style>${css}</style></head><body>${body}<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body></html>`;
   const url=URL.createObjectURL(new Blob([html],{type:'text/html'}));
   const win=window.open(url,'_blank');
   if(!win){toast('Permite ventanas emergentes para abrir el documento.','err');return;}
-  toast(`Documento armado: ${q.length} legajo(s) en el orden de la fila${faltan.length?` · ${faltan.length} sin recibo (revísalos)`:''}. Imprime o guarda como PDF.`,faltan.length?'err':'ok');
-  if(faltan.length)setTimeout(()=>alert('Estos NO traen recibo de nómina archivado (revísalos e impórtalos si aplica):\n\n• '+faltan.join('\n• ')),600);
+  toast(`Documento armado: ${q.length} legajo(s) en el orden de la fila${separaciones?` · ${separaciones} con documento de separación`:''}${faltan.length?` · ${faltan.length} pendiente(s) por revisar`:''}. Imprime o guarda como PDF.`,faltan.length?'err':'ok');
+  if(faltan.length)setTimeout(()=>alert('Falta algún documento de estos legajos (importa el recibo o imprime la separación desde la ficha):\n\n• '+faltan.join('\n• ')),600);
 }
 /* Faltantes documentales: cuando hay cierres, el padrón exigible sale de sus
    snapshots (incluye nómina y finiquitos). Así una baja no se exige en semanas
@@ -272,8 +326,8 @@ function cierresSinRecibo(cierres){
     .sort((a,b)=>String(a.desde||'').localeCompare(String(b.desde||''))||Number(a.semana)-Number(b.semana))
     .filter(c=>{const k=(c.desde||'')+'|'+c.semana;if(vistos.has(k))return false;vistos.add(k);return true;});
 }
-/* Formateador reutilizado (toLocaleDateString con zona creaba uno por llamada: ~44 µs por trabajador en las alertas). */
-function hoyMexico(){try{return (hoyMexico.fmt||(hoyMexico.fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}))).format(new Date());}catch(e){return today();}}
+/* Alias histórico de today(): la fecha de la Ciudad de México se calcula sólo en el módulo 00. */
+function hoyMexico(){return today();}
 function lunesDe(f){const d=new Date(String(f).slice(0,10)+'T12:00');
   d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toISOString().slice(0,10);}
 function faltantesReciboDe(w,recSet,cierresTrabajador){
@@ -313,7 +367,7 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   const delCentro=canonicos?[]:indice.vigentes.filter(c=>!c.obra_id||!w.obra_id||c.obra_id===w.obra_id);
   const cs=canonicos?cierresTrabajador.filter(c=>c&&c.estado!=='CANCELADO')
     :indice.de(w).filter(c=>!c.obra_id||!w.obra_id||c.obra_id===w.obra_id);
-  /* Fecha del centro (Ciudad de México), igual que el servidor; today() es UTC. */
+  /* Fecha del centro (Ciudad de México), igual que el servidor. */
   let hoy=null;const hoyCentro=()=>hoy??=(typeof hoyMexico==='function'?hoyMexico():today());
   if(cs.length){
     /* Sólo periodos concluidos: la semana en curso (o una futura) todavía no tiene recibo exigible. */
@@ -388,8 +442,8 @@ async function frecCargar(){
     window._FALTREC=filas;window._FALTRECSEM=ns;
     $('fr-export').classList.toggle('hide',!filas.length);
     out.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><span class="imp-tag imp-ASIGNAR">${todos.length} en cierre/NOI</span><span class="imp-tag imp-COINCIDE">${conPdf} con recibo PDF</span><span class="imp-tag ${filas.length?'imp-CONFLICTO':'imp-COINCIDE'}">${filas.length} faltante(s)</span><span class="imp-tag imp-ASIGNAR">${conXml} con XML fiscal</span></div>
-      ${filas.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .7fr"><span>Trabajador</span><span>Recibo PDF S${ns}</span><span>CFDI XML</span></div>${filas.map(x=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr .7fr"><span><b>${esc(fullName(x.w))}</b><br><small>#${x.w.no_trab??'—'} · ${esc(x.w.estatus)}</small></span><span style="color:var(--red)">FALTA</span><span>${x.xml?'✔ '+x.xml:'—'}</span></div>`).join('')}`:`<div class="empty">✔ Los ${todos.length} trabajadores del cierre S${ns} tienen su recibo PDF archivado.</div>`}`;
-  }catch(e){out.innerHTML=`<div class="empty" style="color:var(--red)">No se pudo revisar: ${esc(e.message||e)}</div>`;}
+      ${filas.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .7fr"><span>Trabajador</span><span>Recibo PDF ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns}</span><span>CFDI XML</span></div>${filas.map(x=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr .7fr"><span><b>${esc(fullName(x.w))}</b><br><small>#${x.w.no_trab??'—'} · ${esc(x.w.estatus)}</small></span><span style="color:var(--red)">FALTA</span><span>${x.xml?'✔ '+x.xml:'—'}</span></div>`).join('')}`:`<div class="empty">✔ Los ${todos.length} trabajadores del cierre ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns} tienen su recibo PDF archivado.</div>`}`;
+  }catch(e){out.innerHTML=`<div class="empty" style="color:var(--red)">No se pudo revisar: ${esc(typeof textoError==='function'?textoError(e):e.message||e)}</div>`;}
   finally{if(btn)btn.disabled=false;}
 }
 function exportFaltanRecibos(){
@@ -407,47 +461,53 @@ function exportFaltanRecibos(){
 }
 function openRenuncia(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
-  const cc=cartaCfg();
-  const empDefault=empresaDeTrabajador(w);
-  const e=CFGEMP['empresa_'+empDefault]||{razon:'COMERCIALIZADORA PLATINUM HIDALGUENSE'};
+  // Una baja con otro motivo no lleva carta de renuncia: se abre el documento que le corresponde.
+  if(w.estatus==='BAJA'&&w.motivo_baja&&w.motivo_baja!=='RENUNCIA VOLUNTARIA')return generarBajaDoc(id);
+  const registrada=w.estatus==='BAJA',corrige=puedeEditarTrabajador()&&puedeEliminarCheque();
+  // La empresa es la del centro del trabajador: sus datos no se eligen ni se reescriben aquí.
+  const empDefault=empresaDeTrabajador(w),cc=cartaCfg(empDefault),e=datosPatron(empDefault);
   modal(`
     <div class="m-head"><h2>📄 Renuncia y finiquito · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body">
+    <div class="m-body">${avisoPatronModal(empDefault,['razon'],e)}
       <div class="grid" style="grid-template-columns:1fr 1fr">
-        <div><label>Empresa</label><select id="rn-emp" onchange="rnEmpChange()"><option value="PLATINUM" ${empDefault==='PLATINUM'?'selected':''}>PLATINUM</option><option value="JIRE" ${empDefault==='JIRE'?'selected':''}>JIRE</option></select></div>
-        <div><label>Monto del finiquito ($)</label><input id="rn-monto" type="number" step="0.01" value="${w.monto_finiquito??''}"></div>
-        <div class="c2" style="grid-column:span 2"><label>Razón social</label><input id="rn-razon" value="${esc(e.razon||'')}"></div>
+        <div><label>Empresa</label><input value="${esc(empDefault)}" readonly></div>
+        <div><label>Monto del finiquito ($)</label><input id="rn-monto" type="number" step="0.01" value="${w.monto_finiquito??''}" ${registrada?'readonly':''}>
+          ${registrada&&corrige?`<button class="btn" type="button" style="margin-top:6px" onclick="openCorregirFiniquito('${id}',()=>openRenuncia('${id}'))">Corregir importe</button>`:''}</div>
+        <div class="c2" style="grid-column:span 2"><label>Razón social</label><input id="rn-razon" value="${esc(e.razon)}" readonly></div>
         <div class="c2" style="grid-column:span 2"><label>Tipo de sociedad (como aparece en la carta)</label><input id="rn-sufijo" value="${esc(cc.sufijo)}"></div>
         <div class="c2" style="grid-column:span 2"><label>Dirigida a</label><input id="rn-dest" value="${esc(cc.dest)}"></div>
         <div class="c2" style="grid-column:span 2"><label>Fecha (misma para renuncia y recibo)</label><input id="rn-f1" type="date" value="${w.fecha_baja||today()}"></div>
+        ${puedeEditarTrabajador()?`<div class="c2" style="grid-column:span 2"><label style="display:flex;gap:8px;align-items:center"><input id="rn-guardar" type="checkbox" style="width:auto;flex:none"> Guardar «Dirigida a» y «Tipo de sociedad» para las próximas cartas de ${esc(empDefault)}</label></div>`:''}
       </div>
-      <p style="margin-top:12px;font-size:12px;color:var(--mut)"><b>Primero captura el monto del finiquito</b> (si necesitas calcularlo usa 🧮 Prestaciones) — sin monto no se genera. Las 2 hojas salen con la misma fecha y el monto en letra, listas para imprimir o PDF.</p>
+      <p style="margin-top:12px;font-size:12px;color:var(--mut)">${registrada
+        ?'El monto es el de la baja registrada. <b>Imprimir no cambia ningún importe</b>; si está mal, '+(corrige?'usa «Corregir importe».':'avisa a administración o a la contadora autorizada para que lo corrija.')
+        :'<b>Captura el monto del finiquito</b> (si necesitas calcularlo usa 🧮 Prestaciones). Sólo se usa para imprimir: <b>no se guarda en la ficha</b> y el documento sale marcado como borrador porque la baja no está registrada.'} Las 2 hojas salen con la misma fecha y el monto en letra, listas para imprimir o PDF.</p>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn dark" onclick="generarRenunciaDoc('${id}')">🖨 Generar e imprimir</button>
     </div>`,'md');
 }
-function rnEmpChange(){
-  const e=CFGEMP['empresa_'+$('rn-emp').value]||{razon:''};
-  $('rn-razon').value=e.razon||'';
-}
 async function generarRenunciaDoc(id){
   const w=WORKERS.find(x=>x.id===id);
   if(!w){toast('No se encontró al trabajador (recarga la página).','err');return;}
-  const razon=$('rn-razon').value.trim().toUpperCase();
+  const codigo=empresaDeTrabajador(w),razon=datosPatron(codigo).razon.toUpperCase();
   const sufijo=$('rn-sufijo').value.trim();
   const dest=$('rn-dest').value.trim();
   const monto=parseFloat($('rn-monto').value);
   const f1=$('rn-f1').value, f2=$('rn-f1').value; // misma fecha para renuncia y recibo
-  const cc=cartaCfg();
-  if(!razon){toast('Falta la razón social.','err');return;}
+  const cc=cartaCfg(codigo);
+  if(!razon){toast(avisoPatron(codigo,['razon']),'err');return;}
+  if(!dest){toast('Escribe a quién va dirigida la carta.','err');$('rn-dest').focus();return;}
   if(!monto||monto<=0){toast('Indica el monto del finiquito (usa 🧮 Prestaciones si necesitas calcularlo).','err');return;}
-  CFGEMP['carta_finiquito']={dest,sufijo,lugar:cc.lugar};
-  try{await sb.from('config').upsert({clave:'carta_finiquito',valor:CFGEMP['carta_finiquito'],actualizado_por:USER.email});}catch(e){}
-  const fmtL=d=>{const x=new Date(d+'T12:00');return `${x.getDate()} de ${MES[x.getMonth()].toLowerCase()} del ${x.getFullYear()}`;};
-  const EMP=`&ldquo;<b>${esc(razon)}</b>&rdquo; ${esc(sufijo)}`;
-  const nom=esc(fullName(w)), puesto=esc(w.puesto||'TRABAJADOR');
+  const registrada=w.estatus==='BAJA';
+  if(registrada&&Math.abs(monto-(Number(w.monto_finiquito)||0))>0.004){toast('El monto no es el de la baja registrada. Usa «Corregir importe».','err');return;}
+  let aviso='';
+  if($('rn-guardar')?.checked&&(dest!==cc.dest||sufijo!==cc.sufijo)){
+    const valor=cartaCfgCon(codigo,{dest,sufijo,lugar:cc.lugar}),{error}=await sb.from('config').upsert({clave:'carta_finiquito',valor,actualizado_por:USER.email}).then(r=>r,e=>({error:e}));
+    if(error)aviso=' No se guardaron «Dirigida a» y «Tipo de sociedad»: '+(typeof textoError==='function'?textoError(error):error.message);else CFGEMP['carta_finiquito']=valor;
+  }
+  const nom=esc(fullName(w));
   const html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Renuncia y finiquito ${nom}</title>
   <style>body{font-family:'Times New Roman',serif;font-size:13.5px;line-height:1.7;color:#111;margin:0}
   .pg{max-width:700px;margin:0 auto;padding:60px 40px 40px;min-height:88vh;text-align:justify}
@@ -460,12 +520,11 @@ async function generarRenunciaDoc(id){
   .testigos .linea{border-top:1px solid #111;padding-top:6px;font-size:12px}
   @media print{.pg{page-break-after:always;min-height:auto}}
   </style></head><body>
-  ${renunciaPagesHTML(w,{razon,sufijo,dest,f1,f2,monto,lugar:cc.lugar})}
+  ${renunciaPagesHTML(w,{razon,sufijo,dest,f1,f2,monto,lugar:cc.lugar}).replaceAll('<div class="pg">','<div class="pg">'+(registrada?'':DOC_BORRADOR))}
   <script>window.onload=()=>window.print()<\/script></body></html>`;
   const win=window.open('','_blank');
   if(!win){toast('Permite ventanas emergentes para generar el documento.','err');return;}
   win.document.write(html);win.document.close();
-  closeModal();toast('Renuncia y finiquito generados: guarda como PDF o imprime.','ok');
-  if(monto!==w.monto_finiquito){markWrite();await sb.from('trabajadores').update({monto_finiquito:monto}).eq('id',id);await loadObraData(OBRA.id);}
+  closeModal();toast('Renuncia y finiquito generados: guarda como PDF o imprime.'+aviso,aviso?'err':'ok');
 }
 

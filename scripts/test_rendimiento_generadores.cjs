@@ -19,7 +19,7 @@ function app(version){
  const manifest=JSON.parse(fs.readFileSync(path.join(RAIZ,'frontend/modulos.json'),'utf8'));
  const src=manifest.modules.map(p=>{if(version==='antes'&&MIOS.includes(p))return execFileSync('git',['show',BASE+':'+p],{cwd:RAIZ,encoding:'utf8',maxBuffer:64<<20});return fs.readFileSync(path.join(RAIZ,p),'utf8');}).join('');
  const plantilla=fs.readFileSync(path.join(RAIZ,'frontend/index.template.html'),'utf8');
- return {html:plantilla.replace('<!-- PLATINUM_APP -->','<script src="__app.js"></script>'),app:src};
+ return {html:require('./soporte_librerias.cjs').sinSello(plantilla.replace('<!-- PLATINUM_APP -->','<script src="__app.js"></script>')),app:src};
 }
 function servidor(pagina){return new Promise(res=>{const s=http.createServer((q,r)=>{const u=decodeURIComponent(new URL(q.url,'http://l').pathname);
  if(u==='/'||u==='/index.html'){r.writeHead(200,{'content-type':'text/html; charset=utf-8'});r.end(pagina.html);return;}
@@ -45,7 +45,7 @@ async function correr(version,{datos,G}){
  const {s,base}=await servidor(app(version));const browser=await chromium.launch({headless:true});const res=[];
  try{for(let rep=0;rep<REPS;rep++){
   const server=sim.crearServidor({datos,latencia:{base:BASE_MS,porCien:2}});
-  const ctx=await browser.newContext({viewport:{width:1366,height:768},acceptDownloads:true});const page=await ctx.newPage();const errores=[];
+  const ctx=await browser.newContext({bypassCSP:true,viewport:{width:1366,height:768},acceptDownloads:true});const page=await ctx.newPage();const errores=[];
   page.on('pageerror',e=>errores.push(e.message.slice(0,160)));page.on('dialog',d=>d.accept().catch(()=>{}));
   await page.addInitScript(INIT);await sim.conectarPagina(page,{base,server});
   const hasta=async(cond,max=120000)=>{await page.waitForFunction(cond,null,{timeout:max,polling:50});};
@@ -123,6 +123,8 @@ async function correr(version,{datos,G}){
  }}finally{await browser.close();s.close();}
  return res;
 }
+// Cambio previsto del reporte de documentación (23/12/2026): la columna se llama CUMPLIDOS y cada semana dice cuántos expedientes están completos.
+const previsto=(k,x)=>k!=='reporte_docs_09'?x:x.replace('<v>ENTREGADOS</v>','<v>CUMPLIDOS</v>').replace(/(SEMANA \d+  —  \d+ trabajador\(es\))  —  \d+ con expediente completo/g,'$1');
 const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.ceil(p/100*a.length)-1)]:null;};
 (async()=>{
  const d=sim.crearDatos();const antes=await correr('antes',d),despues=await correr('despues',d);
@@ -144,7 +146,7 @@ const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.lengt
  for(const k of pasos){
   const a=antes[0][k],b=despues[0][k];assert(!b.err,k+': '+b.err);
   if(a.archivo||b.archivo){assert(a.archivo&&b.archivo,k+': falta el archivo generado');assert.deepEqual(Object.keys(b.archivo),Object.keys(a.archivo),k+': mismas entradas del XLSX');
-   for(const n of Object.keys(a.archivo)){if(b.archivo[n]!==a.archivo[n]){const x=a.archivo[n],y=b.archivo[n];let i=0;while(i<x.length&&x[i]===y[i])i++;console.error(k,n,'difiere en',i,'\nANTES  ',x.slice(Math.max(0,i-300),i+200),'\nDESPUÉS',y.slice(Math.max(0,i-300),i+200));}assert.equal(b.archivo[n],a.archivo[n],k+': mismo contenido en '+n);}}
+   for(const n of Object.keys(a.archivo)){a.archivo[n]=previsto(k,a.archivo[n]);b.archivo[n]=previsto(k,b.archivo[n]);if(b.archivo[n]!==a.archivo[n]){const x=a.archivo[n],y=b.archivo[n];let i=0;while(i<x.length&&x[i]===y[i])i++;console.error(k,n,'difiere en',i,'\nANTES  ',x.slice(Math.max(0,i-300),i+200),'\nDESPUÉS',y.slice(Math.max(0,i-300),i+200));}assert.equal(b.archivo[n],a.archivo[n],k+': mismo contenido en '+n);}}
   if(a.tablero!=null)assert.equal(b.tablero,a.tablero,k+': mismo tablero');
   const s=(v,c)=>`P50 ${pct(v.map(x=>x[k][c]),50)} / P95 ${pct(v.map(x=>x[k][c]),95)}`;
   lineas.push(`  ${k}: listo ${s(antes,'listo')} → ${s(despues,'listo')} ms · tarea larga máx ${s(antes,'lt_max')} → ${s(despues,'lt_max')} ms${b.archivo?' · '+Object.keys(b.archivo).length+' entradas XLSX idénticas':''}`);

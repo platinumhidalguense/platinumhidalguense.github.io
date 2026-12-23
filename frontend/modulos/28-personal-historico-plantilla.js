@@ -1,6 +1,6 @@
 /* --- PERSONAL HISTÓRICO A FECHA (todas las obras o una obra/contratista) --- */
 let PERSONAL_HIST=null;
-const phHoy=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Mexico_City'});
+const phHoy=()=>today();
 function phObra(id){return OBRAS.find(o=>o.id===id)||null;}
 function phFilas(){
   if(!PERSONAL_HIST)return [];
@@ -8,7 +8,19 @@ function phFilas(){
   const q=String(h.busqueda||'').trim().toLocaleUpperCase('es-MX');
   return h.filas.filter(w=>(!c||String(w.contratista||'').trim().toLocaleUpperCase('es-MX')===c)
     &&(!h.estatus||w.estatus===h.estatus)
-    &&(!q||String(w.nombre||'').toLocaleUpperCase('es-MX').includes(q)));
+    &&(!q||String(w.nombre||'').toLocaleUpperCase('es-MX').includes(q)||'#'+w.no_trab===(q[0]==='#'?q:'#'+q)));
+}
+/* Lectura única del personal reconstruido a una fecha (altas, bajas, reingresos y traslados del historial): la usan
+   «Personal histórico» y «Plantilla a una fecha», para que las dos den la misma cifra. */
+async function phLeer(fecha,obraId,vigente=()=>true){
+  const lote=500,filas=[];
+  for(let desde=0;;desde+=lote){
+    const {data,error}=await sb.rpc('fn_personal_historico',{p_fecha:fecha,p_obra_id:obraId||null,p_contratista:null,p_desde:desde,p_lote:lote});
+    if(error)throw error;
+    if(!vigente())return null;
+    filas.push(...(data||[]));
+    if(!data||data.length<lote)return filas;
+  }
 }
 function phScopeNombre(){
   const s=PERSONAL_HIST?.alcance;
@@ -28,7 +40,7 @@ function openPersonalHistorico(){
         <div><label for="ph-contratista">Contratista</label><select id="ph-contratista" onchange="phFiltrar()"><option value="">Todos los contratistas</option></select></div>
       </div>
       <div class="grid" style="grid-template-columns:2fr 1fr;gap:10px;margin-top:10px">
-        <div><label for="ph-busqueda">Buscar trabajador</label><input id="ph-busqueda" placeholder="Nombre completo" oninput="phFiltrar()"></div>
+        <div><label for="ph-busqueda">Buscar trabajador</label><input id="ph-busqueda" placeholder="Nombre o número" oninput="phFiltrar()"></div>
         <div><label for="ph-estatus">Estatus en esa fecha</label><select id="ph-estatus" onchange="phFiltrar()"><option value="">Todos</option><option value="ACTIVO">Activo</option><option value="BAJA">Baja</option><option value="PENDIENTE">Pendiente</option></select></div>
       </div>
       <div id="ph-resultado" style="margin-top:16px"></div>
@@ -47,18 +59,9 @@ async function phCargar(){
   $('ph-contratista').innerHTML='<option value="">Todos los contratistas</option>';
   $('ph-resultado').innerHTML='<div class="empty">Consultando altas, bajas y reingresos históricos…</div>';
   $('ph-pdf').disabled=true;
-  const lote=500,filas=[];
   try{
-    for(let desde=0;;desde+=lote){
-      const {data,error}=await sb.rpc('fn_personal_historico',{
-        p_fecha:fecha,p_obra_id:alcance==='GLOBAL'?null:alcance,
-        p_contratista:null,p_desde:desde,p_lote:lote
-      });
-      if(error)throw error;
-      if(!PERSONAL_HIST||h.token!==token||!$('ph-resultado'))return;
-      filas.push(...(data||[]));
-      if(!data||data.length<lote)break;
-    }
+    const filas=await phLeer(fecha,alcance==='GLOBAL'?null:alcance,()=>PERSONAL_HIST&&h.token===token&&$('ph-resultado'));
+    if(!filas)return;
     h.filas=filas;h.cargando=false;
     const cs=[...new Set(filas.map(w=>String(w.contratista||'').trim()).filter(Boolean))]
       .sort((a,b)=>a.localeCompare(b,'es'));
@@ -68,7 +71,7 @@ async function phCargar(){
   }catch(e){
     if(!PERSONAL_HIST||h.token!==token||!$('ph-resultado'))return;
     h.cargando=false;
-    $('ph-resultado').innerHTML=`<div class="empty">No se pudo consultar el personal histórico. ${esc(e.message||'Revisa la conexión o la migración 111.')}</div>`;
+    $('ph-resultado').innerHTML=`<div class="empty">No se pudo consultar el personal histórico. ${esc((typeof textoError==='function'?textoError(e):e.message)||'Revisa la conexión y vuelve a intentar.')}</div>`;
     toast('No se pudo consultar el personal histórico.','err');
   }
 }
@@ -144,27 +147,31 @@ function phPDFHTML(filas){
     <colgroup><col style="width:31%"><col style="width:28%"><col style="width:13%"><col style="width:14%"><col style="width:14%"></colgroup>
     <thead><tr><td class="membrete" colspan="5"><div class="membrete-box"><div class="logos">${logos}</div><div class="empresa">${entidad}</div></div></td></tr>
     <tr><td class="titulo" colspan="5">PERSONAL HISTÓRICO · CORTE AL ${esc(fmtD(h.fecha))}</td></tr>
-    <tr><td class="contexto" colspan="5"><b>Alcance:</b> ${esc(phScopeNombre())}${h.contratista?` &nbsp; <b>Contratista:</b> ${esc(h.contratista)}`:''}</td></tr>
-    <tr><td class="resumen" colspan="5">${filas.length} trabajador(es) · ${filas.filter(w=>w.estatus==='ACTIVO').length} activos · ${filas.filter(w=>w.estatus==='BAJA').length} bajas · ↻ fecha de reingreso</td></tr>
+    <tr><td class="contexto" colspan="5"><b>Alcance:</b> ${esc(phScopeNombre())}${h.contratista?` &nbsp; <b>Contratista:</b> ${esc(h.contratista)}`:''} &nbsp; <b>Estatus:</b> ${esc({ACTIVO:'sólo activos',BAJA:'sólo bajas',PENDIENTE:'sólo pendientes'}[h.estatus]||'todos')}${h.busqueda.trim()?` &nbsp; <b>Búsqueda:</b> ${esc(h.busqueda.trim())}`:''}</td></tr>
+    <tr><td class="resumen" colspan="5">${filas.length} trabajador(es) · ${filas.filter(w=>w.estatus==='ACTIVO').length} activos · ${filas.filter(w=>w.estatus==='BAJA').length} bajas · ${filas.filter(w=>w.estatus==='PENDIENTE').length} pendientes${filas.length<h.filas.length?` · reporte parcial: ${h.filas.length} personas en total ese día`:''} · ↻ fecha de reingreso · consultado ${esc(fechaHoraMexico())}</td></tr>
     <tr class="columnas"><th>NOMBRE COMPLETO</th><th>PUESTO</th><th>ESTATUS</th><th>FECHA ALTA</th><th>FECHA BAJA</th></tr></thead><tbody>${cuerpo}</tbody></table>
     <script>window.onload=()=>Promise.all(Array.from(document.images).map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r}))).then(()=>setTimeout(()=>window.print(),250))<\/script></body></html>`;
 }
-function phExportarPDF(){
+async function phExportarPDF(){
   const filas=phFilas();if(!filas.length){toast('No hay personal para exportar.','err');return;}
   const win=window.open('','_blank');
   if(!win){toast('Permite ventanas emergentes para generar el PDF.','err');return;}
-  win.document.write(phPDFHTML(filas));win.document.close();
+  const h=PERSONAL_HIST,html=phPDFHTML(filas);
+  try{await registrarDescarga('PERSONAL_HISTORICO_'+h.fecha+'.pdf',{tipo:'PDF',centros:[...new Set(filas.map(w=>w.obra_id))],renglones:filas.length});}catch(_){win.close();return;}
+  win.document.write(html);win.document.close();
   toast('Reporte listo en hoja carta vertical. Elige “Guardar como PDF” en la impresión.','ok');
 }
-/* --- PLANTILLA A UNA FECHA --- */
+/* --- PLANTILLA A UNA FECHA ---
+   Quién estaba ACTIVO ese día, reconstruido con el historial: respeta varias bajas y reingresos, y el centro, puesto y
+   contratista que tenía entonces. */
 function openPlantillaFecha(){
+  window._PF={fecha:'',obra:OBRA.id,filas:[],token:0};
   modal(`
-    <div class="m-head"><h2>📸 Plantilla a una fecha · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-head"><h2>📸 Plantilla a una fecha · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
     <div class="m-body">
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><div><label>¿Cuántos ACTIVOS había el día...?</label><input id="pf-fecha" type="date" value="${today()}" onchange="pfCalcular()"></div>
-      <div><label>Contratista</label><select id="pf-contratista" onchange="pfCalcular()"><option value="">Todos los contratistas</option>${[...new Set(WORKERS.filter(w=>!w.eliminado&&w.obra_id===OBRA.id).map(w=>String(w.contratista||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')).map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
-      <div style="display:flex;align-items:end"><button class="btn dark" style="width:100%" onclick="pfCalcular()">Calcular</button></div></div>
-      <p class="fhint" style="margin-top:10px">El PDF contiene sólo los datos necesarios para revisar el personal con el contratista. Descarga directa en carta vertical, con el logo y razón social del centro seleccionado.</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><div><label for="pf-fecha">¿Quiénes estaban activos el día…?</label><input id="pf-fecha" type="date" value="${today()}" max="${today()}" onchange="pfCalcular()"></div>
+      <div><label for="pf-contratista">Contratista ese día</label><select id="pf-contratista" onchange="pfPintar()"><option value="">Todos los contratistas</option></select></div></div>
+      <p class="fhint" style="margin-top:10px">Cuenta a quien estaba activo ese día en este centro, con el puesto y contratista que tenía entonces; quien causó baja ese mismo día ya no cuenta. «Personal por semana» cuenta a quien estuvo al menos un día de la semana; por eso puede dar más personas.</p>
       <div id="pf-out" style="margin-top:14px"></div>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
@@ -179,30 +186,59 @@ function activoEn(w,f){
     return w.estatus!=='BAJA'||!w.fecha_baja||w.fecha_baja>f;
   return !w.fecha_baja||w.fecha_baja>f;                       // periodo original
 }
+/* Filas ACTIVO del corte con el dato histórico; de la ficha de hoy sólo se toman teléfono, correo, cuadrilla y estatus actual. */
+async function pfLeer(f,vigente){
+  const filas=await phLeer(f,OBRA.id,vigente);if(!filas)return null;
+  const activos=filas.filter(r=>r.estatus==='ACTIVO'),hoy=new Map(WORKERS.map(w=>[w.id,w])),faltan=activos.filter(r=>!hoy.has(r.trabajador_id)).map(r=>r.trabajador_id);
+  for(let i=0;i<faltan.length;i+=100){
+    const {data,error}=await sb.from('trabajadores').select('id,obra_id,telefono,correo,fecha_alta,fecha_baja,estatus').in('id',faltan.slice(i,i+100));
+    if(error)throw error;if(!vigente())return null;
+    (data||[]).forEach(w=>hoy.set(w.id,w));
+  }
+  return {pendientes:filas.filter(r=>r.estatus==='PENDIENTE').length,activos:activos.map(r=>{
+    const w=hoy.get(r.trabajador_id)||{};
+    return {id:r.trabajador_id,no_trab:r.no_trab,primer_apellido:'',segundo_apellido:'',nombres:r.nombre,puesto:r.puesto,contratista:r.contratista,obra_id:r.obra_id,
+      telefono:w.telefono||'',correo:w.correo||'',id_cuadrilla:w.obra_id===r.obra_id?w.id_cuadrilla:null,fecha_alta:w.fecha_alta||r.fecha_alta,fecha_reingreso:r.es_reingreso?r.fecha_alta:null,
+      fecha_baja:w.fecha_baja&&w.fecha_baja>f?w.fecha_baja:null,estatus_hoy:(w.estatus||'')+(w.obra_id&&w.obra_id!==r.obra_id?' · EN '+(OBRAS.find(o=>o.id===w.obra_id)?.nombre||'OTRO CENTRO'):'')};
+  })};
+}
 function pfActivos(f,contratista=''){
-  const ct=String(contratista||'').trim().toUpperCase();
-  return WORKERS.filter(w=>!w.eliminado&&(!OBRA?.id||w.obra_id===OBRA.id)&&activoEn(w,f)
-    &&(!ct||String(w.contratista||'').trim().toUpperCase()===ct))
+  const e=window._PF,ct=String(contratista||'').trim().toUpperCase();
+  if(!e||e.fecha!==f||e.obra!==OBRA?.id)return [];
+  return e.filas.filter(w=>!ct||String(w.contratista||'').trim().toUpperCase()===ct)
     .sort((a,b)=>(a.no_trab??9e9)-(b.no_trab??9e9)||fullName(a).localeCompare(fullName(b),'es'));
 }
-function pfCalcular(){
-  const f=$('pf-fecha').value;
+async function pfCalcular(){
+  const e=window._PF,f=$('pf-fecha')?.value;if(!e||!$('pf-out'))return;
   if(!f){$('pf-out').innerHTML='<div class="empty">Selecciona la fecha de consulta.</div>';return;}
+  if(f>today()){$('pf-out').innerHTML='<div class="empty">La fecha todavía no llega: elige hoy o un día anterior.</div>';return;}
+  const token=++e.token,vigente=()=>window._PF===e&&e.token===token&&e.obra===OBRA?.id&&!!$('pf-out');
+  $('pf-out').innerHTML='<div class="empty">Reconstruyendo altas, bajas, reingresos y traslados a esa fecha…</div>';
+  try{
+    const r=await pfLeer(f,vigente);if(!r||!vigente())return;
+    e.fecha=f;e.filas=r.activos;e.pendientes=r.pendientes;
+    const antes=$('pf-contratista').value,cs=[...new Set(r.activos.map(w=>String(w.contratista||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+    $('pf-contratista').innerHTML='<option value="">Todos los contratistas</option>'+cs.map(c=>`<option value="${esc(c)}" ${c===antes?'selected':''}>${esc(c)}</option>`).join('');
+    pfPintar();
+  }catch(x){if(vigente())$('pf-out').innerHTML='<div class="empty" role="alert">No se pudo consultar la plantilla de esa fecha: '+esc(typeof textoError==='function'?textoError(x):x.message)+' <button class="btn" onclick="pfCalcular()">Reintentar</button></div>';}
+}
+function pfPintar(){
+  const e=window._PF,f=e?.fecha;if(!f||!$('pf-out'))return;
   const act=pfActivos(f,$('pf-contratista')?.value||'');
   const por=(k)=>{const m={};act.forEach(w=>{const key=w[k]||'—';m[key]=(m[key]||0)+1;});return Object.entries(m).sort((a,b)=>b[1]-a[1]);};
   $('pf-out').innerHTML=`
-    <div class="stats"><div class="stat g"><div class="n">${act.length}</div><div class="l">Trabajadores activos el ${fmtD(f)}</div></div></div>
+    <div class="stats"><div class="stat g"><div class="n">${act.length}</div><div class="l">Trabajadores activos el ${fmtD(f)}</div></div>${e.pendientes?`<div class="stat a"><div class="n">${e.pendientes}</div><div class="l">Pendientes ese día (no se cuentan)</div></div>`:''}</div>
     <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="exportPlantillaFecha()" ${act.length?'':'disabled'}>⬇ Exportar Excel</button><button class="btn dark" id="pf-pdf" onclick="exportPlantillaFechaPDF()" ${act.length&&!window._PF_EXPORTANDO?'':'disabled'}>📄 Descargar PDF</button></div>
     <div class="sect">Por contratista</div>${por('contratista').map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')}
     <div class="sect">Por puesto</div>${por('puesto').map(([k,v])=>`<div class="kv"><b>${esc(k)}</b><span>${v}</span></div>`).join('')}`;
 }
-function exportPlantillaFecha(){
+async function exportPlantillaFecha(){
   const f=$('pf-fecha').value; if(!f){toast('Elige una fecha.','err');return;}
-  const act=pfActivos(f,$('pf-contratista')?.value||'');
+  const ct=$('pf-contratista')?.value||'',act=pfActivos(f,ct);
   if(!act.length){toast('No había trabajadores activos en esa fecha.','err');return;}
   const rows=[],styles=[];
   rows.push([`PLANTILLA ACTIVA AL ${fmtD(f)} — ${OBRA.nombre}`]); styles.push(ST.title);
-  rows.push([`Trabajadores activos en la fecha: ${act.length} · Generado el ${new Date().toLocaleDateString('es-MX')}`]); styles.push([ST.sub]);
+  rows.push([`Trabajadores activos ese día: ${act.length}${ct?' · Contratista: '+ct:' · Todos los contratistas'} · Puesto y contratista de esa fecha; teléfono, correo y estatus, los de hoy · Consultado ${fechaHoraMexico()}`]); styles.push([ST.sub]);
   rows.push(['NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','TELÉFONO','CORREO ELECTRÓNICO','FECHA ALTA','FECHA BAJA','REINGRESO','ESTATUS HOY']); styles.push(ST.head);
   const rs=[ST.cellC,ST.cell,ST.cell,ST.cell,ST.cellC,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC];
   act.forEach(w=>{
@@ -210,15 +246,15 @@ function exportPlantillaFecha(){
       w.fecha_alta?fmtD(w.fecha_alta):'—',
       w.fecha_baja?fmtD(w.fecha_baja):'—',
       w.fecha_reingreso?fmtD(w.fecha_reingreso):'—',
-      w.estatus||'']);
+      w.estatus_hoy||'']);
     styles.push(rs);
   });
   const merges=[{s:{r:0,c:0},e:{r:0,c:9}},{s:{r:1,c:0},e:{r:1,c:9}}];
-  const ws=buildSheet(rows,styles,[10,34,20,26,16,34,13,13,13,12],merges,[{hpt:26},{hpt:16}]);
+  const ws=buildSheet(rows,styles,[10,34,20,26,16,34,13,13,13,24],merges,[{hpt:26},{hpt:16}]);
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:2,c:0},e:{r:2+act.length,c:9}})};
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,('PLANTILLA '+f).slice(0,31));
-  dl(wb,`PLANTILLA_ACTIVA_${f}_${OBRA.nombre.slice(0,16).replace(/\s+/g,'_')}.xlsx`);
+  await dl(wb,`PLANTILLA_ACTIVA_${f}_${OBRA.nombre.slice(0,16).replace(/\s+/g,'_')}.xlsx`);
   toast(`Exportados ${act.length} trabajadores activos al ${fmtD(f)}.`,'ok');
 }
 async function pfCargarPDF(){
@@ -229,7 +265,7 @@ async function pfCargarPDF(){
     let terminado=false;
     const fallar=()=>{if(terminado)return;terminado=true;clearTimeout(timer);script.remove();window._PF_PDF_LIB=null;reject(Error('No se pudo cargar el generador PDF. Revisa la conexión y vuelve a intentar.'));};
     const timer=setTimeout(fallar,20000);
-    script.src='https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+    script.src='assets/vendor/pdf-lib-1.17.1.min.js';
     script.integrity='sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI';
     script.crossOrigin='anonymous';
     script.onload=()=>{if(terminado)return;if(!window.PDFLib?.PDFDocument){fallar();return;}terminado=true;clearTimeout(timer);resolve(window.PDFLib);};
@@ -276,7 +312,7 @@ async function pfConstruirPDF(lib,{fecha,obra,empresa,logo,filas}){
     let hy=758;datos.forEach((t,i)=>{const font=i<razon.length?bold:normal,size=i<razon.length?10:8;texto(page,t,578-pfPDFAncho(t,font,size),hy,font,size,navy);hy-=12;});
     y=Math.min(699,hy-10);page.drawLine({start:{x:34,y},end:{x:578,y},thickness:1.4,color:navy});
     const titulo='PLANTILLA ACTIVA A UNA FECHA';y-=23;texto(page,titulo,306-pfPDFAncho(titulo,bold,13)/2,y,bold,13,navy);
-    y-=20;const contexto=pfPDFLineas('Centro: '+obra.nombre+' | Corte al '+fmtD(fecha),normal,9,544);bloquear(page,contexto,34,y,normal,9);y-=contexto.length*11.5+10;
+    y-=20;const contexto=pfPDFLineas('Centro: '+obra.nombre+' | Corte al '+fmtD(fecha)+(fecha<today()?' | Puesto y contratista de esa fecha; cuadrilla, la de hoy':''),normal,9,544);bloquear(page,contexto,34,y,normal,9);y-=contexto.length*11.5+10;
     const ct=pfPDFLineas('CONTRATISTA: '+g.ct,bold,10,544);bloquear(page,ct,34,y,bold,10,navy);y-=ct.length*12.5+7;
     texto(page,g.gente.length+' trabajador(es) activos en el corte | Total del reporte: '+filas.length,34,y,normal,8);y-=19;
     if(y<200)throw Error('El encabezado es demasiado extenso. Revisa los datos corporativos.');
@@ -322,10 +358,12 @@ async function exportPlantillaFechaPDF(){
     const lib=await pfCargarPDF(),bytes=await pfConstruirPDF(lib,{fecha:f,obra,empresa,logo,filas:act});
     if(OBRA?.id!==obra.id)throw Error('Cambió el centro de trabajo. Vuelve a generar el PDF.');
     const nombre='PLANTILLA_ACTIVA_'+f+'_'+obra.nombre+'_'+(ct||'GENERAL');
+    const archivo=nombre.replace(/[^\p{L}\p{N}_-]/gu,'_')+'.pdf';
+    await registrarDescarga(archivo,{tipo:'PDF',centros:[obra.id],renglones:act.length});
     const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');
-    a.href=url;a.download=nombre.replace(/[^\p{L}\p{N}_-]/gu,'_')+'.pdf';document.body.appendChild(a);a.click();a.remove();
+    a.href=url;a.download=archivo;document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
     toast('PDF descargado: '+act.length+' trabajadores al '+fmtD(f)+'.','ok');
   }catch(e){toast('No se pudo generar el PDF: '+e.message,'err');}
-  finally{window._PF_EXPORTANDO=false;if($('pf-out')&&$('pf-fecha'))pfCalcular();}
+  finally{window._PF_EXPORTANDO=false;if($('pf-out')&&$('pf-fecha'))pfPintar();}
 }

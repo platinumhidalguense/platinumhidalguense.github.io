@@ -10,6 +10,7 @@
    ===================================================================== */
 (function(G){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  if(!G)return;
  const VERSION='2026-11-11.1',RPC='control_tablero';
  const BASE={por_pagina:50,por_pagina_export:500,concurrencia_export:3,ttl_ms:180000,max_cache:60,debounce_filtros_ms:220,
@@ -54,7 +55,7 @@
  function hoyMx(){
   if(fechaOK(CFG.hoy))return CFG.hoy;
   const C=M()&&M().calendario;try{if(C&&C.fechaLocal)return C.fechaLocal(new Date().toISOString());}catch(e){}
-  return typeof today==='function'?today():new Date().toISOString().slice(0,10);
+  return today();
  }
  function inicioObra(o){const C=M()&&M().calendario;if(C&&C.inicioObra)return C.inicioObra(o);return fechaOK(o&&o.semana_base)?String(o.semana_base).slice(0,10):fechaOK(o&&o.fecha_inicio)?String(o.fecha_inicio).slice(0,10):'2026-03-30';}
  function semanaInterna(o,fecha){const C=M()&&M().calendario;if(C&&C.semanaInterna)return C.semanaInterna(o,fecha);return Math.floor(Math.round((dU(fecha)-dU(inicioObra(o)))/86400000)/7)+1;}
@@ -90,7 +91,9 @@
  function obrasLocales(empresa){return X.obras().filter(o=>o.activa!==false&&empresaDe(o)===empresa);}
  function obrasCatalogo(empresa){
   const c=S.datos.catalogos&&S.datos.catalogos.crudo,lista=c&&arr(c.obras).length?arr(c.obras).filter(o=>!o.empresa||o.empresa===empresa):[];
-  return lista.length?lista.map(o=>({id:o.id,nombre:o.nombre,fecha_inicio:o.fecha_inicio,empresa_codigo:o.empresa})):obrasLocales(empresa);
+  // El catálogo del servidor no trae el calendario NOI: se conserva el del centro ya cargado (JIRE no puede calcular fechas sin él).
+  const local=new Map(X.obras().map(o=>[String(o.id),o]));
+  return lista.length?lista.map(o=>({id:o.id,nombre:o.nombre,fecha_inicio:o.fecha_inicio,empresa_codigo:o.empresa,periodos_noi:local.get(String(o.id))?.periodos_noi})):obrasLocales(empresa);
  }
  function obrasDeFiltro(f){const todas=obrasCatalogo(f.empresa);if(!arr(f.obras).length)return todas;const ids=new Set(f.obras.map(String));
   const extra=X.obras().filter(o=>ids.has(String(o.id))&&!todas.some(t=>t.id===o.id));return todas.filter(o=>ids.has(String(o.id))).concat(extra);}
@@ -116,13 +119,14 @@
   const act=X.workers().filter(w=>w.obra_id===o.id&&String(w.estatus||'').toUpperCase()==='ACTIVO');
   return act.length&&act.every(w=>String(w.periodo_pago||'').toUpperCase()==='QUINCENAL')?'QUINCENA':'ACTUAL';
  }
+ const avisoCalendario=e=>/Periodo NOI|ambiguo/i.test(e&&e.message||'')?'Falta incorporar el periodo NOI de hoy de este centro en «Calendario NOI». Elige «Mes actual» o escribe las fechas.':String(e&&e.message||e);
  function filtrosIniciales(op={}){
   const empresa=op.empresa||X.empresa()||'PLATINUM',o=X.obra();
   const obras=Array.isArray(op.obras)?op.obras.map(String):(o&&empresaDe(o)===empresa?[o.id]:[]);
   const f={empresa,obras,perspectiva:op.perspectiva==='PAGO'?'PAGO':'PERIODO',preset:PRESETS.includes(ALIAS_PRESET[op.preset]||op.preset)?(ALIAS_PRESET[op.preset]||op.preset):presetInicial(obras),desde:op.desde||null,hasta:op.hasta||null,
    comparar:op.comparar||'ANTERIOR',contratistas:[],cuadrillas:[],periodicidades:[],periodos:[],conceptos:[],medios:[]};
   if(op.desde&&op.hasta&&!op.preset)f.preset='PERSONALIZADO';
-  return aplicarPreset(f);
+  try{return aplicarPreset(f);}catch(e){avisar(avisoCalendario(e)+' Se muestra el mes actual.','err');f.preset='MES';return aplicarPreset(f);}
  }
  function validar(f){
   if(!fechaOK(f.desde)||!fechaOK(f.hasta))return 'Indica fechas válidas en «Desde» y «Hasta».';
@@ -134,7 +138,7 @@
  function filtrosRPC(f=S.filtros){
   return {empresa:f.empresa,obras:ordenar(f.obras),perspectiva:f.perspectiva,desde:f.desde,hasta:f.hasta,contratistas:ordenar(f.contratistas),cuadrillas:ordenar(f.cuadrillas),
    periodicidades:ordenar(f.periodicidades),periodos:ordenar(f.periodos).map(Number).filter(Number.isFinite).sort((a,b)=>a-b),conceptos:ordenar(f.conceptos),medios:ordenar(f.medios),
-   comparar:COMPARAR_RPC[f.comparar]===undefined?'ANTERIOR':COMPARAR_RPC[f.comparar],preset:f.preset};
+   comparar:f.comparar===null?null:COMPARAR_RPC[f.comparar]===undefined?'ANTERIOR':COMPARAR_RPC[f.comparar],preset:f.preset};
  }
 
  /* ---------------- Red: RPC con límite de tiempo, caché y deduplicación ---------------- */
@@ -143,7 +147,7 @@
   if(/42501|permission|permiso|no autorizado|NO_AUTORIZADO|not allowed/i.test(m))return 'No tienes permiso para consultar este alcance.';
   if(/Failed to fetch|NetworkError|network|conexi[oó]n/i.test(m))return 'Sin conexión con el servidor. Revisa tu conexión y reintenta.';
   if(/PGRST202|42883|could not find the function|does not exist/i.test(m))return 'El servicio del tablero aún no está disponible en el servidor.';
-  return m||'Error desconocido del servidor.';
+  return textoError(m)||'Error desconocido del servidor.';
  }
  async function rpc(accion,datos){
   const cliente=X.sb();if(!cliente||typeof cliente.rpc!=='function')throw errorT('SIN_CLIENTE','No hay conexión con el servidor. Recarga la plataforma.');
@@ -406,28 +410,30 @@
  function cambiarFiltros(p){
   if(!p||typeof p!=='object'||!S.filtros)return null;
   if(p.paginas&&typeof p.paginas==='object'){for(const [k,n] of Object.entries(p.paginas))paginar(k,n);const {paginas,...resto}=p;p=resto;if(!Object.keys(p).length)return null;}
+  if('tipo_periodo' in p){const {tipo_periodo,...resto}=p;p={...resto,preset:tipo_periodo};} // nombre del selector en pantalla
   const f={...S.filtros};
   for(const k of Object.keys(p))if(CLAVES.includes(k))f[k]=MULTI.includes(k)?ordenar(p[k]):p[k];
   if('empresa' in p&&p.empresa!==S.filtros.empresa){if(!('obras' in p))f.obras=[];for(const k of MULTI)if(k!=='obras'&&!(k in p))f[k]=[];delete S.datos.catalogos;}
   if(('desde' in p||'hasta' in p)&&!('preset' in p))f.preset='PERSONALIZADO';
   if(ALIAS_PRESET[f.preset])f.preset=ALIAS_PRESET[f.preset];
   if(!PRESETS.includes(f.preset))f.preset='PERSONALIZADO';
-  if(f.preset!=='PERSONALIZADO'&&('preset' in p||'obras' in p||'empresa' in p))aplicarPreset(f);
+  if(f.preset!=='PERSONALIZADO'&&('preset' in p||'obras' in p||'empresa' in p))try{aplicarPreset(f);}catch(e){const m=avisoCalendario(e);S.errores.filtros={mensaje:m};pintar();alerta(m);return 'invalido';}
   else if(f.preset==='PERSONALIZADO')f.calendario=[];
   const inval=validar(f);
   if(inval){S.errores.filtros={mensaje:inval};pintar();alerta(inval);return 'invalido';}
   delete S.errores.filtros;
   if(JSON.stringify(filtrosRPC(f))===JSON.stringify(filtrosRPC())&&f.preset===S.filtros.preset){S.filtros=f;return null;}
-  S.filtros=f;S.turno++;
+  S.filtros=f;S.turno++;delete S.datos.plantilla;
   if(S.detalle){S.detalle.pagina=1;S.turnoDetalle++;}
   if(S.excepciones){S.excepciones.pagina=1;S.turnoExc++;}
   for(const k of ['resumen','tendencia','comparativos'])S.cargando[k]=true;
+  if(S.vista!=='PLANTILLA')S.plantillaPedida=false;
   pintar();
   const t0=reloj();clearTimeout(S.tDebounce);
   return new Promise(res=>{S.tDebounce=setTimeout(()=>{res(cargar({ruta:'cambio-filtros',t0}));},CFG.debounce_filtros_ms);});
  }
  function restablecer(){
-  const v=S.filtros;S.filtros=filtrosIniciales();S.detalle=null;delete S.datos.detalle;S.excepciones=null;delete S.datos.excepciones;
+  const v=S.filtros;S.filtros=filtrosIniciales();S.detalle=null;delete S.datos.detalle;S.excepciones=null;delete S.datos.excepciones;delete S.datos.plantilla;
   if(v&&JSON.stringify(filtrosRPC(v))===JSON.stringify(filtrosRPC())){pintar();return null;}
   anunciar('Filtros restablecidos.');return cargar({ruta:'restablecer'});
  }
@@ -791,8 +797,8 @@
   const wb=XLSX.utils.book_new(),res=r.resumen,alc=res.alcance||{},estado={resumen:adaptar('resumen',res),filtros:S.filtros},ahora=new Date().toISOString();
   const P=V()&&V().PERSPECTIVAS||{},pr=(V()&&arr(V().PRESETS).find(x=>x[0]===fr.preset))||[fr.preset,fr.preset],cmp=res.comparable;
   const obrasAlc=arr(alc.obras).map(id=>({id,nombre:nombreObra(id)}));
-  const cal=obrasAlc.map(o=>{const ob=obrasCatalogo(fr.empresa).concat(X.obras()).find(x=>x.id===o.id)||{id:o.id};const a=periodoCentro(ob,fr.desde,'SEMANAL'),b=periodoCentro(ob,fr.hasta,'SEMANAL');
-   return [`Calendario interno · ${o.nombre}`,`Inicio ${fmtFecha(inicioObra(ob))} · semanas internas S${a.semana} a S${b.semana} (${fmtFecha(a.desde)} – ${fmtFecha(b.hasta)})`];});
+  const cal=obrasAlc.map(o=>{const ob=obrasCatalogo(fr.empresa).concat(X.obras()).find(x=>x.id===o.id)||{id:o.id};let a=null,b=null;try{a=periodoCentro(ob,fr.desde,'SEMANAL');b=periodoCentro(ob,fr.hasta,'SEMANAL');}catch(e){a=null;}
+   return a?[`Calendario interno · ${o.nombre}`,`Inicio ${fmtFecha(inicioObra(ob))} · semanas internas S${a.semana} a S${b.semana} (${fmtFecha(a.desde)} – ${fmtFecha(b.hasta)})`]:[`Calendario interno · ${o.nombre}`,'Periodo NOI sin documentar en ese rango'];});
   const lista=(k,xs,etq)=>[k,arr(xs).length?arr(xs).map(etq||String).join(', '):'Todos'];
   const rest=alc.restringido||{};
   const filtrosRows=[['TABLERO EJECUTIVO · EXPORTACIÓN FILTRADA',''],['Exportación del alcance filtrado del tablero; no sustituye al respaldo integral.',''],['Concepto','Valor'],

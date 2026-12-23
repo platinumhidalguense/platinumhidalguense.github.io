@@ -9,17 +9,18 @@ const CTRL_TABLAS={
   casosIMSS:'control_casos_imss',casosIMSSSem:'control_casos_imss_semanas',st7:'control_st7_acuses',
   altasCortas:'control_altas_bajas_cortas',cierresEliminados:'control_cierres_eliminados'
 };
+const FALTA_ACTIVAR='Esta función todavía no está activada en el servidor. Avisa a quien administra el sistema.';
 function ctrlFaltaScript(e){
   const m=(e&&e.message)||String(e||'');
-  if(/permission denied|row.level security|sin permiso|sólo el administrador/i.test(m))return m;
+  if(/permission denied|row.level security|sin permiso|sólo el administrador/i.test(m))return (typeof textoError==='function'?textoError(m):m);
   const falta=/schema cache|does not exist|could not find|PGRST205/i.test(m);
-  if(falta&&/control_casos_imss|control_aplicar_caso_imss/i.test(m))return 'Falta aplicar 87_CASOS_IMSS_CERTIFICADOS_Y_NOMINA.sql en Supabase.';
-  if(falta&&/control_st7_acuses/i.test(m))return 'Falta aplicar 108_CONTROL_ST7_RECEPCION_ENTREGA.sql en Supabase.';
-  if(falta&&/control_altas_bajas_cortas/i.test(m))return 'Falta aplicar 88_ALTAS_BAJAS_CORTAS_SIN_SERVICIO.sql en Supabase.';
-  if(falta&&/control_eliminar_cierre_admin|control_cierres_eliminados/i.test(m))return 'Falta aplicar 89_ELIMINACION_ADMIN_CIERRE_COMPLETO.sql en Supabase.';
+  if(falta&&/control_casos_imss|control_aplicar_caso_imss/i.test(m))return FALTA_ACTIVAR;
+  if(falta&&/control_st7_acuses/i.test(m))return FALTA_ACTIVAR;
+  if(falta&&/control_altas_bajas_cortas/i.test(m))return FALTA_ACTIVAR;
+  if(falta&&/control_eliminar_cierre_admin|control_cierres_eliminados/i.test(m))return FALTA_ACTIVAR;
   if(falta&&/control_cierres_nomina|control_conciliacion_noi|control_movimientos_seguridad_social|control_documentos_cumplimiento|control_presupuestos_obra|control_incidentes_laborales|control_bitacora/i.test(m))
-    return 'Falta aplicar el archivo 71_CONTROL_EMPRESARIAL_CUMPLIMIENTO.sql en Supabase.';
-  return m;
+    return FALTA_ACTIVAR;
+  return (typeof textoError==='function'?textoError(m):m);
 }
 async function ctrlAuditar(modulo,accion,detalle={},entidadTipo=null,entidadId=null){
   if(!sb||!USER||!OBRA)return;
@@ -34,7 +35,7 @@ function ctrlEstado(v){
   const x=String(v||'').toUpperCase(),ok=/^(PAGADO|ACEPTADO|VIGENTE|COINCIDE|CERRADO)$/.test(x),
         bad=/^(RECHAZADO|VENCIDO|DIFERENCIA|SIN_NOI|SIN_PLATINUM|FATAL)$/.test(x),
         warn=/^(PENDIENTE|POR_VENCER|EN_TRAMITE|ABIERTO|REVISADO|PREPARADO)$/.test(x);
-  return `<span style="display:inline-block;border-radius:12px;padding:2px 8px;font-size:10px;font-weight:800;background:${bad?'var(--red-bg)':warn?'var(--amber-bg)':ok?'var(--green-bg)':'var(--blue-bg)'};color:${bad?'var(--red)':warn?'var(--amber)':ok?'var(--green)':'var(--navy)'}">${esc(x||'—')}</span>`;
+  return `<span style="display:inline-block;border-radius:12px;padding:2px 8px;font-size:10px;font-weight:800;background:${bad?'var(--red-bg)':warn?'var(--amber-bg)':ok?'var(--green-bg)':'var(--blue-bg)'};color:${bad?'var(--red)':warn?'var(--amber)':ok?'var(--green)':'var(--navy)'}">${esc(x.replaceAll('_',' ')||'—')}</span>`;
 }
 function ctrlTabla(headers,rows,empty='Sin registros',className=''){
   return rows.length?`<div class="tbl-card ${className}" style="margin-top:12px;overflow:auto"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
@@ -54,21 +55,19 @@ async function openControlEmpresarial(){
       <button class="btn" style="margin-left:auto;padding:5px 9px" onclick="openManualControl()">? Guía</button><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><div id="ctrl-home"><div class="empty"><span class="spin"></span> Preparando controles...</div></div></div>`,'lg');
   try{
-    const [c,m,d,i]=await Promise.all([ctrlLeer(CTRL_TABLAS.cierres),ctrlLeer(CTRL_TABLAS.mov),ctrlLeer(CTRL_TABLAS.docs),ctrlLeer(CTRL_TABLAS.inc)]);
-    const err=c.error||m.error||d.error||i.error;if(err)throw err;
-    const cierres=c.data||[],mov=m.data||[],docs=d.data||[],inc=i.data||[],hoy=today();
-    const pendientes=mov.filter(x=>!['ACEPTADO','CANCELADO'].includes(x.estado)).length;
-    const venc=docs.filter(x=>x.estado_manual==='VIGENTE'&&x.fecha_vencimiento&&x.fecha_vencimiento<hoy).length;
-    const abiertos=inc.filter(x=>x.estado!=='CERRADO').length;
-    const dif=await fetchAllRows(()=>sb.from(CTRL_TABLAS.noi).select('id,estatus').eq('obra_id',OBRA.id).neq('estatus','COINCIDE'));
+    const obraId=OBRA.id,hoy=today(),r=await Promise.all([ctrlLeer(CTRL_TABLAS.cierres),
+      fetchAllRows(()=>sb.from(CTRL_TABLAS.noi).select('id,estatus').eq('obra_id',obraId).neq('estatus','COINCIDE')),
+      ctrlLeer(CTRL_TABLAS.mov),ctrlLeer(CTRL_TABLAS.docs),ctrlLeer(CTRL_TABLAS.inc)].map(p=>Promise.resolve(p).catch(e=>({error:e}))));
+    if(OBRA?.id!==obraId||!$('ctrl-home'))return;
+    const INDICADORES=[['b','Cierres en proceso',x=>x.estado!=='PAGADO'&&x.estado!=='CANCELADO'],['r','Diferencias NOI',()=>true],['a','Movimientos pendientes',x=>!['ACEPTADO','CANCELADO'].includes(x.estado)],
+      ['r','Documentos vencidos',x=>x.estado_manual==='VIGENTE'&&x.fecha_vencimiento&&x.fecha_vencimiento<hoy],['a','Incidentes abiertos',x=>x.estado!=='CERRADO']];
+    // Una consulta que falla nunca se muestra como cero: el indicador lo dice y los demás siguen disponibles.
+    const fallas=r.map((x,k)=>x?.error||!Array.isArray(x?.data)?[INDICADORES[k][1],ctrlFaltaScript(x?.error||'sin respuesta')]:null).filter(Boolean);
     $('ctrl-home').innerHTML=`
       <div class="stats">
-        <div class="stat b"><div class="n">${cierres.filter(x=>x.estado!=='PAGADO'&&x.estado!=='CANCELADO').length}</div><div class="l">Cierres en proceso</div></div>
-        <div class="stat r"><div class="n">${(dif.data||[]).length}</div><div class="l">Diferencias NOI</div></div>
-        <div class="stat a"><div class="n">${pendientes}</div><div class="l">Movimientos pendientes</div></div>
-        <div class="stat r"><div class="n">${venc}</div><div class="l">Documentos vencidos</div></div>
-        <div class="stat a"><div class="n">${abiertos}</div><div class="l">Incidentes abiertos</div></div>
+        ${INDICADORES.map(([color,nombre,cuenta],k)=>`<div class="stat ${color}"><div class="n">${r[k]?.error||!Array.isArray(r[k]?.data)?'—':r[k].data.filter(cuenta).length}</div><div class="l">${nombre}${r[k]?.error||!Array.isArray(r[k]?.data)?' · no se pudo consultar':''}</div></div>`).join('')}
       </div>
+      ${fallas.length?`<div role="alert" style="margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:12.5px"><b>No se pudo consultar: ${esc(fallas.map(f=>f[0]).join(', '))}.</b> No significa que estén en cero. ${esc(fallas[0][1])} <button class="btn" style="padding:3px 9px" onclick="openControlEmpresarial()">Reintentar</button></div>`:''}
       <p style="font-size:12px;color:var(--mut);margin:12px 0">Cada módulo trabaja únicamente con la razón social y centro seleccionados. Los plazos legales se controlan aparte de la regla interna de procesamiento en lunes.</p>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px">
         ${[
@@ -85,7 +84,7 @@ async function openControlEmpresarial(){
           ['🗂️','Expediente de cumplimiento','SIROC, REPSE, contratos, opiniones, pólizas y vigencias','openCtrlDocumentos()'],
           ['📊','Costo real de obra','Nómina, previsión, finiquitos, cargas y presupuesto','openCtrlCostos()'],
           ['🦺','Incidentes, incapacidades y ST-7','Hechos, certificados, calendario, acuses y seguimiento en un solo lugar','openCtrlIncidentes()']
-        ].map(x=>`<button class="btn" style="white-space:normal;text-align:left;padding:15px;min-height:94px" onclick="${x[3]}"><span style="font-size:24px">${x[0]}</span><br><b>${x[1]}</b><br><span style="font-size:11px;color:var(--mut)">${x[2]}</span></button>`).join('')}
+        ].map(x=>`<button class="btn" style="white-space:normal;text-align:left;padding:15px;min-height:94px" onclick="${x[3]}"><span aria-hidden="true" style="font-size:24px;flex:none">${x[0]}</span><span><b>${x[1]}</b><br><span style="font-size:12px;color:var(--mut)">${x[2]}</span></span></button>`).join('')}
       </div>
       <div style="margin-top:14px;padding:10px 12px;border-radius:8px;background:var(--blue-bg);font-size:11px;color:var(--mut)">
         Control operativo de apoyo. La presentación oficial en NOI, IDSE, SUA, INFONAVIT o SIROC y la calificación de riesgos corresponde al personal autorizado y a la autoridad competente.
@@ -120,7 +119,7 @@ async function ctrlCrearCierre(){
 async function ctrlEliminarCierre(id){
   const c=(window._CTRLCIERRES||[]).find(x=>x.id===id);if(!c)return;
   if(!esAdmin()){toast('Sólo el administrador puede eliminar cierres.','err');return;}
-  if(!confirm(`Primera confirmación: ¿retirar el cierre S${c.semana} (${c.estado})?\n\nEl cierre y su conciliación se archivarán. Pagos, CFDI y cheques expedidos se conservan; sólo los cheques automáticos pendientes sin número se cancelan.`))return;
+  if(!confirm(`Primera confirmación: ¿retirar el cierre ${typeof periodoBreve==='function'?periodoBreve(c.semana):'S'+c.semana} (${c.estado})?\n\nEl cierre y su conciliación se archivarán. Pagos, CFDI y cheques expedidos se conservan; sólo los cheques automáticos pendientes sin número se cancelan.`))return;
   const frase=`ELIMINAR S${c.semana}`;
   const escrita=prompt(`Segunda confirmación: escribe exactamente ${frase}`,'');
   if(escrita!==frase){if(escrita!==null)toast('La confirmación no coincide; no se modificó nada.','err');return;}
@@ -129,7 +128,7 @@ async function ctrlEliminarCierre(id){
   if(motivo.trim().length<10){toast('Escribe un motivo de al menos 10 caracteres.','err');return;}
   markWrite();const {data,error}=await sb.rpc('control_eliminar_cierre_admin',{p_cierre_id:id,p_confirmacion:escrita,p_motivo:motivo.trim()});
   if(error){toast('No se eliminó: '+ctrlFaltaScript(error),'err');return;}
-  toast(`Cierre S${c.semana} archivado y retirado. ${data?.cheques_conservados??0} cheque(s) conservado(s).`,'ok');
+  toast(`Cierre ${typeof periodoBreve==='function'?periodoBreve(c.semana):'S'+c.semana} archivado y retirado. ${data?.cheques_conservados??0} cheque(s) conservado(s).`,'ok');
   await loadObraData(OBRA.id);openCtrlCierres();
 }
 async function openCtrlCierresEliminados(){
@@ -138,7 +137,7 @@ async function openCtrlCierresEliminados(){
   if(error){toast(ctrlFaltaScript(error),'err');return;}
   const a=(data||[]).sort((x,y)=>String(y.eliminado_en).localeCompare(String(x.eliminado_en)));
   modal(ctrlNav('🗄 Historial de cierres eliminados','openCtrlCierres')+`<div class="m-body"><p class="fhint">Archivo inalterable para auditoría. Los pagos, CFDI y cheques expedidos no se eliminan al retirar un cierre.</p>
-    ${ctrlTabla(['Semana','Estado anterior','Eliminado por','Fecha','NOI archivado','Cheques vinculados','Motivo'],a.map(x=>`<tr><td>S${x.semana} · ${esc(x.periodo)}</td><td>${ctrlEstado(x.estado_anterior)}</td><td>${esc(x.actor_email)}</td><td>${new Date(x.eliminado_en).toLocaleString('es-MX')}</td><td>${(x.conciliacion||[]).length}</td><td>${(x.cheques_vinculados||[]).length}</td><td>${esc(x.motivo)}</td></tr>`),'Sin cierres eliminados.')}</div>`,'lg');
+    ${ctrlTabla(['Semana','Estado anterior','Eliminado por','Fecha','NOI archivado','Cheques vinculados','Motivo'],a.map(x=>`<tr><td>${typeof periodoBreve==='function'?periodoBreve(x.semana):'S'+x.semana} · ${esc(x.periodo)}</td><td>${ctrlEstado(x.estado_anterior)}</td><td>${esc(x.actor_email)}</td><td>${new Date(x.eliminado_en).toLocaleString('es-MX')}</td><td>${(x.conciliacion||[]).length}</td><td>${(x.cheques_vinculados||[]).length}</td><td>${esc(x.motivo)}</td></tr>`),'Sin cierres eliminados.')}</div>`,'lg');
 }
 async function ctrlCambiarCierre(id,estado){
   if(!window.PLATINUM_FLOWS){toast('No cargó el flujo integrado. Recarga antes de aprobar.','err');return;}
@@ -354,14 +353,54 @@ function ctrlHabiles(f,n=5){
 async function openCtrlMovimientos(){
   ctrlAuditar('SEGURIDAD_SOCIAL','ABRIR');const {data,error}=await ctrlLeer(CTRL_TABLAS.mov);if(error){toast(ctrlFaltaScript(error),'err');return;}
   const a=(data||[]).sort((x,y)=>String(y.fecha_efectiva).localeCompare(String(x.fecha_efectiva)));window._CTRLMOV=a;
-  modal(ctrlNav('📅 IMSS · IDSE · SUA')+`<div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" onclick="openCtrlNuevoMovimiento()">＋ Registrar</button><button class="btn" onclick="ctrlSincronizarMovimientos()">↻ Detectar altas y bajas</button><button class="btn" onclick="openCtrlCasosIMSS()">🏥 Expediente IMSS único</button><button class="btn" onclick="openCtrlAltasCortas()">↔️ Sin servicio</button><button class="btn" onclick="ctrlExportMovimientos()">⬇ Excel</button></div>
+  const editar=puedeEditarTrabajador();
+  modal(ctrlNav('📅 IMSS · IDSE · SUA')+`<div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap">${editar?`<button class="btn dark" onclick="openCtrlNuevoMovimiento()">＋ Registrar</button><button class="btn" onclick="ctrlSincronizarMovimientos()">↻ Detectar movimientos</button>`:''}<button class="btn" onclick="openCtrlCasosIMSS()">🏥 Expediente IMSS único</button><button class="btn" onclick="openCtrlAltasCortas()">↔️ Sin servicio</button><button class="btn" onclick="ctrlExportMovimientos()">⬇ Excel</button></div>
     <p class="fhint" style="margin-top:8px">“Proceso interno” aplica la regla lunes (solicitudes lunes-miércoles: lunes de esa semana; jueves-domingo: lunes siguiente). “Límite legal” es un control separado de 5 días hábiles y debe validarse con el calendario oficial.</p>
-    ${ctrlTabla(['Trabajador','Movimiento','Efectiva','Proceso interno','Límite legal','Canales','Estado','Acción'],a.map(x=>`<tr><td>#${x.trabajador_numero??'—'} ${esc(x.trabajador_nombre)}</td><td>${x.tipo}</td><td>${fmtD(x.fecha_efectiva)}</td><td>${fmtD(x.fecha_proceso_interno)}</td><td style="color:${x.estado!=='ACEPTADO'&&x.fecha_limite_legal<today()?'var(--red)':''}">${fmtD(x.fecha_limite_legal)}</td><td>${esc((x.canales||[]).join(' · '))}</td><td>${ctrlEstado(x.estado)}</td><td>${x.estado==='PENDIENTE'? `<button class="btn" onclick="ctrlMovEstado('${x.id}','PREPARADO')">Preparado</button>`:x.estado==='PREPARADO'? `<button class="btn dark" onclick="openCtrlPresentarMov('${x.id}')">Presentar</button>`:x.estado==='PRESENTADO'? `<button class="btn dark" onclick="ctrlMovEstado('${x.id}','ACEPTADO')">Aceptar</button>`:''}</td></tr>`),'Sin movimientos registrados.')}</div>`,'lg');
+    ${ctrlListaMovimientos(a,editar)}</div>`,'lg');
+}
+/* Pide el motivo de una corrección y no cierra la ventana hasta que el servidor confirma. */
+function ctrlPedirMotivo({titulo,aviso='',boton='Guardar',campos='',guardar}){
+  modal2(`<div class="m-head"><h2>${esc(titulo)}</h2><button class="x" onclick="closeModal2()">×</button></div>
+    <div class="m-body">${aviso?`<p style="font-size:12.5px;margin-bottom:10px">${esc(aviso)}</p>`:''}${campos}<label for="ctrl-motivo">Motivo *</label><textarea id="ctrl-motivo" rows="2" maxlength="500" placeholder="Por qué se corrige"></textarea><div id="ctrl-motivo-error" role="alert" style="color:var(--red);font-size:12.5px;margin-top:8px"></div></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="ctrl-motivo-ok">${esc(boton)}</button></div>`,'md');
+  const btn=$('ctrl-motivo-ok');
+  btn.onclick=async()=>{
+    const m=$('ctrl-motivo').value.trim(),falla=t=>{const e=$('ctrl-motivo-error');if(e)e.textContent=t;else toast(t,'err');};
+    if(m.length<5){falla('Escribe el motivo (mínimo 5 letras).');$('ctrl-motivo').focus();return;}
+    btn.disabled=true;markWrite();
+    try{await guardar(m);}catch(e){falla(ctrlFaltaScript(e));btn.disabled=false;}
+  };
+}
+/* Anular un acta o una evaluación NOM-035: se conserva con su motivo y deja de contar en listas, reportes y formatos. */
+function registroAnular(tipo,id){
+  const x=(tipo==='ACTA'?ACTAS:NOM).find(r=>r.id===id);if(!x||!puedeEditarTrabajador())return;
+  const w=WORKERS.find(w=>w.id===x.trabajador_id);
+  ctrlPedirMotivo({titulo:tipo==='ACTA'?'Anular '+String(x.tipo||'acta').toLowerCase():'Anular evaluación NOM-035',aviso:`${w?fullName(w)+' · ':''}${fmtD(x.fecha)}. Se conserva en el historial con tu nombre y el motivo, y deja de contar.${tipo==='ACTA'?' Si ya se firmó, guarda también el original en papel.':''}`,boton:'Anular',guardar:async motivo=>{
+    const r=await sb.rpc('registro_laboral_anular',{p_tipo:tipo,p_id:id,p_motivo:motivo});if(r.error)throw r.error;
+    x.activo=false;closeModal2();toast('Registro anulado.','ok');renderActasView();renderNomView();}});
+}
+function openCtrlCorregirMov(id){
+  const x=(window._CTRLMOV||[]).find(m=>m.id===id);if(!x)return;
+  const presentado=['PRESENTADO','ACEPTADO'].includes(x.estado),anterior={ACEPTADO:'PRESENTADO',PRESENTADO:'PREPARADO',RECHAZADO:'PREPARADO',PREPARADO:'PENDIENTE'}[x.estado];
+  modal(ctrlNav('✎ Corregir movimiento','openCtrlMovimientos')+`<div class="m-body"><p><b>${esc(x.trabajador_nombre)}</b> · ${esc(typeof textoEstado==='function'?textoEstado(x.tipo):x.tipo)} · efectiva ${fmtD(x.fecha_efectiva)} · ${ctrlEstado(x.estado)}${x.folio?` · folio ${esc(x.folio)}`:''}</p>
+    <div style="display:grid;gap:8px;margin-top:14px">${presentado?`<button class="btn" onclick="ctrlCorregirMov('${id}','FOLIO')">Corregir el folio o la evidencia</button>`:''}${anterior?`<button class="btn" onclick="ctrlCorregirMov('${id}','REGRESAR')">Regresar a ${esc(anterior)}</button>`:''}<button class="btn" onclick="ctrlCorregirMov('${id}','CANCELAR')">Cancelar este movimiento</button></div>
+    <p class="fhint" style="margin-top:12px">Nada se borra: queda registrado quién lo corrigió, cuándo y por qué. Esto no presenta ni cancela nada ante el IMSS.</p></div>`,'md');
+}
+function ctrlCorregirMov(id,accion){
+  const x=(window._CTRLMOV||[]).find(m=>m.id===id);if(!x||!puedeEditarTrabajador())return;
+  const ficha=['PRESENTADO','ACEPTADO'].includes(x.estado)&&CTRL_MOV_FICHA[x.tipo]&&(accion==='CANCELAR'||(accion==='REGRESAR'&&x.estado==='PRESENTADO'))?` La ficha del trabajador también deja de decir «${CTRL_MOV_FICHA[x.tipo]} PRESENTADA» y regresa a lo que decía antes.`:'';
+  ctrlPedirMotivo({titulo:{FOLIO:'Corregir folio o evidencia',REGRESAR:'Regresar un paso',CANCELAR:'Cancelar movimiento'}[accion],aviso:`${x.trabajador_nombre} · ${x.tipo} del ${fmtD(x.fecha_efectiva)}.${ficha}`,boton:accion==='CANCELAR'?'Cancelar movimiento':'Guardar',
+    campos:accion==='FOLIO'?`<label for="ctrl-folio">Folio o acuse</label><input id="ctrl-folio" value="${esc(x.folio||'')}"><label for="ctrl-evid" style="margin-top:8px">Enlace de evidencia</label><input id="ctrl-evid" value="${esc(x.evidencia_url||'')}" style="margin-bottom:8px">`:'',
+    guardar:async motivo=>{
+      const r=await sb.rpc('control_movimiento_ss_corregir',{p_accion:accion,p_id:id,p_datos:{motivo,version:x.updated_at,folio:$('ctrl-folio')?.value||null,evidencia_url:$('ctrl-evid')?.value||null}});if(r.error)throw r.error;
+      if(r.data?.ficha_regresada){const w=WORKERS.find(w=>w.id===x.trabajador_id);if(w){w.movimiento_imss=r.data.ficha_movimiento||'SIN MOVIMIENTO';w.fecha_mov_imss=r.data.ficha_fecha||null;}renderTable();}
+      closeModal2();toast('Movimiento corregido.','ok');openCtrlMovimientos();
+    }});
 }
 function openCtrlNuevoMovimiento(){
   modal(ctrlNav('＋ Movimiento de seguridad social','openCtrlMovimientos')+`<div class="m-body"><div class="grid" style="grid-template-columns:2fr 1fr">
-    <div><label>Trabajador</label><select id="cm-w">${WORKERS.slice().sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9)).map(w=>`<option value="${w.id}">#${w.no_trab??'—'} · ${esc(fullName(w))}</option>`).join('')}</select></div>
-    <div><label>Movimiento</label><select id="cm-t"><option>ALTA</option><option>REINGRESO</option><option>BAJA</option><option>MODIFICACION_SALARIO</option><option>INCAPACIDAD</option></select></div>
+    <div><label>Trabajador</label><select id="cm-w">${ctrlOpcionesTrabajador()}</select></div>
+    <div><label>Movimiento</label><select id="cm-t"><option>ALTA</option><option>REINGRESO</option><option>BAJA</option><option value="MODIFICACION_SALARIO">CAMBIO DE SALARIO</option><option>INCAPACIDAD</option></select></div>
     <div><label>Fecha en que se recibió</label><input id="cm-sol" type="date" value="${today()}"></div><div><label>Fecha efectiva</label><input id="cm-efe" type="date" value="${today()}"></div>
     <div class="c2" style="grid-column:span 2"><label>Canales</label><input id="cm-can" value="IMSS, IDSE, SUA, NOI" placeholder="IMSS, IDSE, SUA, NOI, INFONAVIT"></div>
     <div class="c2" style="grid-column:span 2"><label>Observaciones</label><textarea id="cm-obs" rows="2"></textarea></div></div></div>
@@ -374,89 +413,109 @@ async function ctrlGuardarMovimiento(){
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.mov).insert(fila).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}
   await ctrlAuditar('SEGURIDAD_SOCIAL','REGISTRAR',fila,'MOVIMIENTO',data.id);toast('Movimiento registrado.','ok');openCtrlMovimientos();
 }
-async function ctrlSincronizarMovimientos(){
-  const sem=semObra(),[d1,d2]=semRange(sem),{data:ya,error}=await ctrlLeer(CTRL_TABLAS.mov);if(error){toast(ctrlFaltaScript(error),'err');return;}
-  const existe=new Set((ya||[]).map(x=>[x.trabajador_id,x.tipo,x.fecha_efectiva].join('|'))),ins=[];
-  WORKERS.forEach(w=>[['ALTA',w.fecha_alta],['REINGRESO',w.fecha_reingreso],['BAJA',w.fecha_baja]].forEach(([tipo,f])=>{if(f&&f>=d1&&f<=d2&&!existe.has([w.id,tipo,f].join('|')))ins.push({obra_id:OBRA.id,trabajador_id:w.id,trabajador_numero:w.no_trab,trabajador_nombre:fullName(w),tipo,fecha_solicitud:f,fecha_efectiva:f,fecha_proceso_interno:ctrlLunes(f),fecha_limite_legal:ctrlHabiles(f),canales:['IMSS','IDSE','SUA','NOI'].concat(DESC.some(d=>d.trabajador_id===w.id&&d.tipo==='INFONAVIT'&&d.activo)?['INFONAVIT']:[]),observaciones:'DETECTADO DESDE LA FICHA DEL TRABAJADOR',creado_por_email:USER.email||''});}));
-  if(!ins.length){toast('No hay altas, reingresos o bajas nuevas en la semana.','ok');return;}markWrite();const {error:e}=await sb.from(CTRL_TABLAS.mov).insert(ins);
-  if(e){toast(ctrlFaltaScript(e),'err');return;}await ctrlAuditar('SEGURIDAD_SOCIAL','SINCRONIZAR',{semana:sem,registros:ins.length});toast(ins.length+' movimientos agregados.','ok');openCtrlMovimientos();
-}
-async function ctrlMovEstado(id,estado,extra={}){
-  const mov=(window._CTRLMOV||[]).find(x=>x.id===id);
-  let avisoSync='';
-  markWrite();const up={estado,...extra};const {error}=await sb.from(CTRL_TABLAS.mov).update(up).eq('id',id).eq('obra_id',OBRA.id);if(error){toast(ctrlFaltaScript(error),'err');return;}
-  /* Presentar desde el Centro de control y elegir "ALTA PRESENTADA" en la
-     ficha representan el mismo hecho. Sincronizamos ambos caminos para que el
-     aviso amarillo desaparezca inmediatamente, pero NO simulamos un acuse: el
-     expediente seguirá alertando hasta que se importe el PDF real. */
-  if(estado==='PRESENTADO'&&mov&&['ALTA','REINGRESO'].includes(String(mov.tipo||'').toUpperCase())&&mov.trabajador_id){
-    const fecha=String(mov.fecha_efectiva||today()).slice(0,10);
-    const {error:eTrab}=await sb.from('trabajadores').update({movimiento_imss:'ALTA PRESENTADA',fecha_mov_imss:fecha,actualizado_por:USER.email}).eq('id',mov.trabajador_id).eq('obra_id',OBRA.id);
-    if(eTrab){avisoSync='La presentación se guardó, pero no se pudo sincronizar la ficha: '+eTrab.message;}
-    else{
-      const w=WORKERS.find(x=>x.id===mov.trabajador_id);
-      if(w){w.movimiento_imss='ALTA PRESENTADA';w.fecha_mov_imss=fecha;}
-      renderTable();
-    }
-  }
-  await ctrlAuditar('SEGURIDAD_SOCIAL','CAMBIAR_ESTADO',{estado,...extra},'MOVIMIENTO',id);toast(avisoSync||('Movimiento: '+estado+'.'),avisoSync?'err':'ok');openCtrlMovimientos();
-}
-function openCtrlPresentarMov(id){
-  modal(ctrlNav('📨 Registrar presentación','openCtrlMovimientos')+`<div class="m-body"><div><label>Folio o acuse *</label><input id="cmp-folio" placeholder="Folio IDSE / IMSS / SUA"></div><div style="margin-top:10px"><label>Enlace de evidencia (opcional)</label><input id="cmp-url" placeholder="https://..."></div></div>
-  <div class="m-foot"><button class="btn" onclick="openCtrlMovimientos()">Cancelar</button><button class="btn dark" onclick="ctrlPresentarMov('${id}')">Guardar presentación</button></div>`,'md');
-}
-function ctrlPresentarMov(id){const f=$('cmp-folio').value.trim(),u=$('cmp-url').value.trim();if(!f&&!u){toast('Captura folio o evidencia.','err');return;}ctrlMovEstado(id,'PRESENTADO',{folio:f||null,evidencia_url:u||null,presentado_en:new Date().toISOString()});}
+/* Detectar, presentar y aceptar movimientos (uno o varios con el mismo folio): 36-imss-sin-servicio-st7.js. */
+async function ctrlMovEstado(id,estado,extra={}){if(await ctrlMoverMovimientos([id],estado,extra))openCtrlMovimientos();}
 async function ctrlExportMovimientos(){const a=window._CTRLMOV||[];await ctrlExportar('MOVIMIENTOS DE SEGURIDAD SOCIAL',['NO.','TRABAJADOR','TIPO','SOLICITUD','EFECTIVA','PROCESO INTERNO','LÍMITE LEGAL','CANALES','ESTADO','FOLIO'],a.map(x=>[x.trabajador_numero??'',x.trabajador_nombre,x.tipo,x.fecha_solicitud,x.fecha_efectiva,x.fecha_proceso_interno,x.fecha_limite_legal,(x.canales||[]).join(', '),x.estado,x.folio||'']),'MOVIMIENTOS_IMSS_IDSE_SUA','SEGURIDAD_SOCIAL');}
-async function openCtrlDocumentos(){
+async function openCtrlDocumentos(historial=false){
   ctrlAuditar('CUMPLIMIENTO_OBRA','ABRIR');const {data,error}=await fetchAllRows(()=>sb.from('v_control_documentos_semaforo').select('*').eq('obra_id',OBRA.id));if(error){toast(ctrlFaltaScript(error),'err');return;}
-  const a=(data||[]).sort((x,y)=>String(x.fecha_vencimiento||'9999').localeCompare(String(y.fecha_vencimiento||'9999')));window._CTRLDOCS=a;
-  modal(ctrlNav('🗂️ Expediente de cumplimiento')+`<div class="m-body"><div style="display:flex;gap:8px"><button class="btn dark" onclick="openCtrlNuevoDocumento()">＋ Documento</button><button class="btn" onclick="ctrlExportDocumentos()">⬇ Excel</button></div>
-  ${ctrlTabla(['Tipo','Documento / tercero','Folio','Vence','Semáforo','Responsable','Evidencia'],a.map(x=>`<tr><td>${x.tipo}</td><td><b>${esc(x.titulo)}</b><br><span style="font-size:10px">${esc(x.tercero||'')}</span></td><td>${esc(x.folio||'—')}</td><td>${fmtD(x.fecha_vencimiento)||'—'}</td><td>${ctrlEstado(x.semaforo)}</td><td>${esc(x.responsable||'—')}</td><td>${x.evidencia_url?`<a href="${esc(x.evidencia_url)}" target="_blank" rel="noopener">Abrir</a>`:'Pendiente'}</td></tr>`),'Sin documentos de cumplimiento.')}</div>`,'lg');
+  const todos=(data||[]).sort((x,y)=>String(x.fecha_vencimiento||'9999').localeCompare(String(y.fecha_vencimiento||'9999'))),pasado=x=>['RENOVADO','ANULADO'].includes(x.estado_manual),escribe=puedeEditarTrabajador();
+  const viejos=todos.filter(pasado),a=historial?todos:todos.filter(x=>!pasado(x));window._CTRLDOCS=a;
+  modal(ctrlNav('🗂️ Expediente de cumplimiento')+`<div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap">${escribe?'<button class="btn dark" onclick="openCtrlNuevoDocumento()">＋ Documento</button>':''}<button class="btn" onclick="ctrlExportDocumentos()">⬇ Excel</button>${viejos.length?`<button class="btn" onclick="openCtrlDocumentos(${!historial})">${historial?'Ocultar':'Ver'} renovados y anulados (${viejos.length})</button>`:''}</div>
+  ${ctrlTabla(['Tipo','Documento / tercero','Folio','Vence','Semáforo','Responsable','Evidencia','Acción'],a.map(x=>`<tr><td>${esc(typeof textoEstado==='function'?textoEstado(x.tipo):x.tipo)}</td><td><b>${esc(x.titulo)}</b><br><span style="font-size:10px">${esc(x.tercero||'')}</span>${pasado(x)&&x.cambio_motivo?`<br><span style="font-size:10px;color:var(--mut)">${esc(x.cambio_motivo)} · ${esc(x.cambio_por||'')} · ${fmtD(x.cambio_en)}</span>`:''}</td><td>${esc(x.folio||'—')}</td><td>${fmtD(x.fecha_vencimiento)||'—'}</td><td>${ctrlEstado(x.semaforo)}</td><td>${esc(x.responsable||'—')}</td><td>${x.evidencia_url?`<a href="${esc(x.evidencia_url)}" target="_blank" rel="noopener">Abrir</a>`:'Pendiente'}</td><td style="white-space:nowrap">${escribe&&!pasado(x)?`<button class="btn${['VENCIDO','POR_VENCER'].includes(x.semaforo)?' dark':''}" onclick="openCtrlNuevoDocumento('${x.id}','RENOVAR')">Renovar</button> <button class="btn" onclick="openCtrlNuevoDocumento('${x.id}','CORREGIR')">Corregir</button> <button class="btn" onclick="ctrlAnularDocumento('${x.id}')">Anular</button>`:''}</td></tr>`),'Sin documentos de cumplimiento.')}</div>`,'lg');
 }
-function openCtrlNuevoDocumento(){
-  modal(ctrlNav('＋ Documento de cumplimiento','openCtrlDocumentos')+`<div class="m-body"><div class="grid" style="grid-template-columns:1fr 2fr">
-    <div><label>Tipo</label><select id="cd-t"><option>SIROC</option><option>REPSE</option><option>CONTRATO</option><option>OPINION_32D</option><option>OPINION_IMSS</option><option>OPINION_INFONAVIT</option><option>POLIZA</option><option>LICENCIA</option><option>OTRO</option></select></div>
-    <div><label>Título *</label><input id="cd-n"></div><div><label>Tercero / emisor</label><input id="cd-ter"></div><div><label>Folio</label><input id="cd-fol"></div>
-    <div><label>Emisión</label><input id="cd-em" type="date"></div><div><label>Vencimiento</label><input id="cd-ve" type="date"></div>
-    <div><label>Alertar con días</label><input id="cd-al" type="number" value="30"></div><div><label>Estado</label><select id="cd-es"><option>VIGENTE</option><option>EN_TRAMITE</option><option>NO_APLICA</option><option>SUSPENDIDO</option></select></div>
-    <div><label>Responsable</label><input id="cd-res"></div><div><label>Enlace evidencia</label><input id="cd-url" placeholder="https://..."></div>
-    <div class="c2" style="grid-column:span 2"><label>Observaciones</label><textarea id="cd-obs" rows="2"></textarea></div></div></div>
-    <div class="m-foot"><button class="btn" onclick="openCtrlDocumentos()">Cancelar</button><button class="btn dark" onclick="ctrlGuardarDocumento()">Guardar</button></div>`,'md');
+/* Sin documento: captura nueva. RENOVAR guarda uno nuevo y saca al anterior de los vencidos; CORREGIR cambia el mismo renglón. */
+function openCtrlNuevoDocumento(id=null,accion='NUEVO'){
+  const x=id?(window._CTRLDOCS||[]).find(d=>d.id===id):null;if(id&&!x)return;
+  const ren=accion==='RENOVAR',v=k=>x?esc(x[k]??''):'',sel=(o,k,def)=>o.map(t=>`<option ${(x?x[k]:def)===t?'selected':''}>${t}</option>`).join('');
+  window._CTRLDOC={id,accion,version:x?.updated_at||null};
+  modal(ctrlNav(ren?'🔄 Renovar documento':x?'✎ Corregir documento':'＋ Documento de cumplimiento','openCtrlDocumentos')+`<div class="m-body">${ren?`<p style="font-size:12.5px;margin-bottom:12px">Captura los datos del documento nuevo. El anterior (vence ${fmtD(x.fecha_vencimiento)||'sin fecha'}) queda como <b>RENOVADO</b> y sale de los vencidos.</p>`:''}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+    <div><label for="cd-t">Tipo</label><select id="cd-t">${sel(['SIROC','REPSE','CONTRATO','OPINION_32D','OPINION_IMSS','OPINION_INFONAVIT','POLIZA','LICENCIA','OTRO'],'tipo','SIROC')}</select></div>
+    <div><label for="cd-n">Título *</label><input id="cd-n" value="${v('titulo')}"></div><div><label for="cd-ter">Tercero / emisor</label><input id="cd-ter" value="${v('tercero')}"></div><div><label for="cd-fol">Folio${ren?' del documento nuevo':''}</label><input id="cd-fol" value="${ren?'':v('folio')}"></div>
+    <div><label for="cd-em">Emisión</label><input id="cd-em" type="date" value="${ren?today():v('fecha_emision')}"></div><div><label for="cd-ve">Vencimiento${ren?' nuevo *':''}</label><input id="cd-ve" type="date" value="${ren?'':v('fecha_vencimiento')}"></div>
+    <div><label for="cd-al">Alertar con días</label><input id="cd-al" type="number" min="0" max="365" value="${x?.alerta_dias??30}"></div><div><label for="cd-es">Estado</label><select id="cd-es">${sel(['VIGENTE','EN_TRAMITE','NO_APLICA','SUSPENDIDO'],'estado_manual','VIGENTE')}</select></div>
+    <div><label for="cd-res">Responsable</label><input id="cd-res" value="${v('responsable')}"></div><div><label for="cd-url">Enlace evidencia</label><input id="cd-url" placeholder="https://..." value="${ren?'':v('evidencia_url')}"></div>
+    <div style="grid-column:1/-1"><label for="cd-obs">Observaciones</label><textarea id="cd-obs" rows="2">${v('observaciones')}</textarea></div></div></div>
+    <div class="m-foot"><button class="btn" onclick="openCtrlDocumentos()">Cancelar</button><button class="btn dark" id="cd-ok" onclick="ctrlGuardarDocumento()">${ren?'Guardar renovación':'Guardar'}</button></div>`,'md');
 }
 async function ctrlGuardarDocumento(){
-  const titulo=$('cd-n').value.trim();if(!titulo){toast('Escribe el título.','err');return;}
-  const f={obra_id:OBRA.id,tipo:$('cd-t').value,titulo,tercero:$('cd-ter').value.trim(),folio:$('cd-fol').value.trim(),fecha_emision:$('cd-em').value||null,fecha_vencimiento:$('cd-ve').value||null,
-    alerta_dias:parseInt($('cd-al').value)||30,evidencia_url:$('cd-url').value.trim()||null,responsable:$('cd-res').value.trim(),estado_manual:$('cd-es').value,observaciones:$('cd-obs').value.trim(),creado_por_email:USER.email||''};
-  markWrite();const {data,error}=await sb.from(CTRL_TABLAS.docs).insert(f).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('CUMPLIMIENTO_OBRA','REGISTRAR',f,'DOCUMENTO',data.id);toast('Documento guardado.','ok');openCtrlDocumentos();
+  const c=window._CTRLDOC||{accion:'NUEVO'},titulo=$('cd-n').value.trim();if(!titulo){toast('Escribe el título.','err');return;}
+  const em=$('cd-em').value,ve=$('cd-ve').value,al=parseInt($('cd-al').value);
+  if(em&&ve&&ve<em){toast('El vencimiento no puede ser anterior a la emisión.','err');return;}
+  if(c.accion==='RENOVAR'&&!ve){toast('Captura el vencimiento del documento nuevo.','err');return;}
+  const f={obra_id:OBRA.id,tipo:$('cd-t').value,titulo,tercero:$('cd-ter').value.trim(),folio:$('cd-fol').value.trim(),fecha_emision:em||null,fecha_vencimiento:ve||null,
+    alerta_dias:Number.isInteger(al)?Math.min(365,Math.max(0,al)):30,evidencia_url:$('cd-url').value.trim()||null,responsable:$('cd-res').value.trim(),estado_manual:$('cd-es').value,observaciones:$('cd-obs').value.trim(),creado_por_email:USER.email||''};
+  const btn=$('cd-ok');if(btn?.disabled)return;if(btn)btn.disabled=true;markWrite();
+  if(c.id){
+    const r=await sb.rpc('control_documento_cumplimiento',{p_accion:c.accion,p_id:c.id,p_datos:{...f,version:c.version}});
+    if(r.error){if(btn)btn.disabled=false;toast(ctrlFaltaScript(r.error),'err');return;}
+    toast(c.accion==='RENOVAR'?'Documento renovado; el anterior ya no cuenta como vencido.':'Documento corregido.','ok');openCtrlDocumentos();return;
+  }
+  const {data,error}=await sb.from(CTRL_TABLAS.docs).insert(f).select('id').single();if(error){if(btn)btn.disabled=false;toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('CUMPLIMIENTO_OBRA','REGISTRAR',f,'DOCUMENTO',data.id);toast('Documento guardado.','ok');openCtrlDocumentos();
+}
+function ctrlAnularDocumento(id){
+  const x=(window._CTRLDOCS||[]).find(d=>d.id===id);if(!x||!puedeEditarTrabajador())return;
+  ctrlPedirMotivo({titulo:'Anular documento',aviso:`${x.titulo}${x.folio?' · folio '+x.folio:''}. Se conserva en el historial y deja de contar.${x.sustituye_a?' El documento al que renovó vuelve a quedar vigente.':''}`,boton:'Anular documento',guardar:async motivo=>{
+    const r=await sb.rpc('control_documento_cumplimiento',{p_accion:'ANULAR',p_id:id,p_datos:{motivo,version:x.updated_at}});if(r.error)throw r.error;
+    closeModal2();toast('Documento anulado.','ok');openCtrlDocumentos();}});
 }
 async function ctrlExportDocumentos(){const a=window._CTRLDOCS||[];await ctrlExportar('EXPEDIENTE DE CUMPLIMIENTO',['TIPO','TÍTULO','TERCERO','FOLIO','EMISIÓN','VENCIMIENTO','SEMÁFORO','DÍAS RESTANTES','RESPONSABLE','EVIDENCIA'],a.map(x=>[x.tipo,x.titulo,x.tercero||'',x.folio||'',x.fecha_emision||'',x.fecha_vencimiento||'',x.semaforo,x.dias_restantes??'',x.responsable||'',x.evidencia_url||'']),'EXPEDIENTE_CUMPLIMIENTO','CUMPLIMIENTO_OBRA');}
+/* Dinero que ya salió en la semana: transferencias EXITOSAS (el mismo folio capturado como global e individual cuenta una
+   vez) y cheques EXPEDIDOS o ENTREGADOS. Los cheques PENDIENTES se informan aparte como comprometidos. La previsión social
+   sale de lo pagado —concepto del comprobante o excedente sobre el neto registrado, hasta lo autorizado— y nunca se suma
+   encima de una transferencia que ya la incluía. */
 function ctrlCostosReales(sem,contratista=''){
-  const s=String(sem),fil=w=>!contratista||String(w.contratista||'')===contratista,ids=new Set(WORKERS.filter(fil).map(w=>w.id));
-  const valido=x=>!/(CANCEL|RECHAZ|DUPLIC)/i.test(String(x.estado||x.estatus||''));
-  const transfer=PAGOS.filter(p=>ids.has(p.trabajador_id)&&String(p.semana||'').replace(/\D/g,'')===s&&valido(p)).reduce((a,p)=>a+(Number(p.importe)||0),0);
-  const ch=CHEQUES.filter(c=>ids.has(c.trabajador_id)&&String(c.semana||'').replace(/\D/g,'')===s&&valido(c));
-  const sueldoCh=ch.filter(c=>c.tipo_pago!=='FINIQUITO').reduce((a,c)=>a+(Number(c.importe)||0),0),fini=ch.filter(c=>c.tipo_pago==='FINIQUITO').reduce((a,c)=>a+(Number(c.importe)||0),0);
-  const prev=DIFS.filter(d=>ids.has(d.trabajador_id)&&String(d.semana)===s&&d.activo!==false).reduce((a,d)=>a+(Number(d.monto)||0),0);
-  const [d1,d2]=semRange(sem),{act,fins}=pyCandidatos(d1,d2,'TODOS'),proy=act.filter(fil).reduce((a,w)=>a+Math.max(0,(Number(w.sal_semanal)||0)+difDe(w.id,'S'+sem)-retencionesDePeriodo(w,'S'+sem).total),0)+fins.filter(fil).reduce((a,w)=>a+(Number(w.monto_finiquito)||0),0);
-  return {transfer:redondearCentavos(transfer),cheques:redondearCentavos(sueldoCh),prevision:redondearCentavos(prev),finiquitos:redondearCentavos(fini),proyeccion:redondearCentavos(proy)};
+  const s=String(sem),cen=v=>Math.round((Number(v)||0)*100),deSem=x=>String(x.semana||'').replace(/\D/g,'')===s;
+  const ids=new Set(WORKERS.filter(w=>!contratista||String(w.contratista||'')===contratista).map(w=>w.id)),mio=x=>contratista?ids.has(x.trabajador_id):!!x.trabajador_id;
+  const exitosas=PAGOS.filter(p=>deSem(p)&&String(p.estado||'').toUpperCase()==='EXITOSO'),unicas=window.PLATINUM_FLOWS?.pagosUnicos?window.PLATINUM_FLOWS.pagosUnicos(exitosas):exitosas;
+  const finPagados=new Set((FINTRANS||[]).filter(f=>f.pago_id).map(f=>f.pago_id)),concepto=p=>String(p.banco_contexto?.concepto||'').toUpperCase();
+  const t={transfer:0,cheques:0,prevision:0,finiquitos:0,comprometido:0,sinVinculo:0},porTrabajador=new Map(),identificada=new Map();
+  for(const p of unicas){
+    if(!p.trabajador_id){if(!contratista)t.sinVinculo+=cen(p.importe);continue;}
+    if(!mio(p))continue;
+    if(finPagados.has(p.id)||concepto(p)==='FINIQUITO')t.finiquitos+=cen(p.importe);
+    else if(concepto(p)==='PREVISION_SOCIAL'){t.prevision+=cen(p.importe);identificada.set(p.trabajador_id,(identificada.get(p.trabajador_id)||0)+cen(p.importe));}
+    else porTrabajador.set(p.trabajador_id,(porTrabajador.get(p.trabajador_id)||0)+cen(p.importe));
+  }
+  const autorizada=new Map();DIFS.filter(d=>d.activo!==false&&deSem(d)).forEach(d=>autorizada.set(d.trabajador_id,(autorizada.get(d.trabajador_id)||0)+cen(d.monto)));
+  let esperados=new Map();try{esperados=new Map(ctrlEsperadosPagoSemana('S'+s).filter(e=>e.tipo!=='FINIQUITO'&&e.monto!=null).map(e=>[e.w.id,cen(e.monto)]));}catch(e){}
+  for(const [id,pagado] of porTrabajador){
+    const prev=esperados.has(id)?Math.max(0,Math.min((autorizada.get(id)||0)-(identificada.get(id)||0),pagado-esperados.get(id))):0;
+    t.prevision+=prev;t.transfer+=pagado-prev;
+  }
+  for(const c of CHEQUES){
+    if(c.eliminado||!deSem(c)||!mio(c))continue;
+    if(['EXPEDIDO','ENTREGADO'].includes(c.estatus))t[c.tipo_pago==='FINIQUITO'?'finiquitos':'cheques']+=cen(c.importe);
+    else if(c.estatus==='PENDIENTE')t.comprometido+=cen(c.importe);
+  }
+  return Object.fromEntries(Object.entries(t).map(([k,v])=>[k,v/100]));
 }
 async function openCtrlCostos(semElegida){
-  ctrlAuditar('COSTOS_OBRA','ABRIR');const {data,error}=await ctrlLeer(CTRL_TABLAS.costos);if(error){toast(ctrlFaltaScript(error),'err');return;}
-  const sem=parseInt(semElegida)||semObra(),a=data||[],b=a.find(x=>x.semana===sem&&x.periodo==='TODOS'&&!x.contratista)||{},r=ctrlCostosReales(sem),pres=['presupuesto_nomina','presupuesto_prevision','presupuesto_finiquitos','presupuesto_carga_patronal','presupuesto_otros'].reduce((s,k)=>s+(Number(b[k])||0),0),
-    real=r.transfer+r.cheques+r.prevision+r.finiquitos+(Number(b.real_carga_patronal)||0)+(Number(b.real_otros)||0);window._CTRLCOST={sem,b,r,pres,real};
-  modal(ctrlNav('📊 Costo real de obra')+`<div class="m-body"><div class="grid" style="grid-template-columns:120px auto 1fr;align-items:end"><div><label>Semana</label><input id="co-sem" type="number" value="${sem}"></div><button class="btn" onclick="ctrlCambiarSemanaCostos()">Consultar</button><button class="btn" onclick="ctrlExportCostos()">⬇ Excel</button></div>
-    <div class="stats" style="margin-top:12px"><div class="stat b"><div class="n">$${money(r.proyeccion)}</div><div class="l">Proyectado por motor</div></div><div class="stat g"><div class="n">$${money(real)}</div><div class="l">Real confirmado/capturado</div></div><div class="stat a"><div class="n">$${money(pres)}</div><div class="l">Presupuesto</div></div><div class="stat ${real>pres&&pres?'r':'g'}"><div class="n">$${money(pres-real)}</div><div class="l">Disponible / variación</div></div></div>
+  const obra=OBRA?.id;ctrlAuditar('COSTOS_OBRA','ABRIR');const {data,error}=await ctrlLeer(CTRL_TABLAS.costos);if(error){toast(ctrlFaltaScript(error),'err');return;}
+  const sem=parseInt(semElegida)||(window.PLATINUM_CONCILIADOR?.semanaPago?.()??semObra());try{await window.PLATINUM_CIERRES?.asegurarSemana(sem);}catch(e){}
+  let proy=null,avisoProy='';try{proy=(await proyModeloVigente(sem)).modelo.neto;}catch(e){avisoProy=e.message;}
+  if(OBRA?.id!==obra)return;
+  const a=data||[],b=a.find(x=>x.semana===sem&&x.periodo==='TODOS'&&!x.contratista)||{},r={...ctrlCostosReales(sem),proyeccion:proy},pres=['presupuesto_nomina','presupuesto_prevision','presupuesto_finiquitos','presupuesto_carga_patronal','presupuesto_otros'].reduce((s,k)=>s+(Number(b[k])||0),0),
+    real=r.transfer+r.cheques+r.prevision+r.finiquitos+(Number(b.real_carga_patronal)||0)+(Number(b.real_otros)||0);window._CTRLCOST={obra,sem,b,r,pres,real};
+  modal(ctrlNav('📊 Costo real de obra')+`<div class="m-body"><div class="grid" style="grid-template-columns:120px auto 1fr;align-items:end"><div><label>Semana</label><input id="co-sem" type="number" min="1" value="${sem}" oninput="ctrlAvisoSemanaCostos()"></div><button class="btn" onclick="ctrlCambiarSemanaCostos()">Consultar</button><button class="btn" onclick="ctrlExportCostos()">⬇ Excel</button></div>
+    <div class="stats" style="margin-top:12px"><div class="stat b"><div class="n">${proy==null?'—':'$'+money(proy)}</div><div class="l">Proyectado por motor</div></div><div class="stat g"><div class="n">$${money(real)}</div><div class="l">Real pagado y capturado</div></div><div class="stat a"><div class="n">$${money(r.comprometido)}</div><div class="l">Comprometido · cheques sin expedir</div></div><div class="stat a"><div class="n">$${money(pres)}</div><div class="l">Presupuesto</div></div><div class="stat ${real>pres&&pres?'r':'g'}"><div class="n">${pres?'$'+money(pres-real):'Sin presupuesto'}</div><div class="l">Disponible / variación</div></div></div>
     <div class="grid" style="grid-template-columns:repeat(2,1fr);margin-top:12px">
       <div><label>Presupuesto nómina</label><input id="co-pn" type="number" step=".01" value="${b.presupuesto_nomina||0}"></div><div><label>Presupuesto previsión social</label><input id="co-pp" type="number" step=".01" value="${b.presupuesto_prevision||0}"></div>
       <div><label>Presupuesto finiquitos</label><input id="co-pf" type="number" step=".01" value="${b.presupuesto_finiquitos||0}"></div><div><label>Presupuesto carga patronal</label><input id="co-pc" type="number" step=".01" value="${b.presupuesto_carga_patronal||0}"></div>
       <div><label>Presupuesto otros</label><input id="co-po" type="number" step=".01" value="${b.presupuesto_otros||0}"></div><div><label>Carga patronal real (según SUA)</label><input id="co-rc" type="number" step=".01" value="${b.real_carga_patronal||0}"></div>
       <div><label>Otros reales</label><input id="co-ro" type="number" step=".01" value="${b.real_otros||0}"></div><div><label>Observaciones</label><input id="co-obs" value="${esc(b.observaciones||'')}"></div></div>
-    <div class="fhint" style="margin-top:8px">Pagado detectado: transferencias $${money(r.transfer)} · cheques de sueldo $${money(r.cheques)} · previsión $${money(r.prevision)} · finiquitos $${money(r.finiquitos)}. La carga real se captura desde la determinación del SUA.</div></div>
-    <div class="m-foot"><button class="btn dark" onclick="ctrlGuardarCosto()">💾 Guardar presupuesto y reales</button></div>`,'lg');
+    <div class="fhint" style="margin-top:8px">Pagado de ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}: transferencias de nómina $${money(r.transfer)} · cheques de sueldo $${money(r.cheques)}${r.prevision?` · previsión $${money(r.prevision)}`:''} · finiquitos $${money(r.finiquitos)}. Cuentan las transferencias exitosas y los cheques expedidos o entregados; un cheque pendiente todavía no es gasto. La carga real se captura desde la determinación del SUA.${r.sinVinculo?` Hay $${money(r.sinVinculo)} en transferencias sin trabajador identificado, no incluidos.`:''}${avisoProy?` No se pudo calcular la proyección: ${esc(avisoProy)}`:''}</div></div>
+    <div class="m-foot"><span id="co-aviso" class="fhint" role="status" style="color:var(--amber)"></span>${puedeEditarTrabajador()?'<button class="btn dark" id="co-guardar" onclick="ctrlGuardarCosto()">💾 Guardar presupuesto y reales</button>':''}</div>`,'lg');
 }
 function ctrlCambiarSemanaCostos(){openCtrlCostos(parseInt($('co-sem').value)||semObra());}
+// Los importes en pantalla son de la semana consultada: con otro número escrito no se guarda (reemplazaría el de esa semana).
+function ctrlAvisoSemanaCostos(){
+  const x=window._CTRLCOST,igual=!!x&&parseInt($('co-sem')?.value)===x.sem&&OBRA?.id===x.obra,b=$('co-guardar'),t=$('co-aviso');
+  if(b)b.disabled=!igual;if(t)t.textContent=igual?'':`Estos importes son de ${typeof periodoBreve==='function'?periodoBreve(x?.sem??'—'):'S'+(x?.sem??'—')}. Pulsa «Consultar» para ver y guardar la otra semana.`;
+  return igual;
+}
 async function ctrlGuardarCosto(){
-  const sem=parseInt($('co-sem').value)||semObra(),f={obra_id:OBRA.id,semana:sem,periodo:'TODOS',contratista:'',presupuesto_nomina:Number($('co-pn').value)||0,presupuesto_prevision:Number($('co-pp').value)||0,presupuesto_finiquitos:Number($('co-pf').value)||0,presupuesto_carga_patronal:Number($('co-pc').value)||0,presupuesto_otros:Number($('co-po').value)||0,real_carga_patronal:Number($('co-rc').value)||0,real_otros:Number($('co-ro').value)||0,observaciones:$('co-obs').value.trim(),creado_por_email:USER.email||''};
+  if(!ctrlAvisoSemanaCostos()){toast('Pulsa «Consultar» antes de guardar: los importes en pantalla son de otra semana.','err');return;}
+  const sem=window._CTRLCOST.sem,f={obra_id:OBRA.id,semana:sem,periodo:'TODOS',contratista:'',presupuesto_nomina:Number($('co-pn').value)||0,presupuesto_prevision:Number($('co-pp').value)||0,presupuesto_finiquitos:Number($('co-pf').value)||0,presupuesto_carga_patronal:Number($('co-pc').value)||0,presupuesto_otros:Number($('co-po').value)||0,real_carga_patronal:Number($('co-rc').value)||0,real_otros:Number($('co-ro').value)||0,observaciones:$('co-obs').value.trim(),creado_por_email:USER.email||''};
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.costos).upsert(f,{onConflict:'obra_id,semana,periodo,contratista'}).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('COSTOS_OBRA','GUARDAR',f,'PRESUPUESTO',data.id);toast('Costo y presupuesto guardados.','ok');openCtrlCostos(sem);
 }
-async function ctrlExportCostos(){const x=window._CTRLCOST;if(!x)return;const b=x.b||{},r=x.r;await ctrlExportar('COSTO REAL DE OBRA',['CONCEPTO','PRESUPUESTO','REAL'],[['Nómina',b.presupuesto_nomina||0,r.transfer+r.cheques],['Previsión social',b.presupuesto_prevision||0,r.prevision],['Finiquitos',b.presupuesto_finiquitos||0,r.finiquitos],['Carga patronal',b.presupuesto_carga_patronal||0,b.real_carga_patronal||0],['Otros',b.presupuesto_otros||0,b.real_otros||0],['TOTAL',x.pres,x.real],['PROYECCIÓN DEL MOTOR','',r.proyeccion]],`COSTO_REAL_S${x.sem}`,'COSTOS_OBRA');}
+async function ctrlExportCostos(){const x=window._CTRLCOST;if(!x)return;const b=x.b||{},r=x.r;await ctrlExportar('COSTO REAL DE OBRA',['CONCEPTO','PRESUPUESTO','REAL PAGADO'],[['Nómina',b.presupuesto_nomina||0,redondearCentavos(r.transfer+r.cheques)],['Previsión social',b.presupuesto_prevision||0,r.prevision],['Finiquitos',b.presupuesto_finiquitos||0,r.finiquitos],['Carga patronal',b.presupuesto_carga_patronal||0,b.real_carga_patronal||0],['Otros',b.presupuesto_otros||0,b.real_otros||0],['TOTAL',x.pres,x.real],['COMPROMETIDO · CHEQUES SIN EXPEDIR','',r.comprometido],['PROYECCIÓN DEL MOTOR','',r.proyeccion??'']],`COSTO_REAL_S${x.sem}`,'COSTOS_OBRA');}

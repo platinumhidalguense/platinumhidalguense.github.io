@@ -22,14 +22,14 @@
   const avisar=()=>cfg.onChange?.(estado,ocupado||enLote),scope=()=>cfg.context();
   const vigente=t=>estado&&t===secuencia&&scope().usuario_id===estado.usuario_id&&scope().obra_id===estado.obra_id&&scope().firma===estado.firma;
   function exigir(t){if(!vigente(t))throw Error('Cambió el centro o la sesión. Vuelve a abrir el archivo en su contexto.');}
-  async function rpc(accion,j,t=secuencia){exigir(t);const r=await cfg.rpc('control_importacion_bancaria',{p_accion:accion,p_datos:j});exigir(t);if(r.error){const e=Error(r.error.message||'No se confirmó la operación bancaria');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta bancaria incompleta');return r.data;}
+  async function rpc(accion,j,t=secuencia){exigir(t);const r=await cfg.rpc('control_importacion_bancaria',{p_accion:accion,p_datos:j});exigir(t);if(r.error){const e=Error((typeof textoError==='function'?textoError(r.error):r.error.message)||'No se confirmó la operación bancaria');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta bancaria incompleta');return r.data;}
   async function tarea(fn){if(ocupado)throw Error('Espera a que termine la operación actual');const t=secuencia;ocupado=true;avisar();try{return await fn(t);}finally{ocupado=false;avisar();}}
   // Contexto por secciones: permisos mínimos primero; personas, archivos, originales anteriores y fuentes
  // se consultan por separado, paginados, con estado propio y sin bloquear el archivo de comprobantes.
  const CTX='control_importacion_contexto';
  const faltaRpc=e=>/PGRST202|42883/.test(String(e?.code||''))||/could not find the function|does not exist/i.test(String(e?.message||''));
  async function rpcCtx(accion,j,t){exigir(t);const c=estado.contexto;const r=await cfg.rpc(CTX,{p_accion:accion,p_datos:{obra_id:estado.obra_id,anio:c.anio,periodicidad:c.periodicidad,...j}});exigir(t);
-  if(r.error){const e=Error(r.error.message||'No se consultó el contexto bancario');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta de contexto incompleta');return r.data;}
+  if(r.error){const e=Error((typeof textoError==='function'?textoError(r.error):r.error.message)||'No se consultó el contexto bancario');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta de contexto incompleta');return r.data;}
  function marcar(sec,cambios,t){if(!vigente(t))return;estado.secciones[sec]={...estado.secciones[sec],...cambios};avisar();}
  async function seccion(sec,t,fn){if(!vigente(t))return false;marcar(sec,{estado:'CARGANDO',error:null},t);
   try{await fn();marcar(sec,{estado:'LISTO'},t);return true;}catch(e){if(vigente(t))marcar(sec,{estado:'ERROR',error:e.message},t);return false;}}
@@ -45,7 +45,7 @@
   async resumen(t){exigir(t);const c=estado.contexto;
    const r=await cfg.rpc('control_importacion_pendientes',{p_datos:{obra_id:estado.obra_id,anio:c.anio,periodicidad:c.periodicidad,limite:300}});exigir(t);
    if(r.error){if(faltaRpc(r.error)){estado.resumen={disponible:false,filas:[],totales:null};marcar('resumen',{total:null,aviso:'Servidor sin resumen de avance; se muestra el estado del archivo.'},t);return;}
-    const e=Error(r.error.message||'No se consultó el avance de los originales');e.code=r.error.code;throw e;}
+    const e=Error((typeof textoError==='function'?textoError(r.error):r.error.message)||'No se consultó el avance de los originales');e.code=r.error.code;throw e;}
    estado.resumen={disponible:true,filas:r.data?.filas||[],totales:r.data?.totales||null};
    marcar('resumen',{total:estado.resumen.totales?.pendientes??null},t);}
  };
@@ -215,7 +215,7 @@
      const b=await file.arrayBuffer();
      a=await archivar(b,file.name,estado.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);
      resultados.push({...detalleArchivo(estado.archivo,file.name),repetido:yaLeido});
-    }catch(e){if(!vigente(t))throw e;if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
+    }catch(e){if(!vigente(t))throw e;if(typeof textoError==='function')e=Error(textoError(e));if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
     avisar();
    }
    }finally{if(estado?.subidos)estado.subidos.en_curso=false;}

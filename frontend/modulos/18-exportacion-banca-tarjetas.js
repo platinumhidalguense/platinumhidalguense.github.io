@@ -21,30 +21,32 @@ function openExports(){
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
 }
 
-/* ---------- IMPORTAR RESPUESTA DEL BANCO (.exp de ancho fijo, 2026-07-31) ----
-   El banco contesta la requisición con un archivo .exp de ancho fijo. Cada
-   renglón 02 = un trabajador. Se lee, se clasifica (tarjeta creada / ya tiene
-   plástico / rebotó y por qué) y se genera el Excel; con un clic también llena
-   las cuentas en la base y genera el acuse de recepción (reusa exportAcuseTarjetas).
-   Columnas fijas (0-index): CURP[2:20] EMAIL[20:70] TEL[70:80]
+/* ---------- RESPUESTA DEL BANCO (un solo lugar para .exp y Excel, 2026-12-23) ----
+   El banco contesta la requisición con un .exp de ancho fijo o con un Excel. Los dos se revisan igual:
+   primero se muestra persona por persona qué se va a guardar, qué ya coincide, qué está en duda y qué rechazó
+   el banco; nada se guarda hasta confirmar. Un dato dudoso (CLABE sin 18 dígitos o con dígito verificador
+   equivocado, cuenta recortada, número convertido por Excel, cuenta de otra persona) no se puede marcar.
+   Columnas fijas del .exp (0-index, renglones 02): CURP[2:20] EMAIL[20:70] TEL[70:80]
    NOMBRES[129:149] AP_PAT[149:169] AP_MAT[169:189] CUENTA[189:199]
    CLABE[215:233] CODE[233:248] DESC[248:300]. */
-let IMPEXP=[];
+let IMPB=null;
+function openImport(){return openImportExp();}
 function openImportExp(){
+  IMPB=null;
   modal(`
-    <div class="m-head"><h2>🏦 Respuesta del banco (.exp) → Excel + acuse</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-head"><h2>🏦 Cargar respuesta del banco</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px">Sube el archivo <b>.exp</b> que devuelve el banco a la requisición. Lo leo, clasifico a cada trabajador (<b>tarjeta creada</b>, <b>ya tiene plástico</b>, o <b>rebotó</b> y por qué) y genero el <b>Excel</b>. Con un clic puedo además <b>llenar las cuentas en la base</b> y generar el <b>acuse de recepción</b> para firmas.</p>
-      <div class="grid" style="grid-template-columns:180px 1fr;margin-bottom:12px;align-items:end">
-        <div><label>No. de semana (para el acuse)</label><input id="impx-sem" type="number" value="${isoWeek()}"></div>
-        <div><input type="file" id="impx-file" accept=".exp,.txt" onchange="parseImportExp(this)"></div>
+      <p style="color:var(--mut);margin-bottom:12px">Sube el archivo que devuelve el banco a la requisición de tarjetas: el <b>.exp</b> o el <b>Excel</b> con CURP, CUENTA y CLABE. Verás persona por persona qué se va a guardar <b>antes de guardar nada</b>. Al terminar sale el <b>acuse de recepción para firmas</b>.</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:12px;align-items:end">
+        <div><label for="impx-sem">No. de semana (para el acuse)</label><input id="impx-sem" type="number" value="${isoWeek()}"></div>
+        <div><label for="impx-file">Archivo del banco</label><input type="file" id="impx-file" accept=".exp,.txt,.xlsx,.xls" onchange="bancoRespuestaLeer(this)"></div>
       </div>
       <div id="impx-prev" style="margin-top:12px;max-height:420px;overflow:auto"></div>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn hide" id="impx-xls" onclick="exportExcelExp()">⬇ Exportar Excel clasificado</button>
-      <button class="btn dark hide" id="impx-apply" onclick="applyImportExp()">💾 Llenar cuentas + generar acuse</button>
+      <button class="btn hide" id="impx-xls" onclick="exportExcelExp()">⬇ Descargar la lista en Excel</button>
+      <button class="btn dark hide" id="impx-apply" onclick="applyImportExp()">💾 Guardar cuentas marcadas</button>
     </div>`,'lg');
 }
 function expClasifica(code,desc,ctaOk){
@@ -61,64 +63,202 @@ function expClasifica(code,desc,ctaOk){
   else if(d.includes('SUCURSAL')||d.includes('CTA BBVA')||d.includes('CUENTA')) mot=desc;
   return {res:'REBOTÓ',motivo:mot};
 }
-async function parseImportExp(inp){
-  IMPEXP=[];
-  const file=inp.files[0]; if(!file)return;
-  $('impx-prev').innerHTML=skeletonRows(7,'1.4fr 1fr 1fr 1.2fr','Leyendo la respuesta del banco...');
-  let txt; try{txt=await file.text();}catch(e){$('impx-prev').innerHTML='<div class="empty">No pude leer el archivo.</div>';return;}
-  const lineas=txt.split(/\r?\n/).filter(l=>l.startsWith('02'));
-  if(!lineas.length){$('impx-prev').innerHTML='<div class="empty">No encontré registros de detalle (02). ¿Es el archivo .exp que responde el banco?</div>';return;}
-  const {data:allW,error}=await leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false));
-  if(error){toast('Error al consultar trabajadores: '+error.message,'err');return;}
-  const base=allW||[];
-  IMPEXP=lineas.map(l=>{
-    const g=(a,b)=>l.slice(a,b).trim();
-    const curp=g(2,20).toUpperCase(), email=g(20,70), tel=g(70,80).replace(/\D/g,'');
-    const nombre=[g(129,149),g(149,169),g(169,189)].filter(Boolean).join(' ');
-    const ctaRaw=g(189,199).replace(/\D/g,''), clabe=g(215,233).replace(/\D/g,''), code=g(233,248), desc=g(248,300);
-    const ctaOk=ctaRaw&&ctaRaw!=='0000000000';
-    const clabeOk=RX.clabe.test(clabe);
-    const {res,motivo}=expClasifica(code,desc,ctaOk);
-    const w=base.find(x=>x.curp===curp);
-    return {curp,email,tel,nombre,cta:ctaOk?ctaRaw:'',clabe:clabeOk?clabe:'',clabeOk,code,desc,res,motivo,w};
-  });
-  renderImportExp();
-  $('impx-xls').classList.remove('hide');
-  $('impx-apply').classList.toggle('hide',!IMPEXP.some(x=>x.w&&x.clabeOk&&(x.res==='TARJETA CREADA'||x.res==='YA TIENE PLÁSTICO')));
+/* Dígito verificador de la CLABE: pesos 3, 7 y 1 sobre los primeros 17 dígitos, sumando sólo la unidad de cada producto. */
+function clabeVerificada(c){
+  c=String(c||'');if(!RX.clabe.test(c))return false;
+  const s=[...c.slice(0,17)].reduce((t,d,i)=>t+(Number(d)*[3,7,1][i%3])%10,0);
+  return (10-s%10)%10===Number(c[17]);
 }
+/* Número de plástico de 16 dígitos: dígito verificador de tarjetas (Luhn). */
+function tarjetaVerificada(c){
+  c=String(c||'');if(!/^\d{16}$/.test(c))return false;
+  return [...c].reduce((t,d,i)=>{let n=Number(d);if(i%2===0){n*=2;if(n>9)n-=9;}return t+n;},0)%10===0;
+}
+/* Lee una celda de Excel sin perder dígitos: devuelve lo leído y, si no es confiable, por qué. Excel sólo conserva 15 dígitos
+   de un número; con más, los últimos ya no son los del banco aunque la celda se vea completa. */
+function bancoCelda(c){
+  if(!c||c.v===undefined||c.v===null||String(c.v).trim()==='')return {d:'',duda:''};
+  if(c.t==='e')return {d:'',duda:'la celda trae un error de Excel'};
+  if(c.t==='n'){
+    const n=c.v;if(n===0)return {d:'',duda:''};
+    if(!Number.isInteger(n)||n<0)return {d:String(c.w??n),duda:'el dato no es un número de cuenta'};
+    const s=n<1e21?BigInt(n).toString():String(n),w=String(c.w??'').replace(/[\s-]/g,'');
+    if(s.length>15)return {d:String(c.w??n),duda:'Excel lo guardó como número y perdió sus últimos dígitos'};
+    return {d:/^\d+$/.test(w)&&Number(w)===n?w:s,duda:''}; // el formato 0000000000 conserva los ceros iniciales
+  }
+  const s=String(c.v).trim().replace(/^'/,'');
+  if(/^\d+([.,]\d+)?\s*E\s*[+-]?\s*\d+$/i.test(s))return {d:s,duda:'viene en notación científica y perdió dígitos'};
+  const d=s.replace(/[\s-]/g,'');
+  if(/^\d+$/.test(d))return {d:/^0+$/.test(d)?'':d,duda:''};
+  return /\d/.test(s)?{d:s,duda:`trae letras o signos («${s.slice(0,30)}»)`}:{d:'',duda:''};
+}
+/* Comprueba la pareja cuenta/CLABE. `dudas` impide guardar; `avisos` deja la fila sin marcar para que alguien la revise. */
+function bancoRevisarDatos(cta,clabe){
+  let c=cta.d,k=clabe.d;const dudas=[],avisos=[];
+  if(cta.duda)dudas.push('CUENTA: '+cta.duda);
+  if(clabe.duda)dudas.push('CLABE: '+clabe.duda);
+  if(!dudas.length&&!k&&clabeVerificada(c)){k=c;c='';} // el banco puso la CLABE en la columna de cuenta
+  if(k&&!clabe.duda){
+    if(!RX.clabe.test(k))dudas.push(`CLABE: trae ${k.length} dígitos y deben ser 18`);
+    else if(!clabeVerificada(k))dudas.push('CLABE: su último dígito no corresponde; está mal copiada o recortada');
+  }
+  if(c&&!cta.duda){
+    const otro=clabeVerificada(k)&&k.slice(0,3)!=='012';
+    if(c.length===16&&!tarjetaVerificada(c))dudas.push('CUENTA: el número de tarjeta de 16 dígitos no es válido; está mal copiado o recortado');
+    else if(c.length!==16&&!(otro?/^\d{8,20}$/:/^\d{10}$/).test(c))dudas.push(`CUENTA: trae ${c.length} dígitos; una cuenta BBVA tiene 10 y una tarjeta 16`);
+    else if(!dudas.length&&c.length===10&&k.slice(0,3)==='012'&&k.slice(7,17)!==c)avisos.push('La CUENTA y la CLABE no parecen ser de la misma cuenta');
+  }
+  return {cta:c,clabe:k,dudas,avisos};
+}
+/* La ficha a la que corresponde la CURP: primero la vigente del centro abierto; si hay varias vigentes en otros centros no se elige sola. */
+function bancoFicha(curp,base){
+  const t=base.filter(w=>String(w.curp||'').toUpperCase()===curp);if(!t.length)return {w:null,duda:''};
+  const v=t.filter(w=>w.estatus!=='BAJA');
+  if(!v.length)return {w:t.find(w=>w.obra_id===OBRA?.id)||t[0],duda:'Está dado de baja: si aún se le debe pagar, captura la cuenta en su ficha'};
+  const aqui=v.filter(w=>w.obra_id===OBRA?.id);
+  if(aqui.length===1)return {w:aqui[0],duda:''};
+  return {w:v[0],duda:v.length===1?'':'Aparece vigente en más de un centro: abre el centro donde cobra y vuelve a cargar el archivo'};
+}
+function bancoCuentaActual(w){const c=String(w?.cuenta||'').trim();return c.toUpperCase()==='CREAR'?'':c;}
+/* Clasifica una fila contra la ficha. Lo que ya existe nunca se marca solo. */
+function bancoEstado(x){
+  x.sel=false;
+  if(!x.w)x.estado='SINREGISTRO';
+  else if(x.res==='REBOTÓ')x.estado='RECHAZADO';
+  else if(x.dudas.length)x.estado='REVISAR';
+  else if(!x.cta&&!x.clabe){x.dudas.push('El archivo no trae cuenta ni CLABE');x.estado='REVISAR';}
+  else{
+    const c=bancoCuentaActual(x.w),k=String(x.w.clabe||'').trim(),dc=x.cta&&c&&x.cta!==c,dk=x.clabe&&k&&x.clabe!==k;
+    if((dc&&!x.clabe&&k)||(dk&&!x.cta&&c)){x.dudas.push(`Trae ${dc?'otra cuenta pero no su CLABE':'otra CLABE pero no su cuenta'}: si de verdad cambió, captura las dos en su ficha`);x.estado='REVISAR';}
+    else if(dc||dk)x.estado='CONFLICTO';
+    else if((x.cta&&!c)||(x.clabe&&!k)){x.estado='ASIGNAR';x.sel=!x.avisos.length;}
+    else x.estado='COINCIDE';
+  }
+  return x;
+}
+function bancoFila(d,base){
+  const f=bancoFicha(d.curp,base),r=bancoRevisarDatos(d.ctaCelda,d.clabeCelda);
+  return bancoEstado({...d,cta:r.cta,clabe:r.clabe,dudas:[...(f.duda?[f.duda]:[]),...r.dudas],avisos:r.avisos,w:f.w});
+}
+async function parseImportExp(buf){
+  let txt;try{txt=new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(e){txt=new TextDecoder('windows-1252').decode(buf);}
+  const lineas=txt.split(/\r?\n/).filter(l=>l.startsWith('02'));
+  if(!lineas.length)throw Error('No encontré registros de detalle (02). ¿Es el archivo .exp que responde el banco?');
+  const {data:base,error}=await leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false));
+  if(error)throw Error('No se pudo consultar a los trabajadores: '+error.message);
+  return lineas.map(l=>{
+    const g=(a,b)=>l.slice(a,b).trim();
+    const celda=s=>bancoCelda({t:'s',v:s});
+    const curp=g(2,20).toUpperCase(),ctaCelda=celda(g(189,199)),clabeCelda=celda(g(215,233)),code=g(233,248),desc=g(248,300);
+    return bancoFila({curp,email:g(20,70),tel:g(70,80).replace(/\D/g,''),nombre:[g(129,149),g(149,169),g(169,189)].filter(Boolean).join(' '),
+      ctaCelda,clabeCelda,code,desc,...expClasifica(code,desc,!!ctaCelda.d)},base||[]);
+  });
+}
+async function parseImport(buf){
+  let wb;try{wb=XLSX.read(buf,{type:'array'});}catch(e){throw Error('No pude leer el archivo. ¿Es un Excel válido?');}
+  const limpio=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
+  let ws,rango,fila=-1,H=[];
+  for(const n of wb.SheetNames){
+    const s=wb.Sheets[n];if(!s?.['!ref'])continue;const r=XLSX.utils.decode_range(s['!ref']);
+    for(let i=r.s.r;i<=r.e.r&&fila<0;i++){
+      const h=[];for(let c=0;c<=r.e.c;c++)h[c]=limpio(s[XLSX.utils.encode_cell({r:i,c})]?.v);
+      if(h.some(x=>x.includes('CURP'))){ws=s;rango=r;fila=i;H=h;}
+    }
+    if(fila>=0)break;
+  }
+  if(fila<0)throw Error('No encontré una fila de encabezados con la columna CURP.');
+  const col=(...pruebas)=>{for(const p of pruebas){const i=H.findIndex(h=>h&&p(h));if(i>=0)return i;}return -1;};
+  const iCurp=col(h=>h==='CURP',h=>h.includes('CURP')),iClabe=col(h=>h==='CLABE',h=>h.includes('CLABE')),
+    iCta=col(h=>h==='CUENTA',h=>h.includes('CUENTA')&&!h.includes('CLABE'),h=>h.includes('TARJETA')&&!h.includes('RESOLUC')),
+    iRes=col(h=>h.includes('RESOLUC'),h=>h.includes('RESULTADO'),h=>h.includes('MOTIVO')),iNom=col(h=>h.includes('NOMBRE'));
+  if(iCta<0&&iClabe<0)throw Error('El archivo no trae columnas CUENTA ni CLABE.');
+  const {data:base,error}=await leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false));
+  if(error)throw Error('No se pudo consultar a los trabajadores: '+error.message);
+  const filas=[];
+  for(let i=fila+1;i<=rango.e.r;i++){
+    const celda=c=>c<0?null:ws[XLSX.utils.encode_cell({r:i,c})],texto=c=>String(celda(c)?.w??celda(c)?.v??'').trim();
+    const curp=texto(iCurp).toUpperCase().replace(/\s/g,'');if(!RX.curp.test(curp))continue;
+    const ctaCelda=bancoCelda(celda(iCta)),clabeCelda=bancoCelda(celda(iClabe)),desc=texto(iRes),hay=!!(ctaCelda.d||clabeCelda.d),D=limpio(desc);
+    // Sin cuenta y con resolución escrita, el banco la rechazó; con cuenta, manda la resolución si dice que rebotó.
+    const c=hay&&!/RECHAZ|REBOT|NO PROCED/.test(D)?expClasifica('OK',D,true):desc&&(hay||!/\bOK\b|ALTA|CREAD|APROBAD|AUTORIZAD|EXITOS/.test(D))?{res:'REBOTÓ',motivo:expClasifica('',desc,false).motivo}:{res:'SIN RESPUESTA',motivo:desc};
+    filas.push(bancoFila({curp,email:'',tel:'',nombre:texto(iNom).toUpperCase(),ctaCelda,clabeCelda,code:'',desc,...c},base||[]));
+  }
+  if(!filas.length)throw Error('No encontré filas con una CURP válida.');
+  return filas;
+}
+/* Una cuenta no puede quedar en dos personas: se compara dentro del archivo y, con el servidor, contra todos los centros. */
+async function bancoComprobarDuplicados(filas,servidor){
+  const duda=(x,t)=>{x.dudas.push(t);x.estado='REVISAR';x.sel=false;};
+  const porCurp={};filas.forEach(x=>(porCurp[x.curp]=porCurp[x.curp]||[]).push(x));
+  for(const g of Object.values(porCurp))if(g.length>1&&new Set(g.map(x=>x.cta+'|'+x.clabe+'|'+x.res)).size>1)g.filter(x=>x.w).forEach(x=>duda(x,'La misma CURP viene dos veces con datos distintos'));
+  else g.slice(1).forEach(x=>{x.repetida=true;x.sel=false;});
+  for(const k of ['cta','clabe']){
+    const m={};filas.forEach(x=>{if(x[k])(m[x[k]]=m[x[k]]||new Set()).add(x.curp);});
+    filas.forEach(x=>{if(x[k]&&m[x[k]].size>1&&x.w&&['ASIGNAR','CONFLICTO'].includes(x.estado))duda(x,`La misma ${k==='cta'?'cuenta':'CLABE'} viene para otra persona del archivo`);});
+  }
+  if(!servidor)return;
+  const cola=filas.filter(x=>!x.repetida&&['ASIGNAR','CONFLICTO'].includes(x.estado));let i=0;
+  const uno=async()=>{while(i<cola.length){const x=cola[i++];
+    try{const {data,error}=await sb.rpc('trabajador_cuenta_duplicada',{p_trabajador_id:x.w.id,p_curp:x.curp,p_cuenta:x.cta||'',p_clabe:x.clabe||''});
+      if(error)throw error;
+      const n=Number(data?.clabe)?'CLABE':Number(data?.cuenta)?'cuenta':'';
+      if(n)duda(x,`La ${n} ya es de otra persona${data.centro?' en '+data.centro:''}`);
+    }catch(e){duda(x,'No se pudo comprobar si la cuenta es de otra persona ('+(typeof textoError==='function'?textoError(e):e?.message||e)+'). Vuelve a cargar el archivo');}}};
+  await Promise.all(Array.from({length:Math.min(6,cola.length)},uno));
+}
+async function bancoRespuestaLeer(inp){
+  const file=inp.files[0];if(!file)return;
+  const turno=IMPB={archivo:file.name,filas:[],ocupado:true};
+  $('impx-xls').classList.add('hide');$('impx-apply').classList.add('hide');
+  $('impx-prev').innerHTML=skeletonRows(7,'1.4fr 1fr 1fr 1.2fr','Leyendo la respuesta del banco y comprobando las cuentas...');
+  try{
+    const buf=await file.arrayBuffer(),b=new Uint8Array(buf);
+    const excel=/\.xlsx?$/i.test(file.name)||(b[0]===0x50&&b[1]===0x4b)||(b[0]===0xd0&&b[1]===0xcf);
+    const filas=await (excel?parseImport(buf):parseImportExp(buf));
+    await bancoComprobarDuplicados(filas,puedeEditarTrabajador());
+    if(IMPB!==turno||!$('impx-prev'))return;
+    turno.filas=filas;turno.ocupado=false;
+    renderImportExp();
+    $('impx-xls').classList.remove('hide');
+    $('impx-apply').classList.toggle('hide',!puedeEditarTrabajador()||!filas.some(x=>x.w&&!x.repetida&&x.estado!=='REVISAR'));
+  }catch(e){if(IMPB===turno&&$('impx-prev'))$('impx-prev').innerHTML=`<div class="empty" role="alert">${esc(typeof textoError==='function'?textoError(e):e?.message||e)}</div>`;inp.value='';}
+}
+const IMPB_ESTADOS={ASIGNAR:['SE GUARDARÁ','imp-ASIGNAR'],CONFLICTO:['YA TIENE OTRA','imp-CONFLICTO'],REVISAR:['EN DUDA','imp-CONFLICTO'],RECHAZADO:['LO RECHAZÓ EL BANCO','imp-CONFLICTO'],COINCIDE:['YA COINCIDE','imp-COINCIDE'],SINREGISTRO:['NO ESTÁ EN LA BASE','imp-SINREGISTRO']};
+function bancoMarcar(i,v){if(!IMPB?.filas[i])return;IMPB.filas[i].sel=v;bancoContar();}
+function bancoContar(){const n=(IMPB?.filas||[]).filter(x=>x.sel).length,b=$('impx-apply');if(b&&!IMPB.ocupado)b.innerHTML=n?`💾 Guardar ${n} cuenta${n===1?'':'s'} y generar acuse`:'💾 Registrar respuesta y generar acuse';}
 function renderImportExp(){
-  const cnt=r=>IMPEXP.filter(x=>x.res===r).length;
-  const badge=r=>r==='TARJETA CREADA'?'imp-ASIGNAR':(r==='YA TIENE PLÁSTICO'?'imp-COINCIDE':'imp-CONFLICTO');
-  $('impx-prev').innerHTML=`
-    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      <span class="imp-tag imp-ASIGNAR">CREADAS: ${cnt('TARJETA CREADA')}</span>
-      <span class="imp-tag imp-COINCIDE">YA TIENEN PLÁSTICO: ${cnt('YA TIENE PLÁSTICO')}</span>
-      <span class="imp-tag imp-CONFLICTO">REBOTARON: ${cnt('REBOTÓ')}</span>
-      <span class="imp-tag imp-SINREGISTRO">NO EN LA BASE: ${IMPEXP.filter(x=>!x.w).length}</span>
-    </div>
-    <div class="imp-row head" style="grid-template-columns:1.6fr .9fr 1.2fr 1.7fr"><span>Trabajador</span><span>Resultado</span><span>Cuenta / CLABE</span><span>Motivo del banco</span></div>
-    ${IMPEXP.map(x=>`<div class="imp-row" style="grid-template-columns:1.6fr .9fr 1.2fr 1.7fr">
+  const F=IMPB?.filas||[],cnt=e=>F.filter(x=>x.estado===e&&!x.repetida).length,orden=['REVISAR','CONFLICTO','RECHAZADO','SINREGISTRO','ASIGNAR','COINCIDE'];
+  const motivo=x=>[...x.dudas,...x.avisos].map(t=>`<span style="color:var(--red)">${esc(t)}</span>`).concat(x.motivo?[esc(x.motivo)]:[],x.repetida?['Renglón repetido en el archivo']:[]).join('<br>')||'—';
+  $('impx-prev').innerHTML=`<style>@media(max-width:640px){#impx-prev .imp-row.head{display:none}#impx-prev .imp-row{grid-template-columns:26px 1fr}#impx-prev .imp-row>span:nth-child(n+3){grid-column:2}}</style>
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">${['ASIGNAR','COINCIDE','CONFLICTO','REVISAR','RECHAZADO','SINREGISTRO'].map(e=>`<span class="imp-tag ${IMPB_ESTADOS[e][1]}">${IMPB_ESTADOS[e][0]}: ${cnt(e)}</span>`).join('')}</div>
+    <div class="imp-row head"><span></span><span>Trabajador</span><span>Cuenta / CLABE del banco</span><span>Dato actual en la ficha</span><span>Resultado</span></div>
+    ${F.map((x,i)=>[x,i]).sort((a,b)=>orden.indexOf(a[0].estado)-orden.indexOf(b[0].estado)||a[1]-b[1]).map(([x,i])=>`<div class="imp-row">
+      <span>${['ASIGNAR','CONFLICTO'].includes(x.estado)&&!x.repetida?`<input type="checkbox" style="width:auto" aria-label="Guardar la cuenta de ${esc(x.w?fullName(x.w):x.nombre)}" ${x.sel?'checked':''} ${puedeEditarTrabajador()?'':'disabled'} onchange="bancoMarcar(${i},this.checked)">`:''}</span>
       <span><b>${esc(x.w?fullName(x.w):(x.nombre||'(no está en la base)'))}</b><br><span style="color:var(--mut);font-size:11px">${esc(x.curp)}</span></span>
-      <span class="imp-tag ${badge(x.res)}">${x.res}</span>
       <span>${esc(x.cta)||'—'}<br><span style="color:var(--mut);font-size:11px">${esc(x.clabe)||'—'}</span></span>
-      <span style="font-size:11.5px;color:var(--mut)">${esc(x.motivo||'—')}${x.w?'':'<br><span style="color:var(--amber)">CURP no encontrada en la base</span>'}</span>
-    </div>`).join('')}`;
+      <span>${x.w?(esc(x.w.cuenta)||'—')+'<br><span style="color:var(--mut);font-size:11px">'+(esc(x.w.clabe)||'—')+'</span>':'—'}</span>
+      <span><span class="imp-tag ${IMPB_ESTADOS[x.estado][1]}">${IMPB_ESTADOS[x.estado][0]}</span><br><span style="font-size:11.5px;color:var(--mut)">${motivo(x)}</span></span>
+    </div>`).join('')}
+    <p style="margin-top:10px;font-size:12px;color:var(--mut)">${puedeEditarTrabajador()?'Se guardan las marcadas. <b>YA TIENE OTRA</b> sólo se cambia si tú la marcas. <b>EN DUDA</b> no se guarda: pide al banco el archivo corregido o captura el dato en la ficha.':'Tu usuario es de sólo consulta: puedes revisar y descargar la lista, no guardar.'}</p>`;
+  bancoContar();
 }
 function exportExcelExp(){
-  if(!IMPEXP.length){toast('Primero sube el archivo .exp.','err');return;}
+  const F=IMPB?.filas||[];
+  if(!F.length){toast('Primero sube el archivo del banco.','err');return;}
   const rows=[],styles=[];
-  rows.push(['RESPUESTA DEL BANCO — TARJETAS DE NÓMINA · '+new Date().toLocaleDateString('es-MX')]); styles.push(ST.title);
-  rows.push(['NO.','CURP','NOMBRE (BANCO)','NOMBRE (BASE)','RESULTADO','CUENTA','CLABE','BANCO','TELÉFONO','CORREO','RESOLUCIÓN DEL BANCO','No. TRAB.']); styles.push(ST.head);
-  const rs=[ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC];
-  IMPEXP.forEach((x,i)=>{
-    rows.push([i+1,x.curp,x.nombre,x.w?fullName(x.w):'',x.res,x.cta,x.clabe,x.clabe?(bankFromClabe(x.clabe)||'BBVA'):'',x.tel,x.email,x.desc||x.motivo,x.w?(x.w.no_trab??''):'']);
+  rows.push(['RESPUESTA DEL BANCO — TARJETAS DE NÓMINA · '+new Date(today()+'T12:00').toLocaleDateString('es-MX')]); styles.push(ST.title);
+  rows.push(['NO.','CURP','NOMBRE (BANCO)','NOMBRE (BASE)','RESULTADO','CUENTA','CLABE','BANCO','TELÉFONO','CORREO','RESOLUCIÓN DEL BANCO','No. TRAB.','EN EL SISTEMA','OBSERVACIONES']); styles.push(ST.head);
+  const rs=[ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cell];
+  F.forEach((x,i)=>{
+    rows.push([i+1,x.curp,x.nombre,x.w?fullName(x.w):'',x.res,x.cta,x.clabe,bankFromClabe(x.clabe)||'',x.tel,x.email,x.desc||x.motivo,x.w?(x.w.no_trab??''):'',
+      x.hecho||IMPB_ESTADOS[x.estado][0],[...x.dudas,...x.avisos,x.causa||''].filter(Boolean).join('. ')]);
     styles.push(rs);
   });
-  const ws=buildSheet(rows,styles,[5,20,26,26,18,13,20,10,12,30,36,9],[{s:{r:0,c:0},e:{r:0,c:11}}],[{hpt:24},{hpt:26}]);
-  ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+IMPEXP.length,c:11}})};
+  const ws=buildSheet(rows,styles,[5,20,26,26,18,18,20,10,12,30,36,9,22,48],[{s:{r:0,c:0},e:{r:0,c:13}}],[{hpt:24},{hpt:26}]);
+  ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+F.length,c:13}})};
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'RESPUESTA BANCO');
   dl(wb,`RESPUESTA_BANCO_TARJETAS_${today()}.xlsx`);
-  toast('Excel clasificado generado. También sirve para el importador de cuentas (trae CURP, CUENTA, CLABE).','ok');
+  toast('Lista de la respuesta del banco generada.','ok');
 }
 /* Simulación semanal 09/12/2026 (R-1): con la RLS, un UPDATE sin permiso no da error: responde 204 sin filas. Antes se
    contaba como aplicado y se generaba el acuse aunque nada se guardó (p. ej. con un usuario de sólo consulta). Ahora se
@@ -127,136 +267,81 @@ function cuentasExigirEscritura(){
   if(typeof PUEDE_EDITAR_TRABAJADORES!=='undefined'&&!PUEDE_EDITAR_TRABAJADORES){toast('Tu usuario no tiene permiso para modificar cuentas de trabajadores. No se aplicó nada.','err');return false;}
   return true;
 }
-async function cuentasActualizar(id,upd){
-  const {data,error}=await sb.from('trabajadores').update(upd).eq('id',id).select('id');
-  if(error)return {ok:false,error:error.message};
-  if(!Array.isArray(data)||data.length!==1)return {ok:false,error:'El servidor no actualizó la ficha (sin permiso sobre ese trabajador o la ficha ya no existe).'};
+/* `version`: la ficha tal como se revisó. Si otra persona la cambió mientras tanto, no se pisa lo que capturó. */
+async function cuentasActualizar(id,upd,version){
+  let q=sb.from('trabajadores').update(upd).eq('id',id);if(version)q=q.eq('updated_at',version);
+  const {data,error}=await q.select('id');
+  if(error)return {ok:false,error:(typeof textoError==='function'?textoError(error):error.message)};
+  if(!Array.isArray(data)||data.length!==1)return {ok:false,error:version?'La ficha cambió mientras revisabas (o ya no tienes acceso a ella). Vuelve a cargar el archivo.':'El servidor no actualizó la ficha (sin permiso sobre ese trabajador o la ficha ya no existe).'};
   return {ok:true};
 }
+function bancoCambios(x){
+  const upd={},c=bancoCuentaActual(x.w),k=String(x.w.clabe||'').trim(),obs=String(x.w.observaciones||'');
+  if(x.cta&&x.cta!==c)upd.cuenta=x.cta;else if(!x.cta&&!c&&x.w.cuenta)upd.cuenta=''; // contestó sólo con CLABE: deja de estar en CREAR
+  if(x.clabe&&x.clabe!==k)upd.clabe=x.clabe;
+  upd.banco=bankFromClabe(x.clabe||k)||x.w.banco||'BBVA';
+  if(x.res==='YA TIENE PLÁSTICO'&&!obs.toUpperCase().includes('EXISTENTE'))upd.observaciones=(obs?obs+' | ':'')+'BANCO: TARJETA EXISTENTE'+(x.motivo?' ('+x.motivo.toUpperCase()+')':'');
+  return upd;
+}
+/* El resultado de cada persona queda guardado para que la requisición muestre por qué la rechazó el banco. */
+async function bancoRegistrarRespuestas(filas,archivo){
+  const f=filas.filter(x=>x.w&&!x.repetida&&['TARJETA CREADA','YA TIENE PLÁSTICO','REBOTÓ'].includes(x.res));if(!f.length)return '';
+  try{const r=await sb.rpc('banco_respuestas_registrar',{p_archivo:archivo,p_filas:f.map(x=>({trabajador_id:x.w.id,resultado:x.res,motivo:String(x.motivo||'').slice(0,300)}))});
+    if(r.error)throw r.error;return '';}
+  catch(e){return 'No quedó guardado el motivo de los rechazos ('+(typeof textoError==='function'?textoError(e):e?.message||e)+'). Descarga la lista para conservarlo.';}
+}
+/* Última respuesta del banco por persona del centro: la requisición dice a quién rechazó y por qué, para corregirlo antes de pedirla otra vez. */
+let BANCO_RECHAZOS={obra:null,por:{}};
+async function bancoRechazosCargar(alTerminar){
+  const obra=OBRA?.id;BANCO_RECHAZOS={obra,por:{}};
+  const {data,error}=await fetchAllRows(()=>sb.from('banco_respuestas_tarjeta').select('trabajador_id,resultado,motivo,created_at').eq('obra_id',obra).order('created_at',{ascending:false}));
+  if(OBRA?.id!==obra||BANCO_RECHAZOS.obra!==obra)return;
+  if(error)BANCO_RECHAZOS.error=error.message;
+  else for(const r of data||[])if(!BANCO_RECHAZOS.por[r.trabajador_id])BANCO_RECHAZOS.por[r.trabajador_id]=r;
+  if($('rq-prev'))alTerminar?.();
+}
+function bancoRechazosAviso(crear){
+  if(BANCO_RECHAZOS.obra!==OBRA?.id)return '';
+  if(BANCO_RECHAZOS.error)return '<p class="fhint">No se pudo consultar si el banco ya había rechazado a alguien.</p>';
+  const r=crear.map(w=>({w,r:BANCO_RECHAZOS.por[w.id]})).filter(x=>x.r?.resultado==='REBOTÓ');if(!r.length)return '';
+  return `<div style="margin-top:12px"><b style="color:var(--red)">El banco ya rechazó a ${r.length===1?'una persona':r.length+' personas'} de esta lista</b><p class="fhint">Corrige el dato en su ficha antes de volver a pedir la tarjeta; si no, la rechazará otra vez.</p>
+    ${r.map(x=>`<div class="hist-item"><b>${esc(fullName(x.w))}</b> · ${fmtD(fechaMexico(x.r.created_at))}<div style="font-size:12.5px">${esc(x.r.motivo||'Sin motivo indicado')}</div><button class="btn" style="padding:3px 8px;margin-top:4px" onclick="openForm('${esc(x.w.id)}')">Corregir ficha</button></div>`).join('')}</div>`;
+}
 async function applyImportExp(){
-  const conCta=IMPEXP.filter(x=>x.w&&x.clabeOk&&(x.res==='TARJETA CREADA'||x.res==='YA TIENE PLÁSTICO'));
-  if(!conCta.length){toast('No hay tarjetas con cuenta/CLABE válida para aplicar.','err');return;}
-  if(!cuentasExigirEscritura())return;
-  if(!confirm(`Se llenará cuenta y CLABE en los trabajadores que estén vacíos o en CREAR (${conCta.length} con cuenta del banco), y se generará el acuse de recepción para firmas.\nA quien ya tenga una cuenta DISTINTA no se le sobrescribe. ¿Continuar?`))return;
-  markWrite();
-  let ok=0,skip=0,fail=0; const acuse=[];
-  for(const x of conCta){
-    const base=x.w, baseCta=String(base.cuenta||'').toUpperCase().trim();
-    // SOLO se llena si la CUENTA está vacía o en CREAR. NUNCA se reemplaza una
-    // cuenta que ya existe (aunque le falte la CLABE): reemplazarla haría rebotar
-    // el pago. Si ya tiene cuenta distinta, se cuenta como "skip".
-    const vacia=(!base.cuenta||baseCta==='CREAR'||baseCta==='');
-    if(vacia){
-      const r=await cuentasActualizar(base.id,{cuenta:x.cta,clabe:x.clabe,banco:bankFromClabe(x.clabe)||'BBVA'});
-      if(!r.ok){fail++;continue;}ok++;
-    } else if(String(base.cuenta)!==x.cta||String(base.clabe)!==x.clabe){ skip++; }
-    acuse.push({nombre:fullName(base),cuenta:x.cta,res:x.motivo||x.res,contratista:base.contratista||''});
+  const I=IMPB;if(!I||I.ocupado||!cuentasExigirEscritura())return;
+  const sel=I.filas.filter(x=>x.sel&&x.w&&['ASIGNAR','CONFLICTO'].includes(x.estado)&&!x.repetida),cambia=sel.filter(x=>x.estado==='CONFLICTO');
+  if(sel.length&&!confirm(`¿Guardar la cuenta de ${sel.length} persona(s) y generar el acuse para firmas?${cambia.length?`\n\nATENCIÓN: a ${cambia.length} se le cambia la cuenta que ya tenía:\n${cambia.slice(0,12).map(x=>'· '+fullName(x.w)+': '+(bancoCuentaActual(x.w)||x.w.clabe)+' → '+(x.cta||x.clabe)).join('\n')}${cambia.length>12?'\n· y '+(cambia.length-12)+' más':''}`:''}`))return;
+  if(IMPB!==I)return;
+  I.ocupado=true;markWrite();
+  const sem=$('impx-sem')?.value||isoWeek(),btn=$('impx-apply'),obra=OBRA.id;if(btn)btn.disabled=true;
+  let n=0;
+  for(const x of I.filas){
+    if(x.repetida)continue;
+    if(sel.includes(x)){
+      if(btn)btn.innerHTML=`<span class="spin"></span> Guardando ${++n} de ${sel.length}…`;
+      const r=await cuentasActualizar(x.w.id,bancoCambios(x),x.w.updated_at);
+      x.hecho=r.ok?'GUARDADA':'NO SE GUARDÓ';x.causa=r.ok?'':r.error;
+    }else if(x.estado==='COINCIDE')x.hecho='YA COINCIDÍA';
+    else{x.hecho='NO SE GUARDÓ';x.causa={CONFLICTO:'Ya tiene otra cuenta y no se marcó para cambiarla',ASIGNAR:'No se marcó',SINREGISTRO:'La CURP no está en la base'}[x.estado]||'';}
   }
-  closeModal();
-  toast(`Aplicado: ${ok} cuenta(s) llenada(s)${skip?`, ${skip} con cuenta distinta se dejaron intactas`:''}${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');
-  if(acuse.length)exportAcuseTarjetas(acuse,$('impx-sem')?$('impx-sem').value:isoWeek());
-  await loadObraData(OBRA.id);
+  const aviso=await bancoRegistrarRespuestas(I.filas,I.archivo);
+  // El acuse lleva sólo a quien de verdad tiene en su ficha la cuenta que contestó el banco.
+  I.acuse=I.filas.filter(x=>x.hecho==='GUARDADA'||x.hecho==='YA COINCIDÍA').map(x=>({nombre:fullName(x.w),cuenta:x.cta||bancoCuentaActual(x.w)||x.clabe,contratista:x.w.contratista||'',res:x.motivo||x.res}));
+  I.sem=sem;I.ocupado=false;
+  const ok=I.filas.filter(x=>x.hecho==='GUARDADA').length,mal=I.filas.filter(x=>x.hecho==='NO SE GUARDÓ'&&!x.repetida);
+  if(IMPB===I&&$('impx-prev'))bancoResultado(ok,mal,aviso);
+  toast(`Respuesta del banco: ${ok} cuenta(s) guardada(s)${mal.length?`, ${mal.length} sin guardar (revisa la lista)`:''}.`,mal.some(x=>x.sel)?'err':mal.length?'warn':'ok');
+  if(I.acuse.length)exportAcuseTarjetas(I.acuse,sem);
+  if(OBRA?.id===obra)await loadObraData(obra);
 }
-
-/* ---------- IMPORTAR CUENTAS (contestación del banco) ---------- */
-function openImport(){
-  modal(`
-    <div class="m-head"><h2>⬆ Importar cuentas — contestación del banco</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Sube el Excel que contesta Bancomer a la requisición (con columnas CURP, CUENTA y CLABE). Se comparará contra <b>todos los trabajadores</b> y te mostraré exactamente qué se va a llenar <b>antes de guardar nada</b>. Al aplicar, se genera automáticamente el <b>acuse de recepción de tarjetas para firma</b>.</p>
-      <div class="grid" style="grid-template-columns:180px 1fr;margin-bottom:12px;align-items:end">
-        <div><label>No. de semana (para el acuse)</label><input id="imp-sem" type="number" value="${isoWeek()}"></div>
-        <div><input type="file" id="imp-file" accept=".xlsx,.xls" onchange="parseImport(this)"></div>
-      </div>
-      <div id="imp-prev" style="margin-top:16px;max-height:420px;overflow:auto"></div>
-    </div>
-    <div class="m-foot">
-      <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark hide" id="imp-btn" onclick="applyImport()">💾 Aplicar cambios seleccionados</button>
-    </div>`,'lg');
-}
-let IMP=[];
-async function parseImport(inp){
-  IMP=[];
-  const file=inp.files[0]; if(!file)return;
-  $('imp-prev').innerHTML=skeletonRows(7,'26px 1.6fr 1.2fr 1.2fr 1fr','Leyendo el archivo de cuentas...');
-  const buf=await file.arrayBuffer();
-  let wb;
-  try{wb=XLSX.read(buf,{type:'array'});}catch(e){$('imp-prev').innerHTML='<div class="empty">No pude leer el archivo. ¿Es un Excel válido?</div>';return;}
-  const ws=wb.Sheets[wb.SheetNames[0]];
-  const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
-  const hIdx=aoa.findIndex(r=>r.some(c=>String(c).toUpperCase().includes('CURP')));
-  if(hIdx<0){$('imp-prev').innerHTML='<div class="empty">No encontré una fila de encabezados con la columna CURP.</div>';return;}
-  const H=aoa[hIdx].map(c=>String(c).toUpperCase());
-  const col=key=>H.findIndex(h=>h.includes(key));
-  const iCurp=col('CURP'), iCta=col('CUENTA'), iClabe=col('CLABE'), iRes=col('RESOLUC'), iNom=col('NOMBRE');
-  if(iCta<0&&iClabe<0){$('imp-prev').innerHTML='<div class="empty">El archivo no trae columnas CUENTA ni CLABE.</div>';return;}
-  const {data:allW,error}=await leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false));
-  if(error){toast('Error al consultar trabajadores: '+error.message,'err');return;}
-  IMP=[];
-  for(let i=hIdx+1;i<aoa.length;i++){
-    const r=aoa[i];
-    const curp=String(r[iCurp]||'').toUpperCase().replace(/\s/g,'');
-    if(!RX.curp.test(curp))continue;
-    const cta=String(iCta>=0?r[iCta]||'':'').replace(/\D/g,'');
-    const clabe=String(iClabe>=0?r[iClabe]||'':'').replace(/\D/g,'');
-    const res=String(iRes>=0?r[iRes]||'':'').trim().toUpperCase();
-    const nom=String(iNom>=0?r[iNom]||'':'').trim().toUpperCase();
-    if(!cta&&!clabe)continue;
-    const w=allW.find(x=>x.curp===curp);
-    let estado, sel=false;
-    if(!w)estado='SINREGISTRO';
-    else if(!w.cuenta||String(w.cuenta).toUpperCase()==='CREAR'){estado='ASIGNAR';sel=true;}
-    else if(String(w.cuenta)===cta&&String(w.clabe)===clabe)estado='COINCIDE';
-    else estado='CONFLICTO';
-    IMP.push({curp,cta,clabe,res,nom,w,estado,sel});
-  }
-  if(!IMP.length){$('imp-prev').innerHTML='<div class="empty">No encontré filas con CURP válida y cuenta/CLABE.</div>';return;}
-  renderImport();
-  $('imp-btn').classList.remove('hide');
-}
-function renderImport(){
-  const tag={ASIGNAR:'ASIGNAR',CONFLICTO:'CONFLICTO',COINCIDE:'YA COINCIDE',SINREGISTRO:'SIN REGISTRO'};
-  const cnt=e=>IMP.filter(x=>x.estado===e).length;
-  $('imp-prev').innerHTML=`
-    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      <span class="imp-tag imp-ASIGNAR">ASIGNAR: ${cnt('ASIGNAR')}</span>
-      <span class="imp-tag imp-CONFLICTO">CONFLICTO: ${cnt('CONFLICTO')}</span>
-      <span class="imp-tag imp-COINCIDE">YA COINCIDEN: ${cnt('COINCIDE')}</span>
-      <span class="imp-tag imp-SINREGISTRO">SIN REGISTRO: ${cnt('SINREGISTRO')}</span>
-    </div>
-    <div class="imp-row head"><span></span><span>Trabajador</span><span>Cuenta / CLABE del banco</span><span>Dato actual en la base</span><span>Acción</span></div>
-    ${IMP.map((x,i)=>`
-      <div class="imp-row">
-        <span>${x.estado==='ASIGNAR'||x.estado==='CONFLICTO'?`<input type="checkbox" style="width:auto" ${x.sel?'checked':''} onchange="IMP[${i}].sel=this.checked">`:''}</span>
-        <span><b>${esc(x.w?fullName(x.w):x.nom||'(no está en la base)')}</b><br><span style="color:var(--mut);font-size:11px">${x.curp}</span></span>
-        <span>${esc(x.cta)||'—'}<br><span style="color:var(--mut);font-size:11px">${esc(x.clabe)||'—'}</span>${x.res?`<br><span style="color:var(--amber);font-size:11px">${esc(x.res)}</span>`:''}</span>
-        <span>${x.w?(esc(x.w.cuenta)||'—')+'<br><span style="color:var(--mut);font-size:11px">'+(esc(x.w.clabe)||'—')+'</span>':'—'}</span>
-        <span class="imp-tag imp-${x.estado}">${tag[x.estado]}</span>
-      </div>`).join('')}
-    <p style="margin-top:10px;font-size:12px;color:var(--mut)">Los <b>ASIGNAR</b> llenan cuenta y CLABE vacías o marcadas CREAR. Los <b>CONFLICTO</b> (dato distinto al actual) solo se sobrescriben si tú los palomeas. Nada más se toca.</p>`;
-}
-async function applyImport(){
-  const sel=IMP.filter(x=>x.sel&&x.w);
-  if(!sel.length){toast('No hay filas seleccionadas para aplicar.','err');return;}
-  if(!cuentasExigirEscritura())return;
-  if(!confirm(`¿Aplicar cuenta y CLABE a ${sel.length} trabajador(es)? Cada cambio quedará en el historial y se generará el acuse de recepción para firma.`))return;
-  const semAcuse=$('imp-sem')?$('imp-sem').value:isoWeek();
-  $('imp-btn').innerHTML='<span class="spin"></span> Aplicando...';
-  markWrite();
-  let ok=0,fail=0;const aplicados=[];
-  for(const x of sel){
-    const upd={cuenta:x.cta||x.w.cuenta,clabe:x.clabe||x.w.clabe};
-    upd.banco=bankFromClabe(upd.clabe)||'BBVA';
-    if(x.res&&x.res.includes('EXISTENTE')&&!(x.w.observaciones||'').includes('EXISTENTE'))
-      upd.observaciones=((x.w.observaciones||'')?x.w.observaciones+' | ':'')+'BANCO: '+x.res;
-    const r=await cuentasActualizar(x.w.id,upd);
-    if(!r.ok)fail++;else{ok++;aplicados.push({nombre:fullName(x.w),cuenta:upd.cuenta,res:x.res||'',contratista:x.w.contratista||''});}
-  }
-  closeModal();
-  toast(`Importación aplicada: ${ok} actualizados${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');
-  if(aplicados.length)exportAcuseTarjetas(aplicados,semAcuse);
-  await loadObraData(OBRA.id);
+function bancoResultado(ok,mal,aviso){
+  const I=IMPB,ya=I.filas.filter(x=>x.hecho==='YA COINCIDÍA').length;
+  $('impx-prev').innerHTML=`<h3 role="status" style="font-size:15px;margin-bottom:6px;color:var(--${mal.length?'amber':'green'})">${ok} cuenta(s) guardada(s)${ya?` · ${ya} ya coincidían`:''}${mal.length?` · ${mal.length} sin guardar`:''}</h3>
+    ${aviso?`<p style="color:var(--red);font-size:12.5px">${esc(aviso)}</p>`:''}
+    ${mal.length?`<p class="fhint">Estas personas siguen igual que antes. El motivo de los rechazos se ve también en la Requisición de tarjetas.</p>${mal.map(x=>`<div class="hist-item"><b>${esc(x.w?fullName(x.w):(x.nombre||x.curp))}</b> <span style="color:var(--mut);font-size:11.5px">${esc(x.curp)}</span><div style="font-size:12.5px">${esc([IMPB_ESTADOS[x.estado][0],...x.dudas,...x.avisos,x.estado==='RECHAZADO'?x.motivo:'',x.causa].filter(Boolean).join(' · '))}</div></div>`).join('')}`:''}
+    ${I.acuse.length?'':'<p class="fhint">No se generó acuse: ninguna cuenta quedó guardada.</p>'}`;
+  const pie=$('impx-apply')?.closest('.m-foot');
+  if(pie)pie.innerHTML=`<button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" onclick="exportExcelExp()">⬇ Descargar resultado en Excel</button>${I.acuse.length?'<button class="btn dark" onclick="exportAcuseTarjetas(IMPB.acuse,IMPB.sem)">⬇ Acuse para firmas</button>':''}`;
 }
 
 /* ---------- ACUSE DE RECEPCIÓN DE TARJETAS (para firma) ---------- */
@@ -271,7 +356,7 @@ function exportAcuseTarjetas(lista,sem){
     r:{font:{sz:9,color:{rgb:'555555'},name:'Calibri'},border:BORD,alignment:{vertical:'center',wrapText:true}},
     f:{font:{bold:true,sz:11,color:{rgb:'FFFFFF'},name:'Calibri'},fill:{fgColor:{rgb:'004A87'}},alignment:{horizontal:'center',vertical:'center'}},
     p:{font:{sz:9,color:{rgb:'555555'},name:'Calibri'},fill:{fgColor:{rgb:'EAF3FC'}},alignment:{horizontal:'center',vertical:'center'}}};
-  const emp=CFGEMP['empresa_PLATINUM']||{razon:'PLATINUM',rfc:''};
+  const codigoEmp=empresaDeObra(OBRA),emp={razon:CFGEMP['empresa_'+codigoEmp]?.razon||razonSocialEmpresa(codigoEmp),rfc:CFGEMP['empresa_'+codigoEmp]?.rfc||''};
 
   /* Una hoja de firmas (hoja carta horizontal completa) para un grupo */
   const hojaFirmas=(grupo,titulo)=>{
@@ -286,7 +371,7 @@ function exportAcuseTarjetas(lista,sem){
       styles.push([AZ.cc,AZ.cb,AZ.cc,AZ.c,AZ.r]); hs.push({hpt:hFila});
     });
     rows.push([`TOTAL DE TRABAJADORES: ${grupo.length}`]); styles.push(AZ.f); hs.push({hpt:22});
-    rows.push([`Documento elaborado por Recursos Humanos  —  ${emp.razon||'PLATINUM'}  |  RFC: ${emp.rfc||''}`]); styles.push(AZ.p); hs.push({hpt:18});
+    rows.push([`Documento elaborado por Recursos Humanos  —  ${emp.razon}${emp.rfc?'  |  RFC: '+emp.rfc:''}`]); styles.push(AZ.p); hs.push({hpt:18});
     const merges=[{s:{r:0,c:0},e:{r:0,c:4}},{s:{r:1,c:0},e:{r:1,c:4}},{s:{r:2,c:0},e:{r:2,c:4}},
       {s:{r:rows.length-2,c:0},e:{r:rows.length-2,c:4}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:4}}];
     const ws=buildSheet(rows,styles,[4.5,38,18,46,32],merges,hs); // (7×138.5+25)/96 = 10.36" — hoja carta horizontal completa

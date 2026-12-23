@@ -7,7 +7,7 @@ const despues={...anterior,numero_credito:'2222222222',factor:853.37,cuota_mensu
 const d={id:'d',trabajador_id:'w',tipo:'INFONAVIT',activo:true,recurrente:true,...despues,infonavit_avisos_historial:[{desde:'2026-10-19',antes:anterior,despues}]};
 const w={id:'w',sd:362,sdi:379.85,periodo_pago:'SEMANAL'};
 const c={console,Date,Number,String,Math,Set,Array,parseInt,PERIODOS:{SEMANAL:{dias:7},QUINCENAL:{dias:15}},today:()=> '2026-10-15',FISC:()=>({umi:100.81,seg:15,anio:2026}),redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,periodoPago:w=>w.periodo_pago,
- DESC:[d],$: $,esc:x=>String(x??''),money:x=>Number(x).toFixed(2),puedeEditarTrabajador:()=>true,modal2:s=>c.modal=s,closeModal2:()=>c.cerrado++,cerrado:0,markWrite:()=>c.write++,write:0,OBRA:null,confirm:()=>true,
+ DESC:[d],$: $,fmtD:x=>String(x??''),esc:x=>String(x??''),money:x=>Number(x).toFixed(2),puedeEditarTrabajador:()=>true,modal2:s=>c.modal=s,closeModal2:()=>c.cerrado++,cerrado:0,markWrite:()=>c.write++,write:0,OBRA:null,confirm:()=>true,
  document:{querySelectorAll:()=>[{dataset:{index:'0'}}]},sb:{},fetchAllRows:async()=>({data:[]}),infAvisoActualizar:async()=>c.refresh++,refresh:0};
 c.semRange=n=>{const a=new Date('2026-03-30T12:00Z');a.setUTCDate(a.getUTCDate()+(Number(n)-1)*7);const b=new Date(a);b.setUTCDate(b.getUTCDate()+6);return[a.toISOString().slice(0,10),b.toISOString().slice(0,10)];};
 vm.createContext(c);

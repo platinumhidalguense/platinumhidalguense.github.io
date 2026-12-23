@@ -10,8 +10,10 @@ let list={procesos:[{...process.proceso,trabajador:{numero:1,nombre:'PERSONA PRU
 const trace={trabajador:{numero:1,nombre:'PERSONA PRUEBA'},origen:'VERSION_AUTORIZADA',version:1,cierre:{id:'c'},modelo:{sueldo:2000,incidencias:20,creditos:100,otras:0,neto_fiscal:1880},conceptos:[],saldos:[],recibos:[],referencias:null};
 const events={trabajador:trace.trabajador,eventos:[{id:'D:d',titulo:'Acuse',enlace:'DOCUMENTO',entidad:'d',detalle:{}},{id:'C:c',titulo:'Cierre',enlace:'CIERRE',entidad:'c',detalle:{}},{id:'T:p',titulo:'Proceso',enlace:'PROCESO',entidad:'p',detalle:{}},{id:'H:1',titulo:'Cambio',enlace:'HISTORIAL',entidad:'1',detalle:{}}],total:4,pagina:0,por_pagina:50};
 const template={id:'tpl',tipo:'ALTA',nombre:'Alta',version:1,pasos:[{codigo:'DAT',titulo:'Revisar expediente',rol:'CAPTURA',dia:0,check:'REVISION',deps:[]}]};
+// Fecha del día y límite de semana: los mismos que usa la aplicación (00-configuracion-utilidades.js).
+const util=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8'),comunes=['const fechaMexico=','const today=','function semanaMaxima(','function esClaveQuincenal(','function semanaValida('].map(k=>util.split('\n').find(l=>l.startsWith(k))||assert.fail('Falta '+k)).join('\n');
 const box={Date,Intl,setTimeout:f=>{notes.timer=f;return 1;},clearTimeout:()=>{},confirm:()=>true,prompt:q=>q.includes('Escribe CANCELAR')?'CANCELAR PROCESO':q.includes('REVISAR HISTORICO')?'REVISAR HISTORICO':'Motivo ficticio suficientemente largo'};
-vm.createContext(box);vm.runInContext(source,box);const api=box.PLATINUM_RRHH;
+vm.createContext(box);vm.runInContext(comunes,box);vm.runInContext(source,box);const api=box.PLATINUM_RRHH;
 ctx.sb={rpc:async(name,j)=>{calls.push({name,...j});if(pending&&j.p_accion===pending.action)return new Promise(r=>pending.resolve=()=>r({data:pending.value}));
  const d={PERMISOS:permission,SEMANA:list,PROCESO:process,RESPONSABLES:{usuarios:[{id:'u',nombre:'Prueba',rol:'ADMIN'}]},PLANTILLAS:{plantillas:[template]},BUSCAR:{trabajadores:[{id:'w',numero:1,nombre:'PERSONA PRUEBA',contratista:'MG'}]},IMPORTE:trace,EXPEDIENTE:events}[j.p_accion]||{ok:true};return {data:structuredClone(d)};
 }};
@@ -46,4 +48,4 @@ const mutations=()=>calls.filter(c=>['TAREA','ASIGNAR','SINCRONIZAR','CANCELAR',
  pending={action:'SEMANA',value:list};const late=api.reload();while(!pending.resolve)await new Promise(r=>setImmediate(r));ctx.obra={id:'otra',nombre:'Otra obra'};const previous=el('rrhh-body').innerHTML;pending.resolve();await late;pending=null;ok(el('rrhh-body').innerHTML===previous,'Respuesta tardía de otra obra descartada');
  for(const m of source.matchAll(/(?:onclick|oninput|onchange)="PLATINUM_RRHH\.(\w+)\(/g))ok(typeof api[m[1]]==='function','Botón enlazado '+m[1]);
  console.log(`PASS RRHH interfaz: ${n} contratos VM; sin aceptación visual.`);
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().catch(e=>{console.error(e);globalThis.process.exitCode=1;});

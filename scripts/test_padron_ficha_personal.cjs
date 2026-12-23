@@ -73,7 +73,7 @@ cargar('03-navegacion-presentacion.js',['sbGo']);
 require('./soporte_contratos_campos.cjs').instalar(c);
 cargar('04-padron-expedientes.js');
 cargar('05-alta-edicion.js');
-cargar('06-movimientos-historial.js',['doReactivar','saveReingreso','consultaHistorialTrabajador']);
+cargar('06-movimientos-historial.js',['doReactivar','reingresoDatos','saveReingreso','consultaHistorialTrabajador']);
 c.formValidarSesion=async()=>true;
 cargar('64-datos-centro-en-vivo.js');
 cargar('69-personal-lecturas.js');

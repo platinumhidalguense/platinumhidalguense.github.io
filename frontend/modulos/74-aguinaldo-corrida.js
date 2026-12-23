@@ -1,21 +1,28 @@
 /* Nómina → PTU / Aguinaldo: corrida de aguinaldo en cuatro pasos.
-   1. Parámetros  2. Personal y cálculo  3. Conciliación  4. Proyección de pago.
+   1. Parámetros  2. Personal y cálculo  3. Pagos anteriores  4. Proyección de pago.
    La corrida sólo lee. El aguinaldo se paga en una nómina EXTRAORDINARIA de NOI
    (timbrado aparte): no se agrega a la nómina ordinaria. El paso 4 genera la
-   proyección para dispersión (cuenta, CLABE, banco, causado, exento, gravado, ISR
-   y neto a transferir), en un pago o en dos partes iguales con su fecha cada una.
+   archivo de pago para dispersión (cuenta, CLABE, banco, causado, exento, gravado, ISR
+   y neto a transferir) con los mismos importes que se firman, se timbran y se concilian,
+   en un pago o en dos partes iguales con su fecha cada una.
    Sin descuentos por incidencias ni créditos. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  fechaClara=v=>globalThis.fechaClara?.(v)??String(v??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??'');
  // Sin el módulo de continuidad (87) la corrida se comporta como antes: nada se reconoce.
  const SIN_CONTINUIDAD=Object.freeze({resumen:c=>({aplica:false,inicio:c?.inicio||null,incorporacion:c?.incorporacion||c?.inicio||null}),avisos:()=>[],cobertura:()=>undefined,eslabones:()=>[],abrirLote:()=>{throw Error('No cargó el módulo de continuidad laboral. Recarga la plataforma.');}});
  const A=()=>window.PLATINUM_AGUINALDO,C=()=>window.PLATINUM_CONTINUIDAD||SIN_CONTINUIDAD;
  const r2=v=>redondearCentavos(v);
  // Días con séptimo proporcional (7/6): se muestran con dos decimales y se exportan con cuatro.
  const dd=n=>n==null||n===''?'—':Number.isInteger(Number(n))?String(Number(n)):Number(n).toFixed(2),d4=n=>n==null||n===''?'':Math.round(Number(n)*1e4)/1e4;
- const PASOS=['Parámetros','Personal y cálculo','Conciliación','Proyección de pago'];
+ const PASOS=['Parámetros','Personal y cálculo','Pagos anteriores','Proyección de pago'];
  const MOTIVOS={EXCLUIDO_POR_FILTRO:'Excluido por filtro',SIN_SALDO:'Sin saldo por pagar',YA_APLICADO:'Ya aplicado o pagado',DATOS_PENDIENTES:'Datos pendientes',BAJA_FINIQUITO:'Baja: saldo por finiquito'};
  const REVISION={FISCAL_PENDIENTE:'Bruto calculado · fiscal pendiente',LISTA:'Lista para pagar',CONCILIACION_ANTERIOR:'Pendiente de conciliación anterior',DATOS_PENDIENTES:'Pendiente de datos',EXCLUIDO_POR_FILTRO:'Excluido por filtro',SIN_SALDO:'Sin saldo',YA_APLICADO:'Ya aplicado'};
+ // Bloqueo de ISR que se resuelve eligiendo el art. 174 (la pantalla ofrece el cambio con un botón).
+ const MOTIVO_174='Segunda quincena con ajuste mensual de ISR';
+ const PENDIENTES=['CONCILIACION_ANTERIOR','DATOS_PENDIENTES','FISCAL_PENDIENTE'];
  let S=null,SECUENCIA=0;
 
  function parametrosIniciales(){
@@ -27,15 +34,16 @@
  function abrir(){
   S?.abortLectura?.abort();
   if(!A()){toast('No cargó el núcleo de aguinaldo. Recarga la plataforma.','err');return;}
-  const p1=viernesDesde(today());
-  S={turno:0,paso:0,p:parametrosIniciales(),empresa:EMPRESA_ACTIVA,calculado:false,huboCalculo:false,parametrosCambiaron:false,filas:[],fuera:[],sel:new Set(),pagina:0,coberturas:[],
-   pago:{partes:1,fecha1:p1,fecha2:sumarDias(p1,7),sirocs:['GLOBAL']}};
+  const p1=fechaPagoSugerida(today());
+  S={turno:0,paso:0,p:parametrosIniciales(),empresa:EMPRESA_ACTIVA,calculado:false,huboCalculo:false,parametrosCambiaron:false,filas:[],fuera:[],sel:new Set(),excluidos:new Set(),pagina:0,filtro:'TODAS',buscar:'',previos:null,coberturas:[],
+   pago:{partes:1,fecha1:p1,fecha2:segundaFecha(p1),sirocs:['GLOBAL']}};
   modal(`<div id="agc">
    <div class="m-head"><h2>🎄 Aguinaldo · art. 87 LFT</h2><span class="fhint" style="margin-left:8px">${esc(razonSocialEmpresa())}</span><button class="x" onclick="closeModal()">×</button></div>
    <nav aria-label="Pasos de la corrida de aguinaldo" style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 18px 0">${PASOS.map((n,i)=>`<button type="button" class="btn" data-agc-paso="${i}">${i+1}. ${n}</button>`).join('')}</nav>
-   <div class="m-body" id="agc-cuerpo"></div><div class="m-foot" id="agc-pie"></div></div>`,'lg');
+   <div class="m-body" id="agc-cuerpo"></div><div class="m-foot" id="agc-pie" style="z-index:6"></div></div>`,'lg');
   $('agc').addEventListener('click',e=>{clic(e).catch(x=>toast(x.message,'err'));});
   $('agc').addEventListener('change',cambio);
+  $('agc').addEventListener('input',e=>{if(e.target.id==='agc-buscar'&&S){S.buscar=e.target.value;S.pagina=0;pintarLista();}});
   pintar();
   const P=window.PLATINUM_PERIODOS;
   if(OBRA&&P?.estricto?.(OBRA)&&P.cargar)P.cargar(OBRA.id).then(()=>{if(activo()&&S.paso===0)actualizarReferencia();},()=>{if(activo()&&S.paso===0)actualizarReferencia();});
@@ -43,14 +51,17 @@
  const activo=t=>!!S&&!!$('agc')&&(t==null||t===S.turno)&&S.empresa===EMPRESA_ACTIVA;
  function pintar(){
   if(!activo())return;
+  // La corrida vive sólo en esta ventana: al cerrarla se pregunta si todavía no se descargó ni se envió.
+  $('agc').dataset.captura=S.calculado&&!S.entregada?'La corrida de aguinaldo calculada no se guarda: si cierras, tendrás que calcularla otra vez. ¿Cerrar de todos modos?':'';
   $('agc').querySelectorAll('[data-agc-paso]').forEach(b=>{const i=Number(b.dataset.agcPaso);b.setAttribute('aria-current',String(i===S.paso));b.disabled=i>0&&(!S.calculado||S.parametrosCambiaron);b.classList.toggle('dark',i===S.paso);});
   // Un fallo al dibujar un paso se muestra; nunca deja la ventana en blanco.
   let html,pie;
   try{[html,pie]=[vistaParametros,vistaPersonal,vistaConciliacion,vistaProyeccion][S.paso]();}
-  catch(e){html=`<p role="alert" style="color:var(--red)">No se pudo mostrar «${esc(PASOS[S.paso])}»: ${esc(e.message||e)}</p>`;pie=`<button class="btn" onclick="closeModal()">Cerrar</button>${S.paso?'<button class="btn" data-agc-acc="ir" data-paso="0">← Parámetros</button>':''}`;}
+  catch(e){html=`<p role="alert" style="color:var(--red)">No se pudo mostrar «${esc(PASOS[S.paso])}»: ${esc(textoError(e))}</p>`;pie=`<button class="btn" onclick="closeModal()">Cerrar</button>${S.paso?'<button class="btn" data-agc-acc="ir" data-paso="0">← Parámetros</button>':''}`;}
   $('agc-cuerpo').innerHTML=html;$('agc-pie').innerHTML=pie;
+  if(S.paso===3)consultarPrevios().catch(()=>{});
  }
- function aviso(texto,error){if(activo())$('agc-cuerpo').innerHTML=`<p class="fhint" role="${error?'alert':'status'}" style="${error?'color:var(--red)':''}">${esc(texto)}</p>`;}
+ function aviso(texto,error){if(activo())$('agc-cuerpo').innerHTML=`<p class="fhint" role="${error?'alert':'status'}" style="${error?'color:var(--red)':''}">${esc(error?textoError(texto):texto)}</p>`;}
 
  // SIROC (registros de obra) del centro: dividen la corrida y la proyección; la global es todo el centro.
  const catalogoSiroc=obra=>obra&&typeof sirocsObra==='function'?sirocsObra(obra):[];
@@ -67,25 +78,28 @@
   const p=S.p,sel=(id,ops,v)=>`<select id="agc-${id}">${ops.map(([k,n])=>`<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
   const centros=[['','Todos los centros de esta razón social'],...obrasEmpresa(S.empresa).map(o=>[o.id,o.nombre])];
   const cuads=p.centro&&p.centro===OBRA?.id?[['','Todas'],...(CUADS||[]).map(c=>[c.id,c.nombre])]:[['','Todas (elige el centro abierto para filtrar)']];
-  return [`<div class="fhint" style="margin-bottom:10px">La simulación no modifica nada. El rango de selección decide a quién se incluye; nunca cambia los días causados ni la fecha de pago.</div>
-   <div class="sect">Razón social, centro y periodicidad</div>
+  // Lo de todos los días queda a la vista; lo que ya trae un valor inicial válido va plegado y se abre solo si se cambió.
+  const ini=parametrosIniciales(),avanzado=['contratista','cuadrilla','rp','texto','modo','desde','hasta','corte','dias_pactados','respaldo_pactado','eg_computa','baja_inclusiva','exigir_cobertura'].some(k=>String(p[k]??'')!==String(ini[k]??''));
+  return [`<div class="fhint" style="margin-bottom:10px">La simulación no modifica nada: incluye al personal activo hoy en el centro y se puede repetir las veces que haga falta. Normalmente basta con elegir el centro y calcular.</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
     ${campo('centro','Centro de trabajo',sel('centro',centros,p.centro))}
     ${campo('periodicidad','Periodicidad',sel('periodicidad',[['TODOS','Semanal y quincenal'],['SEMANAL','Solo semanal'],['QUINCENAL','Solo quincenal']],p.periodicidad))}
+    ${catalogoSiroc(p.centro).length?campo('siroc','SIROC',sel('siroc',[['','Todos (global del centro)'],...catalogoSiroc(p.centro).map(x=>[x.clave,x.nombre+(x.registro?' · '+x.registro:'')])],p.siroc),'Calcula sólo el personal de ese registro de obra; en el paso 4 también se genera cada nómina por separado.'):''}
+    ${campo('ejercicio','Ejercicio',`<input id="agc-ejercicio" type="number" min="2020" max="2100" value="${p.ejercicio}">`,'Al cambiarlo se ajustan el rango y el corte.')}
+    ${campo('fecha_destino','Periodo de referencia: fecha dentro del periodo',`<input id="agc-fecha_destino" type="date" value="${p.fecha_destino}">`,`<span id="agc-ref-centro">${referenciaCentro(OBRA,p.fecha_destino)}</span>`+'Fija el ejercicio fiscal (exención) y el periodo ordinario del ISR art. 96, y confirma quién sigue activo. El pago sale en nómina extraordinaria; sus fechas se eligen en el paso 4.')}
+    ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'Diferencial: base habitual documentada; comparte exención e ISR con el registrado. Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real diario: semana ÷ 7, quincena ÷ 15) depositado completo por IMSS; el bruto NOI se eleva para que, menos el ISR a cargo de la empresa, quede exacto el causado.')}
+    ${campo('metodo_isr','Retención de ISR',sel('metodo_isr',[['ART96','Art. 96 LISR: ISR incremental del periodo'],['ART174','Art. 174 RLISR: procedimiento opcional']],p.metodo_isr),'En la segunda quincena, quien tiene parte gravada necesita el art. 174 (o la primera quincena).')}
+   </div>
+   <details id="agc-avanzadas" style="margin-top:12px" ${avanzado?'open':''}><summary><b>Opciones avanzadas</b> · filtros de personal, rango, corte y días pactados</summary>
+   <div class="sect" style="margin-top:10px">Filtrar personal</div>
+   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+    ${campo('texto','Trabajador',`<input id="agc-texto" value="${esc(p.texto)}" placeholder="Número, nombre o CURP">`)}
     ${campo('contratista','Contratista',`<input id="agc-contratista" list="agc-contratistas" value="${esc(p.contratista)}" placeholder="Todos"><datalist id="agc-contratistas">${[...new Set((CONTRATISTAS||[]).map(c=>c.nombre).concat(WORKERS.map(w=>w.contratista)).filter(Boolean))].sort().map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`)}
     ${campo('cuadrilla','Cuadrilla',sel('cuadrilla',cuads,p.cuadrilla))}
-    ${catalogoSiroc(p.centro).length?campo('siroc','SIROC',sel('siroc',[['','Todos (global del centro)'],...catalogoSiroc(p.centro).map(x=>[x.clave,x.nombre+(x.registro?' · '+x.registro:'')])],p.siroc),'Calcula sólo el personal de ese registro de obra; en el paso 4 también se genera cada nómina por separado.'):''}
     ${campo('rp','Registro patronal',`<input id="agc-rp" value="${esc(p.rp)}" placeholder="Todos">`)}
-    ${campo('texto','Trabajador',`<input id="agc-texto" value="${esc(p.texto)}" placeholder="Número, nombre o CURP">`)}
-   </div>
-   <div class="sect" style="margin-top:12px">Ejercicio y selección</div>
-   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-    ${campo('ejercicio','Ejercicio',`<input id="agc-ejercicio" type="number" min="2020" max="2100" value="${p.ejercicio}">`)}
     ${campo('modo','Seleccionar por',sel('modo',[['VINCULO','Vínculo dentro del rango'],['FECHA_ALTA','Ingreso reconocido (antigüedad) dentro del rango'],['INCORPORACION','Incorporación a esta razón social dentro del rango']],p.modo),'Un traspaso administrativo reconocido no cambia el ingreso reconocido; la incorporación es la fecha de la ficha actual.')}
-    ${campo('desde','Rango: del',`<input id="agc-desde" type="date" value="${p.desde}">`)}
+    ${campo('desde','Rango: del',`<input id="agc-desde" type="date" value="${p.desde}">`,'Decide a quién se incluye; no cambia los días causados ni la fecha de pago.')}
     ${campo('hasta','al',`<input id="agc-hasta" type="date" value="${p.hasta}">`,'Límites inclusivos.')}
-    ${campo('estatus','Estatus',sel('estatus',[['ACTIVOS_HOY','Activos hoy · ciclo vigente']], 'ACTIVOS_HOY'))}
-    ${campo('fecha_estatus','Fecha del estatus',`<input id="agc-fecha_estatus" type="date" value="${p.fecha_estatus}" ${p.estatus==='ACTIVOS_HOY'?'disabled':''}>`,'Un ingreso posterior a esta fecha queda como programado.')}
    </div>
    <div class="sect" style="margin-top:12px">Derecho (art. 87 LFT)</div>
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
@@ -96,14 +110,8 @@
      <label style="display:block;font-weight:400"><input type="checkbox" id="agc-eg_computa" style="width:auto" ${p.eg_computa?'checked':''}> La enfermedad general computa (pacto más favorable)</label>
      <label style="display:block;font-weight:400"><input type="checkbox" id="agc-baja_inclusiva" style="width:auto" ${p.baja_inclusiva?'checked':''}> El día de la baja cuenta como laborado</label>
      <label style="display:block;font-weight:400"><input type="checkbox" id="agc-exigir_cobertura" style="width:auto" ${p.exigir_cobertura?'checked':''}> Bloquear periodos sin captura de faltas</label></div>
-   </div>
-   <div class="sect" style="margin-top:12px">Pago</div>
-   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-    ${campo('fecha_destino','Periodo de referencia: fecha dentro del periodo',`<input id="agc-fecha_destino" type="date" value="${p.fecha_destino}">`,`<span id="agc-ref-centro">${referenciaCentro(OBRA,p.fecha_destino)}</span>`+'Fija el ejercicio fiscal (exención) y el periodo ordinario del ISR art. 96, y confirma quién sigue activo. El pago sale en nómina extraordinaria; sus fechas se eligen en el paso 4.')}
-    ${campo('componentes','Componentes',sel('componentes',[['REGISTRADO','Aguinaldo registrado'],...(typeof esVip==='function'&&esVip()?[['DIFERENCIAL','Aguinaldo diferencial'],['AMBOS','Registrado y diferencial']]:[])],p.componentes||'REGISTRADO'),'Diferencial: base habitual documentada; comparte exención e ISR con el registrado. Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real diario: semana ÷ 7, quincena ÷ 15) depositado completo por IMSS; el bruto NOI se eleva para que, menos el ISR a cargo de la empresa, quede exacto el causado.')}
-    ${campo('metodo_isr','Retención de ISR',sel('metodo_isr',[['ART96','Art. 96 LISR: ISR incremental del periodo'],['ART174','Art. 174 RLISR: procedimiento opcional']],p.metodo_isr),'La segunda quincena con ajuste mensual exige el art. 174 o la primera quincena.')}
-   </div>`,
-   `<button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" data-agc-acc="continuidad" title="Traspasos administrativos JIRE ↔ PLATINUM sin terminación ni finiquito">Continuidad entre razones sociales</button><button class="btn" onclick="agAbrirSimple()" title="Consulta rápida sin faltas, conciliación ni ISR">Cálculo simple</button><button class="btn dark" data-agc-acc="calcular">🧮 Calcular simulación</button>`];
+   </div></details>`,
+   `<button class="btn" onclick="closeModal()">Cerrar</button><button class="btn" data-agc-acc="continuidad" title="Traspasos administrativos JIRE ↔ PLATINUM sin terminación ni finiquito">Continuidad entre razones sociales</button><button class="btn" onclick="agAbrirSimple()" title="Estimación rápida sin faltas, conciliación ni ISR. Cierra esta corrida y no sirve para pagar.">Estimación simple</button><button class="btn dark" data-agc-acc="calcular">🧮 Calcular simulación</button>`];
  }
  /* Periodo de referencia del centro abierto (ayuda del paso 1). Nunca impide mostrar los parámetros: en centros con
     calendario NOI (JIRE) sólo existen sus periodos documentados; ADMINISTRATIVOS JIRE, p. ej., sólo tiene quincenales,
@@ -184,7 +192,7 @@
     if(r.tiempo){for(const id of ids.slice(i))pendientes.push({id,motivo:MOTIVO_TIEMPO});return {personas,coberturas,salud,pendientes,metricas,agotado:true};}
     ritmo.msPorPersona=Math.max(Number(ritmo.msPorPersona)||0,LOTE_CICLO.objetivoMs/lote.length);
    }
-   if(r.error)for(const id of lote)pendientes.push({id,motivo:r.error.message||'Lectura no confirmada'});
+   if(r.error)for(const id of lote)pendientes.push({id,motivo:textoError(r.error)||'Lectura no confirmada'});
    else{const data=r.data;
     for(const x of data.personas)if(lote.includes(x.trabajador_id))personas.set(x.trabajador_id,x);
     for(const c of data.coberturas||[])coberturas.set(c.obra_id,c);salud=!!data.salud;
@@ -215,21 +223,26 @@
    return data;
   };
  }
- async function contexto(ids,ej,t){
-  const p=S.p,key=A().canonico({ids,ej,p,empresa:S.empresa});
-  if(!S.reanudacion||S.reanudacion.key!==key||S.reanudacion.completa)S.reanudacion={key,personas:new Map(),coberturas:new Map(),metricas:[],completa:false};
-  const sesion=S,r=S.reanudacion;
+ /* Lo leído se conserva por persona mientras no cambie lo que decide el servidor (empresa, ejercicio, corte, periodo de
+    referencia y componentes). Cambiar filtros, días pactados o método de ISR no obliga a leer otra vez; «↻ Recalcular» sobre
+    una corrida completa y «Recalcular persona» siempre leen datos frescos (releer). */
+ const LECTURA_VIGENTE_MS=10*60*1000;
+ async function contexto(ids,ej,t,{releer=false}={}){
+  const p=S.p,key=A().canonico({ej,empresa:S.empresa,corte:p.corte,fecha_destino:p.fecha_destino,componentes:p.componentes||'REGISTRADO'});
+  if(!S.reanudacion||S.reanudacion.key!==key)S.reanudacion={key,personas:new Map(),horas:new Map(),coberturas:new Map(),metricas:[]};
+  const sesion=S,r=S.reanudacion,limite=Date.now()-LECTURA_VIGENTE_MS;
+  for(const id of ids)if(releer||!(r.horas.get(id)>=limite)){r.personas.delete(id);r.horas.delete(id);}
   S.abortLectura?.abort();const controlador=new AbortController();S.abortLectura=controlador;
   const vivo=()=>S===sesion&&activo(t)&&!controlador.signal.aborted;
   const faltan=ids.filter(id=>!r.personas.has(id));
   const res=await leerCicloPorLotes(faltan,llamarCiclo(ej,p,controlador.signal),{vivo,progreso:(k)=>aviso(`Leyendo ciclo vigente: ${r.personas.size+k} de ${ids.length} personas confirmadas…`)});
   if(!res||!vivo())return null;
-  for(const [id,x] of res.personas)r.personas.set(id,x);
+  for(const [id,x] of res.personas){r.personas.set(id,x);r.horas.set(id,Date.now());}
   for(const [id,c] of res.coberturas)r.coberturas.set(id,c);if(res.salud!==null)r.salud=res.salud;
   r.metricas.push(...res.metricas);
   if(res.agotado)toast('Lectura incompleta: el servidor agotó el tiempo. Usa «↻ Recalcular» para reintentar las personas pendientes.','err');
-  r.completa=res.pendientes.length===0&&ids.every(id=>r.personas.has(id));
-  return {personas:ids.map(id=>r.personas.get(id)).filter(Boolean),coberturas:[...r.coberturas.values()],salud:r.salud,pendientes:res.pendientes,metricas:r.metricas,completa:r.completa};
+  return {personas:ids.map(id=>r.personas.get(id)).filter(Boolean),coberturas:[...r.coberturas.values()],salud:r.salud,pendientes:res.pendientes,metricas:r.metricas,
+   leido:Math.min(...ids.map(id=>r.horas.get(id)||Infinity)),completa:res.pendientes.length===0&&ids.every(id=>r.personas.has(id))};
  }
  function eventosDe(w,movs){
   return A().eventosCorregidos(w,movs);
@@ -282,7 +295,7 @@
   const totales=(x.historicas||[]).filter(h=>h.modo==='TOTAL_AL_CORTE'&&h.estado==='VIGENTE'&&(h.naturaleza||'FALTA_INJUSTIFICADA')==='FALTA_INJUSTIFICADA'),dia=v=>String(v||'').slice(0,10);
   const totalQueCubre=p=>totales.find(h=>p.desde>=dia(h.rango_desde)&&p.hasta<=dia(h.fecha_corte));
   for(const d of x.faltas_semana||[]){
-   if(d.conflicto_continuidad){avisos.push({codigo:'FALTAS_CONTINUIDAD_DISTINTAS',bloquea:true,texto:`La semana ${d.periodo?.desde||''} a ${d.periodo?.hasta||''} tiene faltas distintas en las fichas de JIRE y PLATINUM de la misma continuidad: corrige la que no corresponda.`});continue;}
+   if(d.conflicto_continuidad){avisos.push({codigo:'FALTAS_CONTINUIDAD_DISTINTAS',bloquea:true,texto:`La semana ${fmtD(d.periodo?.desde)} a ${fmtD(d.periodo?.hasta)} tiene faltas distintas en las fichas de JIRE y PLATINUM de la misma continuidad: corrige la que no corresponda.`});continue;}
    const q=cantidadFaltas(d),p=d.periodo||{};
    if(!iso.test(p.desde||'')||!iso.test(p.hasta||''))continue;
    if(!q){
@@ -335,12 +348,17 @@
   return {semana,periodicidad:periodoPago(w),obra_id:w.obra_id,desde:c.desde,hasta:c.hasta,fecha_pago:c.fecha_pago,dias:c.dias};
  }
  /* ISR incremental del periodo destino (art. 96): espejo del motor sobre el
-    bruto ordinario del periodo sin incidencias. Los motores no se modifican. */
+    bruto ordinario del periodo sin incidencias. Los motores no se modifican.
+    Sin parte gravada no hay impuesto que calcular: el ISR es cero en cualquier periodo y con cualquier método. */
  function isr96De(w,dest){
+  const conGravado=isr96ConGravado(w,dest);
+  return g=>{try{return conGravado(g);}catch(e){if(Number(g)>0)throw e;return {metodo:'ART96',periodicidad:dest.periodicidad,isr:0,sin_gravado:true};}};
+ }
+ function isr96ConGravado(w,dest){
   try{
-   const f=FISC();
-   if(dest.periodicidad==='SEMANAL'){const N=nominaSemanal(w,{faltas:0});return g=>A().isrArt96Semanal({bruto_ordinario:N.bruto,dias:7,gravado:g},f,isrPeriodo);}
-   if(dest.desde.endsWith('-16')&&dest.desde>='2026-10-16')throw Error('Segunda quincena con ajuste mensual de ISR: usa el art. 174 RLISR o aplica en la primera quincena.');
+   const f=FISC(dest.fecha_pago);
+   if(dest.periodicidad==='SEMANAL'){const N=nominaSemanal(w,{faltas:0,fecha:dest.fecha_pago});return g=>A().isrArt96Semanal({bruto_ordinario:N.bruto,dias:7,gravado:g},f,isrPeriodo);}
+   if(dest.desde.endsWith('-16')&&dest.desde>='2026-10-16')throw Error(MOTIVO_174+': usa el art. 174 RLISR o aplica en la primera quincena.');
    const perfil=perfilNominaQuincenal(w),N=nominaQuincenal(w,{dias:dest.dias,desde:dest.desde,hasta:dest.hasta});
    const q=b=>isrOrdinarioQuincenal(b,perfil.dias_fiscales,perfil,{...f,mes:dest.desde.slice(0,7)});
    return g=>A().isrArt96Quincenal({bruto_ordinario:N.bruto,gravado:g},q);
@@ -358,7 +376,7 @@
   const sel=A().seleccionar(tramos,{modo:p.modo,desde:p.desde,hasta:p.hasta,estatus:p.estatus,fecha_estatus:p.fecha_estatus,incorporacion:x.ciclo?.incorporacion||x.ciclo?.inicio});
   const aus=ausenciasDe(x,w),dest=destinoDe(w,p.fecha_destino),av=[...avisos,...aus.avisos,...(o.avisos||[])];
   if(x.aplicaciones_pendientes?.length)av.push({codigo:'ALCANCE_APLICACION_PENDIENTE',bloquea:true,texto:'Aplicaciones anteriores sin ciclo identificado: '+x.aplicaciones_pendientes.map(a=>a.id).join(', ')});
-  if(!(dest.semana>=1&&dest.semana<=53))av.push({codigo:'DESTINO_INVALIDO',bloquea:true,texto:'La fecha de la nómina destino no cae en una semana válida de su centro.'});
+  if(!semanaValida(dest.semana))av.push({codigo:'DESTINO_INVALIDO',bloquea:true,texto:'La fecha de la nómina destino no cae en una semana válida de su centro.'});
   const baja=!A().activoEnFecha(tramos,dest.hasta)||String(w.estatus||'').toUpperCase()!=='ACTIVO';
   if(baja)av.push({codigo:'BAJA_FINIQUITO',bloquea:true,texto:'No está activo en la nómina destino: su saldo se paga y concilia en el finiquito (flujo de bajas), no en la nómina ordinaria.'});
   else if((w.fecha_reingreso||w.fecha_alta||'')>dest.hasta)av.push({codigo:'INGRESO_PROGRAMADO',bloquea:true,texto:'Ingreso programado posterior a la nómina destino.'});
@@ -367,7 +385,7 @@
    corte:p.corte,hoy:o.hoy||today(),tramos,avisos:av,opciones:{bajaInclusiva:p.baja_inclusiva},politica:{computa:{ENFERMEDAD_GENERAL:p.eg_computa}},
    ausencias:{digitales:aus.digitales,rangos:aus.rangos,historicas:aus.historicas,factor_falta:aus.factor_falta,periodoDe:aus.periodoDe},cobertura:esOficina(w)?null:o.cobertura||null,exigir_cobertura:p.exigir_cobertura,
    fiscal_anual:x.contrato_version==='AG_CICLO_V1'?x.fiscal_anual:null,evidencias,fecha_pago:dest.fecha_pago,
-   metodo_isr:p.metodo_isr,ingreso_mensual_ordinario:r2(Number(w.sd)*30.4),tarifa_mensual:ISR_M,calcularIsr96:isr96De(w,dest)},x.fuente_diferencial,p.componentes||'REGISTRADO',x.aplicaciones);
+   metodo_isr:p.metodo_isr,ingreso_mensual_ordinario:r2(Number(w.sd)*30.4),tarifa_mensual:FISC(dest.fecha_pago).tarifa,calcularIsr96:isr96De(w,dest)},x.fuente_diferencial,p.componentes||'REGISTRADO',x.aplicaciones);
   const aplicadas=(x.aplicaciones||[]).filter(a=>a.estado==='APLICADO');
   let motivo=null;
   const bloqueos=fila.observaciones.filter(o=>o.bloquea),soloBaja=bloqueos.length>0&&bloqueos.every(o=>o.codigo==='BAJA_FINIQUITO');
@@ -388,14 +406,15 @@
  }
  async function calcular(){
   // En el paso 1 se leen los campos; desde los demás pasos se recalcula con los parámetros vigentes.
-  const seleccionPrevia=S.huboCalculo?new Set(S.sel):null;
-  const p=leerParametros($('agc-ejercicio')?leerCrudo():S.p),t=++SECUENCIA;S.turno=t;
+  // Toda persona lista entra al pago, salvo la que se desmarcó a mano; las pendientes que se marcaron para revisar siguen marcadas.
+  const seleccionPrevia=S.huboCalculo?new Set(S.sel):null,desdeParametros=!!$('agc-ejercicio'),releer=!desdeParametros&&S.calculado&&!S.reutilizar;S.reutilizar=false;
+  const p=leerParametros(desdeParametros?leerCrudo():S.p),t=++SECUENCIA;S.turno=t;
   S.p=p;S.calculado=false;S.paso=1;pintar();aviso('Consultando personal y fuentes del ejercicio…');
   try{
    const lista=await universo(p);if(!activo(t))return;
    if(typeof window!=='undefined'&&window.PLATINUM_PERIODOS)for(const oid of new Set(lista.map(w=>w.obra_id))){await window.PLATINUM_PERIODOS.cargar(oid);if(!activo(t))return;}
    if(!lista.length)throw Error('Ningún trabajador coincide con la razón social, centro y filtros elegidos.');
-   const ctx=await contexto(lista.map(w=>w.id),p.ejercicio,t);if(!ctx||!activo(t))return;
+   const ctx=await contexto(lista.map(w=>w.id),p.ejercicio,t,{releer});if(!ctx||!activo(t))return;
    const porId=new Map(ctx.personas.map(x=>[x.trabajador_id,x])),identidades=new Map();
    for(const x of ctx.personas)identidades.set(x.identidad,(identidades.get(x.identidad)||0)+1);
    const filas=[];
@@ -408,8 +427,8 @@
    filas.sort((a,b)=>(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9));
    S.filas=filas.filter(f=>f.sel.incluido);
    S.fuera=filas.filter(f=>!S.filas.includes(f));
-   S.sel=new Set(S.filas.filter(f=>f.puede_revisar&&(seleccionPrevia?seleccionPrevia.has(f.w.id):f.puede_aplicar)).map(f=>f.w.id));
-   S.pagina=0;
+   S.sel=new Set(S.filas.filter(f=>f.puede_revisar&&(f.puede_aplicar&&!S.excluidos.has(f.w.id)||!!seleccionPrevia?.has(f.w.id))).map(f=>f.w.id));
+   S.pagina=0;S.leido=ctx.leido;S.previos=null;if(S.filtro!=='TODAS'&&!S.filas.some(FILTROS[S.filtro][1]))S.filtro='TODAS';
    S.salud=ctx.salud;S.pendientesLectura=ctx.pendientes||[];S.metricas=ctx.metricas;S.calculado=ctx.completa!==false;S.huboCalculo=true;S.parametrosCambiaron=false;pintar();
   }catch(e){if(activo(t)){S.paso=0;pintar();toast(e.message,'err');}}
  }
@@ -428,9 +447,10 @@
    if(!ws.length){
     S.filas=S.filas.filter(f=>f.w.id!==id);S.sel.delete(id);
     S.fuera=S.fuera.filter(f=>f.w.id!==id).concat({...previa,motivo:'EXCLUIDO_POR_FILTRO',sel:{incluido:false,detalle:'La ficha actual dejó de coincidir con el centro, estatus o filtros de esta corrida.'}});
+    lecturaResuelta(id);
     pintar();return;
    }
-   const ctx=await contexto([id],S.p.ejercicio,t);if(!vigente()||!ctx)return;
+   const ctx=await contexto([id],S.p.ejercicio,t,{releer:true});if(!vigente()||!ctx)return;
    const x=ctx.personas.find(p=>p.trabajador_id===id);
    if(!x)throw Error(ctx.pendientes?.find(e=>e.id===id)?.motivo||'Información ausente: el servidor no devolvió el contexto de esta persona.');
    const duplicada=S.filas.concat(S.fuera).some(f=>f.w.id!==id&&f.identidad&&f.identidad===x.identidad);
@@ -439,14 +459,24 @@
    S.filas=S.filas.filter(f=>f.w.id!==id);S.fuera=S.fuera.filter(f=>f.w.id!==id);
    if(nueva.sel.incluido){S.filas.splice(Math.min(i,S.filas.length),0,nueva);S.filas.sort((a,b)=>(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9));}
    else{S.fuera.push(nueva);S.sel.delete(id);}
+   if(duplicada)S.filas=S.filas.map(f=>f.w.id!==id&&f.identidad===x.identidad&&!f.fila.observaciones.some(o=>o.codigo==='IDENTIDAD_DUPLICADA')?clasificar({...f,fila:{...f.fila,estado:'BLOQUEADA',observaciones:[...f.fila.observaciones,avisos[0]]}}):f);
+   // Al quedar lista entra al pago (salvo que se haya desmarcado a mano).
+   if(nueva.puede_aplicar&&!S.excluidos.has(id))S.sel.add(id);
+   lecturaResuelta(id);S.previos=null;
    pintar();return nueva;
   }catch(error){
    if(!vigente())return;
    const pos=S.filas.findIndex(f=>f.w.id===id);
    if(pos>=0)S.filas[pos]=clasificar({...previa,fila:{...previa.fila,estado:'BLOQUEADA',
-    observaciones:[...previa.fila.observaciones.filter(o=>!['LECTURA_PENDIENTE','LECTURA_FALLIDA'].includes(o.codigo)),{codigo:'LECTURA_FALLIDA',bloquea:true,texto:'Lectura fallida: '+error.message}]}});
+    observaciones:[...previa.fila.observaciones.filter(o=>!['LECTURA_PENDIENTE','LECTURA_FALLIDA'].includes(o.codigo)),{codigo:'LECTURA_FALLIDA',bloquea:true,texto:'Lectura fallida: '+textoError(error)}]}});
    pintar();throw error;
   }
+ }
+ // La persona ya se leyó (o ya no pertenece a la corrida): deja de faltar y, si era la última, la corrida queda completa.
+ function lecturaResuelta(id){
+  if(!S.pendientesLectura?.length)return;
+  S.pendientesLectura=S.pendientesLectura.filter(e=>e.id!==id);
+  if(!S.pendientesLectura.length)S.calculado=true;
  }
  async function revisarEvidencia(i){
   const f=S.filas[i];if(!f)return;
@@ -470,7 +500,26 @@
  }
  function seleccionadas(){return S.filas.filter(f=>S.sel.has(f.w.id)&&f.puede_revisar);}
  function listasSeleccionadas(){return seleccionadas().filter(f=>f.puede_aplicar);}
- function pendientesSeleccionadas(){return seleccionadas().filter(f=>['CONCILIACION_ANTERIOR','DATOS_PENDIENTES','FISCAL_PENDIENTE'].includes(f.estado_revision));}
+ function pendientesSeleccionadas(){return seleccionadas().filter(f=>PENDIENTES.includes(f.estado_revision));}
+ // Toda la corrida (no sólo lo marcado): quién está listo y quedó sin marcar, quién sigue pendiente y a quién detiene el art. 96.
+ const conSaldo=f=>Number(f.fila.bruto_a_pagar)>0;
+ function listasFuera(){return S.filas.filter(f=>f.puede_aplicar&&conSaldo(f)&&!S.sel.has(f.w.id));}
+ function pendientesCorrida(){return S.filas.filter(f=>PENDIENTES.includes(f.estado_revision));}
+ function esperanArt174(){return S.filas.filter(f=>f.fila.observaciones.some(o=>o.bloquea&&String(o.texto).startsWith(MOTIVO_174)));}
+ const personas=n=>n===1?'1 persona':n+' personas';
+ function nombresDe(fs,max=12){return fs.slice(0,max).map(f=>'#'+(f.w.no_trab??'—')+' '+fullName(f.w)).join(', ')+(fs.length>max?' y '+(fs.length-max)+' más':'');}
+ /* Aviso común de los pasos 2 y 4: nadie se queda sin aguinaldo sin que la pantalla lo diga. */
+ function avisoAlcance(){
+  const fuera=listasFuera(),pend=pendientesCorrida(),art=esperanArt174(),caja=(color,html)=>`<div role="status" style="padding:10px 12px;border:1px solid var(--${color});border-radius:8px;margin:8px 0">${html}</div>`;
+  return (fuera.length?caja('red',`<b>${personas(fuera.length)} lista${fuera.length===1?'':'s'} para pagar sin incluir:</b> ${esc(nombresDe(fuera))}. No recibirá${fuera.length===1?'':'n'} su aguinaldo en este pago. <button type="button" class="btn" data-agc-acc="incluir-listas">Incluir ${fuera.length===1?'a esta persona':'a las '+fuera.length}</button>`):'')
+   +(pend.length?caja('amber',`<b>${personas(pend.length)} con un pendiente por resolver:</b> ${esc(nombresDe(pend))}. Quedan fuera del pago hasta resolverlo. ${S.paso===1?'<button type="button" class="btn" data-agc-acc="filtro" data-filtro="PENDIENTES">Ver sólo pendientes</button>':'<button type="button" class="btn" data-agc-acc="ver-pendientes">Ver pendientes</button>'}${art.length?`<div style="margin-top:8px">${art.length===pend.length?(art.length===1?'Es':'Son'):art.length+' de ellas son'} de pago quincenal con parte gravada: en la segunda quincena su ISR no se calcula con el art. 96. <button type="button" class="btn" data-agc-acc="art174">Calcular con el art. 174</button></div>`:''}`):'');
+ }
+ /* Antes de generar un archivo o de enviar a conciliación se confirma a quién se deja fuera. */
+ async function confirmarAlcance(que){
+  if(!S.calculado||S.parametrosCambiaron||!listasSeleccionadas().length)return true;
+  const fuera=listasFuera(),pend=pendientesCorrida();if(!fuera.length&&!pend.length)return true;
+  return !!confirm(`${que} no incluye a todas las personas de la corrida:\n${fuera.length?`\n• ${personas(fuera.length)} lista${fuera.length===1?'':'s'} sin marcar: ${nombresDe(fuera)}.`:''}${pend.length?`\n• ${personas(pend.length)} con pendientes: ${nombresDe(pend)}.`:''}\n\n¿Continuar sin ${fuera.length+pend.length===1?'ella':'ellas'}?`);
+ }
  function motivosDe(f){
   const pendientes=f.fila.conciliacion?.pendiente||[],bloqueos=(f.fila.observaciones||[]).filter(o=>o.bloquea);
   const detalles=pendientes.map(e=>{
@@ -488,11 +537,34 @@
   return f.fila.conciliacion?.pendiente?.length?`<button type="button" class="btn" data-agc-acc="evidencia" data-i="${i}">Revisar aguinaldo de la baja anterior</button>`:'';
  }
  function vistaPersonal(){
-  const fs=S.filas,revisadas=seleccionadas(),listas=listasSeleccionadas(),pendientes=pendientesSeleccionadas(),t=totales(listas),obra=id=>OBRAS.find(o=>o.id===id)?.nombre||'—';
-  const paginas=Math.max(1,Math.ceil(fs.length/50));S.pagina=Math.min(S.pagina,paginas-1);
-  const filas=fs.slice(S.pagina*50,(S.pagina+1)*50).map((f,j)=>{
-   const i=S.pagina*50+j;
-   const d=f.fila.derecho||{},c=f.fila.conciliacion||{},x=f.fila.fiscal||{},bloq=f.fila.observaciones.filter(o=>o.bloquea),av=f.fila.observaciones.filter(o=>!o.bloquea);
+  const grupos=Object.keys(MOTIVOS).map(k=>[k,S.fuera.filter(f=>f.motivo===k)]).filter(([,xs])=>xs.length);
+  return [`<div id="agc-resumen">${resumenPersonal()}</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn" data-agc-acc="sel-todo">Seleccionar todos para revisión</button><button type="button" class="btn" data-agc-acc="sel-ninguno">Quitar selección</button><button type="button" class="btn" data-agc-acc="calcular">↻ Recalcular</button><button type="button" class="btn" data-agc-acc="analisis">⬇ Excel de análisis</button>${Number.isFinite(S.leido)?`<span class="fhint" style="align-self:center">Datos leídos a las ${new Date(S.leido).toLocaleTimeString('es-MX',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit',hour12:false})} h. «↻ Recalcular» los vuelve a leer.</span>`:''}</div>
+   ${S.pendientesLectura?.length?`<p role="alert" style="color:var(--red)">Corrida incompleta: ${S.pendientesLectura.length} persona(s) sin lectura. Recalcular reintenta sólo las pendientes; conserva las respuestas confirmadas. No se puede generar el archivo de pago ni exportar para firmas.</p>`:''}
+   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0"><input id="agc-buscar" type="search" value="${esc(S.buscar)}" placeholder="Buscar por número o nombre" aria-label="Buscar persona en la corrida" style="flex:1 1 220px;max-width:320px"><span id="agc-filtros" style="display:flex;gap:6px;flex-wrap:wrap">${botonesFiltro()}</span></div>
+   <div id="agc-lista">${listaPersonal()}</div>
+   <div class="sect" style="margin-top:14px">Fuera de esta corrida por filtros</div>
+   ${grupos.length?grupos.map(([k,xs])=>`<details style="margin:6px 0"><summary><b>${esc(MOTIVOS[k])}</b> · ${xs.length}</summary>
+     <ul style="margin:6px 0 0 18px;font-size:12px">${xs.slice(0,300).map(f=>`<li>#${esc(f.w.no_trab??'—')} ${esc(fullName(f.w))} — ${esc(f.motivo==='EXCLUIDO_POR_FILTRO'?f.sel.detalle:(motivosDe(f).join(' ')||'Saldo $'+money(f.fila.saldo)))}</li>`).join('')}</ul>
+     ${k==='EXCLUIDO_POR_FILTRO'?'<button type="button" class="btn" data-agc-acc="ir" data-paso="0">Revisar parámetros del filtro</button>':''}</details>`).join(''):'<p class="fhint">Todos los trabajadores del universo filtrado están en la corrida.</p>'}`,
+   `<button class="btn" data-agc-acc="ir" data-paso="0">← Parámetros</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button><button class="btn dark" data-agc-acc="ir" data-paso="2">Pagos anteriores →</button>`];
+ }
+ /* Buscador y filtros por situación: sólo cambian lo que se ve en la lista, nunca lo que se paga. */
+ const FILTROS={TODAS:['Todas',()=>true],LISTAS:['Listas',f=>f.puede_aplicar],FUERA:['Listas sin incluir',f=>f.puede_aplicar&&conSaldo(f)&&!S.sel.has(f.w.id)],PENDIENTES:['Pendientes',f=>PENDIENTES.includes(f.estado_revision)],SIN_SALDO:['Sin saldo',f=>['SIN_SALDO','YA_APLICADO'].includes(f.estado_revision)]};
+ function botonesFiltro(){return Object.entries(FILTROS).map(([k,[n,fn]])=>`<button type="button" class="btn${S.filtro===k?' dark':''}" data-agc-acc="filtro" data-filtro="${k}" aria-pressed="${S.filtro===k}">${n} · ${S.filas.filter(fn).length}</button>`).join('');}
+ function pintarLista(){
+  if(!activo()||S.paso!==1||!$('agc-lista'))return;
+  $('agc-lista').innerHTML=listaPersonal();$('agc-filtros').innerHTML=botonesFiltro();
+ }
+ function visibles(){
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase(),t=norm(S.buscar).replace(/^#/,''),pasa=(FILTROS[S.filtro]||FILTROS.TODAS)[1];
+  return S.filas.map((f,i)=>[f,i]).filter(([f])=>pasa(f)&&(!t||String(f.w.no_trab)===t||norm(fullName(f.w)).includes(t)));
+ }
+ function listaPersonal(){
+  const vs=visibles(),obra=id=>OBRAS.find(o=>o.id===id)?.nombre||'—';
+  const paginas=Math.max(1,Math.ceil(vs.length/50));S.pagina=Math.min(S.pagina,paginas-1);
+  const filas=vs.slice(S.pagina*50,(S.pagina+1)*50).map(([f,i])=>{
+   const d=f.fila.derecho||{},c=f.fila.conciliacion||{},x=f.fila.fiscal||{},bloq=f.fila.observaciones.filter(o=>o.bloquea),av=f.fila.observaciones.filter(o=>!o.bloquea&&o.codigo!=='FUERA_DE_PLAZO'); // el aviso del plazo sale una vez, en el paso 4, con la fecha elegida
    const inicio=d.tramos?.length?d.tramos[d.tramos.length-1].desde:f.w.fecha_reingreso||f.w.fecha_alta;
    return `<tr class="${bloq.length?'agc-bloqueada':''}">
     <td><input type="checkbox" style="width:auto" data-agc-sel="${esc(f.w.id)}" ${S.sel.has(f.w.id)?'checked':''} ${f.puede_revisar?'':'disabled'} aria-label="Seleccionar para revisión #${esc(f.w.no_trab)}"></td>
@@ -503,28 +575,24 @@
     <td>${importeFila(f,x.exento)}</td><td>${importeFila(f,x.gravado)}</td><td>${importeFila(f,x.isr)}</td><td><b>${importeFila(f,x.neto)}</b>${f.fila.integro&&f.fila.estado==='LISTA'?`<div class="fhint">A dispersar por IMSS · diferencial $${money(f.fila.integro.diferencial||0)}</div>`:''}</td>
     <td><strong>${esc(REVISION[f.estado_revision])}</strong>${motivosDe(f).map(txt=>`<div style="color:var(--red);font-size:11px">${esc(txt)}</div>`).join('')}${av.map(o=>`<div style="color:var(--amber);font-size:11px">⚠ ${esc(o.texto)}</div>`).join('')}</td>
     <td>${f.fila.componentes?.DIFERENCIAL||f.fila.integro&&f.x?.opciones_diferencial?.length?`<button type="button" class="btn" data-agc-acc="base-diferencial" data-i="${i}">Fuente diferencial</button>`:''}<button type="button" class="btn" data-agc-acc="desglose" data-i="${i}">Desglose</button>${accionEvidencia(f,i)}
-      ${f.estado_revision==='DATOS_PENDIENTES'&&f.w.obra_id===OBRA?.id?'<button type="button" class="btn" data-agc-acc="ficha" data-i="'+i+'">Revisar ficha</button>':''}
+      ${f.estado_revision!=='DATOS_PENDIENTES'?'':f.w.obra_id===OBRA?.id?'<button type="button" class="btn" data-agc-acc="ficha" data-i="'+i+'">Revisar ficha</button>':'<div class="fhint">Cambia al centro '+esc(obra(f.w.obra_id))+' para abrir su ficha.</div>'}
       <button type="button" class="btn" data-agc-acc="recalcular-fila" data-i="${i}">Recalcular persona</button></td></tr>`;
   });
-  const grupos=Object.keys(MOTIVOS).map(k=>[k,S.fuera.filter(f=>f.motivo===k)]).filter(([,xs])=>xs.length);
-  return [`<div class="stats">
+  return `${ctrlTabla(['','Trabajador','Centro','Ingreso / reingreso','Antigüedad','Días vínculo','Faltas que afectan','Días computables','Salario base','Días pactados','Bruto causado','Importe acreditado','Saldo a pagar','Exento','Gravado','ISR','Neto','Observaciones',''],filas,S.filas.length?'Nadie coincide con la búsqueda o el filtro.':'Nadie queda en esta corrida con los filtros elegidos.')}
+   ${paginas>1?`<div style="display:flex;align-items:center;gap:10px;margin:8px 0"><button type="button" class="btn" data-agc-acc="pagina" data-pagina="${S.pagina-1}" ${S.pagina===0?'disabled':''}>Anterior</button><span>Página ${S.pagina+1} de ${paginas}</span><button type="button" class="btn" data-agc-acc="pagina" data-pagina="${S.pagina+1}" ${S.pagina+1===paginas?'disabled':''}>Siguiente</button></div>`:''}`;
+ }
+ function resumenPersonal(){
+  const fs=S.filas,revisadas=seleccionadas(),listas=listasSeleccionadas(),pendientes=pendientesSeleccionadas(),t=totales(listas),todosPend=pendientesCorrida().length;
+  return `<div class="stats">
     <div class="stat b"><div class="n">${revisadas.length}</div><div class="l">Seleccionados para revisión · ${fs.length} en la corrida</div></div>
     <div class="stat g"><div class="n">${listas.length}</div><div class="l">Seleccionados listos para pagar</div></div>
-    <div class="stat a"><div class="n">${pendientes.length}</div><div class="l">Seleccionados pendientes de resolver</div></div>
+    <div class="stat a"><div class="n">${todosPend}</div><div class="l">Pendientes de resolver en la corrida · ${pendientes.length} seleccionados</div></div>
     ${revisadas.length>listas.length+pendientes.length?`<div class="stat"><div class="n">${revisadas.length-listas.length-pendientes.length}</div><div class="l">Seleccionados sin saldo por pagar</div></div>`:''}
     <div class="stat b"><div class="n">$${money(t.pagar)}</div><div class="l">Bruto a pagar · causado $${money(t.causado)} · acreditado $${money(t.acreditado)}</div></div>
     <div class="stat a"><div class="n">$${money(t.isr)}</div><div class="l">ISR · exento $${money(t.exento)} · gravado $${money(t.gravado)}</div></div>
     <div class="stat g"><div class="n">$${money(t.neto)}</div><div class="l">Neto confirmado de las filas listas</div></div></div>
-   ${(g=>g.length?`<div class="sect" style="margin-top:8px">Por SIROC · seleccionados listos</div>${ctrlTabla(['SIROC','Registro','Personas','Bruto a pagar','Exento','Gravado','ISR','Neto'],g.map(x=>{const y=totales(x.filas);return `<tr><td>${esc(x.nombre)}</td><td>${esc(x.registro)}</td><td>${y.n}</td><td>$${money(y.pagar)}</td><td>$${money(y.exento)}</td><td>$${money(y.gravado)}</td><td>$${money(y.isr)}</td><td><b>$${money(y.neto)}</b></td></tr>`;}),'')}`:'')(porSiroc(listas))}
-   <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn" data-agc-acc="sel-todo">Seleccionar todos para revisión</button><button type="button" class="btn" data-agc-acc="sel-ninguno">Quitar selección</button><button type="button" class="btn" data-agc-acc="calcular">↻ Recalcular</button><button type="button" class="btn" data-agc-acc="analisis">⬇ Excel de análisis</button></div>
-   ${S.pendientesLectura?.length?`<p role="alert" style="color:var(--red)">Corrida incompleta: ${S.pendientesLectura.length} persona(s) sin lectura. Recalcular reintenta sólo las pendientes; conserva las respuestas confirmadas. No se puede generar la proyección ni exportar para firmas.</p>`:''}
-   ${ctrlTabla(['','Trabajador','Centro','Ingreso / reingreso','Antigüedad','Días vínculo','Faltas que afectan','Días computables','Salario base','Días pactados','Bruto causado','Importe acreditado','Saldo a pagar','Exento','Gravado','ISR','Neto','Observaciones',''],filas,'Nadie queda en esta corrida con los filtros elegidos.')}
-   ${paginas>1?`<div style="display:flex;align-items:center;gap:10px;margin:8px 0"><button type="button" class="btn" data-agc-acc="pagina" data-pagina="${S.pagina-1}" ${S.pagina===0?'disabled':''}>Anterior</button><span>Página ${S.pagina+1} de ${paginas}</span><button type="button" class="btn" data-agc-acc="pagina" data-pagina="${S.pagina+1}" ${S.pagina+1===paginas?'disabled':''}>Siguiente</button></div>`:''}
-   <div class="sect" style="margin-top:14px">Fuera de esta corrida por filtros</div>
-   ${grupos.length?grupos.map(([k,xs])=>`<details style="margin:6px 0"><summary><b>${esc(MOTIVOS[k])}</b> · ${xs.length}</summary>
-     <ul style="margin:6px 0 0 18px;font-size:12px">${xs.slice(0,300).map(f=>`<li>#${esc(f.w.no_trab??'—')} ${esc(fullName(f.w))} — ${esc(f.motivo==='EXCLUIDO_POR_FILTRO'?f.sel.detalle:(motivosDe(f).join(' ')||'Saldo $'+money(f.fila.saldo)))}</li>`).join('')}</ul>
-     ${k==='EXCLUIDO_POR_FILTRO'?'<button type="button" class="btn" data-agc-acc="ir" data-paso="0">Revisar parámetros del filtro</button>':''}</details>`).join(''):'<p class="fhint">Todos los trabajadores del universo filtrado están en la corrida.</p>'}`,
-   `<button class="btn" data-agc-acc="ir" data-paso="0">← Parámetros</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button><button class="btn dark" data-agc-acc="ir" data-paso="2">Conciliación →</button>`];
+   ${avisoAlcance()}
+   ${(g=>g.length?`<div class="sect" style="margin-top:8px">Por SIROC · seleccionados listos</div>${ctrlTabla(['SIROC','Registro','Personas','Bruto a pagar','Exento','Gravado','ISR','Neto'],g.map(x=>{const y=totales(x.filas);return `<tr><td>${esc(x.nombre)}</td><td>${esc(x.registro)}</td><td>${y.n}</td><td>$${money(y.pagar)}</td><td>$${money(y.exento)}</td><td>$${money(y.gravado)}</td><td>$${money(y.isr)}</td><td><b>$${money(y.neto)}</b></td></tr>`;}),'')}`:'')(porSiroc(listas))}`;
  }
  function desglose(i){
   const f=S.filas[i];if(!f)return;
@@ -537,16 +605,17 @@
    <p><b>Bruto = salario base × días pactados × días computables ÷ días del ejercicio</b><br>$${money(d.salario_base)} × ${d.dias_pactados} × ${dd(d.dias_computables)} ÷ ${d.denominador} = <b>$${money(d.bruto)}</b>
    ${d.dias_proyectados?`<br>Confirmados al día de hoy: ${d.dias_confirmados} · proyectados hasta el corte: ${d.dias_proyectados}`:''}<br>Al cierre del ejercicio (si no hay más faltas): $${money(d.bruto_cierre_proyectado)}</p>
    <p>Tramos del ejercicio:</p>${lst(d.tramos,t=>`<li>${fmtD(t.desde)} a ${fmtD(t.hasta)} · ${t.dias} días${t.verificar?' · por verificar (baja intermedia no registrada)':''}</li>`)}
-   ${lst((f.eventos||[]).flatMap(e=>e.correcciones||[]),e=>`<li>Reingreso corregido de ${fmtD(e.fecha_anterior)} a ${fmtD(e.fecha_corregida)} · movimiento ${esc(e.id||'—')}${e.capturado_en?' · capturado '+esc(e.capturado_en):''}</li>`)}
+   ${lst((f.eventos||[]).flatMap(e=>e.correcciones||[]),e=>`<li>Reingreso corregido de ${fmtD(e.fecha_anterior)} a ${fmtD(e.fecha_corregida)} · movimiento ${esc(e.id||'—')}${e.capturado_en?' · capturado '+esc(fechaClara(e.capturado_en)):''}</li>`)}
    <p>Días de vínculo ${d.dias_vinculo} − faltas que afectan ${dd(d.faltas_afectan)} (digitales ${d.faltas_digitales}, históricas ${d.faltas_historicas}${d.septimo_proporcional?`; ${dd(d.faltas_dias_naturales)} día(s) de ausencia ${d.septimo_proporcional>0?'+':'−'} ${dd(Math.abs(d.septimo_proporcional))} de séptimo día proporcional y tope por periodo, factor ${dd(d.factor_falta)} como en NOI`:''}) = ${dd(d.dias_computables)} computables.</p>
-   ${lst(d.ausencias.detalle,a=>`<li>${esc(a.fuente)} · ${a.fecha?fmtD(a.fecha):fmtD(a.desde)+' a '+fmtD(a.hasta)} · ${esc(A().NATURALEZAS[a.naturaleza]?.etiqueta||a.naturaleza||'Falta')}${a.complemento!=null?` · total acreditado ${a.total_acreditado}, digitales ${a.digitales}, complemento ${a.complemento}`:` · ${a.dias} día(s)`}${a.consumido_por?' · incluida en el total al corte':''}</li>`)}
-   ${d.ausencias.pendientes.length?`<p style="color:var(--red)">Pendientes:</p>${lst(d.ausencias.pendientes,a=>`<li>${esc(a.fuente)} · ${esc(a.motivo)} · ${a.dias||1} día(s)</li>`)}`:''}`:'<p>No se pudo calcular el derecho.</p>'}
+   ${lst(d.ausencias.detalle,a=>`<li>${esc(textoEstado(a.fuente))} · ${a.fecha?fmtD(a.fecha):fmtD(a.desde)+' a '+fmtD(a.hasta)} · ${esc(A().NATURALEZAS[a.naturaleza]?.etiqueta||a.naturaleza||'Falta')}${a.complemento!=null?` · total acreditado ${a.total_acreditado}, digitales ${a.digitales}, complemento ${a.complemento}`:` · ${a.dias} día(s)`}${a.consumido_por?' · incluida en el total al corte':''}</li>`)}
+   ${d.ausencias.pendientes.length?`<p style="color:var(--red)">Pendientes:</p>${lst(d.ausencias.pendientes,a=>`<li>${esc(textoEstado(a.fuente))} · ${esc(textoEstado(a.motivo))} · ${a.dias||1} día(s)</li>`)}`:''}`:'<p>No se pudo calcular el derecho.</p>'}
    <div class="sect">Pagos anteriores</div>
    ${c?`<p>Causado $${money(c.causado)} − acreditado $${money(c.acreditado)} − reservado en borradores $${money(c.reservado)} = saldo <b>${c.pendiente.length?'pendiente de confirmar':'$'+money(c.saldo)}</b>${!c.pendiente.length&&c.excedente?` · pagado de más $${money(c.excedente)}`:''}</p>
-   ${lst(c.detalle,e=>`<li>${esc(e.origen)} · ${esc(e.estado||'')} · $${money(e.importe_bruto)} · ${esc(e.clase)}${e.exento!=null?' · exento $'+money(e.exento):''}${e.duplicados?.length?' · '+e.duplicados.length+' evidencia(s) de la misma operación no se suman':''}</li>`)}`:''}
+   ${lst(c.detalle,e=>`<li>${esc(textoEstado(e.origen))} · ${esc(textoEstado(e.estado||''))} · $${money(e.importe_bruto)} · ${esc(textoEstado(e.clase))}${e.exento!=null?' · exento $'+money(e.exento):''}${e.duplicados?.length?' · '+e.duplicados.length+' evidencia(s) de la misma operación no se suman':''}</li>`)}`:''}
    <div class="sect">Fiscal · pago ${fmtD(f.dest.fecha_pago)} (${esc(f.dest.periodicidad.toLowerCase())} ${fmtD(f.dest.desde)}–${fmtD(f.dest.hasta)})</div>
    ${x&&f.puede_aplicar?`<div data-agc-exencion>${vistaExencion(dx,x)}</div>
    ${isr?isr.metodo==='ART174'?`<p>Art. 174 RLISR: I. $${money(isr.gravado)} ÷ 365 × 30.4 = $${money(isr.mensualizado)}; II. ISR de $${money(isr.ingreso_mensual_ordinario+isr.mensualizado)} = $${money(isr.isr_con)}; III. ISR del ordinario $${money(isr.isr_sin)}; diferencia $${money(isr.diferencia)}; V. tasa ${(isr.tasa*100).toFixed(4)}%; IV. ISR = $${money(isr.isr)}.</p>`
+     :isr.sin_gravado?'<p>Sin parte gravada: el aguinaldo no causa ISR.</p>'
      :`<p>Art. 96 LISR (incremental): ISR con aguinaldo $${money(isr.isr_con_aguinaldo)} − ISR ordinario $${money(isr.isr_ordinario)} = <b>$${money(isr.isr)}</b>.</p>`:''}
    <p>Neto del aguinaldo: <b>$${money(x.neto)}</b>. El ajuste anual (art. 97 LISR) es un proceso aparte.</p>`:'<p class="fhint">Sin fiscal: revisa las observaciones.</p>'}
    <div class="sect">Observaciones</div>${lst(motivosDe(f),o=>`<li style="color:var(--red)">${esc(o)}</li>`)}${lst(f.fila.observaciones.filter(o=>!o.bloquea),o=>`<li style="color:var(--amber)">${esc(o.texto)}</li>`)}
@@ -592,21 +661,43 @@
    <td>${c.pendiente.length?`<span style="color:var(--red)">${c.pendiente.length} sin desglose</span>`:'—'}</td><td><b>${c.pendiente.length?'Por confirmar':'$'+money(c.saldo)}</b>${!c.pendiente.length&&c.excedente?`<div style="color:var(--amber);font-size:11px">Pagado de más $${money(c.excedente)}</div>`:''}</td>
    <td>${c.exento_desconocido?'<span style="color:var(--red)">Contradictorio</span>':'$'+money(c.exento_usado)+(c.exento_sin_dato?'<div style="color:var(--amber);font-size:11px" data-agc-sin-dato>Sin dato verificado: tomado como $0</div>':'')}</td>
    <td style="font-size:11px">${c.detalle.map(e=>`${esc(e.origen.replace(/_/g,' ').toLowerCase())} · ${esc(String(e.estado||'').toLowerCase())} · $${money(e.importe_bruto)} → ${esc(e.clase.toLowerCase())}`).join('<br>')||'Sin pagos anteriores'}${accionEvidencia(f,S.filas.indexOf(f))}</td></tr>`;});
-  return [`<p class="fhint">Las evidencias vinculadas a una operación aplicada o a un pago respaldan lo acreditado. Las aplicaciones en borrador se muestran como reservado. El papel de consulta aporta datos que deben vincularse a su operación. Revisa el desglose, la fecha y las referencias de cada baja anterior.</p>
+  return [`<p class="fhint"><b>Sólo consulta:</b> lo que ya se pagó o se reservó a cada persona. Los comprobantes del banco, los recibos timbrados y los cheques se registran después en el Conciliador de aguinaldo. Las evidencias vinculadas a una operación aplicada o a un pago respaldan lo acreditado. Las aplicaciones en borrador se muestran como reservado. El papel de consulta aporta datos que deben vincularse a su operación. Revisa el desglose, la fecha y las referencias de cada baja anterior.</p>
    ${ctrlTabla(['Trabajador','Causado','Acreditado','Reservado','Evidencia pendiente','Saldo','Exento usado en el año','Evidencias'],filas,'Sin personas en la corrida.')}`,
    `<button class="btn" data-agc-acc="ir" data-paso="1">← Personal y cálculo</button><button class="btn dark" data-agc-acc="ir" data-paso="3">Proyección de pago →</button>`];
  }
 
- /* ---------- Paso 4: proyección interna y referencia fiscal separada ----------
-    Vista previa y Excel usan el bruto pendiente del ciclo vigente y un escenario
-    con30UMA completas, sin restar el consumo anual en esa simulación. La referencia
-    fiscal original queda conservada y es la única que se envía a conciliación.
+ /* ---------- Paso 4: archivo de pago (fiscal) y proyección interna aparte ----------
+    La vista, el archivo de pago con cuentas, el Excel para firmas y lo que se envía a conciliación usan los mismos
+    importes: los fiscales, que restan la exención ya usada en el año. La proyección interna es un presupuesto aparte
+    con 30 UMA completas, sin restar el consumo anual; se rotula INTERNA y no sirve para pagar.
     Al dividir en dos pagos se reparte el cálculo una vez, con centavos exactos.
     El diferencial se entrega íntegro en su propia columna. Sin escrituras fiscales. */
  const ISO=/^\d{4}-\d\d-\d\d$/;
  const CONCEPTOS=['bruto','exento','gravado','isr','dif','transferir'];
  function sumarDias(iso,d){const f=new Date(iso+'T12:00:00Z');f.setUTCDate(f.getUTCDate()+d);return f.toISOString().slice(0,10);}
  function viernesDesde(iso){const f=new Date(iso+'T12:00:00Z');return sumarDias(iso,(5-f.getUTCDay()+7)%7);}
+ /* Fechas propuestas: el viernes, o el día hábil anterior si es festivo o fin de semana; nunca de otro año (la exención es por
+    año de pago) ni, mientras se pueda, después del 19 de diciembre (art. 87 LFT: antes del día veinte). Siempre se pueden cambiar. */
+ function esHabil(iso){
+  const d=new Date(iso+'T12:00:00Z').getUTCDay();if(d===0||d===6)return false;
+  let xs=[];try{xs=(window.PLATINUM_JORNADA?.descansosObligatorios?.(iso.slice(0,4))||[]).map(x=>x.fecha);}catch{}
+  return !xs.includes(iso)&&!['01-01','12-25'].includes(iso.slice(5));
+ }
+ function habilHacia(iso,paso,tope){for(let f=iso,n=0;n<15;n++,f=sumarDias(f,paso)){if(paso<0?f<tope:f>tope)return null;if(esHabil(f))return f;}return null;}
+ const ultimoDiaLegal=anio=>`${anio}-12-19`;
+ function ajustarPago(iso,desde){
+  const anio=desde.slice(0,4),legal=ultimoDiaLegal(anio);let f=iso.slice(0,4)===anio?iso:`${anio}-12-31`;
+  if(desde<=legal&&f>legal){const limite=habilHacia(legal,-1,desde);if(limite)return limite;}
+  return habilHacia(f,-1,desde)||habilHacia(f,1,`${anio}-12-31`)||iso;
+ }
+ function fechaPagoSugerida(hoy){return ajustarPago(viernesDesde(hoy),hoy);}
+ function segundaFecha(primera){return ajustarPago(sumarDias(primera,7),sumarDias(primera,1));}
+ function avisoPlazo(fechas){
+  const tarde=fechas.filter(f=>f>ultimoDiaLegal(f.slice(0,4))),inhabil=fechas.filter(f=>!esHabil(f)),caja=t=>`<p role="status" style="padding:10px 12px;border:1px solid var(--amber);border-radius:8px;margin:8px 0">${t}</p>`;
+  return (tarde.length?caja(`<b>Pago fuera de plazo:</b> ${tarde.map(fmtD).join(' y ')} ${tarde.length===1?'es posterior':'son posteriores'} al 19 de diciembre, último día para pagar el aguinaldo (art. 87 LFT: antes del día veinte).`):'')
+   +(inhabil.length?caja(`<b>Día inhábil:</b> ${inhabil.map(fmtD).join(' y ')} cae en fin de semana o descanso obligatorio. Confirma que el banco pueda dispersar ese día.`):'');
+ }
+ const textoFechasPago=()=>{try{const o=opcionesPago(S.pago);return o.partes===2?'PAGO EN DOS PARTES: '+o.fechas.map(fmtD).join(' Y '):'FECHA DE PAGO '+fmtD(o.fechas[0]);}catch{return 'FECHA DE PAGO POR DEFINIR';}};
  const fechaArchivo=iso=>String(iso).split('-').reverse().join('-');
  function mitades(v){const c=Math.round(Number(v)*100),a=Math.ceil(c/2);return [a/100,(c-a)/100];}
  // Partes de una persona: exento, gravado, ISR y diferencial se dividen; bruto, neto y transferencia se derivan
@@ -665,13 +756,13 @@
   const referencia=importesDe(f,p.componentes||'REGISTRADO'),t={...referencia};
   const fecha=f.dest.fecha_pago,x=A().exencion(t.bruto,fecha,0);
   if((p.componentes||'REGISTRADO')==='AMBOS'&&t.bruto>0){
-   const isrDe=v=>{const e=A().exencion(v,fecha,0),d=p.metodo_isr==='ART174'?A().isrArt174({gravado:e.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(e.gravado);return {x:e,detalle:d,isr:r2(d.isr)};};
+   const isrDe=v=>{const e=A().exencion(v,fecha,0),d=p.metodo_isr==='ART174'?A().isrArt174({gravado:e.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},FISC(fecha).tarifa):isr96De(f.w,f.dest)(e.gravado);return {x:e,detalle:d,isr:r2(d.isr)};};
    const g=A().brutoIntegro(referencia.neto,isrDe),s=isrDe(referencia.neto);
    Object.assign(t,{bruto:g.bruto,exento:g.x.exento,gravado:g.x.gravado,isr:g.isr});
    return {total:t,referencia,sin_elevar:{bruto:referencia.neto,exento:r2(s.x.exento),gravado:r2(s.x.gravado),isr:s.isr,neto:r2(referencia.neto-s.isr)},criterio_interno:{clave:'30_UMA_COMPLETAS_INTERNO_V1',fecha_referencia:fecha,uma:g.x.uma,tope:g.x.tope,exento_anual_usado_referencia:Number(f.x?.fiscal_anual?.exento_usado??f.fila.fiscal?.exento_usado??0),diferencia_neto:r2(t.neto-referencia.neto)}};
   }
   if(t.bruto>0){
-   const detalle=p.metodo_isr==='ART174'?A().isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},ISR_M):isr96De(f.w,f.dest)(x.gravado);
+   const detalle=p.metodo_isr==='ART174'?A().isrArt174({gravado:x.gravado,ingreso_mensual_ordinario:Number(f.w.sd)*30.4},FISC(fecha).tarifa):isr96De(f.w,f.dest)(x.gravado);
    const isr=r2(detalle.isr);
    if(!Number.isFinite(isr)||isr<0||isr>t.bruto)throw Error('No se pudo determinar el ISR estimado de la proyección interna.');
    Object.assign(t,{exento:x.exento,gravado:x.gravado,isr,neto:r2(t.bruto-isr)});
@@ -748,7 +839,7 @@
   rows.push([`TOTAL · ${pr.filas.length} TRABAJADORES`,'','','','','',...claves.map(c=>sumaParte(pr.filas,k,c)),'']);
   styles.push(cols.map((_,i)=>din.includes(i)?ST.totalMoney:ST.total));hs.push({hpt:26});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:5}});
   for(const c of claves)formulas.push([col(c)+rows.length,sumaRangos(col(c),datos)]);
-  rows.push([pr.interna?'Cálculo interno: 30 UMA completas por persona en esta proyección, sin restar la exención usada en finiquitos anteriores. No modifica la exención fiscal anual ni sustituye el CFDI/NOI. La referencia fiscal real se conserva en la hoja REFERENCIA FISCAL.':`Nómina extraordinaria de aguinaldo (art. 87 LFT), timbrado aparte en NOI. Sin descuentos por incidencias ni créditos. Exento: 30 UMA por patrón y año de pago (LISR 93-XIV). ISR calculado sobre el aguinaldo completo${dos?' y retenido en dos partes iguales; cada parte lleva la mitad del exento y del gravado':''}. ${pr.integro?'Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real); se dispersa completo por IMSS. El bruto NOI se eleva para que bruto − ISR = causado exacto (ISR a cargo de la empresa). Causado IMSS + diferencial (real − IMSS) = a dispersar; el diferencial ya va incluido':'Neto a transferir = aguinaldo causado − ISR'+(pr.diferencial?' + aguinaldo diferencial (entrega íntegra, fuera del timbrado)':'')}. Amarillo: transferencia a otro banco.`]);
+  rows.push([pr.interna?'Cálculo interno (presupuesto): no es el archivo para pagar en el banco; ése es «Archivo de pago (fiscal)» de la corrida. Usa 30 UMA completas por persona en esta proyección, sin restar la exención usada en finiquitos anteriores. No modifica la exención fiscal anual ni sustituye el CFDI/NOI. La referencia fiscal real se conserva en la hoja REFERENCIA FISCAL.':`Nómina extraordinaria de aguinaldo (art. 87 LFT), timbrado aparte en NOI. Sin descuentos por incidencias ni créditos. Exento: 30 UMA por patrón y año de pago (LISR 93-XIV). ISR calculado sobre el aguinaldo completo${dos?' y retenido en dos partes iguales; cada parte lleva la mitad del exento y del gravado':''}. ${pr.integro?'Registrado y diferencial: aguinaldo causado con la base mayor (SD IMSS o sueldo real); se dispersa completo por IMSS. El bruto NOI se eleva para que bruto − ISR = causado exacto (ISR a cargo de la empresa). Causado IMSS + diferencial (real − IMSS) = a dispersar; el diferencial ya va incluido':'Neto a transferir = aguinaldo causado − ISR'+(pr.diferencial?' + aguinaldo diferencial (entrega íntegra, fuera del timbrado)':'')}. Amarillo: transferencia a otro banco.`]);
   styles.push(ST.sub);hs.push({hpt:44});merges.push({s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:fin}});
   const ws=buildSheet(rows,styles,[8,36,24,16,22,14,...claves.map(()=>15),16],merges,hs);
   for(const r of datos)for(const c of ['D','E'])if(ws[c+r]){ws[c+r].t='s';ws[c+r].v=String(ws[c+r].v??'');ws[c+r].z='@';}
@@ -801,6 +892,7 @@
   ws['!autofilter']={ref:'A3:M'+u};
   return ws;
  }
+ const centrosDe=fs=>[...new Set(fs.map(f=>f.w.obra_id))]; // para el registro de descargas
  function libroProyeccion(pr){
   const wb=XLSX.utils.book_new(),nombres=[];
   if(pr.partes===2){XLSX.utils.book_append_sheet(wb,hojaConcentrado(pr),'CONCENTRADO');nombres.push('CONCENTRADO');}
@@ -819,22 +911,83 @@
    const g=grupos.find(x=>x.clave===c),filas=pr.filas.filter(x=>x.w.siroc===c);if(!filas.length)throw Error(`${g.nombre}: sin personas listas para pagar.`);
    return {clave:c,pr:{...pr,filas,siroc:{nombre:g.nombre,registro:g.registro}}};});
  }
- async function generarProyeccion(){
-  const base=filasProyeccion(),nominas=nominasProyeccion(base,S.pago.sirocs);
+ async function generarProyeccion({interna=true}={}){
+  const base=filasProyeccion({interna}),nominas=nominasProyeccion(base,S.pago.sirocs);
   for(const {clave,pr} of nominas){
-   const nombre=`PROYECCION_${pr.interna?'INTERNA_':''}AGUINALDO_${pr.p.ejercicio}_${pr.empresa}_${nominas.length>1||clave!=='GLOBAL'||pr.siroc?clave+'_':''}${pr.partes===2?'2_PARTES_'+pr.fechas.join('_Y_'):'PAGO_'+pr.fechas[0]}.xlsx`;
-   await dl(libroProyeccion(pr),nombre);
+   const nombre=`${pr.interna?'PROYECCION_INTERNA_AGUINALDO':'ARCHIVO_DE_PAGO_AGUINALDO'}_${pr.p.ejercicio}_${pr.empresa}_${nominas.length>1||clave!=='GLOBAL'||pr.siroc?clave+'_':''}${pr.partes===2?'2_PARTES_'+pr.fechas.join('_Y_'):'PAGO_'+pr.fechas[0]}.xlsx`;
+   const wb=libroProyeccion(pr);wb.__auditObraIds=centrosDe(pr.filas);await dl(wb,nombre);
   }
-  toast(`Proyección generada: ${nominas.map(x=>x.clave==='GLOBAL'?'global':x.pr.siroc.nombre).join(', ')} · ${base.filas.length} persona(s)${base.partes===2?' en dos partes':''}.`,'ok');
+  toast(`${interna?'Proyección interna generada':'Archivo de pago generado'}: ${nominas.map(x=>x.clave==='GLOBAL'?'global':x.pr.siroc.nombre).join(', ')} · ${base.filas.length} persona(s)${base.partes===2?' en dos partes':''}.`,'ok');
+ }
+ /* Pagos ya registrados en el Conciliador de aguinaldo (mismo ejercicio y razón social). La corrida sólo reconoce lo pagado
+    cuando ya se timbró; hasta entonces trae otra vez el total. Por eso, antes de dar un archivo con cuentas, se consultan los
+    expedientes vigentes de estas personas y, si alguna ya cobró, el archivo por el total no se descarga. */
+ async function consultarPrevios(forzar=false){
+  const fs=S.calculado&&!S.parametrosCambiaron?listasSeleccionadas().filter(conSaldo):[];if(!fs.length)return null;
+  const clave=S.p.ejercicio+'|'+fs.map(f=>f.w.id).sort().join(',');
+  if(!forzar&&S.previos?.clave===clave)return S.previos.promesa;
+  const sesion=S,previos=S.previos={clave,estado:'LEYENDO',folios:[],pagado:new Map(),error:''};
+  previos.promesa=(async()=>{
+   try{
+    const obras=new Map();for(const f of fs){if(!obras.has(f.w.obra_id))obras.set(f.w.obra_id,[]);obras.get(f.w.obra_id).push(f.w.id);}
+    const c=await sb.rpc('control_conciliador_aguinaldo_conflictos',{p_datos:{empresa_codigo:S.empresa,ejercicio:S.p.ejercicio,fotografias:[...obras].map(([obra_id,trabajadores])=>({obra_id,trabajadores}))}});
+    if(c.error)throw Error(c.error.message);
+    const ids=new Set(fs.map(f=>f.w.id)),vistos=new Set();
+    for(const x of c.data?.conflictos||[]){
+     if(vistos.has(x.id)||!(Number(x.pagos)>0))continue;vistos.add(x.id);
+     const d=await sb.rpc('control_conciliador_aguinaldo',{p_accion:'ABRIR',p_datos:{expediente_id:x.id}});if(d.error)throw Error(d.error.message);
+     const anterior=new Set(d.data?.ciclo_anterior||[]),pagadas=(d.data?.resumen?.personas||[]).filter(p=>Number(p.pagado)>0&&ids.has(p.trabajador_id)&&!anterior.has(p.trabajador_id));
+     if(!pagadas.length)continue;
+     for(const p of pagadas)previos.pagado.set(p.trabajador_id,r2((previos.pagado.get(p.trabajador_id)||0)+Number(p.pagado)));
+     previos.folios.push({id:x.id,obra_id:x.obra_id,centro:x.centro,folio:x.folio,estado:x.estado,personas:pagadas.length,importe:r2(pagadas.reduce((t,p)=>t+Number(p.pagado),0)),
+      segunda:x.estado==='ABIERTO'&&x.obra_id===x.obra_pedida&&!Number(x.timbrados)&&!Number(x.cheques)});
+    }
+    previos.estado='LISTO';
+   }catch(e){previos.estado='ERROR';previos.error=textoError(e);}
+   if(S===sesion&&S.previos===previos&&activo()&&S.paso===3)pintar();
+   return previos;
+  })();
+  return previos.promesa;
+ }
+ const textoPrevios=v=>v.folios.map(x=>`$${money(x.importe)} a ${personas(x.personas)} en el folio ${x.folio} de ${x.centro}`).join('; ');
+ function avisoPrevios(){
+  const v=S.previos;if(!v)return '';
+  if(v.estado==='LEYENDO')return '<p class="fhint" role="status">Comprobando si estas personas ya tienen pagos de aguinaldo registrados…</p>';
+  const caja=t=>`<div role="alert" style="padding:10px 12px;border:1px solid var(--red);border-radius:8px;margin:8px 0">${t}</div>`;
+  if(v.estado==='ERROR')return caja(`<b>No se pudo comprobar si ya hay pagos registrados</b> (${esc(v.error)}). Si ya se pagó una parte, este archivo la pagaría otra vez. <button type="button" class="btn" data-agc-acc="previos">Volver a comprobar</button>`);
+  if(!v.pagado.size)return '';
+  const puede=puedeEditarTrabajador()&&!!window.PLATINUM_CONCILIADOR_AGUINALDO,aqui=v.folios.find(x=>x.obra_id===OBRA?.id),segunda=puede&&v.folios.every(x=>x.segunda);
+  return caja(`<b>Ya se pagaron ${esc(textoPrevios(v))}.</b> Esta corrida trae el aguinaldo completo de esas personas, así que su archivo de pago las pagaría otra vez: no se descarga.
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${segunda&&S.pago.partes===1?'<button type="button" class="btn dark" data-agc-acc="conciliacion">Registrar la segunda parte y obtener su archivo</button>':''}${aqui&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button type="button" class="btn" data-agc-acc="abrir-folio" data-folio="${esc(aqui.id)}">Abrir el folio ${esc(aqui.folio)}</button>`:''}<button type="button" class="btn" data-agc-acc="quitar-pagados">Dejar sólo a quienes no han cobrado</button></div>
+   ${segunda&&S.pago.partes===2?'<p class="fhint" style="margin-top:6px">Para registrar la segunda parte elige «Un solo pago» con la fecha en que se pagará el resto.</p>':''}`);
+ }
+ async function archivoDePago(){
+  if(!await confirmarAlcance('El archivo de pago'))return;
+  filasProyeccion({interna:false});
+  const v=await consultarPrevios(true);
+  if(v?.pagado.size)throw Error('Ya se pagaron '+textoPrevios(v)+'. El archivo traería otra vez su aguinaldo completo: registra la segunda parte o quita a esas personas.');
+  if(v?.estado==='ERROR'&&!confirm(`No se pudo comprobar si estas personas ya tienen pagos registrados (${v.error}).\n\nSi ya se pagó una parte, este archivo la pagaría otra vez. ¿Descargarlo de todos modos?`))return;
+  return generarProyeccion({interna:false});
+ }
+ async function presupuestoInterno(){
+  if(!await confirmarAlcance('La proyección interna'))return;
+  filasProyeccion();
+  const v=await consultarPrevios();
+  if(v?.pagado.size&&!confirm('Ya se pagaron '+textoPrevios(v)+'. La proyección interna trae el aguinaldo completo y no sirve para pagar. ¿Descargarla como presupuesto?'))return;
+  return generarProyeccion();
  }
  function vistaProyeccion(){
   const revisadas=seleccionadas(),listas=listasSeleccionadas(),fuera=revisadas.filter(f=>!f.puede_aplicar),porResolver=pendientesSeleccionadas(),o=S.pago,dos=Number(o.partes)===2;
-  let pr=null,error='';try{pr=filasProyeccion();}catch(e){error=e.message;}
-  const claves=pr?clavesProyeccion(pr):[],integro=!!pr?.integro,nombres={bruto:integro?'Bruto NOI (elevado)':'Aguinaldo causado',exento:pr?.interna?'Base interna 30 UMA':'Exento',gravado:pr?.interna?'Excedente interno':'Gravado',isr:pr?.interna?'ISR estimado interno':integro?'ISR a cargo de la empresa':'Retención ISR',dif:'Aguinaldo diferencial',imss:'Aguinaldo causado IMSS',dif_real:'Diferencial (real − IMSS)',transferir:integro?'A dispersar por IMSS':pr?.interna?'Neto de proyección':'Neto a transferir'},etiquetaT=integro?'A dispersar por IMSS':'Neto a transferir';
+  let pr=null,error='',pi=null,errorInterno='';try{pr=filasProyeccion({interna:false});}catch(e){error=e.message;}
+  if(pr)try{pi=filasProyeccion();}catch(e){errorInterno=e.message;}
+  const interno=new Map((pi?.filas||[]).map(x=>[x.w.id,x])),distintas=pi?pr.filas.map(x=>({x,i:interno.get(x.w.id)})).filter(({x,i})=>i&&r2(i.total.transferir-x.total.transferir)!==0):[],diferencia=r2(distintas.reduce((t,{x,i})=>t+i.total.transferir-x.total.transferir,0));
+  const pagadas=S.previos?.pagado?.size||0;
+  const claves=pr?clavesProyeccion(pr):[],integro=!!pr?.integro,nombres={bruto:integro?'Bruto NOI (elevado)':'Aguinaldo causado',exento:'Exento',gravado:'Gravado',isr:integro?'ISR a cargo de la empresa':'Retención ISR',dif:'Aguinaldo diferencial',imss:'Aguinaldo causado IMSS',dif_real:'Diferencial (real − IMSS)',transferir:integro?'A dispersar por IMSS':'Neto a transferir'},etiquetaT=integro?'A dispersar por IMSS':'Neto a transferir';
   const resumen=pr?pr.fechas.map((d,k)=>`<tr><td>${dos?'Parte '+(k+1):'Pago único'}</td><td>${fmtD(d)}</td><td>${pr.filas.length}</td>${claves.map(c=>`<td>$${money(sumaParte(pr.filas,k,c))}</td>`).join('')}</tr>`):[];
   const formas=pr?SECCIONES.map(([n,clave])=>[n,pr.filas.filter(x=>x.pago===clave)]).filter(([,xs])=>xs.length).map(([n,xs])=>`<tr><td>${esc(n)}</td><td>${xs.length}</td>${pr.fechas.map((_,k)=>`<td>$${money(sumaParte(xs,k,'transferir'))}</td>`).join('')}</tr>`):[];
-  return [`${pr?.interna?'<div class="fhint" role="status"><b>Proyección interna: 30 UMA completas por persona.</b> Se usa el proporcional del ciclo vigente sin restar el exento de finiquitos anteriores. El cálculo fiscal y su historial permanecen separados.</div>':''}<p><b>${listas.length} persona(s) listas para pagar</b> de ${revisadas.length} seleccionadas · ${porResolver.length} pendiente(s) · ${fuera.length-porResolver.length} sin saldo por pagar.</p>
-   ${fuera.length?`<details><summary>Personas fuera de la proyección</summary><ul>${fuera.map(f=>`<li>#${esc(f.w.no_trab)} ${esc(fullName(f.w))} · ${esc(REVISION[f.estado_revision])} · ${esc(motivosDe(f).join(' '))}</li>`).join('')}</ul></details>`:''}
+  return [`<p><b>${listas.length} persona(s) listas para pagar</b> de ${revisadas.length} seleccionadas · ${porResolver.length} pendiente(s) · ${fuera.length-porResolver.length} sin saldo por pagar.</p>
+   ${avisoAlcance()}${avisoPrevios()}${pr?avisoPlazo(pr.fechas):''}
+   ${fuera.length?`<details><summary>Personas seleccionadas que no entran al pago</summary><ul>${fuera.map(f=>`<li>#${esc(f.w.no_trab)} ${esc(fullName(f.w))} · ${esc(REVISION[f.estado_revision])} · ${esc(motivosDe(f).join(' '))}</li>`).join('')}</ul></details>`:''}
    <p class="fhint">El aguinaldo se paga en una nómina extraordinaria de NOI, con timbrado aparte: no se agrega a la nómina ordinaria ni lleva descuentos por incidencias o créditos. El ISR se calcula sobre el aguinaldo completo; al dividir el pago, cada parte lleva la mitad de cada concepto y ambas suman exactamente el total.</p>
    ${integro?'<p class="fhint" role="status"><b>Registrado y diferencial · depósito íntegro.</b> Cada persona recibe por IMSS su aguinaldo causado completo (calculado con la base mayor entre SD IMSS y sueldo real). En NOI se timbra el bruto elevado: bruto − ISR = causado exacto, y el ISR lo absorbe la empresa. Aguinaldo causado IMSS + diferencial (real − IMSS) = a dispersar por IMSS.</p>':''}
    <div class="sect">Forma de pago</div>
@@ -843,7 +996,7 @@
      <label style="display:block;font-weight:400"><input type="radio" name="agc-partes" id="agc-partes-1" value="1" style="width:auto" ${dos?'':'checked'}> Un solo pago</label>
      <label style="display:block;font-weight:400"><input type="radio" name="agc-partes" id="agc-partes-2" value="2" style="width:auto" ${dos?'checked':''}> Dos partes iguales</label></div>
     ${campo('pago1',dos?'Fecha de pago · parte 1':'Fecha de pago',`<input id="agc-pago1" type="date" value="${esc(o.fecha1)}">`)}
-    ${dos?campo('pago2','Fecha de pago · parte 2',`<input id="agc-pago2" type="date" value="${esc(o.fecha2)}">`,'Por omisión, el viernes siguiente.'):''}
+    ${dos?campo('pago2','Fecha de pago · parte 2',`<input id="agc-pago2" type="date" value="${esc(o.fecha2)}">`,'Por omisión, una semana después (o el día hábil anterior).'):''}
    </div>
    ${(g=>!g.length?'':`<div class="sect" style="margin-top:12px">Nóminas a generar</div><div id="agc-sirocs" style="display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center">${g.filter(x=>x.clave).map(x=>`<label style="font-weight:400"><input type="checkbox" name="agc-siroc-proy" value="${esc(x.clave)}" style="width:auto" ${(S.pago.sirocs||['GLOBAL']).includes(x.clave)?'checked':''}> ${esc(x.nombre)}${x.registro?' · SIROC '+esc(x.registro):''}</label>`).join('')}<label style="font-weight:400"><input type="checkbox" name="agc-siroc-proy" value="GLOBAL" style="width:auto" ${(S.pago.sirocs||['GLOBAL']).includes('GLOBAL')?'checked':''}> Global (todo el centro)</label><button type="button" class="btn" data-agc-acc="sirocs-todas">Las ${g.filter(x=>x.clave).length+1} juntas</button></div>
    ${ctrlTabla(['Nómina','SIROC','Personas',...pr.fechas.map((d,k)=>(dos?'Parte '+(k+1):etiquetaT)+' · '+fmtD(d)),''],[...g.map(x=>`<tr><td>${esc(x.nombre)}</td><td>${esc(x.registro)}</td><td>${x.filas.length}</td>${pr.fechas.map((_,k)=>`<td>$${money(sumaParte(x.filas,k,'transferir'))}</td>`).join('')}<td>${(S.pago.sirocs||['GLOBAL']).includes(x.clave)?'✔ se genera':''}</td></tr>`),`<tr><td><b>GLOBAL</b></td><td></td><td>${pr.filas.length}</td>${pr.fechas.map((_,k)=>`<td><b>$${money(sumaParte(pr.filas,k,'transferir'))}</b></td>`).join('')}<td>${(S.pago.sirocs||['GLOBAL']).includes('GLOBAL')?'✔ se genera':''}</td></tr>`],'')}
@@ -855,10 +1008,16 @@
    ${ctrlTabla(['Personas','Aguinaldo causado','ISR sin elevar (cálculo normal)','Bruto NOI elevado','ISR elevado (actual)','Diferencia de ISR'],[`<tr><td>${pr.filas.length}</td><td>$${money(t.causado)}</td><td>$${money(t.isr_sin)}</td><td>$${money(t.bruto)}</td><td>$${money(t.isr)}</td><td><b>$${money(t.diferencia)}</b></td></tr>`],'')}
    <details><summary>Comparativo de ISR por persona</summary>${ctrlTabla(['Trabajador','Causado','ISR sin elevar','ISR elevado','Diferencia'],pr.filas.map(x=>{const c=x.comparativo_isr;return '<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(c.causado)+'</td><td>$'+money(c.isr_sin)+'</td><td>$'+money(c.isr)+'</td><td>$'+money(c.diferencia)+'</td></tr>';}),'')}</details>
    <p class="fhint">El detalle va en la hoja «COMPARATIVO ISR» de la proyección. Sin elevar se retiene el ISR y la persona recibe causado − ISR; elevado, recibe el causado completo y la empresa absorbe el ISR.</p>`)(totalesComparativo(pr)):''}
-   ${pr.interna?'<details><summary>Referencia fiscal anual y diferencia de la proyección</summary>'+ctrlTabla(['Trabajador','Neto fiscal + diferencial','Neto de proyección','Diferencia interna'],pr.filas.map(x=>'<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(x.referencia_fiscal.transferir)+'</td><td>$'+money(x.total.transferir)+'</td><td>$'+money(x.criterio_interno.diferencia_neto)+'</td></tr>'),'')+'</details>':''}`}`,
-   `<button class="btn" data-agc-acc="ir" data-paso="2">← Conciliación</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button>
-    ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Usa los importes fiscales anuales del cálculo; la proyección interna de 30 UMA se conserva como referencia separada">⚖️ Enviar cálculo fiscal a conciliación</button>`:''}
-    <button class="btn dark" data-agc-acc="proyeccion" ${pr?'':'disabled'}>⬇ Generar proyección interna</button>`];
+   <p class="fhint">El archivo de pago, el Excel para firmas y la conciliación llevan estos mismos importes.</p>
+   <div class="sect" style="margin-top:12px">Proyección interna (presupuesto)</div>
+   ${errorInterno?`<p class="fhint" style="color:var(--amber)">No se pudo calcular la proyección interna: ${esc(errorInterno)}</p>`
+     :distintas.length?`<p role="status" style="color:var(--red)"><b>La proyección interna difiere en ${personas(distintas.length)} por $${money(diferencia)}.</b> Supone 30 UMA completas sin restar la exención ya usada en el año. No la uses para pagar: el recibo y la conciliación llevan los importes fiscales de arriba.</p>
+      ${ctrlTabla(['Trabajador','Neto fiscal (a pagar)','Neto de la proyección interna','Diferencia'],distintas.map(({x,i})=>'<tr><td>#'+esc(x.w.no_trab)+' '+esc(fullName(x.w))+'</td><td>$'+money(x.total.transferir)+'</td><td>$'+money(i.total.transferir)+'</td><td>$'+money(r2(i.total.transferir-x.total.transferir))+'</td></tr>'),'')}`
+     :'<p class="fhint">Supone 30 UMA completas por persona, sin restar la exención ya usada en el año. En esta corrida da los mismos importes que el pago fiscal.</p>'}`}
+   <div style="margin-top:8px"><button class="btn" data-agc-acc="proyeccion" ${pi?'':'disabled'} title="Presupuesto con 30 UMA completas por persona. No es el archivo del banco.">⬇ Generar proyección interna</button></div>`,
+   `<button class="btn" data-agc-acc="ir" data-paso="2">← Pagos anteriores</button><button class="btn" data-agc-acc="excel">⬇ Excel para firmas</button>
+    ${puedeEditarTrabajador()&&window.PLATINUM_CONCILIADOR_AGUINALDO?`<button class="btn" data-agc-acc="conciliacion" ${pr?'':'disabled'} title="Crea el expediente con estos mismos importes para cotejar NOI, pagos del banco, recibos y cheques">⚖️ Enviar cálculo fiscal a conciliación</button>`:''}
+    <button class="btn dark" data-agc-acc="pago" ${pr&&!pagadas?'':'disabled'} ${pagadas?'title="Hay personas que ya cobraron: registra la segunda parte o quítalas de esta corrida"':'title="Cuenta, CLABE, banco e importe a transferir: los mismos importes del recibo y de la conciliación"'}>⬇ Archivo de pago (fiscal)</button>`];
  }
 
  /* ---------- Excel para firmas ---------- */
@@ -868,7 +1027,7 @@
   const fs=listasSeleccionadas();if(!fs.length)throw Error('Selecciona personas listas para exportar.');
   if(S.p.componentes==='AMBOS')return exportarIntegro(fs,false);
   if(S.p.componentes&&S.p.componentes!=='REGISTRADO')return exportarComponentesColumnas(fs,false);
-  const p=S.p,rows=[[`AGUINALDO ${p.ejercicio} — ART. 87 LFT — ${p.dias_pactados} DÍAS — CORTE ${fmtD(p.corte)} — PAGO ANTES DEL 20 DE DICIEMBRE`],[`${razonSocialEmpresa()} · ${p.centro?OBRAS.find(o=>o.id===p.centro)?.nombre:'Todos los centros'} · simulación ${fmtD(today())}`],
+  const p=S.p,rows=[[`AGUINALDO ${p.ejercicio} — ART. 87 LFT — ${p.dias_pactados} DÍAS — CORTE ${fmtD(p.corte)} — ${textoFechasPago()}`],[`${razonSocialEmpresa()} · ${p.centro?OBRAS.find(o=>o.id===p.centro)?.nombre:'Todos los centros'} · simulación ${fmtD(today())}`],
    ['NO.','TRABAJADOR','NSS','CENTRO','SALARIO BASE','DÍAS VÍNCULO','FALTAS QUE AFECTAN','DÍAS COMPUTABLES','BRUTO CAUSADO','ACREDITADO','BRUTO A PAGAR','EXENTO','GRAVADO','ISR','NETO','FIRMA DE RECIBIDO']];
   const styles=[ST.title,ST.sub,ST.head],m=[4,8,9,10,11,12,13,14];
   for(const f of fs){const d=f.fila.derecho,c=f.fila.conciliacion,x=f.fila.fiscal;
@@ -882,7 +1041,7 @@
   for(const c of ['I','J','K','L','M','N','O'])if(ws[c+t]){ws[c+t].t='n';ws[c+t].f=`SUM(${c}4:${c}${u})`;}
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,`AGUINALDO ${p.ejercicio}`);
   if(p.componentes&&p.componentes!=='REGISTRADO')anexarComponentesExcel(wb,fs);
-  wb.__empresaPorHoja={[`AGUINALDO ${p.ejercicio}`]:S.empresa,COMPONENTES:S.empresa};
+  wb.__empresaPorHoja={[`AGUINALDO ${p.ejercicio}`]:S.empresa,COMPONENTES:S.empresa};wb.__auditObraIds=centrosDe(fs);
   return dl(wb,`AGUINALDO_${p.ejercicio}_${S.empresa}_${today()}.xlsx`);
  }
  function excelAnalisis(){
@@ -910,7 +1069,7 @@
   if(p.componentes&&p.componentes!=='REGISTRADO'){XLSX.utils.book_append_sheet(wb,p.componentes==='AMBOS'?hojaIntegro(fs,p,true):hojaComponentesColumnas(fs,p,true),'ANÁLISIS');XLSX.utils.book_append_sheet(wb,ws,'REFERENCIA FISCAL');}
   else XLSX.utils.book_append_sheet(wb,ws,'ANÁLISIS');
   if(S.p.componentes==='DIFERENCIAL')anexarComponentesExcel(wb,fs);
-  wb.__empresaPorHoja={'ANÁLISIS':S.empresa,'REFERENCIA FISCAL':S.empresa,COMPONENTES:S.empresa};
+  wb.__empresaPorHoja={'ANÁLISIS':S.empresa,'REFERENCIA FISCAL':S.empresa,COMPONENTES:S.empresa};wb.__auditObraIds=centrosDe(fs);
   return dl(wb,`AGUINALDO_ANALISIS_${p.ejercicio}_${S.empresa}_${today()}.xlsx`);
  }
 
@@ -944,7 +1103,7 @@
   return '<section class="bf-papel"><h3>Aguinaldo por componente</h3>'+ctrlTabla(['Componente','Base diaria','Bruto causado','Pendiente bruto','Exento','Gravado','ISR atribuible','Neto'],Object.entries(cs).map(([k,c])=>{
    const x=c.fiscal,imp=v=>v==null||!Number.isFinite(Number(v))?'Por determinar':'$'+money(v);
    return '<tr><td>Aguinaldo '+(k==='REGISTRADO'?'registrado':'diferencial')+'</td><td>'+imp(k==='REGISTRADO'?f.w.sd:c.fuente_salarial?.monto/c.fuente_salarial?.divisor)+'</td><td>'+imp(c.bruto_causado)+'</td><td>'+imp(c.bruto_a_pagar)+'</td><td>'+imp(x?.exento)+'</td><td>'+imp(x?.gravado)+'</td><td>'+imp(x?.isr)+'</td><td>'+imp(x?.neto)+'</td></tr>';
-  }))+'<p class="fhint">La separación administrativa no crea otra exención. La proyección no acredita el pago: lo acredita el CFDI timbrado.</p>'+(f.fila.sin_diferencial?'<p>Sin diferencial registrado: el aguinaldo es sólo el registrado.</p>':f.x.fuente_diferencial?'<p>Fuente diferencial: '+esc(f.x.fuente_diferencial.fuente||f.x.fuente_diferencial.motivo||'Diferencial no determinado')+' · '+esc(f.x.fuente_diferencial.criterio||'')+' · vigencia '+esc(f.x.fuente_diferencial.vigente_desde||'por confirmar')+'–'+esc(f.x.fuente_diferencial.vigente_hasta||'vigente al corte')+'</p>':'')+'</section>';
+  }))+'<p class="fhint">La separación administrativa no crea otra exención. La proyección no acredita el pago: lo acredita el CFDI timbrado.</p>'+(f.fila.sin_diferencial?'<p>Sin diferencial registrado: el aguinaldo es sólo el registrado.</p>':f.x.fuente_diferencial?'<p>Fuente diferencial: '+esc(textoEstado(f.x.fuente_diferencial.fuente||f.x.fuente_diferencial.motivo||'Diferencial no determinado'))+' · '+esc(textoEstado(f.x.fuente_diferencial.criterio||''))+' · vigencia '+esc(fechaClara(f.x.fuente_diferencial.vigente_desde||'por confirmar'))+'–'+esc(fechaClara(f.x.fuente_diferencial.vigente_hasta||'vigente al corte'))+'</p>':'')+'</section>';
  }
 
  /* Documento de entrega por componente. La entrega íntegra del diferencial es un
@@ -957,7 +1116,7 @@
    'DIFERENCIAL DEL PERIODO','DIFERENCIAL: DIVISOR','DIFERENCIAL: BASE DIARIA','DIFERENCIAL: AGUINALDO CAUSADO','DIFERENCIAL: ACREDITADO','DIFERENCIAL: RESERVADO','DIFERENCIAL: BRUTO PENDIENTE','DIFERENCIAL: RETENCIÓN EN ESTA ENTREGA','DIFERENCIAL: ENTREGA ÍNTEGRA',
    'TOTAL DE ENTREGA (PAGOS SEPARADOS)','NETO DEL MODELO ACTUAL','DIFERENCIA ENTRE ENTREGA Y MODELO', 'ESTADO',analisis?'MOTIVO / DATO PENDIENTE':'FIRMA DE RECIBIDO'];
   const rows=[[ (analisis?'ANÁLISIS':'AGUINALDO')+' '+p.ejercicio+' · REGISTRADO Y DIFERENCIAL POR COLUMNAS'],
-   [razonSocialEmpresa()+' · corte '+fmtD(p.corte)+' · '+(incluido?'Ambos componentes':'Sólo diferencial; registrado como referencia')],encabezados];
+   [razonSocialEmpresa()+' · corte '+fmtD(p.corte)+' · '+(incluido?'Ambos componentes':'Sólo diferencial; registrado como referencia')+(analisis||!S?.pago?'':' · '+textoFechasPago())],encabezados];
   const styles=[ST.title,ST.sub,encabezados.map((_,i)=>({...ST.head,fill:{fgColor:{rgb:i>=27&&i<=29?'704B00':i>=18&&i<=26?'176B5B':'203B60'}}}))],moneda=new Set([9,10,11,12,13,14,15,16,17,18,20,21,22,23,24,25,26,27,28,29]),sumables=[10,11,12,13,14,15,16,...(incluido?[17]:[]),21,22,23,24,25,26,27,28,29],formulas=[];
   const val=(c,k)=>n(c?.[k]),fiscal=(c,k)=>ok(c)?n(c.fiscal?.[k]):'',saldo=c=>ok(c)?n(c.bruto_a_pagar):'',soloRegistrado=new Set();
   for(const f of fs){
@@ -998,11 +1157,11 @@
   const encabezados=['NO.','TRABAJADOR','NSS','CENTRO','PERIODICIDAD','DÍAS VÍNCULO','FALTAS QUE AFECTAN','DÍAS COMPUTABLES','DÍAS PACTADOS',
    'SD IMSS','SUELDO REAL DIARIO','FUENTE DEL SUELDO REAL','BASE USADA (LA MAYOR)','AGUINALDO CAUSADO IMSS','AGUINALDO CAUSADO REAL','DIFERENCIAL (REAL − IMSS)',
    'BRUTO NOI (ELEVADO)','EXENTO','GRAVADO','ISR A CARGO DE LA EMPRESA','A DISPERSAR POR IMSS','ESTADO',analisis?'MOTIVO / DATO PENDIENTE':'FIRMA DE RECIBIDO'];
-  const rows=[[(analisis?'ANÁLISIS':'AGUINALDO')+' '+p.ejercicio+' · REGISTRADO Y DIFERENCIAL · DEPÓSITO ÍNTEGRO POR IMSS'],[razonSocialEmpresa()+' · corte '+fmtD(p.corte)+' · simulación '+fmtD(today())],encabezados];
+  const rows=[[(analisis?'ANÁLISIS':'AGUINALDO')+' '+p.ejercicio+' · REGISTRADO Y DIFERENCIAL · DEPÓSITO ÍNTEGRO POR IMSS'],[razonSocialEmpresa()+' · corte '+fmtD(p.corte)+' · simulación '+fmtD(today())+(analisis||!S?.pago?'':' · '+textoFechasPago())],encabezados];
   const styles=[ST.title,ST.sub,ST.head],moneda=new Set([9,10,12,13,14,15,16,17,18,19,20]),sumables=[13,14,15,16,17,18,19,20],formulas=[];
   for(const f of fs){
    const g=f.fila.integro||{},d=f.fila.derecho,x=f.fila.fiscal,lista=f.fila.estado==='LISTA'&&!!x,fu=f.fila.fuente_salarial||f.x?.fuente_diferencial;
-   const fuente=g.sueldo_real!=null?`${fu?.fuente||'SUELDO_INTERNO'} · $${money(g.sueldo_real)} ${fu?.periodicidad||''} ÷ ${dd(g.divisor)}`:g.real_diario!=null?`${fu?.fuente||'DIFERENCIAL'} · SD + $${money(fu?.monto)} ÷ ${dd(g.divisor)}`:f.fila.sin_diferencial?'Sin diferencial registrado':'Por determinar';
+   const fuente=g.sueldo_real!=null?`${textoEstado(fu?.fuente||'SUELDO_INTERNO')} · $${money(g.sueldo_real)} ${fu?.periodicidad||''} ÷ ${dd(g.divisor)}`:g.real_diario!=null?`${textoEstado(fu?.fuente||'DIFERENCIAL')} · SD + $${money(fu?.monto)} ÷ ${dd(g.divisor)}`:f.fila.sin_diferencial?'Sin diferencial registrado':'Por determinar';
    rows.push([f.w.no_trab??'',fullName(f.w),f.w.nss||'',(OBRAS.find(o=>o.id===f.w.obra_id)?.nombre||'')+(sirocNombre(f.w)?' · '+sirocNombre(f.w):''),periodoPago(f.w),d?.dias_vinculo??'',d4(d?.faltas_afectan),d4(d?.dias_computables),p.dias_pactados,
     n(g.sd_registrado??f.w.sd),n(g.real_diario),fuente,n(g.base),n(g.causado_imss),lista?n(g.causado):'',lista?n(g.diferencial):'',
     lista?n(f.fila.bruto_a_pagar):'',lista?n(x.exento):'',lista?n(x.gravado):'',lista?n(x.isr):'',lista?n(g.dispersar_imss):'',
@@ -1025,13 +1184,13 @@
  }
  function exportarIntegro(fs,analisis){
   const p=S.p,wb=XLSX.utils.book_new(),hoja=analisis?'ANÁLISIS':('AGUINALDO '+p.ejercicio);
-  XLSX.utils.book_append_sheet(wb,hojaIntegro(fs,p,analisis),hoja);wb.__empresaPorHoja={[hoja]:S.empresa};
+  XLSX.utils.book_append_sheet(wb,hojaIntegro(fs,p,analisis),hoja);wb.__empresaPorHoja={[hoja]:S.empresa};wb.__auditObraIds=centrosDe(fs);
   return dl(wb,'AGUINALDO_'+(analisis?'ANALISIS_':'')+p.ejercicio+'_'+S.empresa+'_'+today()+'.xlsx');
  }
  function exportarComponentesColumnas(fs,analisis){
   const p=S.p,wb=XLSX.utils.book_new(),hoja=analisis?'ANÁLISIS':('AGUINALDO '+p.ejercicio);
   XLSX.utils.book_append_sheet(wb,hojaComponentesColumnas(fs,p,analisis),hoja);
-  anexarComponentesExcel(wb,fs);wb.__empresaPorHoja={[hoja]:S.empresa,COMPONENTES:S.empresa};
+  anexarComponentesExcel(wb,fs);wb.__empresaPorHoja={[hoja]:S.empresa,COMPONENTES:S.empresa};wb.__auditObraIds=centrosDe(fs);
   return dl(wb,'AGUINALDO_'+(analisis?'ANALISIS_':'')+p.ejercicio+'_'+S.empresa+'_'+today()+'.xlsx');
  }
 
@@ -1044,7 +1203,7 @@
   const f=S.filas[i];if(!f||!(typeof esVip==='function'&&esVip()))throw Error('Control salarial reservado.');
   const opciones=f.x.opciones_diferencial||[];
   if(!opciones.length)throw Error('No hay control salarial ni diferencial capturado. Registra primero la fuente salarial.');
-  modal2('<div class="m-head"><h2>Base habitual del diferencial · #'+esc(f.w.no_trab)+'</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p>Confirma únicamente salario habitual, sin bonos extraordinarios ni retenciones. No se infiere un promedio.</p><label>Fuente<select id="agd-fuente">'+opciones.map((o,i)=>'<option value="'+i+'">'+esc(o.fuente)+(o.semana?' S'+o.semana:'')+' · $'+money(o.monto)+'</option>').join('')+'</select></label><label>Días que representa el importe<input id="agd-divisor" type="number" min="1" max="31" step=".000001" value="'+(f.x.fuente_diferencial?.divisor||'')+'"></label><label>Vigente desde<input id="agd-desde" type="date" value="'+S.p.corte+'"></label><label>Vigente hasta<input id="agd-hasta" type="date" value="'+S.p.ejercicio+'-12-31"></label><label>Referencia del criterio o soporte<input id="agd-ref" placeholder="Contrato, política o captura salarial validada"></label></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Volver</button><button class="btn dark" id="agd-confirmar">Confirmar base salarial</button></div>','lg');
+  modal2('<div class="m-head"><h2>Base habitual del diferencial · #'+esc(f.w.no_trab)+'</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p>Confirma únicamente salario habitual, sin bonos extraordinarios ni retenciones. No se infiere un promedio.</p><label>Fuente<select id="agd-fuente">'+opciones.map((o,i)=>'<option value="'+i+'">'+esc(textoEstado(o.fuente))+(o.semana?' S'+o.semana:'')+' · $'+money(o.monto)+'</option>').join('')+'</select></label><label>Días que representa el importe<input id="agd-divisor" type="number" min="1" max="31" step=".000001" value="'+(f.x.fuente_diferencial?.divisor||'')+'"></label><label>Vigente desde<input id="agd-desde" type="date" value="'+S.p.corte+'"></label><label>Vigente hasta<input id="agd-hasta" type="date" value="'+S.p.ejercicio+'-12-31"></label><label>Referencia del criterio o soporte<input id="agd-ref" placeholder="Contrato, política o captura salarial validada"></label></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Volver</button><button class="btn dark" id="agd-confirmar">Confirmar base salarial</button></div>','lg');
   const turno=S.turno,boton=$('agd-confirmar'),operacion_id=crypto.randomUUID();
   boton.addEventListener('click',async()=>{
    if(boton.disabled)return;const o=opciones[Number($('agd-fuente').value)];
@@ -1052,7 +1211,7 @@
    if(!(j.divisor>0&&j.divisor<=31)||j.referencia.length<5||!j.vigente_desde||!j.vigente_hasta||j.vigente_desde>S.p.corte||j.vigente_hasta<S.p.corte){toast('Revisa divisor, vigencia que cubra el corte y referencia.','err');return;}
    if(!confirm('¿Confirmas que este importe corresponde exclusivamente al diferencial salarial habitual y su unidad documentada?'))return;
    boton.disabled=true;
-   try{const r=await sb.rpc('control_aguinaldo',{p_accion:'FUENTE_DIFERENCIAL',p_datos:j});if(r.error)throw r.error;if(!activo(turno))return;closeModal2();S.reanudacion=null;await recalcularTrabajador(f.w.id);toast('Fuente salarial guardada y cálculo actualizado.','ok');}
+   try{const r=await sb.rpc('control_aguinaldo',{p_accion:'FUENTE_DIFERENCIAL',p_datos:j});if(r.error)throw r.error;if(!activo(turno))return;closeModal2();await recalcularTrabajador(f.w.id);toast('Fuente salarial guardada y cálculo actualizado.','ok');}
    catch(e){toast(e.message,'err');if(boton.isConnected)boton.disabled=false;}
   });
  }
@@ -1063,11 +1222,22 @@
   if(paso&&!paso.disabled){S.paso=Number(paso.dataset.agcPaso);pintar();return;}
   const b=e.target.closest('[data-agc-acc]');if(!b||b.disabled)return;
   const acc=b.dataset.agcAcc;
-  if(acc==='calcular')return calcular();
+  if(acc==='calcular'){S.entregada=false;return calcular();}
+  if(['excel','pago','proyeccion','conciliacion'].includes(acc)){S.entregada=true;$('agc').dataset.captura='';}
   if(acc==='ir'){S.paso=Number(b.dataset.paso);pintar();return;}
-  if(acc==='sel-todo'){S.sel=new Set(S.filas.filter(f=>f.puede_revisar).map(f=>f.w.id));return pintar();}
-  if(acc==='sel-ninguno'){S.sel=new Set();return pintar();}
-  if(acc==='pagina'){S.pagina=Math.max(0,Number(b.dataset.pagina)||0);return pintar();}
+  if(acc==='sel-todo'){S.sel=new Set(S.filas.filter(f=>f.puede_revisar).map(f=>f.w.id));S.excluidos=new Set();return pintar();}
+  if(acc==='sel-ninguno'){S.excluidos=new Set(S.filas.map(f=>f.w.id));S.sel=new Set();return pintar();}
+  if(acc==='incluir-listas'){for(const f of listasFuera()){S.sel.add(f.w.id);S.excluidos.delete(f.w.id);}return pintar();}
+  if(acc==='filtro'){S.filtro=FILTROS[b.dataset.filtro]?b.dataset.filtro:'TODAS';S.pagina=0;return pintarLista();}
+  if(acc==='ver-pendientes'){S.paso=1;S.filtro='PENDIENTES';S.buscar='';S.pagina=0;return pintar();}
+  if(acc==='art174'){
+   if(!confirm('El ISR se calculará con el procedimiento opcional del art. 174 del Reglamento de la LISR para todas las personas de esta corrida, también las semanales.\n\nPara no cambiar el método de las semanales, calcula por separado eligiendo la periodicidad en el paso 1. Si no se ha usado antes, confírmalo con contabilidad.\n\n¿Calcular con el art. 174?'))return;
+   S.p={...S.p,metodo_isr:'ART174'};S.reutilizar=true;return calcular();
+  }
+  if(acc==='previos'){await consultarPrevios(true);return;}
+  if(acc==='quitar-pagados'){for(const id of S.previos?.pagado?.keys()||[]){S.sel.delete(id);S.excluidos.add(id);}return pintar();}
+  if(acc==='abrir-folio'){const id=b.dataset.folio;closeModal();return window.PLATINUM_CONCILIADOR_AGUINALDO.abrirExpediente(id);}
+  if(acc==='pagina'){S.pagina=Math.max(0,Number(b.dataset.pagina)||0);return pintarLista();}
   if(acc==='base-diferencial')return fuenteDiferencial(Number(b.dataset.i));
   if(acc==='desglose')return desglose(Number(b.dataset.i));
   if(acc==='continuidad')return C().abrirLote(S.empresa);
@@ -1078,30 +1248,33 @@
    if(typeof openDetail!=='function')throw Error('No cargó la ficha del trabajador.');
    return openDetail(f.w.id,undefined,{seccion:'faltas'});
   }
-  if(acc==='excel')return excel();
+  if(acc==='excel'){if(!await confirmarAlcance('El Excel para firmas'))return;return excel();}
   if(acc==='analisis')return excelAnalisis();
-  if(acc==='proyeccion')return generarProyeccion();
+  if(acc==='pago')return archivoDePago();
+  if(acc==='proyeccion')return presupuestoInterno();
   if(acc==='sirocs-todas'){S.pago.sirocs=[...porSiroc(filasProyeccion().filas).filter(x=>x.clave).map(x=>x.clave),'GLOBAL'];return pintar();}
-  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');return window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion({interna:false}));}
+  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');if(!await confirmarAlcance('El envío a conciliación'))return;return window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion({interna:false}));}
  }
  function cambio(e){
   const s=e.target.closest('[data-agc-sel]');
-  if(s){const id=s.dataset.agcSel;if(!S.filas.some(f=>f.w.id===id&&f.puede_revisar))return;if(s.checked)S.sel.add(id);else S.sel.delete(id);pintar();return;}
+  if(s){const id=s.dataset.agcSel;if(!S.filas.some(f=>f.w.id===id&&f.puede_revisar))return;if(s.checked){S.sel.add(id);S.excluidos.delete(id);}else{S.sel.delete(id);S.excluidos.add(id);}
+   $('agc-resumen').innerHTML=resumenPersonal();$('agc-filtros').innerHTML=botonesFiltro();return;}
   // Paso 4: exhibiciones y fechas de pago. Al pasar a dos partes, la segunda se propone el viernes siguiente.
   if(e.target.name==='agc-siroc-proy'){S.pago.sirocs=[...$('agc').querySelectorAll('input[name="agc-siroc-proy"]')].filter(x=>x.checked).map(x=>x.value);pintar();return;}
-  if(e.target.name==='agc-partes'){S.pago.partes=Number(e.target.value)===2?2:1;if(S.pago.partes===2&&!(ISO.test(S.pago.fecha2||'')&&S.pago.fecha2>S.pago.fecha1))S.pago.fecha2=sumarDias(S.pago.fecha1,7);pintar();return;}
+  if(e.target.name==='agc-partes'){S.pago.partes=Number(e.target.value)===2?2:1;if(S.pago.partes===2&&!(ISO.test(S.pago.fecha2||'')&&S.pago.fecha2>S.pago.fecha1))S.pago.fecha2=ISO.test(S.pago.fecha1||'')?segundaFecha(S.pago.fecha1):'';pintar();return;}
   if(e.target.id==='agc-pago1'||e.target.id==='agc-pago2'){const k=e.target.id==='agc-pago1'?'fecha1':'fecha2',previa=S.pago.fecha1;S.pago[k]=e.target.value;
-   if(k==='fecha1'&&ISO.test(previa)&&ISO.test(S.pago.fecha2||'')&&S.pago.fecha2===sumarDias(previa,7)&&ISO.test(e.target.value))S.pago.fecha2=sumarDias(e.target.value,7);pintar();return;}
+   if(k==='fecha1'&&ISO.test(previa)&&ISO.test(S.pago.fecha2||'')&&S.pago.fecha2===segundaFecha(previa)&&ISO.test(e.target.value))S.pago.fecha2=segundaFecha(e.target.value);pintar();return;}
   if(S.paso===0&&e.target.id==='agc-fecha_destino')actualizarReferencia();
   if(S.paso===0&&e.target.id?.startsWith('agc-')){
    S.abortLectura?.abort();S.turno=++SECUENCIA;S.parametrosCambiaron=true;
    $('agc').querySelectorAll('[data-agc-paso]').forEach(b=>{if(Number(b.dataset.agcPaso)>0)b.disabled=true;});
   }
-  if(e.target.id==='agc-estatus'&&$('agc-fecha_estatus')){$('agc-fecha_estatus').disabled=e.target.value==='ACTIVOS_HOY';if(e.target.value==='ACTIVOS_HOY')$('agc-fecha_estatus').value=today();}
+  // El ejercicio mueve su rango y su corte: con el corte de otro año el cálculo se rechaza.
+  if(e.target.id==='agc-ejercicio'){const p=leerCrudo(),ej=p.ejercicio;if(Number.isInteger(ej)&&ej>=2020&&ej<=2100&&p.corte.slice(0,4)!==String(ej)){const hoy=today();S.p={...p,desde:`${ej}-01-01`,hasta:hoy.slice(0,4)===String(ej)?hoy:`${ej}-12-31`,corte:`${ej}-12-31`};pintar();return;}}
   // El centro cambia las cuadrillas y la fecha destino su periodo: se repinta conservando lo capturado.
   if(e.target.id==='agc-centro'||e.target.id==='agc-fecha_destino'){S.p={...leerCrudo(),...(e.target.id==='agc-centro'?{cuadrilla:'',siroc:''}:{})};pintar();}
  }
  // Lectura común de fuentes: la ficha (faltas históricas) y el finiquito usan las mismas reglas.
  function antesCerrar(overlay){if(!S||overlay&&!overlay.querySelector('#agc'))return true;S.abortLectura?.abort();S.turno=++SECUENCIA;return true;}
- window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,hojaIntegro,importesIntegroDe,vistaIntegro,baseIntegroTexto,excel,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,hojaComparativoIsr,comparativoIsr,partesDe,mitades,viernesDesde,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
+ window.PLATINUM_AGUINALDO_UI=Object.freeze({abrir,antesCerrar,recalcularTrabajador,fuentes:Object.freeze({eventosDe,ausenciasDe,evidenciasDe,coberturaDe,coberturaPersona,cantidadFaltas}),_pruebas:{leerCicloPorLotes,llamarCiclo,tamanoLote,LOTE_CICLO,hojaComponentesColumnas,hojaIntegro,importesIntegroDe,vistaIntegro,baseIntegroTexto,excel,calcularPersona,vistaContinuidad,coberturaPersona,excelAnalisis,vistaExencion,evidenciasDe,ausenciasDe,cantidadFaltas,destinoDe,coberturaDe,filasProyeccion,libroProyeccion,hojaComparativoIsr,comparativoIsr,partesDe,mitades,viernesDesde,fechaPagoSugerida,segundaFecha,listasFuera,pendientesCorrida,consultarPrevios,archivoDePago,isr96De,importesDe,importesInternosDe,armarProyeccion,porSiroc,nominasProyeccion,seleccionadas,listasSeleccionadas,clasificar,estado:()=>S}});
 })();

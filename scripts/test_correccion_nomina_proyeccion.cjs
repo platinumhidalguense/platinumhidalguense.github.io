@@ -1,0 +1,63 @@
+// Proyección de nómina: sueldo que no alcanza, ingreso a media quincena, «Todos» con quincenas, avisos e ISR mensual pendiente.
+// Código real de 10, 38 y 48 con los motores reales; datos ficticios, sin red.
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
+let n=0;const J=v=>v===undefined?v:JSON.parse(JSON.stringify(v)),ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;};
+const DIR=path.join(__dirname,'../frontend/modulos/');
+const tomar=(archivo,nombres)=>{const src=fs.readFileSync(DIR+archivo,'utf8'),r={};
+ for(const nd of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nd.type==='FunctionDeclaration'&&nombres.includes(nd.id.name))r[nd.id.name]=src.slice(nd.start,nd.end);
+ for(const k of nombres)assert(r[k],'falta '+k+' en '+archivo);return nombres.map(k=>r[k]).join('\n');};
+const box={console,Date,Math,Number,String,Object,Array,JSON,Map,Set,Error,RegExp,Promise,window:{},DIFS:[],WORKERS:[],OBRA:{id:'o'},
+ esc:s=>String(s??''),argJs:v=>"'"+v+"'",fmtD:s=>String(s).split('-').reverse().join('/'),money:v=>Number(v||0).toFixed(2),fullName:w=>w.nombres,redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,
+ puedeEditarTrabajador:()=>true,esVip:()=>false,motorNominaDe:()=>'FICTICIO',motorNominaConfiguracion:()=>null,finTransDe:()=>false,proyFiniquito:w=>({w,fin:true,costo:0,neto:0,items:[]}),
+ difDe:()=>0,difSugerido:()=>null,asSinServicioSemana:()=>new Set(),retenciones:{},periodos:{}};
+box.globalThis=box;vm.createContext(box);
+box.proyRetenciones=w=>box.retenciones[w.id]||[];box.calendarioNominaDe=(w)=>box.periodos[w.periodo_pago||'SEMANAL'];
+vm.runInContext(tomar('08-retenciones-incidencias.js',['retFecha','periodoPago'])+'\n'+tomar('10-proyeccion-nomina.js',['proyModelo','proySueldoPeriodo','proyInicioVigencia','proyIngresoParcial','proyExigirIngresos','proyOrdenRetencion',
+ 'proyRepartirRetenciones','proySumarRetenciones','proyVistaNoAlcanzo','proyVistaIngresos','proyIngresoCampos','proyQuincenasDeLaSemana','proyAvisoFechas','proyVistaBajasSinFiniquito'])
+ +'\n'+tomar('48-isr-mensual-quincenal.js',['isrQAplicarModelo','isrQVistaPendientes']),box);
+const w=(id,op={})=>({id,no_trab:Number(id.slice(1)),nombres:'PERSONA '+id,obra_id:'o',periodo_pago:'SEMANAL',sal_semanal:2000,sd:400,sdi:420,cuenta:'1234567890',forma_pago:'TRANSFERENCIA',estatus:'ACTIVO',...op});
+const ret=(x,tipo,clase,monto,motivo='')=>({w:x,tipo,clase,monto,motivo,estado:'NORMAL',origen:'FICTICIO'});
+box.periodos={SEMANAL:{desde:'2026-12-21',hasta:'2026-12-27'},QUINCENAL:{desde:'2026-12-16',hasta:'2026-12-31'}};
+// 1. El sueldo alcanza: la fila queda exactamente igual, sin marcas nuevas.
+{const a=w('w1');box.retenciones={w1:[ret(a,'INFONAVIT','CREDITO',500),ret(a,'FALTA','INCIDENCIA',300)]};const f=box.proyModelo([a],[],'S39').filas[0];
+ eq([f.neto,f.incidencias,f.creditos,f.costo,'no_alcanzo' in f],[1200,300,500,1700,false],'sueldo suficiente sin cambios');
+ eq(f.items.map(i=>[i.tipo,i.monto,'solicitado' in i]),[['INFONAVIT',500,false],['FALTA',300,false]],'renglones intactos y en su orden');}
+// 2. No alcanza: neto cero, lo retenido suma lo disponible y lo que faltó queda por concepto, en el orden documentado.
+{const a=w('w2',{sal_semanal:1000});box.retenciones={w2:[ret(a,'PRESTAMO','OTRA',200),ret(a,'FONACOT','CREDITO',300),ret(a,'INFONAVIT','CREDITO',400),ret(a,'OTRO','OTRA',100,'PENSIÓN ALIMENTICIA'),ret(a,'FALTA','INCIDENCIA',350)]};
+ const m=box.proyModelo([a],[],'S39'),f=m.filas[0],t=Object.fromEntries(f.items.map(i=>[i.tipo,[i.monto,i.no_alcanzo||0]]));
+ eq([f.neto,f.no_alcanzo,box.redondearCentavos(f.incidencias+f.creditos+f.otras)],[0,350,1000],'nunca negativo: se retiene lo que hay y se dice lo que faltó');
+ eq(t,{PRESTAMO:[0,200],FONACOT:[150,150],INFONAVIT:[400,0],OTRO:[100,0],FALTA:[350,0]},'primero falta y pensión, después INFONAVIT, FONACOT y al final el préstamo');
+ const v=box.proyVistaNoAlcanzo(m);ok(/data-py-no-alcanzo/.test(v)&&v.includes('PERSONA w2')&&v.includes('150.00'),'la vista previa avisa y nombra a la persona');
+ eq(box.proyVistaNoAlcanzo({filas:[]}),'','sin casos no hay aviso');
+ // Repetir el reparto con más o menos sueldo parte siempre de lo solicitado, no de lo ya recortado.
+ const mas=box.proyRepartirRetenciones({...f,sueldo:2000});eq([mas.neto,'no_alcanzo' in mas,mas.items.every(i=>!('solicitado' in i))],[650,false,true],'con sueldo suficiente se recuperan los importes solicitados');
+ eq(box.proyRepartirRetenciones(f),f,'aplicarlo dos veces da lo mismo');}
+// 3. Ingreso a media quincena: propone los días trabajados, no se exporta sin confirmar y la confirmación caduca si cambia el sueldo.
+{const a=w('w3',{periodo_pago:'QUINCENAL',sal_semanal:6000,fecha_alta:'2026-12-21'});box.retenciones={};let m=box.proyModelo([a],[],'S39'),f=m.filas[0];
+ eq([f.ingreso_por_confirmar.dias,f.ingreso_por_confirmar.dias_periodo,f.ingreso_por_confirmar.propuesto],[11,16,4125],'11 de 16 días = 4,125.00');
+ assert.throws(()=>box.proyExigirIngresos(m),/Falta confirmar cuánto se paga.*#3 PERSONA w3/);n++;
+ ok(/Pagar 11 días: \$4125\.00/.test(box.proyVistaIngresos(m)),'ofrece confirmarlo en la misma ventana');
+ box._PY_INGRESOS_PARCIALES=[{id:'c1',trabajador_id:'w3',desde:'2026-12-16',ingreso:'2026-12-21',sueldo_registrado:6000,importe:4125,opcion:'DIAS_TRABAJADOS',revision:1}];
+ m=box.proyModelo([a],[],'S39');f=m.filas[0];eq([f.sueldo,f.neto,f.vigencia.confirmacion,box.proyExigirIngresos(m)===m],[4125,4125,'c1',true],'confirmado: se paga ese importe y ya se puede exportar');
+ ok(box.proyModelo([{...a,sal_semanal:6500}],[],'S39').filas[0].ingreso_por_confirmar,'si cambia el sueldo se vuelve a pedir');
+ ok(!box.proyModelo([w('w4',{periodo_pago:'QUINCENAL',fecha_alta:'2026-12-16'})],[],'S39').filas[0].ingreso_por_confirmar,'quien entró el primer día no pide nada');box._PY_INGRESOS_PARCIALES=[];}
+// 4. «Todos»: la quincena sale sólo en la semana en que termina.
+{const a=w('w5'),q=w('w6',{periodo_pago:'QUINCENAL'});
+ let r=box.proyQuincenasDeLaSemana([a,q],'S39','2026-12-21','2026-12-27');eq([r.act.map(x=>x.id),r.fuera.map(x=>x.w.id)],[['w5'],['w6']],'21–27 dic: la quincena termina el 31 y no entra');
+ r=box.proyQuincenasDeLaSemana([a,q],'S40','2026-12-28','2027-01-03');eq([r.act.map(x=>x.id),r.fuera.length],[['w5','w6'],0],'28 dic–3 ene: entra una sola vez');}
+// 5. Avisos: fechas que no son las de la semana y bajas sin finiquito.
+box.semRange=()=>['2026-12-21','2026-12-27'];
+eq(box.proyAvisoFechas('S39','2026-12-21','2026-12-27','SEMANAL'),'','fechas de la semana: sin aviso');
+ok(/data-py-fechas/.test(box.proyAvisoFechas('S39','2026-12-14','2026-12-20','SEMANAL')),'otras fechas: aviso');
+box.WORKERS=[w('w7',{estatus:'BAJA',fecha_baja:'2026-12-23'}),w('w8',{estatus:'BAJA',fecha_baja:'2026-12-10'})];
+{const v=box.proyVistaBajasSinFiniquito('2026-12-21','2026-12-27','SEMANAL',[]);ok(v.includes('#7')&&!v.includes('#8'),'sólo la baja de este periodo');eq(box.proyVistaBajasSinFiniquito('2026-12-21','2026-12-27','SEMANAL',[box.WORKERS[0]]),'','con finiquito aplicado no avisa');}
+// 6. ISR mensual: la vista previa junta a todos los pendientes; exportar se detiene y los nombra.
+(async()=>{
+ const q=[1,2,3].map(i=>({w:w('w1'+i,{periodo_pago:'QUINCENAL'}),fin:false,items:[],costo:100,neto:100}));
+ Object.assign(box,{rangoRetencion:()=>['2026-12-16','2026-12-31'],sb:{rpc:async()=>({data:{filas:[{trabajador_id:'w12',vigente:false}]}})}});
+ const modelo={filas:q,items:[],sem:'S39',costo:300,neto:300},m=await box.isrQAplicarModelo(modelo,{reunir:true});
+ eq(m.isr_pendientes.map(p=>[p.id,p.motivo]),[['w11','sin capturar'],['w12','sus datos cambiaron; hay que revisarlo otra vez'],['w13','sin capturar']],'los tres pendientes con su motivo');
+ const v=box.isrQVistaPendientes(m);ok(/data-isrq-pendientes/.test(v)&&['w11','w12','w13'].every(x=>v.includes('PERSONA '+x)),'se listan juntos');eq(box.isrQVistaPendientes({filas:[]}),'','sin pendientes no hay aviso');
+ await assert.rejects(box.isrQAplicarModelo(modelo),e=>['w11','w12','w13'].every(x=>e.message.includes('PERSONA '+x))&&/falta un ajuste ISR mensual vigente/.test(e.message));n++;
+ console.log('PASS proyección de nómina: '+n+' comprobaciones; retenciones que no alcanzan, media quincena, quincena una sola vez, avisos e ISR pendiente.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

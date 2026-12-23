@@ -1,18 +1,21 @@
 /* Superficie de trabajo del expediente. Las secciones comparten la identidad confirmada. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  const secciones={
   resumen:'Resumen',identidad:'Identificación y contacto',contratacion:'Contratación y adscripción',
   nomina:'Salario y nómina',incidencias:'Incidencias y prestaciones',faltas:'Faltas históricas y acumulado',imss:'IMSS',expediente:'Expediente',historial:'Historial'
  };
  const fuentes={
   nomina:['pagos','cheques','sueldos_internos'],
-  incidencias:['descuentos','vacaciones','actas','nom035']
+  incidencias:['descuentos','vacaciones','actas','nom035','prima_pagos']
  };
  let activa=null;
  const api=()=>window.PLATINUM_PERSONAL;
  const visible=s=>activa===s&&api().vigente(s.c)&&$('ficha-personal')===s.host;
  function actual(id){return !!activa&&activa.id===id&&visible(activa);}
+ /* Persona, sección y lista de la ficha abierta: modal() lo guarda para volver a ella al cerrar la herramienta. */
+ function estado(){return activa&&visible(activa)?{id:activa.id,seccion:activa.seccion||'resumen',ids:activa.ids,origen:activa.origen,capa:activa.host.closest('.overlay')}:null;}
  function antesCerrar(contenedor=null){
   if(!activa||!visible(activa))return null;
   if(contenedor&&!contenedor.contains(activa.host))return null;
@@ -29,7 +32,7 @@
  }
  function estadoBloque(host,texto,error,reintentar){
   host.innerHTML='';
-  const p=document.createElement('p');p.setAttribute('role',error?'alert':'status');p.className='fhint';p.textContent=texto;host.appendChild(p);
+  const p=document.createElement('p');p.setAttribute('role',error?'alert':'status');p.className='fhint';p.textContent=error?textoError(texto):texto;host.appendChild(p);
   if(error){const b=document.createElement('button');b.className='btn';b.type='button';b.textContent='Reintentar';b.onclick=reintentar;host.appendChild(b);}
  }
  async function mostrar(s,seccion,enfocar=false){
@@ -154,7 +157,7 @@
    pintarDocs(s,nuevos.length?`[data-ficha-documento="${String(nuevos[0].id).replace(/[^0-9A-Za-z-]/g,'')}"] button`:'[data-exp-mas]');met.fin();
   }catch(e){
    if(!vigente()){met.fin('descartada');return;}
-   exp.cargandoMas=false;exp.errorMas=e.message;pintarDocs(s,'[data-exp-mas]');met.fin('error');
+   exp.cargandoMas=false;exp.errorMas=textoError(e);pintarDocs(s,'[data-exp-mas]');met.fin('error');
   }
  }
  async function refrescarExpediente(s){
@@ -176,7 +179,7 @@
    s.exp={...r,documentos:docs};pintarDocs(s);met.fin();
   }catch(e){
    if(!vigente()){met.fin('descartada');return;}
-   s.exp={...previo,errorActualizar:e.message};pintarDocs(s,'[data-exp-reintentar]');met.fin('error');
+   s.exp={...previo,errorActualizar:textoError(e)};pintarDocs(s,'[data-exp-reintentar]');met.fin('error');
   }
  }
  // Importaciones confirmadas y cambios en vivo: invalida y, si la ficha afectada muestra su expediente, lo actualiza.
@@ -198,6 +201,9 @@
   }
   const w=WORKERS.find(x=>x.id===id&&x.obra_id===OBRA?.id);
   if(!w)return;
+  // Una herramienta abierta desde esta misma ficha puede volver a pedirla: se conserva la sección en la que estaba.
+  const previa=typeof closeModal==='undefined'?null:closeModal.ficha;
+  if(previa?.id===id&&!navegacion&&!mes)navegacion={seccion:previa.seccion,ids:previa.ids,origen:previa.origen};
   const c=api().contexto(),origen=navegacion?.origen??(visible(activa||{})?activa.origen:document.activeElement);
   const ids=[...new Set(navegacion?.ids||navTrabajadores())].filter(x=>WORKERS.some(z=>z.id===x&&z.obra_id===OBRA.id));
   if(!ids.includes(id))ids.splice(0,ids.length,id);
@@ -223,7 +229,7 @@
   if(misma?.anidada)misma.host.closest('.modal').innerHTML=html;
   else if(anidada)modal2(html,'worker-ficha');
   else modal(html,'worker-ficha');
-  const s={id,c,host:$('ficha-personal'),w,origen,turno:0,mes,meta,anidada};activa=s;
+  const s={id,c,host:$('ficha-personal'),w,origen,ids,turno:0,mes,meta,anidada};activa=s;
   meta.marca('navegable');
   s.host.querySelector('.ficha-personal-nav').onclick=e=>{const b=e.target.closest('[data-ficha-seccion]');if(b)mostrar(s,b.dataset.fichaSeccion,true);};
   $('ficha-seccion-select').onchange=e=>mostrar(s,e.target.value,false);
@@ -251,5 +257,5 @@
    if(typeof cargarMarcaReversion==='function')marcaReversion(s,w);
   mostrar(s,s.seccion);
  }
- window.PLATINUM_FICHA=Object.freeze({abrir,actual,antesCerrar,actualizar,documentosCambiaron});
+ window.PLATINUM_FICHA=Object.freeze({abrir,actual,estado,antesCerrar,actualizar,documentosCambiaron});
 })();

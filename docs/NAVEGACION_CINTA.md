@@ -24,7 +24,7 @@ Candidata local **2026-11-09.1**, basada en **2026-11-08.2**. El [inventario ant
 | Pagos y conciliación | Conciliación · Recibos de nómina · Pagos y cheques · Cuentas y tarjetas |
 | Cuadrillas y contratistas | Equipos de obra · Contratistas y REPSE · Nómina y concentrados |
 | Reportes | Personal e históricos · Costos y exportación |
-| Sistema | Centros de trabajo · Historial y asistencia · Mantenimiento y respaldos |
+| Sistema | Centros de trabajo · Parámetros del año · Historial y asistencia · Mantenimiento y respaldos |
 
 En **Cuadrillas y contratistas** se encuentran Cuadrillas por contratista, Contratistas / REPSE, Editar contratistas, Proyección por contratista, Resumen por contratista y Concentrado por contratista. Se movieron desde Asistencia, Administración, Nómina y Reportes para que las seis operaciones sobre contratistas estén juntas.
 
@@ -33,6 +33,9 @@ En **Cuadrillas y contratistas** se encuentran Cuadrillas por contratista, Contr
 - **Empleados → Padrón → ficha**. Expediente 360, calendario y Preparación de nómina siguen en la ficha. El alta también está en **Empleados → Padrón y alta**.
 - **Inicio → Seguimiento → Pendientes y aprobaciones**. Abre Preparación del periodo. Mantiene selección, comparativo, evidencias y regreso desde el Conciliador. **Inicio → Seguimiento → Operación RRHH** conserva Corte, procesos y Expediente 360.
 - **Nómina → Cierres y auditoría → Cierres y versiones**. Reutiliza el Conciliador. **Pagos y conciliación** permite entrar directamente a **Conciliador General** o **Gestión de Cheques**. Ambas acciones abren pestañas de la misma herramienta financiera.
+- **Ir a…** (`Ctrl+K` o la lupa) busca cualquier opción del menú por su nombre o por otra palabra (`NAV_SINONIMOS`, módulo 03), los centros visibles y a una persona del centro. Sólo ofrece lo que la cuenta ve en el menú.
+- `data-nav-permiso` oculta un botón a quien no puede usarlo: `edicion` (guardar) o `admin`. Las pantallas que se abren en sólo lectura quedan visibles. Las cuentas de consulta ven la franja «Sólo consulta».
+- **Sistema → Usuarios y permisos** (administrador) cambia rol, centros y acceso de las cuentas existentes; no crea cuentas.
 - Las acciones de alta, centros, papelera, cálculo, cierres y pagos pasan por sus controles vigentes. La cinta conserva el acceso por rol y ámbito. Las cuentas de contratos siguen entrando a su portal específico.
 
 ## Revisión
@@ -45,6 +48,6 @@ La demo local está en `work/cinta_20261109/vista-demostrativa.html`. Usa la cin
 
 ## Archivos y reversión
 
-- `frontend/index.template.html` contiene la estructura, iconos y los 63 botones. `assets/platinum-cinta.css` aplica el tema, la cinta y la adaptación del formulario.
+- `frontend/index.template.html` contiene la estructura, iconos y los botones. `assets/platinum-cinta.css` aplica el tema, la cinta y la adaptación del formulario.
 - Los módulos 01 y 03 conectan contexto, pestañas, foco y apertura. El módulo 05 incorpora el contenedor visual del alta. El manifiesto y el activo generado identifican la candidata. El inventario y la regresión de navegación documentan las rutas.
 - Para revertir localmente, restaura plantilla, manifiesto, registro de revisión, módulos 01/03/05 y pruebas modificadas desde `work/cinta_20261109/base`. Reconstruye índice, activo e inventario con `node scripts/construir_frontend.cjs` y `node scripts/guardar_inventario.cjs`. El commit de referencia es `8ebf4d797b2fe0f52f0c5acd9bfd907388480bea`. El cambio se revierte en código y presentación.

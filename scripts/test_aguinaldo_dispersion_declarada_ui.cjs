@@ -76,7 +76,7 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
  // Excel de dispersión por parte del conciliador (88): «NETO A TRANSFERIR», forma de pago por renglón y TOTAL.
  {const capt=[];const w0=box.XLSX.writeFile;box.XLSX.writeFile=(wb,nombre)=>capt.push({wb,nombre});
   const snap={partes:2,fechas:['2026-12-04','2026-12-11'],items:[{trabajador_id:A.id,numero:1,nombre:'PÉREZ LÓPEZ ANA',pago:'TRANSFERENCIA',transferir:200,partes:[{transferir:100},{transferir:100}]},{trabajador_id:C.id,numero:3,nombre:'DÍAZ SOTO CARLA',pago:'POR DEFINIR',transferir:50,partes:[{transferir:25},{transferir:25}]}]};
-  P.excelParte({d:{expediente:{ejercicio:2026,folio:7,snapshot:snap}}},1);box.XLSX.writeFile=w0;
+  await P.excelParte({d:{expediente:{ejercicio:2026,folio:7,snapshot:snap}}},1);box.XLSX.writeFile=w0;
   const h=P.leerProyeccionPagada(hojasDe(XLSX.write(capt[0].wb,{type:'array',bookType:'xlsx'})),{obra:OBRA.nombre,ejercicio:2026});
   eq(h.map(x=>[x.fecha,x.parte,x.excluidos.por_definir,x.filas.map(f=>[f.numero,f.importe,f.cuenta_mask])]),[['2026-12-11',2,1,[['1','100.00','1111']]]],'Excel de dispersión de la parte 2 del conciliador');}
  if(!SOPORTE.disponible()){console.log(`PASS dispersión declarada (lector): ${n} comprobaciones. ALCANCE PÚBLICO: el flujo con servidor requiere las definiciones privadas.`);return;}

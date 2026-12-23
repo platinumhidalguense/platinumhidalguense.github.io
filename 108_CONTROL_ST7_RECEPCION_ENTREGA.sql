@@ -1,3 +1,4 @@
+-- YA APLICADO. Se conserva como antecedente; no volver a ejecutar.
 -- Control interno del ST-7. No sustituye el formato ni los acuses oficiales.
 create table if not exists public.control_st7_acuses (
   id uuid primary key default gen_random_uuid(),

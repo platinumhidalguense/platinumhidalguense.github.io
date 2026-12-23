@@ -226,7 +226,8 @@ const vio=(...is)=>Object.fromEntries(is.map(i=>{const c=S.find(x=>x.i===i);retu
  const fuente19=fs.readFileSync('frontend/modulos/19-cheques.js','utf8'),ast=acorn.parse(fuente19,{ecmaVersion:'latest'});
  const nodo=ast.body.find(x=>x.type==='FunctionDeclaration'&&x.id.name==='exportCheques');let hoja=null;
  const ctx19={OBRA:{nombre:'CENTRO FICTICIO'},ST:new Proxy({},{get:(_,k)=>k}),buildSheet:(rows,styles,anchos,merges)=>{hoja={rows,styles,anchos,merges};return {};},XLSX:{utils:{book_new:()=>({}),book_append_sheet:()=>{}}},dl:()=>{},today:()=>'2026-12-21',toast:()=>{},chqFiltered:()=>[]};
- vm.createContext(ctx19);vm.runInContext(fuente19.slice(nodo.start,nodo.end)+';this.exportCheques=exportCheques;',ctx19);
+ vm.createContext(ctx19);const totales=ast.body.find(x=>x.type==='FunctionDeclaration'&&x.id.name==='chqTotales');
+ ctx19.redondearCentavos=n=>Math.round(n*100)/100;vm.runInContext(fuente19.slice(totales.start,totales.end)+fuente19.slice(nodo.start,nodo.end)+';this.exportCheques=exportCheques;',ctx19);
  const base={no_trab:1,contratista:'C',nombre:'N',puesto:'P',curp:'X',semana:'S40',periodo:'14/12/2026 al 20/12/2026',importe:10,tipo_pago:'CHEQUE',num_cheque:'1',consecutivo:'0000001',estatus:'EXPEDIDO'};
  ctx19.exportCheques([base]);eq([hoja.rows[1].length,hoja.anchos.length,hoja.merges[0].e.c,hoja.rows[2].length,hoja.rows[3].length],[12,12,11,12,12],'sin escaneo: el Excel de siempre');
  ctx19.exportCheques([{...base,escaneo:{estado:'ESCANEADO',en:'2026-12-21T01:30:00Z'}},{...base,escaneo:{estado:'POR_ESCANEAR'}},{...base,escaneo:{estado:'REVISAR',en:'2026-12-19T10:00:00Z'}},{...base,escaneo:{estado:'NO_APLICA'}},{...base,eliminado:true,escaneo:{estado:'NO_APLICA'}}]);

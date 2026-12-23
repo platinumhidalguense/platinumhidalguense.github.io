@@ -31,6 +31,8 @@ function buildSheet(rows,styles,widths,merges,rowHeights){
   return ws;
 }
 function dlPlain(wb,name){XLSX.writeFile(wb,name);}
+/* Fecha y hora de la Ciudad de México para reportes: «23/12/2026 10:05». */
+const fechaHoraMexico=v=>{const d=v?new Date(v):new Date();return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d).replace(',','');};
 /* XLSX.write fuera del hilo principal (2026-12-05): el mismo xlsx-js-style de la página se carga en un Worker y genera los
    mismos bytes; la página sigue respondiendo con libros grandes (expedientes, asistencia). Si el Worker no está disponible,
    falla o el libro no se puede copiar, se escribe en el hilo principal exactamente como antes. */
@@ -169,10 +171,44 @@ async function registrarBitacoraNomina(registros,{silencioso=true,loteId=null}={
   }
   return true;
 }
-async function registrarExportacion(wb,name){
-  const ids=[...new Set((wb.__auditObraIds&&wb.__auditObraIds.length?wb.__auditObraIds:[OBRA&&OBRA.id]).filter(Boolean))];
-  return registrarBitacoraNomina(ids.map(id=>({obra_id:id,tipo_calculo:'EXPORTACION_EXCEL',periodo:name,
-    entradas:{archivo:name,hojas:wb.SheetNames},resultado:{empresa:empresaDeObra(OBRAS.find(o=>o.id===id)||OBRA),hojas:wb.SheetNames.length}})));
+/* ---------- Registro de descargas ----------
+   Antes de entregar un archivo se anota quién lo baja, cuándo, de qué centros, cuántos renglones y qué clase de datos
+   delicados lleva (nunca su contenido). Vale también para usuarios de consulta. Si no se puede anotar, no se entrega. */
+const DESCARGA_DATOS=[['CURP',/^CURP/],['RFC',/^RFC/],['NSS',/^(NSS|IMSS|(NO\.?|NUM\.?|NUMERO) ?(DE )?(IMSS|SEGUR))/],['CLABE',/CLABE/],['TARJETA',/TARJETA/],
+  ['CUENTA',/^((NO\.?|NUM\.?|NUMERO) ?(DE )?)?CUENTA/],['DOMICILIO',/^(DOMICILIO|DIRECCION|CALLE)/],['SUELDOS',/^(SUELDO|SALARIO|SDI?$|NETO|TOTAL PERCEP|PERCEPCION)/]];
+function descargaContenido(wb){
+  const contiene=new Set();let renglones=0;
+  for(const n of wb?.SheetNames||[]){
+    const ws=wb.Sheets?.[n];if(!ws?.['!ref'])continue;
+    const r=XLSX.utils.decode_range(ws['!ref']);let cab=-1,mejor=2;
+    for(let y=r.s.r;y<=Math.min(r.e.r,r.s.r+14);y++){
+      const textos=[];
+      for(let x=r.s.c;x<=Math.min(r.e.c,r.s.c+119);x++){const v=ws[XLSX.utils.encode_cell({r:y,c:x})]?.v;if(typeof v==='string'&&v.trim())textos.push(v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase());}
+      if(textos.length>mejor){mejor=textos.length;cab=y;}
+      textos.forEach(t=>DESCARGA_DATOS.forEach(([k,re])=>{if(t.length<60&&re.test(t)&&!/ULTIMOS 4/.test(t))contiene.add(k);}));
+    }
+    renglones=Math.max(renglones,r.e.r-(cab<0?r.s.r-1:cab));
+  }
+  return {renglones,contiene:[...contiene]};
+}
+async function registrarDescarga(archivo,{tipo='EXCEL',centros,renglones=null,contiene=[],motivo='',hojas=[]}={}){
+  if(typeof sb==='undefined'||!sb||typeof USER==='undefined'||!USER)return false;
+  const ids=[...new Set((centros&&centros.length?centros:[typeof OBRA==='undefined'?null:OBRA?.id]).filter(Boolean))];
+  if(typeof sb.rpc==='function'){
+    let error;
+    try{({error}=await sb.rpc('registrar_descarga',{p_datos:{archivo,tipo,centros:ids,renglones,contiene,motivo}}));}catch(e){error=e;}
+    if(!error)return true;
+    if(!/schema cache|does not exist|could not find/i.test(error.message||'')){
+      const m='No se descargó «'+archivo+'»: no se pudo dejar registro de la descarga. Revisa tu conexión y vuelve a intentarlo. '+(error.message||'');
+      globalThis.document?.querySelectorAll?.('.toast.ok').forEach(t=>t.remove());toast(m,'err');throw Error(m);
+    }
+  }
+  return registrarBitacoraNomina(ids.map(id=>({obra_id:id,tipo_calculo:'EXPORTACION_EXCEL',periodo:archivo,
+    entradas:{archivo,hojas},resultado:{empresa:empresaDeObra(OBRAS.find(o=>o.id===id)||OBRA),hojas:hojas.length}})));
+}
+async function registrarExportacion(wb,name,extra={}){
+  let c={renglones:null,contiene:[]};try{c=descargaContenido(wb);}catch(_){}
+  return registrarDescarga(name,{centros:wb.__auditObraIds,hojas:wb.SheetNames||[],...c,...wb.__descarga,...extra});
 }
 /* Para asistencia, cada pestaña debe ser exactamente una página física: de lo
    contrario su número fijo se repetiría si Excel la divide en dos. Los demás
@@ -194,10 +230,11 @@ function configurarPaginaXlsx(xml,unaPagina){
   const pos=xml.search(/<(headerFooter|rowBreaks|colBreaks|drawing|ignoredErrors|tableParts|extLst)[ \/>]/);
   return pos>=0?xml.slice(0,pos)+ins+xml.slice(pos):xml.replace('</worksheet>',ins+'</worksheet>');
 }
-/* Descarga con orientación horizontal. */
+/* Descarga con orientación horizontal. Primero se prepara el archivo, luego se registra y al final se entrega. */
 async function dl(wb,name){
-  try{
-    if(!window.JSZip){dlPlain(wb,name);await registrarExportacion(wb,name);toast('Excel generado sin incrustar logo: falta el componente JSZip.','err');return;}
+  let out=null,aviso='';
+  if(!window.JSZip)aviso='Excel generado sin incrustar logo: falta el componente JSZip.';
+  else try{
     const esAsistencia=!!wb.__asistencia;
     const data=await xlsxEscribir(wb,{type:'array',bookType:'xlsx'});
     const zip=await JSZip.loadAsync(data);
@@ -211,12 +248,15 @@ async function dl(wb,name){
       xml=configurarPaginaXlsx(xml,esAsistencia);
       zip.file(f,xml);
     }
-    const out=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    out=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  }catch(e){console.error(e);aviso='Excel generado, pero no fue posible incrustar la marca corporativa.';}
+  await registrarExportacion(wb,name);
+  if(out){
     const a=document.createElement('a');a.href=URL.createObjectURL(out);a.download=name;
     document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-    await registrarExportacion(wb,name);
-  }catch(e){console.error(e);dlPlain(wb,name);await registrarExportacion(wb,name);toast('Excel generado, pero no fue posible incrustar la marca corporativa.','err');}
+  }else dlPlain(wb,name);
+  if(aviso)toast(aviso,'err');
 }
 
 /* ---------- REQUISICIÓN DE TARJETAS (con VERIFICAR) ---------- */
@@ -256,6 +296,7 @@ function openRequisicion(){
       <button class="btn dark" id="rq-btn" onclick="exportRequisicion()">⬇ Generar Excel</button>
     </div>`,'md');
   reqPreview();
+  if(typeof bancoRechazosCargar==='function')bancoRechazosCargar(reqPreview);
 }
 function reqPreview(){
   const {crear,verificar}=reqCandidatos($('rq-d1').value,$('rq-d2').value,$('rq-sem').value,$('rq-rezago').checked);
@@ -264,7 +305,7 @@ function reqPreview(){
       <div class="stat a" style="flex:1"><div class="n">${crear.length}</div><div class="l">Nuevas tarjetas (CREAR)</div></div>
       <div class="stat b" style="flex:1"><div class="n">${verificar.length}</div><div class="l">Verificar (ya con cuenta)</div></div>
     </div>
-    ${crear.length+verificar.length?'':'<div class="empty">Nada que solicitar con estos criterios.</div>'}`;
+    ${crear.length+verificar.length?'':'<div class="empty">Nada que solicitar con estos criterios.</div>'}${typeof bancoRechazosAviso==='function'?bancoRechazosAviso(crear):''}`;
   $('rq-btn').disabled=!(crear.length+verificar.length);
 }
 function exportRequisicion(){

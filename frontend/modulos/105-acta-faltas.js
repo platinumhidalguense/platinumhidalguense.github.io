@@ -29,7 +29,7 @@
   const logo=typeof logoEmpresa==='function'?logoEmpresa(codigo):'';
   const rp=typeof rpDe==='function'?rpDe(w||{}):'';
   const obra=(Array.isArray(OBRAS)?OBRAS:[]).find(o=>o.id===a.obra_id)||OBRA||{};
-  const lugar=typeof cartaCfg==='function'?cartaCfg().lugar:'';
+  const lugar=typeof cartaCfg==='function'?cartaCfg(codigo).lugar:'';
   const nombre=w?fullName(w):'';
   const puesto=w?(typeof puestoNombre==='function'?puestoNombre(w):w.puesto):'';
   const ingreso=w?(w.fecha_reingreso&&String(w.fecha_reingreso)>String(w.fecha_alta||'')?`${fmtD(w.fecha_alta)} (reingreso ${fmtD(w.fecha_reingreso)})`:fmtD(w.fecha_alta)):'';
