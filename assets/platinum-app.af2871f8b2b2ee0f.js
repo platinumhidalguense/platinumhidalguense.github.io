@@ -1062,7 +1062,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-23.4';
+const APP_VERSION='2026-12-23.5';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 function chequearVersion(){
@@ -16301,25 +16301,30 @@ async function ctrlRespaldosCeroNOI(cruces,items,cierre){
   const fins=proyFiniquitosSemana(personal,cierre.snapshot?.desde,cierre.snapshot?.hasta,historicos);
   return {sinServicio,finiquitos:new Set(fins.filter(w=>w.monto_finiquito!=null&&Number(w.monto_finiquito)===0).map(w=>w.id))};
 }
+/* Preparar reabre el cierre: la pantalla se arma otra vez con otro objeto de cierre y sin lectura. Por eso el archivo y sus
+   finiquitos se conservan aquí, y el contexto se compara por centro, usuario y cierre, no por identidad de objetos. */
 async function ctrlActualizarFotoNOI(){
-  const st=window._CTRLNOI,c=window._CTRL_CIERRE,obra=OBRA.id,flow=window.PLATINUM_FLOWS;
-  if(!st?.file||!st.finiquitosFuera?.length||!c||!flow||st.actualizando)return;
-  if(!['BORRADOR','REVISADO'].includes(c.estado)){toast('Solicita reapertura: la fotografía autorizada no se modifica.','err');return;}
+  const st=window._CTRLNOI,c=window._CTRL_CIERRE,obra=OBRA.id,usuario=USER?.id,flow=window.PLATINUM_FLOWS;
+  if(!st?.file||!st.finiquitosFuera?.length||!c||!flow||window._CTRLNOI_FOTO)return;
+  const editable=x=>['BORRADOR','REVISADO'].includes(x.estado),protegida='Solicita reapertura: la fotografía autorizada no se modifica.';
+  if(!editable(c)){toast(protegida,'err');return;}
   if(!confirm('¿Preparar la fotografía actual del borrador y volver a comparar este archivo NOI? No se autoriza el cierre ni se alteran pagos.'))return;
-  st.actualizando=true;const btn=$('noi-foto');if(btn)btn.disabled=true;
+  const completa=x=>st.finiquitosFuera.every(id=>(x?.snapshot?.items||[]).some(i=>i.trabajador_id===id&&i.tipo==='FINIQUITO'&&Number(i.monto)===0));
+  const exigir=()=>{if(OBRA?.id!==obra||USER?.id!==usuario||window._CTRL_CIERRE?.id!==c.id)throw Error('Cambió el centro o el cierre; este archivo no se volvió a comparar. Abre otra vez la conciliación.');};
+  const consultar=async()=>{const d=await flow.call('DETALLE',{cierre_id:c.id});exigir();return d.cierre;};
+  let lista=false;const btn=$('noi-foto');window._CTRLNOI_FOTO=true;if(btn)btn.disabled=true;
   try{
-    await flow.abrirCierre(c.id);
-    if(OBRA.id!==obra||window._CTRL_CIERRE!==c||window._CTRLNOI!==st)throw Error('Cambió el contexto; no se preparó este archivo.');
-    await flow.preparar(c.id);
-    if(OBRA.id!==obra||window._CTRL_CIERRE!==c||window._CTRLNOI!==st)throw Error('Cambió el contexto; vuelve a abrir la conciliación.');
-    const d=await flow.call('DETALLE',{cierre_id:c.id});
-    if(!st.finiquitosFuera.every(id=>(d.cierre?.snapshot?.items||[]).some(i=>i.trabajador_id===id&&i.tipo==='FINIQUITO'&&Number(i.monto)===0))){
-      toast('La fotografía no se ha aplicado. Revisa el flujo de preparación o la aprobación histórica; no se guardó NOI.','err');return;
+    // Estado vigente sin reabrir: otra persona pudo autorizar el cierre o preparar la fotografía.
+    const previo=await consultar();
+    if(!editable(previo))throw Error(protegida);
+    if(!completa(previo)){await flow.preparar(c.id);exigir();}
+    if(!completa(window._CTRL_CIERRE)){
+      if(!completa(await consultar())){toast('La fotografía no se ha aplicado. Revisa el flujo de preparación o la aprobación histórica; no se guardó NOI.','err');return;}
+      await ctrlOpenConciliacion(c.id);exigir();
     }
-    await ctrlOpenConciliacion(c.id);
-    if(OBRA.id!==obra||window._CTRL_CIERRE?.id!==c.id)throw Error('Cambió el centro o el cierre.');
-    await ctrlLeerArchivoNOI({files:[st.file]});
-  }catch(e){toast(e.message,'err');}finally{st.actualizando=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
+    lista=true;
+  }catch(e){toast(e.message,'err');}finally{window._CTRLNOI_FOTO=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
+  if(lista)return window.PLATINUM_CONCILIADOR.releerNOI(st.file,st.hash);
 }
 async function ctrlLeerArchivoNOI(inp){
   const file=inp.files&&inp.files[0];if(!file)return;
@@ -19683,7 +19688,15 @@ function nominaFormularioPeriodo(){
  function persona(u,id){const it=(u.dato.cierre.snapshot.items||[]).find(x=>x.trabajador_id===id);return it?{...it,id:it.trabajador_id}:null;}
  function conectarInputs(u){const n=$('noi-file');if(n)n.onchange=()=>tarea('NOI',()=>cargarArchivos(u,[...n.files],1));const b=$c('bbva');if(b)b.onchange=()=>tarea('banco-subir',()=>cargarArchivos(u,[...b.files],2));}
  async function cargarArchivos(u,files,etapa){if(!valido(u))return;const refs=[];for(const file of files){if(!valido(u))return;if($c('mensaje'))$c('mensaje').textContent='Archivando '+file.name+'…';const a=await persist.subir(file,etapa);refs.push({a,file});}if(!valido(u))return;ui.estado=persist.estado();if(!visible(u))return;pintar(u);if(refs.length)await leerArchivo(u,refs[0].a,refs[0].file);}
- async function leerArchivo(u,a,file){if(!valido(u))return;if(a.etapa===3&&a.estado==='APLICADO')return persist.ver(a);const f=file||await persist.descargar(a);if(!valido(u)||!visible(u))return;if(a.etapa===1&&!$('noi-preview')){if($c('mensaje'))$c('mensaje').textContent='El original quedó archivado. Vuelve al paso 1 para continuar su lectura.';return;}try{if(a.etapa===1){archNOI=a;window._CTRL_CIERRE=u.dato.cierre;await ctrlLeerArchivoNOI({files:[f],pasado:!!u.noiPasado});if(!valido(u)||!visible(u))return;if(window._CTRLNOI){const lectura=window._CTRLNOI;const p={tipo:'NOI',registros:window._CTRLNOI.rows.length,rows:window._CTRLNOI.rows,hash:window._CTRLNOI.hash,lector:window._CTRLNOI.lector,snapshot_sha256:u.dato.cierre.snapshot_sha256};const guardado=await persist.propuesta(a,p);if(!valido(u)||window._CTRLNOI!==lectura)return;archNOI=guardado;u.lecturaNOI={lectura,archivo:guardado.id,foto:u.dato.cierre.snapshot_sha256};if($c('mensaje'))$c('mensaje').textContent='Reporte leído y comparado: '+lectura.rows.length+' registros; pendiente de guardar. Original: '+a.nombre+' · '+a.id.slice(0,8)+'.';}}else if(a.etapa===2)await leerBanco(u,a,f);else await leerTimbrados(u,[{a,file:f}]);}catch(e){if(valido(u))await persist.errorArchivo(a,e);throw e;}}
+ async function leerArchivo(u,a,file){if(!valido(u))return;if(a.etapa===1&&window._CTRLNOI_FOTO)throw Error('Espera a que termine de prepararse la fotografía y vuelve a leer este original.');if(a.etapa===3&&a.estado==='APLICADO')return persist.ver(a);const f=file||await persist.descargar(a);if(!valido(u)||!visible(u))return;if(a.etapa===1&&!$('noi-preview')){if($c('mensaje'))$c('mensaje').textContent='El original quedó archivado. Vuelve al paso 1 para continuar su lectura.';return;}try{if(a.etapa===1){archNOI=a;window._CTRL_CIERRE=u.dato.cierre;await ctrlLeerArchivoNOI({files:[f],pasado:!!u.noiPasado});if(!valido(u)||!visible(u))return;if(window._CTRLNOI){const lectura=window._CTRLNOI;const p={tipo:'NOI',registros:window._CTRLNOI.rows.length,rows:window._CTRLNOI.rows,hash:window._CTRLNOI.hash,lector:window._CTRLNOI.lector,snapshot_sha256:u.dato.cierre.snapshot_sha256};const guardado=await persist.propuesta(a,p);if(!valido(u)||window._CTRLNOI!==lectura)return;archNOI=guardado;u.lecturaNOI={lectura,archivo:guardado.id,foto:u.dato.cierre.snapshot_sha256};if($c('mensaje'))$c('mensaje').textContent='Reporte leído y comparado: '+lectura.rows.length+' registros; pendiente de guardar. Original: '+a.nombre+' · '+a.id.slice(0,8)+'.';}}else if(a.etapa===2)await leerBanco(u,a,f);else await leerTimbrados(u,[{a,file:f}]);}catch(e){if(valido(u))await persist.errorArchivo(a,e);throw e;}}
+ /* Tras preparar la fotografía: el mismo original archivado se relee por el camino normal, para que quede vinculado y se pueda guardar. */
+ async function releerNOI(file,sha){
+  const u=ui;if(!visible(u))throw Error('La fotografía ya está preparada. Abre otra vez el periodo y recompara el original NOI.');
+  if(archNOI)return;// ya se abrió otra lectura
+  const a=puedeNOI(u)&&[...u.estado.archivos].reverse().find(x=>x.etapa===1&&x.sha256===sha);
+  if(!a)throw Error('La fotografía ya está preparada. Vuelve a seleccionar el reporte NOI para compararlo.');
+  return leerArchivo(u,a,file);
+ }
  async function guardarNOI(){
   const u=ui,a=archNOI,st=window._CTRLNOI,c=u?.dato?.cierre,registro=u?.lecturaNOI;
   if(!valido(u)||!c||window._CTRL_CIERRE!==c||!registro||registro.lectura!==st||registro.archivo!==a?.id)throw Error('Retoma la lectura del original NOI seleccionado.');
@@ -19729,7 +19742,7 @@ function nominaFormularioPeriodo(){
   if(a==='confirmar-cheques'){const ids=[...$c('candidatos').querySelectorAll('[data-cheque-id]:checked:not(:disabled)')].map(x=>x.dataset.chequeId);if(!ids.length)throw Error('Selecciona candidatos con respaldo');if(!confirm(`¿Crear ${ids.length} cheque(s) PENDIENTE por el neto del PDF? La previsión se mantiene separada y los expedidos se conservan.`))return;const r=await api('CONFIRMAR_CHEQUES',{cierre_id:u.dato.cierre.id,ids,offset:u.offset,huella:u.candidatos.huella,confirmacion:'CONFIRMAR CHEQUES REVISADOS'});toast(`${r.creados} cheque(s) pendientes creados.`,'ok');return abrirCierre(u.dato.cierre.id,4);}
  }
  async function archivoBancario(path){const nuevo=String(path||'').startsWith('conciliacion-nomina/'),bucket=nuevo?'conciliacion-nomina':'expedientes',ruta=nuevo?String(path).slice('conciliacion-nomina/'.length):path;const r=await sb.storage.from(bucket).createSignedUrl(ruta,60);if(r.error||!r.data?.signedUrl)throw Error('No se pudo abrir el comprobante privado');window.open(r.data.signedUrl,'_blank','noopener,noreferrer');}
- window.PLATINUM_CONCILIADOR=Object.freeze({estaCapturando:()=>ocupados.size>0||!!archNOI||!!ui?.archivoBanco||!!ui?.recibosRefs,desmontar:()=>{if(ui)soltarNOI(ui);ui=null;secuencia++;persist.invalidar();},abrir:(...a)=>abrir(...a).catch(e=>toast(e.message,'err')),abrirCierre,mostrarCierre:(...a)=>mostrarCierre(...a).catch(e=>toast(e.message,'err')),noiPasado,nombrePeriodo,guardarNOI:()=>tarea('guardar-noi',()=>guardarNOI()),archivoBancario,nueva});
+ window.PLATINUM_CONCILIADOR=Object.freeze({estaCapturando:()=>ocupados.size>0||!!archNOI||!!ui?.archivoBanco||!!ui?.recibosRefs,desmontar:()=>{if(ui)soltarNOI(ui);ui=null;secuencia++;persist.invalidar();},abrir:(...a)=>abrir(...a).catch(e=>toast(e.message,'err')),abrirCierre,mostrarCierre:(...a)=>mostrarCierre(...a).catch(e=>toast(e.message,'err')),noiPasado,nombrePeriodo,guardarNOI:()=>tarea('guardar-noi',()=>guardarNOI()),releerNOI:(file,sha)=>tarea('leer',()=>releerNOI(file,sha)),archivoBancario,nueva});
 })();
 /* Una lectura por contexto. Sin suscripciones ni temporizadores; las respuestas
    anteriores nunca sustituyen la semana, obra o sesión que está visible.
