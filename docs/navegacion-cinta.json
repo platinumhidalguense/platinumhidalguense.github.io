@@ -415,6 +415,21 @@
       ]
     },
     {
+      "etiqueta": "Faltas e incapacidades para NOI",
+      "modulo": "Seguridad Social y Obligaciones Laborales",
+      "grupo": "IMSS, IDSE y SUA",
+      "destino": "sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)",
+      "carga": "Lectura directa de la semana (sólo lectura)",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "IMSS / INFONAVIT",
+      "grupoNuevo": "IMSS, IDSE y SUA",
+      "contextuales": [
+        "frontend/modulos/109-exportacion-faltas-noi.js",
+        "frontend/modulos/18-exportacion-banca-tarjetas.js"
+      ]
+    },
+    {
       "etiqueta": "Incidentes, incapacidades y ST-7",
       "modulo": "Seguridad Social y Obligaciones Laborales",
       "grupo": "IMSS, IDSE y SUA",

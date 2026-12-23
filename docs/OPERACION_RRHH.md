@@ -35,3 +35,11 @@ Los textos son propuestas: léelos antes de imprimir. El documento sólo afirma 
 **Guardar e imprimir** y **Guardar y bajar Word** crean el registro en Actas. Abrirlo de nuevo desde la lista corrige ese mismo registro. Si la conexión falla, se puede volver a guardar: no se duplica. Guardar un documento no cambia el estatus del trabajador, sus faltas, su finiquito ni sus pagos.
 
 **Personalizar** cambia textos, apartados, firmas, logo y membrete de un documento; **Usar siempre así** o **⚙ Personalizar formatos** lo dejan como formato de la razón social; si otra persona lo cambió mientras tanto, se avisa y no se reemplaza. Los documentos ya guardados conservan el texto con el que se hicieron. La baja por despido justificado abre RH-RES-04 y la de abandono, RH-RES-02.
+
+## 6. Faltas e incapacidades para NOI
+
+En **IMSS / INFONAVIT › Faltas e incapacidades para NOI** (también en **Exports contables**) se elige la nómina del centro y se genera el Excel con la plantilla oficial de Aspel NOI 11. Lleva un renglón por día de falta y uno por certificado del IMSS, recortado a esa nómina. Es sólo lectura: no cambia faltas, casos, descuentos, sueldos ni cierres.
+
+En NOI, con la nómina de esas fechas abierta: **Nómina › Faltas › Importar faltas**; tipo Excel, hoja **Faltas**, **Actualizar información**, asociación **Automática** y **La primera fila con nombres de campo** marcada. Se compara la vista preliminar con la tabla de la plataforma y se presiona **Iniciar**. NOI guarda una falta por trabajador y día: importar de nuevo no duplica, pero una falta anulada en la plataforma se quita a mano en NOI.
+
+**No van en el archivo** muestra lo que se detuvo y por qué: fecha posterior a la baja, certificado faltante o con folio no válido, número de trabajador repetido o cambio de centro. Si el reporte de NOI de esa semana ya se cargó, se avisa quién tiene faltas capturadas después, porque su nómina pudo calcularse completa. Sin permiso de salud el archivo lleva sólo faltas, y se indica.

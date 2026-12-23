@@ -8,6 +8,7 @@ function openExports(){
       <p style="color:var(--mut);font-size:12.5px;margin:14px 0">Excel con la hoja <b>Trabajadores NUEVOS</b> y sus claves de puesto para NOI, más el <b>TXT de altas SUA</b>. Conserva las columnas del formato de contabilidad. Verificar en el sistema antes de aplicar.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn dark" onclick="openAltasNOI()">⬇ Concatenar TXT y Excel (NOI + SUA)</button>
+        <button class="btn" onclick="closeModal();PLATINUM_FALTAS_NOI.abrir()">⬇ Faltas e incapacidades de la semana (NOI)</button>
       </div>
       <div class="sect" style="margin-top:18px">Portales IMSS (donde se presentan los movimientos)</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
