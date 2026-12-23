@@ -1,8 +1,8 @@
 {
   "version": "2026-12-23.3",
-  "entry": "assets/platinum-app.68730ec91eeaae4a.js",
-  "sha256": "68730ec91eeaae4a0692243db00e11b68c6ddf0f6b5b833f3d922bef392e8555",
-  "integrity": "sha384-9Jqe82TCU8qZamvQC56qa5OkIKTEVOw00Iy4T71RbnZ7DcrIcsSDxKaHPDKUGvuS",
+  "entry": "assets/platinum-app.1860dcdcf3ab8ae6.js",
+  "sha256": "1860dcdcf3ab8ae6763ec976e68712cef97e2ad4f0969140091c48ee5196ab61",
+  "integrity": "sha384-WjgSm2/agLfVq/wNRX4NJr9EHStvDRDGb26ohhafbax7LAm5/nfqMPncoPsgDmJT",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -26,11 +26,11 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "bd421a4d0849733b44129ba69ee90346ab39ca059f699f2e60ca84f928491781"
+      "sha256": "a3e1e347bb27ccdf59e26c49453efb559c02bc8614d6d2038760fcc304fe26da"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
-      "sha256": "1ce8a8cea07e51c5ebe780d3c7327c84f5317b282c7927f442bdb2addc0ff689"
+      "sha256": "004b3aa8b43fd62954bef8266edf017b352000296718705199c8efa50cfa5e70"
     },
     {
       "path": "frontend/modulos/07-exportacion-corporativa.js",
@@ -122,7 +122,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "4701dfebc8c10d9e92f07dd4d8fd2b96d740aeede07164d1650658823540f961"
+      "sha256": "4ba494bcf0ddbe597f130052381da00492b158ba93544192a33f3ca13a81d5e9"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",

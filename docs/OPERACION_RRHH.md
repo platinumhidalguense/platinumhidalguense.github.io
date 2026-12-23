@@ -52,7 +52,7 @@ No van las adelantadas (NOI exige un año cumplido; su prima se paga con un movi
 
 ## 7. Número de trabajador
 
-Cada número es único en su centro, también frente a las bajas y a las fichas de la papelera, que no se ven en el padrón. Si al guardar está ocupado, la ficha dice quién lo tiene y no guarda nada. Restaurar un cambio desde el historial nunca quita el número.
+Cada número es único en su centro, también frente a las bajas y a las fichas de la papelera, que no se ven en el padrón. Si al guardar está ocupado, la ficha dice quién lo tiene y no guarda nada. Si es de la papelera y tu usuario no es administrador, puede que sólo indique que está ocupado. Restaurar un cambio desde el historial nunca quita el número.
 
 **Verificar números vs reporte NOI** cambia los números de una sola vez, aunque sea un intercambio entre personas. Si uno está ocupado, esa persona conserva el suyo y la pantalla explica el motivo. Si un intercambio se interrumpe, devuelve los números; cuando no puede (sin conexión, o alguien tomó ese número en el instante), indica quién quedó sin número y cuál le corresponde, o a quién hay que revisar.
 

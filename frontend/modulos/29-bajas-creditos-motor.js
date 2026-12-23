@@ -107,7 +107,7 @@ async function verificarNOI(inp){
           ${d.quinDif?`<label><input type="checkbox" id="vn-q-${i}" checked> ✔ ${d.w.periodo_pago==='QUINCENAL'?'quincenal':'sueldo'} NOI <b>$${money(d.e.quincenal)}</b></label>`:''}
         </div>`:''}</div>`).join('')||'<div class="empty">✔ Todo cuadra con NOI.</div>'}
       ${difs.some(d=>d.w&&(d.numDif||d.sdDif||d.sdiDif||d.quinDif))?`<div style="margin-top:12px">
-        <button class="btn dark" onclick="aplicarVN()">💾 Aplicar a la base los cambios marcados</button>
+        <button class="btn dark" id="vn-aplicar" onclick="aplicarVN()">💾 Aplicar a la base los cambios marcados</button>
         <div class="fhint" style="margin-top:6px">Cada número se cambia en una sola escritura, respetando el candado anti-duplicados; si un número lo tiene alguien que no está en la lista (también en la papelera), la persona conserva el suyo y se te dice quién lo ocupa. El NSS nunca se cambia automático. Todo queda en el historial.</div>
       </div>`:''}`;
     window._VN=difs;
@@ -777,11 +777,16 @@ async function saveEditContratistas(){
    anterior al nuevo en una sola escritura; sólo un intercambio circular (A↔B) libera uno y, si algo falla, se regresa. Si ni así
    se puede (sin conexión, u otra persona tomó ese número en el instante), la pantalla dice quién quedó sin número. */
 /* La persona puede tener fichas en varios centros de la empresa y cada centro lleva su propia numeración: se compara la del
-   centro del reporte (donde está la mayoría de las personas leídas) y, dentro de él, la vigente antes que la baja. */
+   centro del reporte y, dentro de él, la vigente antes que la baja. El centro del reporte es donde está la mayoría: cada
+   persona cuenta por la ficha que ya tiene ese número, por su única vigente o por su única ficha; con empate, el abierto. */
 function centroDeNOI(fichas,encontrados){
   const veces=new Map();
-  for(const e of encontrados){const xs=fichas.filter(x=>x.curp===e.curp);if(xs.length===1)veces.set(xs[0].obra_id,(veces.get(xs[0].obra_id)||0)+1);}
-  return [...veces].sort((a,b)=>b[1]-a[1])[0]?.[0]||OBRA?.id;
+  for(const e of encontrados){
+    const xs=fichas.filter(x=>x.curp===e.curp),una=[xs.filter(x=>x.no_trab===e.clave),xs.filter(x=>x.estatus!=='BAJA'),xs].find(c=>c.length===1)?.[0];
+    if(una)veces.set(una.obra_id,(veces.get(una.obra_id)||0)+1);
+  }
+  const mas=Math.max(0,...veces.values());
+  return !mas||veces.get(OBRA?.id)===mas?OBRA?.id:[...veces].find(([,n])=>n===mas)[0];
 }
 function fichaDeNOI(fichas,e,centro){
   const elegir=todas=>{
@@ -813,8 +818,8 @@ function numerosPlan(sel,fichas){
   return {aplicar,omitidos,iguales,grupos};
 }
 const numeroEspera=ms=>new Promise(r=>setTimeout(r,ms));
-/* Una escritura por ficha, sólo si conserva el número que se leyó. Devuelve null o {motivo,dudoso}: dudoso = no hubo respuesta
-   y pudo haberse guardado. x.ultimo es el último número confirmado (undefined si no se sabe) y x.vacio, si se liberó sin
+/* Una escritura por ficha, sólo si conserva el número que se leyó. Devuelve null o {motivo,dudoso,reintentar}: dudoso = no hubo
+   respuesta y pudo haberse guardado; reintentar = la base falló por algo pasajero (p. ej. tardó demasiado). x.ultimo es el último número confirmado (undefined si no se sabe) y x.vacio, si se liberó sin
    confirmar que ya tiene otro. */
 async function numeroCambiar(x,de,a){
   let data=null,error=null;
@@ -827,9 +832,9 @@ async function numeroCambiar(x,de,a){
     return {motivo:'la ficha cambió mientras tanto o tu usuario no puede modificarla'};
   }
   if(error.code==='23505')return {motivo:'otra ficha del centro ya tiene ese número'};
-  if(error.code)return {motivo:error.message||'no se pudo guardar'};
+  if(error.code)return {motivo:error.message||'no se pudo guardar',reintentar:true};
   x.ultimo=undefined;if(a==null)x.vacio=true;
-  return {motivo:'no hubo respuesta del servidor',dudoso:true};
+  return {motivo:'no hubo respuesta del servidor',dudoso:true,reintentar:true};
 }
 async function numeroLeer(x){
   try{const {data,error}=await sb.from('trabajadores').select('no_trab').eq('id',x.id).limit(1);if(!error&&data?.length){x.ultimo=data[0].no_trab??null;x.vacio=x.ultimo===null;return x.ultimo;}}catch(e){/* Sin lectura no se afirma nada. */}
@@ -840,17 +845,19 @@ async function numeroLeer(x){
 async function numerosDeshacer(primera,otras){
   for(let i=0;i<4;i++){
     if(i)await numeroEspera(600*i);
-    let duda=false;
-    for(const x of otras)duda=!!(await numeroCambiar(x,x.num,x.antes))?.dudoso||duda;
-    duda=!!(await numeroCambiar(primera,null,primera.antes))?.dudoso||duda;
+    let insistir=false;
+    for(const x of otras)insistir=!!(await numeroCambiar(x,x.num,x.antes))?.reintentar||insistir;
+    insistir=!!(await numeroCambiar(primera,null,primera.antes))?.reintentar||insistir;
     const n=await numeroLeer(primera);
-    if(n!=null||n===null&&!duda)return;
+    if(n!=null||n===null&&!insistir)return;
   }
 }
 /* Aplica los grupos y vuelve a leer las fichas: lo que se informa es lo que quedó en la base, no lo que se intentó. */
 async function numerosAplicar(plan){
-  const motivos=new Map(),esperaban=new Map();plan.aplicar.forEach(x=>{x.ultimo=x.antes;});
+  const motivos=new Map(),esperaban=new Map(),sueltas=[];plan.aplicar.forEach(x=>{x.ultimo=x.antes;});
   for(const {circular,filas} of plan.grupos){
+    // Con alguien pendiente de recuperar su número no se libera el de nadie más.
+    if(circular&&sueltas.length){filas.forEach(x=>motivos.set(x.id,'no se intentó porque falló otro intercambio: vuelve a aplicar'));continue;}
     const [primera,...resto]=filas,hechos=[];let falla=null,intacto=false;
     // Si la respuesta se perdió pero el número ya quedó, se sigue adelante.
     const mover=async(x,de)=>{const e=await numeroCambiar(x,de,x.num);if(e&&await numeroLeer(x)!==x.num){falla=x;motivos.set(x.id,e.motivo);}else hechos.push(x);};
@@ -859,16 +866,26 @@ async function numerosAplicar(plan){
     for(const x of resto){if(falla)break;await mover(x,x.antes);}
     if(circular&&!falla)await mover(primera,null);
     if(!falla)continue;
-    if(circular&&!intacto)await numerosDeshacer(primera,[...hechos,falla].filter(x=>x!==primera).reverse());
+    if(circular&&!intacto){
+      const otras=[...hechos,falla].filter(x=>x!==primera).reverse();
+      await numerosDeshacer(primera,otras);if(primera.ultimo==null)sueltas.push([primera,otras]);
+    }
     filas.forEach(x=>{if(!motivos.has(x.id)&&(circular||!hechos.includes(x)))esperaban.set(x.id,falla);});
   }
-  const centros=[...new Set(plan.aplicar.map(x=>x.obra_id))];let ahora=null;
-  for(let i=0;centros.length&&!ahora&&i<3;i++){
-    if(i)await numeroEspera(600*i);
-    const {data,error}=await fetchAllRows(()=>sb.from('trabajadores').select('id,no_trab').in('obra_id',centros));
-    if(!error)ahora=new Map((data||[]).map(f=>[f.id,f.no_trab??null]));
-  }
-  const quedo=x=>ahora?ahora.get(x.id):x.ultimo,r={hechos:[],fallidos:[],sinNumero:[],dudosos:[]};
+  const centros=[...new Set([...plan.aplicar,...plan.omitidos].map(x=>x.obra_id))];
+  const leer=async()=>{
+    for(let i=0;plan.aplicar.length&&i<3;i++){
+      if(i)await numeroEspera(600*i);
+      const {data,error}=await fetchAllRows(()=>sb.from('trabajadores').select('id,no_trab').in('obra_id',centros));
+      if(!error)return new Map((data||[]).map(f=>[f.id,f.no_trab??null]));
+    }
+    return null;
+  };
+  let ahora=await leer();
+  // Volvió la conexión y alguien sigue sin número: se intenta devolvérselo otra vez.
+  const faltan=sueltas.filter(([x])=>ahora&&ahora.get(x.id)===null);
+  if(faltan.length){for(const [x,otras] of faltan)await numerosDeshacer(x,otras);ahora=await leer();}
+  const quedo=x=>ahora?ahora.get(x.id):x.ultimo,r={hechos:[],fallidos:[],sinNumero:[],dudosos:[],ahora};
   for(const x of plan.aplicar){
     const n=quedo(x),f=esperaban.get(x.id);
     const motivo=motivos.get(x.id)||(!f?'no se guardó':quedo(f)===f.num?f.nombre+' ya tiene su número nuevo: vuelve a aplicar':'esperaba el número de '+f.nombre+', que no se pudo cambiar');
@@ -880,14 +897,16 @@ async function numerosAplicar(plan){
 function numerosDetalle(omitidos,r){
   const li=(x,t)=>`<li><b>${esc(x.nombre)}</b> · ${t}</li>`,bloque=(t,xs,f)=>xs.length?`<p style="margin:12px 0 4px"><b>${t}</b></p><ul style="margin:0 0 0 18px;font-size:13px">${xs.map(f).join('')}</ul>`:'';
   const papelera=omitidos.some(x=>/papelera/.test(x.motivo));
+  // Lo que se dice del número actual sale de la última lectura, por si alguien más lo cambió mientras tanto.
+  const actual=x=>{const n=r?.ahora?.has(x.id)?r.ahora.get(x.id):x.antes;return n===null?' · sin número':n===undefined||n===x.antes?'':' · ahora tiene el #'+n;};
   return bloque('⚠ Quedaron sin número: asígnalo en su ficha',r?.sinNumero||[],x=>li(x,`tenía el #${x.antes} · en NOI #${x.num} · ${esc(x.motivo)}`))
     +bloque('No se pudo confirmar: revisa su ficha',r?.dudosos||[],x=>li(x,`${x.antes==null?'sin número':'tenía el #'+x.antes} · en NOI #${x.num}`))
-    +bloque('No cambiaron',[...omitidos,...(r?.fallidos||[])],x=>li(x,`#${x.num} en NOI${x.antes===null?' · sigue sin número':''} · ${esc(x.motivo)}`))
+    +bloque('No cambiaron',[...omitidos,...(r?.fallidos||[])],x=>li(x,`#${x.num} en NOI${actual(x)} · ${esc(x.motivo)}`))
     +(papelera?`<p class="fhint" style="margin-top:10px">${esAdmin()?'Para usar un número de la papelera, ábrela en 🗑 Papelera, pulsa «Liberar número» y vuelve a aplicar.':'Un número de la papelera sólo lo puede liberar el administrador, en 🗑 Papelera.'}</p>`:'');
 }
-/* Si mientras tanto se abrió otra ventana (una ficha en captura), el aviso va encima y no la reemplaza. */
+/* Si hay otra ventana abierta (el verificador o una ficha en captura), el aviso va encima y no la reemplaza. */
 function numerosAviso(titulo,texto,detalle){
-  const encima=$('modals').firstElementChild&&!$('vn-out');
+  const encima=$('modals').firstElementChild;
   (encima?modal2:modal)(`<div class="m-head"><h2>${titulo}</h2><button class="x" onclick="closeModal2()" aria-label="Cerrar">×</button></div>
     <div class="m-body">${texto?`<p>${esc(texto)}</p>`:''}${detalle}</div>
     <div class="m-foot"><button class="btn dark" onclick="closeModal2()">Entendido</button></div>`,'md');
@@ -920,6 +939,7 @@ async function aplicarVN(){
   const aviso=omitidos.length?`\n\nConservan su número actual (${omitidos.length}):\n`+omitidos.slice(0,8).map(x=>`• ${x.nombre} → #${x.num}: ${x.motivo}`).join('\n')+(omitidos.length>8?`\n• y ${omitidos.length-8} más`:''):'';
   if(!confirm(`¿Aplicar del NOI: ${aplicar.length} número(s), ${selS.length} SD, ${selSDI.length} SDI y ${selQ.length} sueldo(s) quincenal/semanal?${aviso}\n\nTodo queda registrado en el historial.`))return;
   markWrite();
+  const boton=$('vn-aplicar');if(boton){boton.disabled=true;boton.textContent='Aplicando… no cierres esta ventana';}
   const num=await numerosAplicar(plan);
   let ok=num.hechos.length,err=num.fallidos.length+num.sinNumero.length+num.dudosos.length;
   // SD del NOI (si el semanal era SD×7, se sincroniza también)
@@ -936,6 +956,8 @@ async function aplicarVN(){
   toast(resumen,err?'err':'ok');
   closeModal();
   const detalle=numerosDetalle(omitidos,num);
+  // Guardar una ficha cierra todas las ventanas: el aviso espera a que termine para no perderse.
+  for(let i=0;detalle&&i<120&&$('worker-form-body')?.dataset.busy==='1';i++)await numeroEspera(250);
   if(detalle)numerosAviso('Resultado de los números del NOI',`${ok} cambio(s) aplicados${err?' y '+err+' con error':''}.`,detalle);
   await loadObraData(OBRA.id);refreshCounts();
   }finally{window._VN_APLICANDO=false;}

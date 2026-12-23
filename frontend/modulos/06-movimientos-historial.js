@@ -155,7 +155,10 @@ async function restoreVersion(histId,esCheque){
   if(prev.no_trab==null)delete prev.no_trab;
   markWrite();
   const {error}=await sb.from('trabajadores').update(prev).eq('id',h.trabajador_id);
-  if(error){toast(await numeroOcupado(error,prev.obra_id,prev.no_trab)||'Error al restaurar: '+error.message,'err');return;}
+  if(error){
+    const num=prev.no_trab??(error.code==='23505'?(await sb.from('trabajadores').select('no_trab').eq('id',h.trabajador_id).limit(1)).data?.[0]?.no_trab:null);
+    toast(await numeroOcupado(error,prev.obra_id,num)||'Error al restaurar: '+error.message,'err');return;
+  }
   closeModal();toast('Información restaurada. La restauración también quedó en el historial.','ok');
   await loadObraData(OBRA.id);refreshCounts();
 }

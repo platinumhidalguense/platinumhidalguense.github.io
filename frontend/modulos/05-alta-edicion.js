@@ -1086,7 +1086,8 @@ async function numeroOcupado(error,obraId,num,alta=false){
     if(alta)libre=Number((await sb.from('trabajadores').select('no_trab').eq('obra_id',obraId).gt('no_trab',0).order('no_trab',{ascending:false}).limit(1)).data?.[0]?.no_trab)+1||null;
     o=(await sb.from('trabajadores').select('estatus,eliminado,primer_apellido,segundo_apellido,nombres').eq('obra_id',obraId).eq('no_trab',num).limit(1)).data?.[0]||null;
   }catch(e){/* Sin el nombre también se explica el motivo. */}
-  return `El número ${num} ya lo tiene ${o?numeroTitular(o):'otra ficha de este centro'}. No se guardó ningún cambio. `+(libre?`El siguiente libre es el ${libre}. `:'')
+  if(libre===num)libre++;
+  return `El número ${num} ya lo tiene ${o?numeroTitular(o):'otra ficha de este centro (puede estar en la papelera)'}. No se guardó ningún cambio. `+(libre?`El siguiente libre es el ${libre}. `:'')
     +(o?.eliminado?(esAdmin()?'Usa otro número o libéralo en 🗑 Papelera.':'Usa otro número o pide al administrador que lo libere en 🗑 Papelera.'):'Usa otro número o cambia primero el de esa persona.');
 }
 async function guardarRegistroTrabajador(valores,id){

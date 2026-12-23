@@ -18,6 +18,7 @@ function consulta(){
   const pasa=db.filas.filter(r=>q.f.every(f=>f(r)));if(q.ord)pasa.sort((a,b)=>b[q.ord]-a[q.ord]);
   if(!q.val){if(db.lecturaFalla||db.corte?.(pet))return {data:null,error:{message:'Failed to fetch'}};return {data:pasa.slice(0,q.lim??1e9).map(r=>({...r})),error:null};}
   const i=++db.escrituras,modo=db.falla?.(i)||db.corte?.(pet);
+  if(modo==='codigo')return {data:null,error:{code:'57014',message:'canceling statement due to statement timeout'}};
   if(modo==='antes')return {data:null,error:{message:'Failed to fetch'}};
   const van=pasa.filter(r=>!db.rls||db.rls(r)),previo=van.map(r=>({...r}));
   for(const r of van){const nuevo={...r,...q.val};
@@ -53,11 +54,11 @@ const aplicar=async pares=>{box._VN=pares.map(([id,num])=>({w:{...db.filas.find(
  await aplicar([['a',50],['b',51],['c',52],['d',54]]);
  eq(numeros(),{a:50,b:51,c:56,d:54,z:52},'los demás cambian y quien no puede conserva su número');
  ok(/PERSONA C → #52: lo tiene PERSONA Z, que está en la papelera/.test(confirmados[0]),'la confirmación dice quién lo ocupa');
- ok(/No cambiaron/.test(texto())&&/PERSONA C/.test(texto())&&/PERSONA Z, que está en la papelera/.test(texto())&&/Liberar número/.test(texto()),'el resultado queda a la vista');
+ ok(/No cambiaron/.test(texto())&&/PERSONA C/.test(texto())&&/PERSONA Z, que está en la papelera/.test(texto())&&/Liberar número/.test(texto()),'el resultado queda a la vista');ok(!document.getElementById('vn-out'),'el verificador se cierra al aplicar');
  ok(!/Quedaron sin número/.test(texto()),'nadie quedó sin número');
  // 2) Sin permiso de administrador se indica a quién pedirlo.
  admin=false;poner([F('c',56),F('z',52,{eliminado:true})]);await aplicar([['c',52]]);
- eq([numeros(),db.escrituras,confirmados.length],[{c:56,z:52},0,0],'si nada procede no escribe ni pregunta');ok(/sólo lo puede liberar el administrador/.test(texto()),'explica quién lo libera');admin=true;
+ eq([numeros(),db.escrituras,confirmados.length],[{c:56,z:52},0,0],'si nada procede no escribe ni pregunta');ok(document.getElementById('vn-out')&&document.getElementById('vn-n-0'),'el verificador sigue abierto debajo del aviso');ok(/sólo lo puede liberar el administrador/.test(texto()),'explica quién lo libera');admin=true;
  // 3) Cadena detenida: quien esperaba el número de la persona omitida también conserva el suyo.
  poner([F('a',1),F('b',2),F('c',3),F('z',9,{estatus:'BAJA'})]);await aplicar([['a',9],['b',1],['c',2]]);
  eq([numeros(),db.escrituras],[{a:1,b:2,c:3,z:9},0],'toda la cadena se detiene');ok(/PERSONA Z, dado de baja/.test(texto()),'identifica a la baja');
@@ -80,6 +81,9 @@ const aplicar=async pares=>{box._VN=pares.map(([id,num])=>({w:{...db.filas.find(
  poner([F('c',3),F('a',1),F('b',2)]);db.corte=k=>k>=4?'antes':null;await aplicar([['c',8],['a',2],['b',1]]);eq(numeros(),{c:8,a:null,b:2},'corte total a medio intercambio');
  ok(/Quedaron sin número.*PERSONA A · tenía el #1 · en NOI #2/.test(texto())&&/1 cambio\(s\) aplicados y 2 con error/.test(texto()),'dice quién quedó sin número aunque no regrese la conexión');
  poner([F('a',1),F('b',2)]);db.corte=k=>k>=4&&k<=8?'antes':null;await aplicar([['a',2],['b',1]]);eq(numeros(),{a:1,b:2},'corte breve: recupera su número');
+ poner([F('a',1),F('b',2),F('c',3),F('d',4)]);db.corte=k=>k>=3&&k<=16?'antes':null;await aplicar([['a',2],['b',1],['c',4],['d',3]]);eq(numeros(),{a:1,b:2,c:3,d:4},'la conexión vuelve después de los intentos: se devuelve y no se abren más intercambios');ok(/PERSONA C · #4 en NOI · no se intentó/.test(texto()),'lo explica');
+ poner([F('a',1),F('b',2)]);db.falla=k=>[2,4,6].includes(k)?'codigo':null;await aplicar([['a',2],['b',1]]);eq(numeros(),{a:1,b:2},'la base tarda varias veces seguidas: se insiste');
+ for(const c of [[['a',2],['b',1]],[['a',2],['b',3],['c',1]]])for(let i=1;i<=6;i++)for(let j=i;j<=8;j++){poner([F('a',1),F('b',2),F('c',3)]);db.falla=k=>k===i||k===j?'codigo':null;await aplicar(c);ok(Object.values(numeros()).every(x=>x!=null),'la base tarda dos veces: '+JSON.stringify([c.length,i,j,numeros()]));}
  poner([F('a',1),F('b',2)]);db.falla=k=>k===1?'despues':null;await aplicar([['a',9],['b',1]]);eq([numeros(),texto()],[{a:9,b:1},''],'respuesta perdida pero guardada: sigue la cadena');
  // 8) Una falla en cualquier escritura (antes o después de guardarse) no deja a nadie sin número.
  const casos=[[['a',2],['b',1]],[['a',2],['b',3],['c',1]],[['a',2],['b',3],['c',4],['d',1]],[['a',9],['b',1],['c',2],['d',3]],[['a',2],['b',1],['c',4],['d',3]]];
@@ -96,7 +100,7 @@ const aplicar=async pares=>{box._VN=pares.map(([id,num])=>({w:{...db.filas.find(
   poner(Array.from({length:tot},(_,i)=>F('p'+i,az(8)?nums[i]:null,az(6)?{}:az(2)?{eliminado:true}:{estatus:'BAJA'})));
   const antes=numeros(),van=db.filas.filter(r=>!r.eliminado&&az(4)),rota=az(2)&&van.every(r=>r.no_trab),sel=van.map((r,i)=>[r.id,rota?van[(i+1)%van.length].no_trab:1+az(tot+3)]).filter(([id,x])=>antes[id]!==x);
   if(!sel.length)continue;
-  const corte=az(3)?0:2+az(12),dura=[1,3,1e9][az(3)],modo=az(2)?'antes':'despues';if(corte){cortes++;db.corte=k=>k>=corte&&k<corte+dura?modo:null;}
+  const corte=az(3)?0:2+az(12),dura=[1,3,12,1e9][az(4)],modo=['antes','despues','codigo'][az(3)];if(corte){cortes++;db.corte=k=>k>=corte&&k<corte+dura?modo:null;}
   await aplicar(sel);
   const q=numeros(),t=texto(),vivos=Object.values(q).filter(x=>x!=null);
   assert(new Set(vivos).size===vivos.length,'duplicado');
@@ -104,15 +108,19 @@ const aplicar=async pares=>{box._VN=pares.map(([id,num])=>({w:{...db.filas.find(
    if(!s)assert.equal(q[r.id],antes[r.id],'persona no elegida');
    else{assert([antes[r.id],s[1],null].includes(q[r.id]),'número ajeno');
     if(q[r.id]!==s[1])assert(t.includes('PERSONA '+r.id.toUpperCase()),'no informado');
-    if(q[r.id]==null&&antes[r.id]!=null){sinNumero++;assert(corte&&dura>3,'sin número aunque volvió la conexión');assert(/Quedaron sin número|No se pudo confirmar/.test(t)&&t.includes('PERSONA '+r.id.toUpperCase()+' · tenía el #'+antes[r.id]),'sin número en silencio');}}}
+    if(q[r.id]==null&&antes[r.id]!=null){sinNumero++;assert(corte&&dura>12,'sin número aunque volvió la conexión');assert(/Quedaron sin número|No se pudo confirmar/.test(t)&&t.includes('PERSONA '+r.id.toUpperCase()+' · tenía el #'+antes[r.id]),'sin número en silencio');}}}
  }
  n++;ok(cortes>1000&&sinNumero>50,'se probaron cortes a medio intercambio');
  // 10) Persona con fichas en dos centros: la del centro del reporte y la vigente antes que la baja, sin importar el orden.
  const enA=F('enA',10,{curp:'C1',nss:'1',estatus:'BAJA'}),enB=F('enB',53,{obra_id:'B',curp:'C1',nss:'1'}),gente=(o,k)=>Array.from({length:3},(_,i)=>F(k+i,i+70,{obra_id:o,curp:k+i,nss:k+i}));
  for(const fichas of [[enA,enB,...gente('A','x'),...gente('B','y')],[...gente('B','y'),...gente('A','x'),enB,enA]]){
   const elige=(clave,c)=>box.fichaDeNOI(fichas,{curp:'C1',nss:'1',clave},c)?.id;
-  eq([box.centroDeNOI(fichas,[{curp:'C1'},{curp:'x0'},{curp:'x1'},{curp:'y0'}]),box.centroDeNOI(fichas,[{curp:'y0'},{curp:'y1'}]),box.centroDeNOI(fichas,[{curp:'C1'}])],['A','B','A'],'centro del reporte');
+  eq([box.centroDeNOI(fichas,[{curp:'C1'},{curp:'x0'},{curp:'x1'},{curp:'y0'}]),box.centroDeNOI(fichas,[{curp:'y0'},{curp:'y1'}]),box.centroDeNOI(fichas,[{curp:'C1'}])],['A','B','B'],'centro del reporte');
   eq([elige(12,'A'),elige(10,'B'),elige(12,'C'),elige(10,'C')],['enA','enB','enB','enB'],'ficha del centro del reporte');}
+ // Personal transferido: con baja en A y vigente en B, el reporte de B se compara con B aunque A esté abierto; el viejo de A, con A.
+ const trans=[1,2,3].flatMap(i=>[F('v'+i,i,{curp:'T'+i,estatus:'BAJA'}),F('n'+i,80+i,{curp:'T'+i,obra_id:'B'})]);
+ eq([[11,12,13],[1,2,3],[81,12,13]].map(c=>box.centroDeNOI(trans,c.map((clave,i)=>({curp:'T'+(i+1),clave})))),['B','A','B'],'reporte de personal transferido');
+ box.OBRA={id:'B'};eq(box.centroDeNOI([...trans,F('ajena',50,{curp:'X'})],[{curp:'T1',clave:9},{curp:'X',clave:50}]),'B','empate: el centro abierto');box.OBRA={id:'A',nombre:'CENTRO A',empresa_codigo:'X'};
  const doble=[F('baja',49,{curp:'C1',estatus:'BAJA'}),F('viva',53,{curp:'C1'})];eq(box.fichaDeNOI(doble,{curp:'C1',nss:'',clave:49},'A').id,'viva','la baja no oculta a la vigente');
  eq([box.fichaDeNOI([enA],{curp:'Z',nss:'1',clave:1},'A').id,box.fichaDeNOI([enA],{curp:'Z',nss:'9',clave:1},'A')??null],['enA',null],'por NSS o sin ficha');
  // 11) Guardar la ficha con un número ocupado dice quién lo tiene; otros errores siguen igual.
@@ -120,8 +128,8 @@ const aplicar=async pares=>{box._VN=pares.map(([id,num])=>({w:{...db.filas.find(
  ok(/El número 52 ya lo tiene PERSONA Z, que está en la papelera\. No se guardó ningún cambio\. Usa otro número o libéralo en 🗑 Papelera/.test(await box.numeroOcupado(dup,'A',52)),'papelera');
  admin=false;ok(/pide al administrador/.test(await box.numeroOcupado(dup,'A',52)),'papelera sin ser administrador');admin=true;
  ok(/PERSONA Y\. No se guardó/.test(await box.numeroOcupado(dup,'A',60))&&/PERSONA W, dado de baja/.test(await box.numeroOcupado(dup,'A',61)),'activo y baja');
- db.lecturaFalla=true;ok(/otra ficha de este centro/.test(await box.numeroOcupado(dup,'A',52)),'sin poder leer quién');db.lecturaFalla=false;
- ok(/El siguiente libre es el 62\./.test(await box.numeroOcupado(dup,'A',52,true))&&/vuelve a guardar/.test(await box.numeroOcupado(dup,'A',null,true)),'alta: siguiente libre y número automático');
+ db.lecturaFalla=true;ok(/otra ficha de este centro \(puede estar en la papelera\)/.test(await box.numeroOcupado(dup,'A',52)),'sin poder leer quién');db.lecturaFalla=false;
+ ok(/El siguiente libre es el 62\./.test(await box.numeroOcupado(dup,'A',52,true))&&/vuelve a guardar/.test(await box.numeroOcupado(dup,'A',null,true)),'alta: siguiente libre y número automático');ok(/El siguiente libre es el 63\./.test(await box.numeroOcupado(dup,'A',62,true)),'nunca sugiere el mismo número');
  eq([await box.numeroOcupado({code:'23505',message:'otra_llave'},'A',52),await box.numeroOcupado({message:'permission denied'},'A',52),await box.numeroOcupado(null,'A',52)],['','',''],'otros errores');
  // 12) Dejar vacío el número de alguien que lo tenía pide confirmación.
  const ficha={nombres:'PERSONA P',observaciones:'',forma_pago:'CHEQUE',obra_id:'A'};box.WORKERS=[F('p',53),F('s',null)];
@@ -146,12 +154,17 @@ const aplicar=async pares=>{box._VN=pares.map(([id,num])=>({w:{...db.filas.find(
  poner([F('a',1),F('b',2)]);db.entre=k=>{if(k===2){db.filas[1].no_trab=9;db.filas[0].no_trab=2;}};await aplicar([['a',2],['b',1]]);eq(numeros(),{a:2,b:9},'conserva la corrección ajena');
  poner([F('a',1),F('b',2)]);db.entre=k=>{if(k===2)db.filas[0].no_trab=null;};await aplicar([['a',2],['b',1]]);eq(numeros(),{a:null,b:2},'lo que otra persona vació no se vuelve a llenar');ok(/Quedaron sin número.*PERSONA A/.test(texto()),'y se informa');
  poner([F('a',57),F('b',10)]);db.entre=k=>{if(k===3)db.filas.push(F('n',57));};await aplicar([['a',10],['b',57]]);eq(numeros(),{a:null,b:10,n:57},'número tomado en el instante');ok(/Quedaron sin número.*PERSONA A · tenía el #57/.test(texto()),'lo informa');
+ poner([F('a',null),F('b',2),F('c',null),F('z',9,{eliminado:true})]);db.entre=k=>{if(k===2){db.filas[0].no_trab=99;db.filas[1].no_trab=3;}};await aplicar([['a',5],['b',6],['c',9]]);
+ ok(/PERSONA A · #5 en NOI · ahora tiene el #99/.test(texto())&&/PERSONA B · #6 en NOI · ahora tiene el #3/.test(texto())&&/PERSONA C · #9 en NOI · sin número · lo tiene PERSONA Z/.test(texto()),'dice el número que tienen ahora');
  // 16) El aviso no reemplaza una ficha que se abrió mientras tanto.
  poner([F('c',56),F('d',58),F('z',52,{eliminado:true})]);db.entre=k=>{if(k===2)document.getElementById('modals').innerHTML='<div id="worker-form-body">captura</div>';};await aplicar([['c',52],['d',54]]);
  ok(document.getElementById('worker-form-body')?.textContent==='captura'&&/Resultado de los números/.test(texto()),'la captura se conserva y el aviso va encima');document.getElementById('modals').innerHTML='';
+ poner([F('c',56),F('d',58),F('z',52,{eliminado:true})]);let esperas=0;const reloj=box.setTimeout;box.setTimeout=f=>{if(++esperas===3)document.getElementById('modals').innerHTML='';f();};
+ db.entre=k=>{if(k===2)document.getElementById('modals').innerHTML='<div id="worker-form-body" data-busy="1"></div>';};await aplicar([['c',52],['d',54]]);box.setTimeout=reloj;ok(esperas===3&&/Resultado de los números/.test(texto()),'si se está guardando otra ficha, el aviso espera');box.closeModal();
  // 17) Historial › Restaurar no quita el número y explica si el anterior está ocupado.
  poner([F('a',2),F('b',1)]);box._HIST=[{id:1,trabajador_id:'a',datos_antes:{obra_id:'A',no_trab:null,puesto:'X'},datos_despues:{no_trab:2},fecha:'2026-12-23'},{id:2,trabajador_id:'b',datos_antes:{obra_id:'A',no_trab:2},datos_despues:{no_trab:1},fecha:'2026-12-23'}];
  await box.restoreVersion(1);eq([numeros(),db.filas[0].puesto],[{a:2,b:1},'X'],'restaura lo demás y conserva el número');await box.restoreVersion(2);ok(/El número 2 ya lo tiene PERSONA A/.test(avisos.at(-1)[1]),'explica quién lo tiene');
+ poner([F('p',81,{obra_id:'B'}),F('q',81)]);box._HIST=[{id:3,trabajador_id:'p',datos_antes:{obra_id:'A',no_trab:null},datos_despues:{obra_id:'B',no_trab:81},fecha:'2026-12-23'}];await box.restoreVersion(3);ok(/El número 81 ya lo tiene PERSONA Q/.test(avisos.at(-1)[1]),'cambio de centro sin número anterior');
  // 18) Las pantallas usan estas funciones.
  const fuente=(m,a,b)=>{const s=fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),i=s.indexOf(a);return s.slice(i,s.indexOf(b,i));};
  ok(/fichaDeNOI\(allW\|\|\[\],e,centro\)/.test(fuente('29-bajas-creditos-motor','async function verificarNOI','/* --- ASISTENTE'))&&/numeroOcupado\(error,w\.obra_id,w\.no_trab,!id\)/.test(fuente('05-alta-edicion','async function saveWorker','/* Quién ocupa')),'verificador y ficha conectados');
