@@ -884,6 +884,8 @@ function validateWorker(w,editId,{marcar=true}={}){
   const previo=editId?WORKERS.find(x=>x.id===editId):null;
   if(previo?.estatus==='ACTIVO'&&w.forma_pago==='TRANSFERENCIA'&&String(w.cuenta||'').toUpperCase()!=='CREAR'&&!/^\d{8,20}$/.test(String(w.cuenta||''))&&!RX.clabe.test(String(w.clabe||'')))
     warns.push(`${fullName(w)||'El trabajador'} quedará ACTIVO con forma de pago TRANSFERENCIA pero sin número de cuenta, sin CLABE y sin solicitar tarjeta (CREAR): NO podrá dispersarse y sale de la requisición de tarjetas. Su pago se hará con cheque o quedará POR DEFINIR hasta que captures la cuenta o la CLABE.`);
+  if(previo?.no_trab!=null&&w.no_trab==null)
+    warns.push(`${fullName(w)||'El trabajador'} se quedará SIN NÚMERO (tenía el #${previo.no_trab}). Sin número no sale en los archivos para NOI.`);
   // CURP y RFC con inicio distinto: NO bloquea. Es un caso real y válido
   // (nombres compuestos, palabras que el SAT/RENAPO sustituyen, etc.); ambos
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
@@ -1052,7 +1054,11 @@ async function saveWorker(id){
       ?'Guardado, pero SIN CUADRILLA: falta correr el Script 56 en Supabase. Vuelve a asignársela después de correrlo.'
       :'Guardado, pero algunos campos nuevos (registro patronal/prima o datos del beneficiario) NO se aplicaron: falta correr el Script 42 o 47 en Supabase.','err');
   }
-  if(error){toast('Error al guardar: '+error.message,'err');return;}
+  if(error){
+    const ocupado=await numeroOcupado(error,w.obra_id,w.no_trab,!id);
+    if(ocupado&&$('worker-form-body')===formularioGuardando)formEnfocarError('no_trab',ocupado);
+    toast(ocupado||'Error al guardar: '+error.message,'err');return;
+  }
   if(personal&&!personal.vigente(contexto))return;
   closeModal(true);toast(msg,'ok');
   const guardado=data?.[0];
@@ -1069,6 +1075,20 @@ async function saveWorker(id){
   if(!id)await cpAvisaAlta(fullName(w),guardado?.obra_id===OBRA.id?guardado.id:null);
   }catch(e){toast('No se pudo guardar: '+e.message,'err');}
   finally{if($('worker-form-body')===formularioGuardando)formGuardando(false);}
+}
+/* Quién ocupa un número. El candado de la base (uq_trab_obra_num) cuenta también a las bajas y a la papelera, que no se ve en el padrón. */
+function numeroTitular(o){return (fullName(o)||'otra ficha')+(o.eliminado?', que está en la papelera':o.estatus==='BAJA'?', dado de baja':'');}
+async function numeroOcupado(error,obraId,num,alta=false){
+  if(error?.code!=='23505'||!/uq_trab_obra_num/.test((error.message||'')+(error.details||'')))return '';
+  if(num==null)return 'Otra alta tomó en ese momento el número que se iba a asignar. No se guardó ningún cambio: vuelve a guardar.';
+  let o=null,libre=null;
+  try{
+    if(alta)libre=Number((await sb.from('trabajadores').select('no_trab').eq('obra_id',obraId).gt('no_trab',0).order('no_trab',{ascending:false}).limit(1)).data?.[0]?.no_trab)+1||null;
+    o=(await sb.from('trabajadores').select('estatus,eliminado,primer_apellido,segundo_apellido,nombres').eq('obra_id',obraId).eq('no_trab',num).limit(1)).data?.[0]||null;
+  }catch(e){/* Sin el nombre también se explica el motivo. */}
+  if(libre===num)libre++;
+  return `El número ${num} ya lo tiene ${o?numeroTitular(o):'otra ficha de este centro (puede estar en la papelera)'}. No se guardó ningún cambio. `+(libre?`El siguiente libre es el ${libre}. `:'')
+    +(o?.eliminado?(esAdmin()?'Usa otro número o libéralo en 🗑 Papelera.':'Usa otro número o pide al administrador que lo libere en 🗑 Papelera.'):'Usa otro número o cambia primero el de esa persona.');
 }
 async function guardarRegistroTrabajador(valores,id){
   const form=$('worker-form-body');

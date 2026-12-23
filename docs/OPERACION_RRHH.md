@@ -49,3 +49,11 @@ En NOI, con la nómina de esas fechas abierta: **Nómina › Faltas › Importar
 No van las adelantadas (NOI exige un año cumplido; su prima se paga con un movimiento a la nómina), las de antes de un reingreso, los días que rebasan los de su antigüedad, los registros cuyos días no coinciden con los laborables, los repetidos ni los días que también tienen falta, incapacidad o permiso sin goce. El permiso con goce no las detiene, porque puede ser de horas, como el de lactancia. Los permisos no se exportan.
 
 **Números de trabajador.** El Excel identifica a cada persona sólo por su número. La pantalla lo compara con el que trae su último recibo XML archivado en el centro (hasta tres nóminas con recibos): si NOI lo tiene con otro, la persona no sale hasta corregir su ficha, para no cargarle el movimiento a alguien más. Quien aún no tiene recibo sí sale y la pantalla lo nombra para comprobarlo en NOI; si el centro no tiene recibos recientes, pide comparar todos. También avisa si, con la fecha de alta que tiene NOI, a quien toma vacaciones le tocan otros años cumplidos, porque puede rechazarlas; una diferencia que no cambia los años no se avisa.
+
+## 7. Número de trabajador
+
+Cada número es único en su centro, también frente a las bajas y a las fichas de la papelera, que no se ven en el padrón. Si al guardar está ocupado, la ficha dice quién lo tiene y no guarda nada. Si es de la papelera y tu usuario no es administrador, puede que sólo indique que está ocupado. Restaurar un cambio desde el historial nunca quita el número.
+
+**Verificar números vs reporte NOI** cambia los números de una sola vez, aunque sea un intercambio entre personas. Si uno está ocupado, esa persona conserva el suyo y la pantalla explica el motivo. Si un intercambio se interrumpe, devuelve los números; cuando no puede (sin conexión, o alguien tomó ese número en el instante), indica quién quedó sin número y cuál le corresponde, o a quién hay que revisar.
+
+Para usar un número de la papelera, el administrador abre **🗑 Papelera** y pulsa **Liberar número**: la ficha sigue eliminada, sin número. Al restaurarla habrá que asignarle uno.
