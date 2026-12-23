@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.5",
-  "entry": "assets/platinum-app.7bd3430b55fabc2c.js",
-  "sha256": "7bd3430b55fabc2c8430ed62f71f53a4961eb6f00748a8f7d01b7f503887f2a6",
-  "integrity": "sha384-hTxhyiU0zVxB/hQz2IF220jyUr7eFqu08y+wI46W2+eq0wjufN5uzu6rrHiHg75U",
+  "version": "2026-12-23.6",
+  "entry": "assets/platinum-app.44fe73491f208eed.js",
+  "sha256": "44fe73491f208eedc390ac830ddc9469d2a8832821113136a25e3738227ffa7c",
+  "integrity": "sha384-lJx6R4v6IS6YUJ1YAG4OlAa9x13XgM1vDHMbhIzg/I7YAMb/fJepgIbx7nT4G7Pw",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "56ca4a46fa564f4b4458e024667fa9bb69061867910c5d6824f0b57210d090ca"
+      "sha256": "c7551549e36e662cc410bf523e5e9b494bf01e5dca4e8c484af8ff722e8dba67"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -78,7 +78,7 @@
     },
     {
       "path": "frontend/modulos/18-exportacion-banca-tarjetas.js",
-      "sha256": "d905551acb71af2dfeec85a5b6190106b0c47d34ab6dd70f185efcfb1b37a55b"
+      "sha256": "8201ff5d29c99d995fe35f99ed0e2804dc1c55fa75bef3d5b5bbbe9791211da7"
     },
     {
       "path": "frontend/modulos/19-cheques.js",
@@ -146,7 +146,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "f743939d4544ebbb22821da740840221d242bdf27b2ccc1c7e1dafdc1d674495"
+      "sha256": "e9048d5c1f71dcc6713da060d37df075f24eb694e9dc7e77218f4fb722f0915e"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -246,7 +246,7 @@
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "7767b1ee0f4bc78fae682a275899fbe9aeabc19633f7ea85b3332cbfd5be73e1"
+      "sha256": "fa9e0d7e3ad8000e2ebd86cf98fab419477bf3e1208b75b9d52ad31358a89274"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
@@ -406,7 +406,7 @@
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",
-      "sha256": "71e048a4672c29ab44d3cdf059e459df654a0e20d87b6fc23793b54bc33a77f3"
+      "sha256": "8321a0b66bfd47715c4c318359faced0a50614caf356585241dc2c268b2f24f3"
     },
     {
       "path": "frontend/modulos/101-personal-semana.js",
@@ -447,6 +447,10 @@
     {
       "path": "frontend/modulos/110-vacaciones-noi.js",
       "sha256": "219f0141042b73c8e16dc3cde3e56505d7d9656153b620d7024ad1687b6096d3"
+    },
+    {
+      "path": "frontend/modulos/111-dispmag-idse.js",
+      "sha256": "353db8de3afbf033020ffe0d7ebe89a6b91b5d68c3c6b1f6cd7a50324661154d"
     }
   ]
 }
