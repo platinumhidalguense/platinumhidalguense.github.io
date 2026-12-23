@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.2",
-  "entry": "assets/platinum-app.3e81db3a00aca435.js",
-  "sha256": "3e81db3a00aca435382af3c47e54a00a931bca58ef76ef6030ca19925da4a3ad",
-  "integrity": "sha384-NiaQORP4v34CVi7H7jMdwwllDqIJv9ecNtgdJA0i0coeWBbOpSxya0dvB4DTai0s",
+  "version": "2026-12-23.7",
+  "entry": "assets/platinum-app.d4717ccb9cb54d50.js",
+  "sha256": "d4717ccb9cb54d50e99da63c17183fc628c4f73f22877df4dcbc04619f8d5431",
+  "integrity": "sha384-HUnn/3lU73K3MS0UZEtGJkQ+I+VD1271/yB73LKKL5cva/F1Fdd58xPOB6RGuSDf",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "1561f9df37f0b19d40f763c00588c6ff57427cd05027931d28e644f2f870176b",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "ed7ac510776dee1110e0e85f2b1704073de03059300358476ce52abf75159692"
+      "sha256": "782446ec6b4253d3ba5ba8eff35b892b372fe6a47f562c7d2ccb2d2cec1eba1f"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -25,15 +25,15 @@
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
-      "sha256": "d0d10969792e6f0aa0f62e25d9f269c222fd0ecd1a9f468bed4b17929d90423f"
+      "sha256": "d4f0c7a704f802a6b1f4c20dfbd3a2c9bee97b65ad7c3d9e849a2e8db362f41e"
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "845cc16305bfbdc080bdca2439c338fc50aa37e8667d4d8c23f52c4fe7a6fdeb"
+      "sha256": "15be83922bb2342d9be6cca5d054bb25f11c4e16541c19aa782ebbf453af17de"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "a3ead6ac4dae16c4727868558d05eb83e9fef86e8203aa6a8ef1f439d9ef479a"
+      "sha256": "06d4948ea2fb77db40ace81edebeccb0a09e8444891ed7c8470ab392d43a028c"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -69,7 +69,7 @@
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
-      "sha256": "a5ba9ee342d245ab31c0dc7894a5b3f06c3d9051097fe14b435fffb55537d7f7"
+      "sha256": "e4c42f1d61a163f247264a0443dad73391ba362456cd8bae3a94d3bbb8d1dd6e"
     },
     {
       "path": "frontend/modulos/15-banca-conciliacion.js",
@@ -85,7 +85,7 @@
     },
     {
       "path": "frontend/modulos/18-exportacion-banca-tarjetas.js",
-      "sha256": "6d733fdf0a579dba627aa97b7839eefbc2cf9a3df3b00a1ac5d9a987fced8583"
+      "sha256": "f1b1e518711a29d603cbe3e6d5d0b58d1dd8d2d9c263ea7533c54cc6eac3fd95"
     },
     {
       "path": "frontend/modulos/19-cheques.js",
@@ -129,7 +129,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "689dc52a6edebaf5af0ceb9ece01ec35adc9e23542cd505ed389a49112966f56"
+      "sha256": "d77789fe153f5d85e225a16a6f3d2813d7f001cf533843eb7e4e7538df53fd55"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "bf24b7e1fdb66caca5cfb92a2e8bbe344773c7cf7dcc7442ddb58e36eb56bbb5"
+      "sha256": "f7ba7799f97202e0733ab5760aeae2d12d4b25e0676e965287fb6106e9661034"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -253,7 +253,7 @@
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "3e10be8a97861dedddcd8205cf832a9073ebc7288b9d2d1eaa85603d1ba020c8"
+      "sha256": "36229c937b525adf7d803339a483a1a9996510902f2cb0e20e3c60b05e39d36d"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
@@ -413,7 +413,7 @@
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",
-      "sha256": "e6fe1be6a4646dbb8d06abd1f5bce1e207890c4d13988751fb49d53e7b845db0"
+      "sha256": "d9bbfd3558c5f43f31edf9f9d6fbf21d9e04d9d335a3790d65ef0efead2e1783"
     },
     {
       "path": "frontend/modulos/101-personal-semana.js",
@@ -449,7 +449,15 @@
     },
     {
       "path": "frontend/modulos/109-exportacion-faltas-noi.js",
-      "sha256": "fe34dcbcb3fa01d196f58b501d297f55964c842c553b43508026253c5ca3ea44"
+      "sha256": "5e7bb386f527ee47126fee9b9a94847d0ad3871aa3282b57d945431b91223c37"
+    },
+    {
+      "path": "frontend/modulos/110-vacaciones-noi.js",
+      "sha256": "8a86d7db57379c64693aef56166ee75310a785ec813c600cf835cdafa053a4d1"
+    },
+    {
+      "path": "frontend/modulos/111-dispmag-idse.js",
+      "sha256": "43b8f43f1c66d986d05913621e284c71b77b96287df4d57cc0297cab10ea2ba3"
     }
   ]
 }

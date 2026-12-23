@@ -196,8 +196,12 @@ async function parsePdfs(inp){
         for(const b of bloques){
           const nombre=src?file.name.replace(/\.pdf$/i,'')+`_p${b.desde+1}-${b.hasta+1}.pdf`:file.name,bytes=src?await pdfPaginas(src,b.desde,b.hasta):buf,pages=b.hasta-b.desde+1;
           if(!b.ac){const w=owners.slice(b.desde,b.hasta+1).find(Boolean);PDFIMP.push({name:nombre,bytes,ownerId:w?w.id:null,pages,sel:false,sem:'',sinLeer:true});continue;}
+          /* La persona es la del NSS del renglón; si ninguna ficha lo tiene, la que ya se halló por NSS o CURP en el texto; al
+             final, la del mismo nombre. Con un solo movimiento, un homónimo con otro NSS no se asigna: queda por identificar. */
+          const personas=[...new Set(owners.slice(b.desde,b.hasta+1).filter(Boolean))],unico=b.ac.total===1,hallada=unico&&personas.length===1?personas[0]:null;
           b.ac.movimientos.forEach((mv,k)=>{
-            const w=matchWorkerAcuse(mv);
+            const tocayo=matchWorkerAcuse({nombre:mv.nombre}),otroNss=unico&&mv.nss&&tocayo&&String(tocayo.nss||'').trim();
+            const w=matchWorkerAcuse({nss:mv.nss})||hallada||(otroNss?null:tocayo);
             PDFIMP.push({name:nombre,bytes,ownerId:w?w.id:null,pages,sel:!!w,sem:'',
               acuse:b.ac,mov:mv,multi:b.ac.total>1,idx:k+1,tipoDoc:tipoMovAcuse(mv.tipo),fechaDoc:dmyISO(mv.fecha_mov)||''});
           });

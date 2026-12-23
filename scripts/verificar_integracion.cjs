@@ -5,7 +5,7 @@ const privateMigration=fs.readdirSync('supabase/migrations').some(n=>n.endsWith(
 const rrhhPrivate=fs.readdirSync('supabase/migrations').filter(n=>/_rrhh_(orquestacion_corte_y_procesos|trazabilidad_y_expediente)\.sql$/.test(n)).length===2;
 const pagosPrivate=fs.readdirSync('supabase/migrations').filter(n=>/_pagos_(pendientes_revision_sabado|conectores_y_aviso_programado)\.sql$/.test(n)).length===2;
 const chequesPrivate=pagosPrivate&&fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_cheques_cancelacion_fisica_y_papelera.sql'));
-const suites=['test_herramientas_carga_dirigida','test_periodos_noi','test_calendario_noi_motores','test_periodos_noi_selector','test_recibos_hibridos','test_modularizacion','test_auditoria_global','test_auditoria_lecturas','test_correo_sin_secretos','test_integracion_carga_segura','test_sincronizacion_global','test_mantenimiento_confirmado','test_autorizacion_cierres_global','test_interfaz_progresiva','test_acuses_imss','test_semana_historica','test_flujo_financiero_pg','test_flujo_financiero_casos','test_flujo_integrado_ui',...(privateMigration?['test_seguridad_historicos_pg']:[]),'test_historicos_ui','test_rrhh_ui',...(rrhhPrivate?['test_rrhh_procesos_pg','test_rrhh_consultas_pg','test_rrhh_salud_pg','test_rrhh_financiero_pg']:[])];
+const suites=['test_herramientas_carga_dirigida','test_periodos_noi','test_calendario_noi_motores','test_periodos_noi_selector','test_recibos_hibridos','test_modularizacion','test_auditoria_global','test_auditoria_lecturas','test_correo_sin_secretos','test_integracion_carga_segura','test_sincronizacion_global','test_mantenimiento_confirmado','test_autorizacion_cierres_global','test_interfaz_progresiva','test_acuses_imss','test_acuses_un_movimiento','test_semana_historica','test_flujo_financiero_pg','test_flujo_financiero_casos','test_flujo_integrado_ui',...(privateMigration?['test_seguridad_historicos_pg']:[]),'test_historicos_ui','test_rrhh_ui',...(rrhhPrivate?['test_rrhh_procesos_pg','test_rrhh_consultas_pg','test_rrhh_salud_pg','test_rrhh_financiero_pg']:[])];
 if(!privateMigration)console.log('ALCANCE PÚBLICO: la migración privada de seguridad no está en este repositorio. Sus 27 comprobaciones requieren el paquete privado; no se cuentan como ejecutadas.');
 if(!rrhhPrivate)console.log('ALCANCE PÚBLICO RRHH: se prueban botones y contratos de interfaz. Las 66 comprobaciones PostgreSQL RRHH requieren las dos migraciones del paquete privado; no se cuentan como ejecutadas aquí.');
 if(pagosPrivate)suites.push('test_pagos_sabado_pg','test_pagos_sabado_retiros_pg');
@@ -45,7 +45,7 @@ const netoPrivate=recibosPrivate&&revisionPrivate&&fs.readdirSync('supabase/migr
 suites.push('test_cheques_fuentes_ui','test_proyeccion_destinos','test_proyeccion_tres_importes','test_exportacion_altas_noi','test_imss_periodos_ui');
 if(fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_cheques_existentes_expedicion_independiente.sql')))suites.push('test_cheque_existente_sin_cierre_pg');
 else console.log('ALCANCE PÚBLICO CAPTURA DE CHEQUES: el contrato UI se prueba; las 37 comprobaciones PostgreSQL de expedición independiente requieren la migración privada.');
-suites.push('test_noi_identidad_ui','test_cheque_estado_cierre_ui','test_noi_s30_regresion','test_finiquito_cero_confirmado','test_noi_ceros_ui');
+suites.push('test_noi_identidad_ui','test_cheque_estado_cierre_ui','test_noi_s30_regresion','test_finiquito_cero_confirmado','test_noi_ceros_ui','test_noi_foto_reapertura_ui');
 const identidadPrivate=netoPrivate&&fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_noi_identidad_y_estado_expedicion.sql'));
 if(identidadPrivate)suites.push('test_noi_identidad_pg');
 const cerosPrivate=identidadPrivate&&fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_noi_ceros_sin_servicio_confirmado.sql'));
@@ -140,8 +140,8 @@ suites.push('test_tablero_modelo','test_tablero_vista','test_tablero_ui','test_r
 if(tableroPrivate)suites.push('test_tablero_pg');
 if(respaldoPrivate)suites.push('test_respaldo_pg');
 if(!tableroPrivate||!respaldoPrivate)console.log('ALCANCE PÚBLICO TABLERO/RESPALDO: modelo, vista, interfaz y exportación se prueban; las comprobaciones PostgreSQL requieren las migraciones privadas y no se cuentan.');
-// Faltas e incapacidades para NOI (23/12/2026): plantilla oficial de importación de Aspel NOI 11.
-suites.push('test_exportacion_faltas_noi');
+// Faltas, incapacidades y vacaciones para NOI (23/12/2026): plantillas oficiales de importación de Aspel NOI 11.
+suites.push('test_exportacion_faltas_noi','test_vacaciones_noi','test_numeros_trabajador','test_dispmag_idse');
 // Rendimiento y timeouts (05/12/2026): recorridos medidos con presupuesto (navegador), lotes de aguinaldo, sondeo de pagos y
 // pruebas PostgreSQL de las migraciones privadas *_rendimiento_* (se omiten con exit 0 sin el paquete privado).
 suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_sondeo','test_rendimiento_realtime','test_rendimiento_recorridos');

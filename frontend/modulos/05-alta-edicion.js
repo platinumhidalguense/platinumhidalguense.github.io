@@ -923,6 +923,8 @@ function validateWorker(w,editId,{marcar=true}={}){
   const previo=editId?WORKERS.find(x=>x.id===editId):null;
   if(previo?.estatus==='ACTIVO'&&w.forma_pago==='TRANSFERENCIA'&&String(w.cuenta||'').toUpperCase()!=='CREAR'&&!/^\d{8,20}$/.test(String(w.cuenta||''))&&!RX.clabe.test(String(w.clabe||'')))
     warns.push(`${fullName(w)||'El trabajador'} quedará ACTIVO con forma de pago TRANSFERENCIA pero sin número de cuenta, sin CLABE y sin solicitar tarjeta (CREAR): NO podrá dispersarse y sale de la requisición de tarjetas. Su pago se hará con cheque o quedará POR DEFINIR hasta que captures la cuenta o la CLABE.`);
+  if(previo?.no_trab!=null&&w.no_trab==null)
+    warns.push(`${fullName(w)||'El trabajador'} se quedará SIN NÚMERO (tenía el #${previo.no_trab}). Sin número no sale en los archivos para NOI.`);
   // CURP y RFC con inicio distinto: NO bloquea. Es un caso real y válido
   // (nombres compuestos, palabras que el SAT/RENAPO sustituyen, etc.); ambos
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
@@ -1121,10 +1123,31 @@ async function saveWorker(id){
       :'Guardado, pero algunos campos nuevos (registro patronal/prima o datos del beneficiario) NO se aplicaron: falta correr el Script 42 o 47 en Supabase.','err');
   }
   if(error?.conflicto&&await compararFichaCambiada(w,id,{msg,contexto}).catch(()=>false))return;
-  if(error){toast(await errorGuardarTrabajador(error,w),'err');return;}
+  if(error){
+    const texto=await errorGuardarTrabajador(error,w,!id);
+    if(esNumeroOcupado(error)&&$('worker-form-body')===formularioGuardando)formEnfocarError('no_trab',texto);
+    toast(texto,'err');return;
+  }
   await trasGuardarTrabajador(data?.[0],id,msg,contexto,fullName(w));
   }catch(e){toast('No se pudo guardar: '+e.message,'err');}
   finally{if($('worker-form-body')===formularioGuardando)formGuardando(false);}
+}
+/* Quién ocupa un número. El candado de la base (uq_trab_obra_num) cuenta también a las bajas y a la papelera, que no se ve en el padrón. */
+function numeroTitular(o){return (o.nombre||fullName(o)||'otra ficha')+(o.eliminado?', que está en la papelera':o.estatus==='BAJA'?', dado de baja':'');}
+const esNumeroOcupado=error=>error?.code==='23505'&&/uq_trab_obra_num/.test((error.message||'')+(error.details||''));
+async function numeroOcupado(error,obraId,num,alta=false){
+  if(!esNumeroOcupado(error))return '';
+  if(num==null)return 'Otra alta tomó en ese momento el número que se iba a asignar. No se guardó ningún cambio: vuelve a guardar.';
+  let o=null,libre=null;
+  // El servidor también ve a quien está en la papelera, que un usuario sin permiso de administrador no puede leer.
+  try{const {data}=await sb.rpc('control_numero_centro',{p_obra:obraId,p_numero:num});if(data?.ocupado){o={nombre:data.nombre,eliminado:data.papelera,estatus:data.estatus};libre=data.siguiente;}}catch(e){/* Se busca abajo en el padrón. */}
+  if(!o)try{
+    if(alta)libre=Number((await sb.from('trabajadores').select('no_trab').eq('obra_id',obraId).gt('no_trab',0).order('no_trab',{ascending:false}).limit(1)).data?.[0]?.no_trab)+1||null;
+    o=(await sb.from('trabajadores').select('estatus,eliminado,primer_apellido,segundo_apellido,nombres').eq('obra_id',obraId).eq('no_trab',num).limit(1)).data?.[0]||null;
+  }catch(e){/* Sin el nombre también se explica el motivo. */}
+  if(libre===num)libre++;
+  return `El número ${num} ya lo tiene ${o?numeroTitular(o):'otra ficha de este centro (puede estar en la papelera)'}. No se guardó ningún cambio. `+(libre?`El siguiente libre es el ${libre}. `:'')
+    +(o?.eliminado?(esAdmin()?'Usa otro número o libéralo en 🗑 Papelera.':'Usa otro número o pide al administrador que lo libere en 🗑 Papelera.'):'Usa otro número o cambia primero el de esa persona.');
 }
 async function guardarRegistroTrabajador(valores,id){
   const form=$('worker-form-body');
@@ -1234,13 +1257,8 @@ async function numeroSiguienteCentro(propuesto){
     if($('f-no_trab')===campo&&OBRA?.id===obra&&campo.value===String(propuesto)&&data?.siguiente>propuesto)campo.value=data.siguiente;
   }catch(e){}
 }
-async function errorGuardarTrabajador(error,w){
-  if(!/uq_trab_obra_num|no_trab/.test(error.message||'')||!w.no_trab)return 'No se guardó: '+error.message;
-  try{
-    const {data}=await sb.rpc('control_numero_centro',{p_obra:w.obra_id,p_numero:w.no_trab});
-    if(data?.ocupado)return `No se guardó: el número ${w.no_trab} ya es de ${data.nombre}${data.papelera?', que está en la papelera':''}. El siguiente número libre es ${data.siguiente}.`;
-  }catch(e){}
-  return `No se guardó: el número ${w.no_trab} ya está ocupado en este centro.`;
+async function errorGuardarTrabajador(error,w,alta=false){
+  return await numeroOcupado(error,w.obra_id,w.no_trab,alta)||'No se guardó: '+error.message;
 }
 /* ---------- DOS PERSONAS EDITANDO LA MISMA FICHA ----------
    Nunca se reintenta solo sobre otra versión: se comparan los cambios de cada quien y decide quien captura. Sólo se envían

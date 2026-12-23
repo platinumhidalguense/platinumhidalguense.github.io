@@ -75,9 +75,9 @@ async function verificarNOI(inp){
     if(!encontrados.length){$('vn-out').innerHTML='<div class="empty">No pude extraer trabajadores del PDF (¿es el "Reporte de la nómina" de NOI, clásico o moderno?).</div>';return;}
     const {data:allW,error:padronError}=await leerPorEmpresa('trabajadores','id,obra_id,no_trab,nss,curp,rfc,sd,sdi,sal_semanal,periodo_pago,primer_apellido,segundo_apellido,nombres,estatus,fecha_baja,updated_at',q=>q.eq('eliminado',false));
     if(padronError){toast('No se pudo comparar NOI: '+padronError.message,'err');return;}
-    const difs=[];let ok=0;
+    const difs=[],centro=centroDeNOI(allW||[],encontrados);let ok=0;
     encontrados.forEach(e=>{
-      const {w,otras}=vnFicha(allW||[],e);
+      const {w,otras}=vnFicha(allW||[],e,centro);
       if(!w){difs.push({e,tipo:'NO ESTÁ EN LA BASE',det:''});return;}
       const d=[];let numDif=false,sdDif=false,sdiDif=false,quinDif=false;
       if((w.no_trab??null)!==e.clave){d.push(`número: base #${w.no_trab??'—'} vs NOI #${e.clave}`);numDif=true;}
@@ -99,7 +99,7 @@ async function verificarNOI(inp){
         <div class="stat b"><div class="n">${encontrados.length}</div><div class="l">Leídos del NOI</div></div>
       </div>
       ${difs.map((d,i)=>`<div class="hist-item"><div class="hist-top"><span class="badge ${d.tipo==='DIFERENCIA'?'PENDIENTE':'BAJA'}">${d.tipo}</span>
-        <span class="who">${esc(d.w?fullName(d.w):('CURP '+d.e.curp))} · NOI #${d.e.clave}</span></div>
+        <span class="who">${esc(d.w?fullName(d.w):('CURP '+d.e.curp))} · NOI #${d.e.clave}${d.w&&(d.w.obra_id!==centro||d.w.estatus==='BAJA')?' · '+esc(OBRAS.find(o=>o.id===d.w.obra_id)?.nombre||'otro centro')+(d.w.estatus==='BAJA'?' (baja)':''):''}</span></div>
         <div style="font-size:12.5px;color:var(--txt)">${esc(d.det)||'Alta en NOI pero sin registro en la base'}</div>
         ${d.w?vnOpciones(d,i):''}</div>`).join('')||'<div class="empty">✔ Todo cuadra con NOI.</div>'}
       ${puedeEditarTrabajador()&&difs.some(d=>d.w&&(d.numDif||d.sdDif||d.sdiDif||d.quinDif))?`<div style="margin-top:12px">
@@ -109,12 +109,10 @@ async function verificarNOI(inp){
     window._VN=difs;
   }catch(e){$('vn-out').innerHTML='<div class="empty">Error al leer: '+esc(typeof textoError==='function'?textoError(e):e.message||e)+'</div>';}
 }
-/* La ficha que se corrige: la ACTIVA del centro abierto; si no hay, la activa de otro centro y al final las demás. */
-function vnFicha(todas,e){
-  let fichas=todas.filter(x=>x.curp===e.curp);if(!fichas.length)fichas=todas.filter(x=>x.nss&&x.nss===e.nss);
-  const peso=x=>(x.estatus==='ACTIVO'?0:x.estatus==='PENDIENTE'?2:4)+(x.obra_id===OBRA.id?0:1);
-  fichas.sort((a,b)=>peso(a)-peso(b)||String(b.fecha_baja||'').localeCompare(String(a.fecha_baja||'')));
-  return {w:fichas[0],otras:fichas.slice(1)};
+/* La ficha que se corrige es la del centro del reporte (ver fichaDeNOI); las demás de la misma persona se muestran y no se tocan. */
+function vnFicha(todas,e,centro){
+  const w=fichaDeNOI(todas,e,centro);
+  return {w,otras:w?todas.filter(x=>x!==w&&(x.curp===e.curp||x.nss&&x.nss===e.nss)).sort((a,b)=>(b.estatus==='ACTIVO')-(a.estatus==='ACTIVO')):[]};
 }
 /* Al cambiar SD o SDI, el neto que paga la nómina también cambia: se calcula con el mismo motor y se guarda junto.
    Si hoy cobra algo distinto a lo que da su salario diario, no se marca solo: puede ser un neto pactado. */
@@ -495,7 +493,7 @@ function naLista(){
   window._NA=ws;if($('na-problemas'))$('na-problemas').innerHTML='';
   // Quien reingresa ya existe en NOI: no va en «Trabajadores NUEVOS», pero aquí se dice para que no se quede sin avisar.
   const re=WORKERS.filter(w=>w.fecha_reingreso&&w.fecha_reingreso>=d1&&w.fecha_reingreso<=d2&&w.estatus!=='BAJA'&&!ws.includes(w));
-  const reingresos=re.length?`<div style="background:var(--amber-bg);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:12.5px"><b>${re.length} reingreso(s) en estas fechas que NO van en estos archivos:</b> ${re.map(w=>`#${w.no_trab??'—'} ${esc(fullName(w))} (${fmtD(w.fecha_reingreso)}, SDI $${money(w.sdi||0)})`).join(' · ')}<div class="fhint">Ya existen en NOI: ahí se reactivan. Para el IMSS salen en IMSS / INFONAVIT → Altas y bajas para IDSE.</div></div>`:'';
+  const reingresos=re.length?`<div style="background:var(--amber-bg);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:12.5px"><b>${re.length} reingreso(s) en estas fechas que NO van en estos archivos:</b> ${re.map(w=>`#${w.no_trab??'—'} ${esc(fullName(w))} (${fmtD(w.fecha_reingreso)}, SDI $${money(w.sdi||0)})`).join(' · ')}<div class="fhint">Ya existen en NOI: ahí se reactivan. Para el IMSS salen en IMSS / INFONAVIT → DISPMAG para IDSE.</div></div>`:'';
   $('na-lista').innerHTML=(ws.length?`<div class="sect">${ws.length} alta(s) en el rango — desmarca las que no quieras incluir</div>`+
     ws.map((w,i)=>{
       const falta=['nss','rfc','curp'].filter(k=>!w[k]),sinSdi=!(Number(w.sdi)>0),resolucion=puestoResolver(w),clave=resolucion.clave;
@@ -989,6 +987,28 @@ async function saveEditContratistas(){
   toast(fallas.length?`${ok} contratista(s) guardados. No se guardó: ${fallas.slice(0,5).join(', ')}${fallas.length>5?` y ${fallas.length-5} más`:''}. ${causa||'Alguien los cambió mientras editabas o tu usuario no puede modificarlos: ábrelo de nuevo y revisa.'}`:`${ok} contratista(s) actualizados.`,fallas.length?'err':'ok');
   await loadObraData(OBRA.id,{trasGuardar:['trabajadores','control_altas_bajas_cortas']});
 }
+/* ---------- Números de trabajador del NOI ----------
+   El candado uq_trab_obra_num cuenta todas las fichas del centro, también las de la papelera. El servidor (control_aplicar_noi)
+   intercambia todos los números en una sola operación: quien no puede recibir el suyo conserva el que tenía y se dice quién lo ocupa. */
+/* La persona puede tener fichas en varios centros de la empresa y cada centro lleva su propia numeración: se compara la del
+   centro del reporte y, dentro de él, la vigente antes que la baja. El centro del reporte es donde está la mayoría: cada
+   persona cuenta por la ficha que ya tiene ese número, por su única vigente o por su única ficha; con empate, el abierto. */
+function centroDeNOI(fichas,encontrados){
+  const veces=new Map();
+  for(const e of encontrados){
+    const xs=fichas.filter(x=>x.curp===e.curp),una=[xs.filter(x=>x.no_trab===e.clave),xs.filter(x=>x.estatus!=='BAJA'),xs].find(c=>c.length===1)?.[0];
+    if(una)veces.set(una.obra_id,(veces.get(una.obra_id)||0)+1);
+  }
+  const mas=Math.max(0,...veces.values());
+  return !mas||veces.get(OBRA?.id)===mas?OBRA?.id:[...veces].find(([,n])=>n===mas)[0];
+}
+function fichaDeNOI(fichas,e,centro){
+  const elegir=todas=>{
+    const aqui=todas.filter(x=>x.obra_id===centro),xs=aqui.length?aqui:todas,vigentes=xs.filter(x=>x.estatus!=='BAJA'),c=vigentes.length?vigentes:xs;
+    return c.find(x=>x.no_trab===e.clave)||c.find(x=>x.estatus==='ACTIVO')||c[0];
+  };
+  return elegir(fichas.filter(x=>x.curp===e.curp))||(e.nss?elegir(fichas.filter(x=>x.nss===e.nss)):undefined);
+}
 /* ---------- v16: aplicar a la base los cambios del reporte NOI ---------- */
 async function aplicarVN(){
   if(!exigeEdicion())return;
@@ -1014,11 +1034,15 @@ async function aplicarVN(){
   try{
     markWrite();
     const {data,error}=await sb.rpc('control_aplicar_noi',{p:{personas}});
-    if(error||!data){toast('No se guardó ningún cambio: '+(error?.message||'el servidor no respondió. Vuelve a intentarlo.'),'err');return;}
+    // Un error con código lo contestó el servidor y no guardó nada; sin código no hubo respuesta y pudo haberse guardado.
+    if(error?.code){toast('No se guardó ningún cambio: '+textoError(error),'err');return;}
+    if(error||!data)throw Error('no hubo respuesta del servidor');
     const mal=data.personas.filter(p=>!p.ok);
     window._VN=[];
-    if($('vn-out'))$('vn-out').innerHTML=`<h3 role="status" style="color:var(--${mal.length?'red':'green'})">${mal.length?`${data.ok} de ${personas.length} personas quedaron completas; ${mal.length} no`:`Se guardaron los cambios de ${data.ok} persona(s)`}</h3>
+    const lista=`<h3 role="status" style="color:var(--${mal.length?'red':'green'})">${mal.length?`${data.ok} de ${personas.length} personas quedaron completas; ${mal.length} no`:`Se guardaron los cambios de ${data.ok} persona(s)`}</h3>
       ${[...mal,...data.personas.filter(p=>p.ok)].map(p=>`<div class="hist-item"><b>${p.ok?'✔ Guardado':'✖ No quedó completo'} · ${esc(nombres[p.trabajador_id])}</b>${p.aplicado?`<div style="font-size:12.5px">Se guardó: ${esc(p.aplicado)}.</div>`:''}${p.motivo?`<div style="font-size:12.5px;color:var(--red)">${esc(p.motivo)}</div>`:''}</div>`).join('')}`;
+    if($('vn-out'))$('vn-out').innerHTML=lista;
+    else if(mal.length)modal2(`<div class="m-head"><h2>Resultado de los cambios de NOI</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body">${lista}</div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cerrar</button></div>`);
     toast(mal.length?`${mal.length} persona(s) no quedaron completas: revisa la lista.`:'Cambios de NOI guardados.',mal.length?'err':'ok');
     await loadObraData(OBRA.id);refreshCounts();
   }catch(e){toast('No se confirmó el guardado: '+(e?.message||e)+'. Vuelve a cargar el reporte para revisar.','err');}

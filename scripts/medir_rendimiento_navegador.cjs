@@ -133,7 +133,7 @@ async function correr(){
    ['reporte_docs_09',viaBoton('Reporte de documentación'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
    ['requisicion_07',viaBoton('Requisición de tarjetas'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
    ['exports_18',viaBoton('Exports contables · IMSS/IDSE'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
-   ['idse_100',viaBoton('Altas y bajas para IDSE'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
+   ['idse_100',viaBoton('DISPMAG para IDSE'),`!!document.querySelector('#modals .overlay')&&__sinCarga()`],
    ['dashboard_34',viaBoton('Dashboard ejecutivo'),`!!document.getElementById('dash-body')&&document.getElementById('dash-body').innerHTML.length>0`],
    ['respaldo_34_modal',viaBoton('Respaldo en Excel'),`!!document.getElementById('rf-generar')`],
    ['cheques_63',`await navGestionCheques()`,`chequesCentroVerificados()&&!!document.getElementById('cs-gestion')&&!document.getElementById('cs-gestion').hidden&&__sinCarga()`],

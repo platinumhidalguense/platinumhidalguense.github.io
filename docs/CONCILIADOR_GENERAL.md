@@ -109,6 +109,8 @@ El paso 1 distingue original recibido, lectura/comparación pendiente de guardar
 
 Una respuesta perdida o un fallo del vínculo posterior se recupera consultando el servidor antes de reenviar. El vínculo pendiente se distingue del guardado fallido. Dos clics comparten la operación; cambio de contexto o lectura descarta la respuesta. Los originales permanecen disponibles para recomparar contra una fotografía nueva, identificados por referencia, fecha y huella; no se elige otro reporte sólo porque su comparación dé cero.
 
+«Preparar fotografía y volver a comparar» (finiquito de neto cero que falta en la fotografía, sólo en la semana actual) consulta el estado vigente, prepara el borrador y relee el mismo original archivado contra la fotografía nueva, listo para guardar. Si cambió el centro o el cierre, o si el cierre ya está autorizado, timbrado o pagado, no continúa.
+
 Autorizar exige el diagnóstico persistido y fuentes vigentes. Un cambio real de cuenta o salario conserva el procedimiento de preparar explícitamente y volver a comparar el original. Los metadatos excluidos de la huella no se convierten en cambios financieros. Los motores, lectores y transacción importar_noi permanecen conservados.
 
 Prueba pública test_conciliador_noi_guardado: contrato y recuperación con adaptadores unitarios. Las pruebas privadas del recorrido usan DOM sintético, XLSX real y PostgreSQL aislado con las funciones y permisos equivalentes: no son aceptación visual ni pruebas financieras sobre producción.
