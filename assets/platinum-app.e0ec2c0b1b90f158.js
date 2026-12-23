@@ -13438,7 +13438,9 @@ async function vacAnulados(trabId){
   const [v,p]=await Promise.all([sb.from('vacaciones').select('*').eq('trabajador_id',trabId).eq('activo',false).order('fecha_inicio',{ascending:false}),sb.from('prima_pagos').select('*').eq('trabajador_id',trabId).eq('activo',false).order('fecha_pago',{ascending:false})]);
   if(!host.isConnected)return;
   if(v.error||p.error){host.textContent='No se pudieron consultar los anulados: '+(v.error||p.error).message;return;}
-  const fila=(x,t,tabla)=>`<div class="kv"><b>${t}</b><span>${x.motivo_anulacion?'Motivo: '+esc(x.motivo_anulacion):'Sin motivo registrado'}${x.actualizado_por?' · '+esc(x.actualizado_por):''}${esAdmin()?` <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="unaVez(this,()=>vacRecuperar('${tabla}','${x.id}','${trabId}'))">Recuperar</button>`:''}</span></div>`;
+  // Al cambiar fechas queda la versión anterior: es historial y no se recupera, para no volver a las fechas equivocadas.
+  const previa=x=>/^SE EDITÓ/.test(x.motivo_anulacion||'');
+  const fila=(x,t,tabla)=>`<div class="kv"><b>${t}</b><span>${previa(x)?'Versión anterior: '+esc(x.motivo_anulacion.toLowerCase()):x.motivo_anulacion?'Motivo: '+esc(x.motivo_anulacion):'Sin motivo registrado'}${x.actualizado_por?' · '+esc(x.actualizado_por):''}${esAdmin()&&!previa(x)?` <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="unaVez(this,()=>vacRecuperar('${tabla}','${x.id}','${trabId}'))">Recuperar</button>`:''}</span></div>`;
   host.innerHTML=[...v.data.map(x=>fila(x,`${esc(vacEsAjuste(x)?'AJUSTE DE SALDO':x.tipo)} · ${fmtD(x.fecha_inicio)} – ${fmtD(x.fecha_fin)} · ${x.dias} día(s)`,'vacaciones')),...p.data.map(x=>fila(x,`PRIMA · $${money(x.monto)} · ${fmtD(x.fecha_pago)}`,'prima_pagos'))].join('')||'<p class="fhint">No hay registros anulados.</p>';
 }
 async function vacRecuperar(tabla,id,trabId){

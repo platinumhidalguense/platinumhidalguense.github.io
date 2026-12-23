@@ -1,8 +1,8 @@
 {
   "version": "2026-12-23.7",
-  "entry": "assets/platinum-app.d8d0db9061b8f85b.js",
-  "sha256": "d8d0db9061b8f85bc8b51ae747a0f1d04d9e37605ae0d4ef3aab127c0ef0b1ea",
-  "integrity": "sha384-y2zNQoldypYbLWq3ZIHoaDuHW8GjxdGYBPL7vXmU3pwwYOzCDlGkeWBj/EBXu0/x",
+  "entry": "assets/platinum-app.e0ec2c0b1b90f158.js",
+  "sha256": "e0ec2c0b1b90f15841b2d5cb5b0a1781a8a93948676de8cdc55694f3a635474e",
+  "integrity": "sha384-1/8yfdGjD20IuU519oxklHB9tkFwS8YT9se84MGuj0oSMYIuvo1CEWVMkMKWr5f+",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "1561f9df37f0b19d40f763c00588c6ff57427cd05027931d28e644f2f870176b",
@@ -105,7 +105,7 @@
     },
     {
       "path": "frontend/modulos/23-vacaciones.js",
-      "sha256": "bed717270d40d5888c569615a8f935758e5b67f4672766a4c142d0680213b4e2"
+      "sha256": "0a882b2afdc704404c9063b75c19c1f841445cf3cc4b566ec770ec24e435c1b5"
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",

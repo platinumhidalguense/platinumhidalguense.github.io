@@ -56,6 +56,11 @@ const campos=(c,o)=>c.document.body.insertAdjacentHTML('beforeend',Object.entrie
  {const c=caja();correr(c,tomar('06-movimientos-historial.js',['_n','_sal','celdaCambio']));const t=(a,b)=>correr(c,`celdaCambio(_sal(${JSON.stringify(a)},${JSON.stringify(b)},'sd'))`).replace(/<[^>]+>/g,'');
   eq([t({sd:null},{sd:315.04}),t({sd:300},{sd:''}),t({sd:0},{sd:300})],['— → $315.04','$300.00 → —','$0.00 → $300.00'],'vacío y cero se distinguen');}
 
+ // 23 · La versión anterior de unas vacaciones editadas es historial: no se ofrece recuperarla.
+ {const c=caja({vacEsAjuste:()=>false});c.document.body.insertAdjacentHTML('beforeend','<details id="vc-anulados"><div></div></details>');const v=(id,motivo)=>({id,tipo:'VACACIONES',fecha_inicio:'2026-07-06',fecha_fin:'2026-07-18',dias:12,motivo_anulacion:motivo});
+  c.sb=base(st=>({data:st.tabla==='vacaciones'?[v('a','SE EDITÓ: AHORA ES VACACIONES DEL 06/07/2026 AL 17/07/2026'),v('b','FECHAS EQUIVOCADAS')]:[],error:null}));correr(c,tomar('23-vacaciones.js',['vacAnulados']));await correr(c,"vacAnulados('w')");
+  eq([...c.document.querySelectorAll('#vc-anulados .kv')].map(x=>[/Versión anterior: se editó/.test(x.textContent),!!x.querySelector('button')]),[[true,false],[false,true]],'sólo se recupera lo anulado');}
+
  // 14 · Si no se pudo comprobar si ya estaban archivados, se dice y quedan desmarcados.
  {const c=caja({sha256Hex:async()=>'h',PDFIMP:[{name:'a.pdf',bytes:new Uint8Array(1),sel:true,ownerId:'x'}]});correr(c,tomar('14-importacion-documental.js',['marcarDuplicadosPdf']));
   c.sb=base(()=>({data:null,error:{message:'red'}}));await correr(c,'marcarDuplicadosPdf()');eq([correr(c,'PDFIMP[0].sel'),correr(c,'PDFIMP.sinComprobar')],[false,true],'nada marcado');}
