@@ -57,3 +57,15 @@ Cada número es único en su centro, también frente a las bajas y a las fichas 
 **Verificar números vs reporte NOI** cambia los números de una sola vez, aunque sea un intercambio entre personas. Si uno está ocupado, esa persona conserva el suyo y la pantalla explica el motivo. Si un intercambio se interrumpe, devuelve los números; cuando no puede (sin conexión, o alguien tomó ese número en el instante), indica quién quedó sin número y cuál le corresponde, o a quién hay que revisar.
 
 Para usar un número de la papelera, el administrador abre **🗑 Papelera** y pulsa **Liberar número**: la ficha sigue eliminada, sin número. Al restaurarla habrá que asignarle uno.
+
+## 8. DISPMAG para IDSE
+
+**IMSS / INFONAVIT › DISPMAG para IDSE** genera el TXT que se sube en IDSE con «Cargar archivo DISPMAG». Sustituye al Excel de altas y bajas.
+
+1. Elige el centro (puede ser otro que el abierto), la semana y el movimiento: altas y reingresos juntos o por separado, bajas o modificaciones de salario. Cada centro numera sus semanas con su propio calendario.
+2. Elige una vez el tipo de trabajador, de salario y la jornada: la ficha no los guarda y se recuerdan en este navegador por registro patronal. UMF y guía son opcionales; vacías van en blanco.
+3. Revisa la columna «Revisión». Aparece sin marcar lo que ya tiene acuse archivado, los salarios que corrigen un alta reciente y las bajas o salarios con fecha futura; puedes marcarlos. Lo marcado con un dato faltante no entra al archivo. Un SDI mayor a 25 UMA va con el tope, sin cambiar la ficha.
+4. Descarga el TXT: uno por tipo de movimiento y registro patronal. No lo edites; cada renglón mide 168 posiciones.
+5. Sube la constancia de IDSE en **Importar acuses IMSS** para que esos movimientos dejen de proponerse. Si la constancia trae un solo movimiento, pon en esa pantalla su fecha y su tipo antes de guardar: no los lee del PDF.
+
+En bajas, la causa del IMSS se propone según el motivo de la ficha; «Mutuo acuerdo» no tiene equivalente y se elige. En salarios, se listan los cambios de SDI capturados en la semana con su fecha de captura: corrige la fecha si el aumento rige desde otro día. También puedes agregar a otra persona activa o a todo el personal. Esta pantalla no cambia salarios, fichas ni estados IMSS.
