@@ -151,9 +151,11 @@ async function restoreVersion(histId,esCheque){
   if(!confirm(`¿Restaurar "${h.trabajador_nombre}" a como estaba antes de este cambio (${new Date(h.fecha).toLocaleString('es-MX')})?`))return;
   const prev={...h.datos_antes};
   IGNORE_H.forEach(k=>delete prev[k]);
+  // Un cambio de número pudo pasar por vacío: restaurar nunca quita el número que ya tiene.
+  if(prev.no_trab==null)delete prev.no_trab;
   markWrite();
   const {error}=await sb.from('trabajadores').update(prev).eq('id',h.trabajador_id);
-  if(error){toast('Error al restaurar: '+error.message,'err');return;}
+  if(error){toast(await numeroOcupado(error,prev.obra_id,prev.no_trab)||'Error al restaurar: '+error.message,'err');return;}
   closeModal();toast('Información restaurada. La restauración también quedó en el historial.','ok');
   await loadObraData(OBRA.id);refreshCounts();
 }
