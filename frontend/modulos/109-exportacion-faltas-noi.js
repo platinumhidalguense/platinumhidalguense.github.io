@@ -1,6 +1,6 @@
 /* Faltas e incapacidades para NOI (2026-12-23): Excel con la plantilla oficial «Faltas» de Aspel NOI 11 (carpeta Ejemplos), que se
    importa en Nómina > Faltas > Importar faltas. Sustituye la captura día por día. Sólo lectura: no cambia incidencias, casos IMSS,
-   descuentos, sueldos ni cierres.
+   descuentos, sueldos ni cierres. La misma ventana genera el de vacaciones y prima (110) y comprueba los números con los recibos.
    Fuentes: incidencias_empleados (AUSENCIA aplicada, con su fecha exacta), control_casos_imss (sólo con permiso de salud) y la ficha.
    NOI guarda una falta por trabajador y día (llave clave + fecha): con «Actualizar información» volver a importar no duplica, pero
    tampoco borra en NOI una falta que aquí se anuló. */
@@ -25,14 +25,16 @@
   SIN_NUMERO:'La ficha no tiene número de trabajador',
   PERIODICIDAD:'Su nómina no es de este tipo (semanal o quincenal). Elige la que le toca o captúrala a mano',
   AJUSTE:'Falta retroactiva. Si no la cubre un certificado, captúrala a mano en la nómina de NOI que la descuenta',
-  NUMERO_REPETIDO:'Su número de trabajador lo tiene otra persona de este archivo',
+  NUMERO_REPETIDO:'Su número de trabajador lo tiene otra persona de esta nómina',
   FUERA_DE_CONTRATO:'Fecha anterior a su ingreso o posterior a su baja',
   TIPO:'Tipo de falta sin equivalencia automática. Captúrala a mano',
   CUBIERTA:'Ese día ya va como incapacidad. Si ya estaba en NOI como falta, bórrala allá',
   ANULADA:'Se anuló en la plataforma. Si ya estaba en NOI, bórrala allá',
   SIN_CERTIFICADO:'Falta el certificado del IMSS o sus datos',
   FOLIO:'Folio de certificado vacío o no válido (dos letras y seis números)',
-  ENCIMADA:'Se encima con otro certificado de la misma persona'
+  ENCIMADA:'Se encima con otro certificado de la misma persona',
+  NUMERO_NOI:'En NOI tiene otro número en esta nómina. Corrige su ficha o, si cambió después, captúrala a mano',
+  NUMERO_AJENO:'NOI usa ese número para otra persona. Corrige el de su ficha y presiona «Actualizar»'
  });
  const FOLIO=/^[A-Z]{2}\d{6}$/;
  const iso=v=>v==null?'':String(v).slice(0,10);
@@ -47,16 +49,26 @@
   if(alta&&f<alta)return false;
   return !(baja&&(esBaja||re&&baja<re)&&f>baja);
  }
+ /* Lo que impide exportar cualquier movimiento de esa persona en este centro y nómina. */
+ function impedimento(w,obraId,semana){
+  return !w||w.eliminado?'SIN_FICHA':w.obra_id!==obraId?'OTRO_CENTRO':!(Number.isInteger(Number(w.no_trab))&&Number(w.no_trab)>0)?'SIN_NUMERO':(w.periodo_pago||'SEMANAL')!==(semana.periodicidad||'SEMANAL')?'PERIODICIDAD':null;
+ }
+ const orden=(a,b)=>(a.clave??a.no??0)-(b.clave??b.no??0)||a.nombre.localeCompare(b.nombre,'es')||a.desde.localeCompare(b.desde);
+ /* Dos personas con la misma clave se sobrescribirían en NOI: ninguna sale hasta corregirlo. todas: lo que se compara, si es más que filas. */
+ function separarRepetidas({filas,excluidas},todas=filas){
+  const duenos=new Map();for(const x of todas){if(!duenos.has(x.clave))duenos.set(x.clave,new Set());duenos.get(x.clave).add(x.trabajador_id);}
+  const unica=x=>duenos.get(x.clave).size===1;
+  return {filas:filas.filter(unica).sort(orden),excluidas:[...excluidas,...filas.filter(x=>!unica(x)).map(x=>({...x,motivo:'NUMERO_REPETIDO'}))].sort(orden)};
+ }
  function construir({obraId,semana,faltas=[],casos=[],fichas=[]}){
   const ficha=new Map(fichas.map(w=>[w.id,w])),filas=[],excluidas=[],cubiertos=new Set();
   const persona=id=>{const w=ficha.get(id);return {trabajador_id:id,nombre:nombreDe(w)||'Sin ficha',no:w?.no_trab??null};};
-  const impide=id=>{const w=ficha.get(id);
-   return !w||w.eliminado?'SIN_FICHA':w.obra_id!==obraId?'OTRO_CENTRO':Number.isInteger(Number(w.no_trab))&&Number(w.no_trab)>0?(w.periodo_pago||'SEMANAL')!==(semana.periodicidad||'SEMANAL')?'PERIODICIDAD':null:'SIN_NUMERO';};
+  const impide=id=>impedimento(ficha.get(id),obraId,semana);
   const diasDe=s=>Array.isArray(s.detalle_dias)?s.detalle_dias:[];
   const ajeno=x=>!!x.obra_id&&x.obra_id!==obraId;
-  const fuera=(base,motivo)=>excluidas.push({...base,motivo});
+  const fuera=(base,motivo)=>excluidas.push({...base,motivo}),descartado=c=>c.estado==='DESCARTADO'||!!c.eliminado_en;
   for(const c of [...casos].sort((a,b)=>iso(a.certificado_desde).localeCompare(iso(b.certificado_desde))||String(a.id).localeCompare(String(b.id)))){
-   if(c.estado==='DESCARTADO')continue;
+   if(descartado(c))continue;
    if(!c.certificado_desde||!c.certificado_hasta){
     // Caso abierto que aún espera su certificado: no hay fechas que exportar, pero se dice.
     const w=ficha.get(c.trabajador_id),f=iso(c.fecha_evento);
@@ -99,11 +111,19 @@
    if(motivo){fuera(base,motivo);continue;}
    filas.push({...base,clave:Number(w.no_trab),tipo,pct:100,certificado:null,pct_imss:null,incapacidad:null,obs:null,dias:1});
   }
-  // Dos personas con la misma clave se sobrescribirían en NOI: ninguna sale hasta corregirlo.
-  const duenos=new Map();for(const x of filas){if(!duenos.has(x.clave))duenos.set(x.clave,new Set());duenos.get(x.clave).add(x.trabajador_id);}
-  const orden=(a,b)=>(a.clave??a.no??0)-(b.clave??b.no??0)||a.nombre.localeCompare(b.nombre,'es')||a.desde.localeCompare(b.desde);
-  const limpias=filas.filter(x=>duenos.get(x.clave).size===1||(fuera(x,'NUMERO_REPETIDO'),false));
-  return {filas:limpias.sort(orden),excluidas:excluidas.sort(orden)};
+  // Certificado que se descartó o retiró: si ya se importó, NOI lo conserva (salvo que otro renglón inicie el mismo día y lo sobrescriba).
+  for(const c of casos)if(descartado(c)&&RAMOS[c.ramo_certificado]&&c.tipo_certificado!=='SIN_CERTIFICADO'&&FOLIO.test(String(c.folio_certificado||'').trim().toUpperCase())&&!impide(c.trabajador_id)&&!ajeno(c)){
+   const a=iso(c.certificado_desde),b=iso(c.certificado_hasta),desde=a>semana.desde?a:semana.desde,hasta=b<semana.hasta?b:semana.hasta;
+   if(!a||!b||desde>hasta||[...filas,...excluidas.filter(x=>x.motivo==='ANULADA'&&x.clase==='INCAPACIDAD')].some(x=>x.trabajador_id===c.trabajador_id&&x.desde===desde))continue;
+   fuera({...persona(c.trabajador_id),clase:'INCAPACIDAD',concepto:RAMOS[c.ramo_certificado].texto,desde,hasta,folio:String(c.folio_certificado).trim().toUpperCase(),creada:c.created_at||null,capturada:ultima(c,{updated_at:c.eliminado_en})},'ANULADA');
+  }
+  return separarRepetidas({filas,excluidas});
+ }
+ /* Días con falta o incapacidad vigente, para no exportarlos también como vacaciones: 'id|fecha' → 'FALTA' | 'INCAPACIDAD'. */
+ function ocupados({filas,excluidas}){
+  const m=new Map(),LIBRE=['ANULADA','CUBIERTA','FUERA_DE_CONTRATO'];
+  for(const x of [...filas,...excluidas.filter(x=>!x.sinFechas&&!LIBRE.includes(x.motivo))])for(let f=x.desde;f<=x.hasta;f=dia(f,1))if(m.get(x.trabajador_id+'|'+f)!=='INCAPACIDAD')m.set(x.trabajador_id+'|'+f,x.clase);
+  return m;
  }
  function resumen(filas){
   const n=(xs,k)=>new Set(xs.map(x=>x[k])).size,faltas=filas.filter(x=>x.clase==='FALTA'),inc=filas.filter(x=>x.clase==='INCAPACIDAD');
@@ -140,19 +160,21 @@
   return {capturadas:lista(r.capturadas),editadas:lista(r.editadas),otras};
  }
  const serial=f=>{const [y,m,d]=f.split('-').map(Number);return (Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/86400000;};
- function libro(X,filas){
+ /* Libro de una hoja con los encabezados de la plantilla. formatos: columna → formato ('dd/mm/yyyy' fecha, '@' texto; si no, número). */
+ function hoja(X,nombre,columnas,filas,formatos){
   const ws={},fuente={name:'Arial',sz:10};
-  COLUMNAS.forEach(([,titulo],j)=>{ws[X.utils.encode_cell({r:0,c:j})]={t:'s',v:titulo,s:{font:{...fuente,bold:true},alignment:{wrapText:true,vertical:'center'}}};});
-  filas.forEach((x,i)=>COLUMNAS.forEach(([k],j)=>{
+  columnas.forEach(([,titulo],j)=>{ws[X.utils.encode_cell({r:0,c:j})]={t:'s',v:titulo,s:{font:{...fuente,bold:true},alignment:{wrapText:true,vertical:'center'}}};});
+  filas.forEach((x,i)=>columnas.forEach(([k],j)=>{
    const v=x[k];if(v==null||v==='')return;
-   const fecha=k==='desde'||k==='hasta',texto=k==='certificado'||k==='obs',z=fecha?'dd/mm/yyyy':texto?'@':'0';
+   const z=formatos[k]||'0',fecha=z==='dd/mm/yyyy',texto=z==='@';
    ws[X.utils.encode_cell({r:i+1,c:j})]={t:texto?'s':'n',v:fecha?serial(v):texto?String(v):Number(v),z,s:{font:fuente,numFmt:z}};
   }));
-  ws['!ref']=X.utils.encode_range({s:{r:0,c:0},e:{r:filas.length,c:COLUMNAS.length-1}});
-  ws['!cols']=COLUMNAS.map(c=>({wch:c[2]}));ws['!rows']=[{hpt:30}];
-  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,HOJA);
+  ws['!ref']=X.utils.encode_range({s:{r:0,c:0},e:{r:filas.length,c:columnas.length-1}});
+  ws['!cols']=columnas.map(c=>({wch:c[2]}));ws['!rows']=[{hpt:30}];
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,nombre);
   return wb;
  }
+ const libro=(X,filas)=>hoja(X,HOJA,COLUMNAS,filas,{desde:'dd/mm/yyyy',hasta:'dd/mm/yyyy',certificado:'@',obs:'@'});
 
  /* ---------------- Lecturas (sólo lectura, contexto vigente) ---------------- */
  const LOTE=80;
@@ -162,33 +184,36 @@
   const {desde,hasta}=semana,cert=`and(certificado_desde.lte.${hasta},certificado_hasta.gte.${desde})`;
   const ausencias=(q,mas='')=>q.select('id,obra_id,empleado_id,fecha_aplicacion,id_incidencia,clase,estado,retroactivo,desde_aplicacion,hasta_aplicacion,created_at,updated_at'+mas).eq('clase','AUSENCIA').in('estado',['APLICADO','ANULADO'])
    .or(`and(fecha_aplicacion.gte.${desde},fecha_aplicacion.lte.${hasta}),and(retroactivo.is.true,desde_aplicacion.lte.${hasta},hasta_aplicacion.gte.${desde})`);
-  const certificados=(q,mas='')=>q.select('id,obra_id,trabajador_id,fecha_evento,ramo_certificado,tipo_certificado,calificacion_rt,certificado_desde,certificado_hasta,folio_certificado,estado,created_at,updated_at,semanas:control_casos_imss_semanas(detalle_dias,created_at,updated_at)'+mas).is('eliminado_en',null)
+  const certificados=(q,mas='')=>q.select('id,obra_id,trabajador_id,fecha_evento,ramo_certificado,tipo_certificado,calificacion_rt,certificado_desde,certificado_hasta,folio_certificado,estado,eliminado_en,created_at,updated_at,semanas:control_casos_imss_semanas(detalle_dias,created_at,updated_at)'+mas)
    .or(cert+`,and(certificado_desde.is.null,or(fecha_evento.is.null,fecha_evento.lte.${hasta}))`);
   // Quien cambió de centro conserva sus capturas en el anterior: se leen aparte para avisarlo aquí.
   const PERSONA=',trabajadores!inner(obra_id)',llegaron=q=>q.eq('trabajadores.obra_id',obra.id).neq('obra_id',obra.id);
-  const [faltasCentro,casosCentro,faltasPrevias,casosPrevios,cierres]=await Promise.all([
+  const [faltasCentro,casosCentro,faltasPrevias,casosPrevios,cierres,vac]=await Promise.all([
    leer('incidencias_empleados','faltas',q=>ausencias(q).eq('obra_id',obra.id)),
    permiso.salud?leer('control_casos_imss','casos',q=>certificados(q).eq('obra_id',obra.id)):[],
    leer('incidencias_empleados','faltasprevias',q=>llegaron(ausencias(q,PERSONA))),
    permiso.salud?leer('control_casos_imss','casosprevios',q=>llegaron(certificados(q,PERSONA))):[],
    // El aviso de «ya se cargó NOI» es un apoyo: si no se puede leer, el archivo se genera igual y se dice.
-   leer('control_cierres_nomina','cierres',q=>q.select('id,archivo_noi,noi:control_conciliacion_noi(created_at)').eq('obra_id',obra.id).not('archivo_noi','is',null).eq('snapshot->>desde',semana.desde).eq('snapshot->>hasta',semana.hasta).limit(1,{referencedTable:'noi'})).catch(()=>null)
+   leer('control_cierres_nomina','cierres',q=>q.select('id,archivo_noi,noi:control_conciliacion_noi(created_at)').eq('obra_id',obra.id).not('archivo_noi','is',null).eq('snapshot->>desde',semana.desde).eq('snapshot->>hasta',semana.hasta).limit(1,{referencedTable:'noi'})).catch(()=>null),
+   // Si las vacaciones no se pueden leer, las faltas se generan igual y se dice.
+   root.PLATINUM_VACACIONES_NOI.leer(leer,obra,semana).catch(e=>({vacaciones:[],ids:[],pagos:[],error:e.message}))
   ]);
   const faltas=[...faltasCentro,...faltasPrevias],casos=[...casosCentro,...casosPrevios];
-  const ids=[...new Set([...faltas.map(x=>x.empleado_id),...casos.map(x=>x.trabajador_id)])].filter(Boolean).sort(),fichas=[];
+  const ids=[...new Set([...faltas.map(x=>x.empleado_id),...casos.map(x=>x.trabajador_id),...vac.ids])].filter(Boolean).sort(),fichas=[];
   for(let i=0;i<ids.length;i+=LOTE)fichas.push(...await leer('trabajadores','fichas'+i,q=>q.select('id,obra_id,eliminado,estatus,no_trab,nombres,primer_apellido,segundo_apellido,fecha_alta,fecha_baja,fecha_reingreso,periodo_pago').in('id',ids.slice(i,i+LOTE))));
   const noi=(cierres||[]).map(c=>({archivo:c.archivo_noi,cargado:c.noi?.[0]?.created_at||null})).filter(c=>c.cargado).sort((a,b)=>b.cargado.localeCompare(a.cargado))[0]||null;
-  return {faltas,casos,fichas,permiso,noi,sinCierres:!cierres};
+  return {faltas,casos,fichas,permiso,noi,sinCierres:!cierres,vac};
  }
 
  /* ---------------- Vista ---------------- */
  const festivo=f=>{try{return root.PLATINUM_JORNADA.descansosObligatorios(f.slice(0,4)).some(d=>d.fecha===f);}catch(e){return false;}};
  const obraActual=()=>typeof OBRA!=='undefined'?OBRA:null;
  const aviso=(m,c)=>{if(typeof toast==='function')toast(m,c);};
- const st={turno:0,obra:null,semanas:[],semana:null,datos:null,resultado:null};
+ const st={turno:0,obra:null,semanas:[],semana:null,datos:null,resultado:null,vacaciones:null,recibos:null};
  const el=id=>document.getElementById(id);
  const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const ddmm=f=>f?f.slice(8,10)+'/'+f.slice(5,7)+'/'+f.slice(0,4):'';
+ const rango=x=>x.desde===x.hasta?ddmm(x.desde):ddmm(x.desde)+' – '+ddmm(x.hasta);
  const momento=t=>t?new Date(t).toLocaleString('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
  const plural=(n,uno,varios)=>n+' '+(n===1?uno:varios);
  function vigente(t,c,obra){
@@ -198,36 +223,44 @@
  function abrir(){
   const obra=obraActual(),I=root.PLATINUM_IDSE;
   if(!obra){aviso('Selecciona un centro de trabajo.','err');return;}
-  if(!I){aviso('No cargó el calendario del centro. Recarga la plataforma.','err');return;}
-  Object.assign(st,{obra,semanas:[],semana:st.obra?.id===obra.id?st.semana:null,datos:null,resultado:null});
+  if(!I||!root.PLATINUM_VACACIONES_NOI){aviso('No cargó el calendario del centro. Recarga la plataforma.','err');return;}
+  Object.assign(st,{obra,semanas:[],semana:st.obra?.id===obra.id?st.semana:null,datos:null,resultado:null,vacaciones:null,recibos:null});
   const empresa=typeof razonSocialEmpresa==='function'&&typeof empresaDeObra==='function'?razonSocialEmpresa(empresaDeObra(obra)):obra.empresa_codigo||'';
-  modal(`<div class="m-head"><h2 id="fnoi-titulo">Faltas e incapacidades para NOI</h2><span class="idse-contexto">${escH(obra.nombre)}${empresa?' · '+escH(empresa):''}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
+  modal(`<div class="m-head"><h2 id="fnoi-titulo">Faltas y vacaciones para NOI</h2><span class="idse-contexto">${escH(obra.nombre)}${empresa?' · '+escH(empresa):''}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="fnoi-root" data-obra="${escH(obra.id)}">
-    <p class="idse-nota">Excel con la plantilla oficial de NOI 11 para importar en un paso las faltas y certificados de la semana. No cambia nada en la plataforma.</p>
+    <p class="idse-nota">Archivos con las plantillas oficiales de NOI 11 para importar en un paso las faltas, incapacidades y vacaciones de la nómina. No cambia nada en la plataforma.</p>
     <div class="idse-filtros">
      <div class="idse-filtro-semana"><label for="fnoi-semana">Nómina</label><select id="fnoi-semana" disabled><option>Consultando calendario…</option></select></div>
-     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel" disabled>Generar Excel</button></div>
+     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel" disabled>Excel de faltas</button></div>
+     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel-vac" disabled>Excel de vacaciones</button></div>
     </div>
-    <p id="fnoi-estado" class="idse-estado" role="status" aria-live="polite">Consultando faltas del centro…</p>
+    <p id="fnoi-estado" class="idse-estado" role="status" aria-live="polite">Consultando faltas y vacaciones del centro…</p>
     <div id="fnoi-avisos" class="idse-avisos"></div>
     <details id="fnoi-excluidas" class="idse-excepciones" hidden><summary></summary><div></div></details>
+    <section id="fnoi-vac" class="tbl-card idse-vacaciones" tabindex="0" aria-label="Vacaciones y prima" hidden></section>
     <div class="tbl-card idse-tabla" id="fnoi-tabla" tabindex="0" aria-labelledby="fnoi-estado"></div>
-    <details class="idse-excepciones"><summary>Cómo importarlo en NOI</summary><ol class="fhint">
+    <details class="idse-excepciones"><summary>Cómo importar las faltas en NOI</summary><ol class="fhint">
      <li>Con la nómina de estas fechas abierta: <b>Nómina › Faltas › Importar faltas › Siguiente</b>.</li>
      <li>Tipo <b>Excel</b>, elige el archivo y la hoja <b>${HOJA}</b>. Actualización: <b>Actualizar información</b>. Asociación: <b>Automática</b>. Marca <b>La primera fila con nombres de campo</b>.</li>
      <li>Compara la vista preliminar con esta tabla y presiona <b>Iniciar</b>.</li>
-     <li>Si después anulas una falta aquí, quítala también en NOI: importar de nuevo no la borra. Lo mismo si un certificado la sustituye.</li></ol></details>
+     <li>Si después anulas una falta aquí, quítala también en NOI: importar de nuevo no la borra. Lo mismo si un certificado la sustituye, se descarta o cambia de fecha de inicio.</li></ol></details>
+    <details class="idse-excepciones"><summary>Cómo importar las vacaciones en NOI</summary><ol class="fhint">
+     <li>Una sola vez, en los parámetros generales de NOI: activa <b>Captura días de disfrute y Prima Vacacional (PV)</b>. Sin él, NOI paga de golpe todos los días del año.</li>
+     <li>Con la nómina de estas fechas abierta: <b>Nómina › Vacaciones › Importar vacaciones</b>. Tipo <b>Excel</b>, hoja <b>${root.PLATINUM_VACACIONES_NOI.HOJA}</b>, <b>Actualizar información</b>, asociación <b>Automática</b> y <b>La primera fila con nombres de campo</b>.</li>
+     <li>La prima (25 % de los días disfrutados) se paga en la nómina que termina en la fecha de pago del archivo. Revísala en la prenómina.</li>
+     <li>Si después quitas un día aquí, o le capturas baja, falta o incapacidad, bórralo también en NOI: importar de nuevo no lo borra.</li></ol></details>
    </div>
    <div class="m-foot"><button type="button" class="btn" id="fnoi-recargar" disabled>Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg idse-modal');
   el('fnoi-semana').onchange=e=>{st.semana=st.semanas.find(s=>s.id===e.target.value)||null;return cargar(obra);};
-  el('fnoi-excel').onclick=generar;
+  el('fnoi-excel').onclick=()=>generar('FALTAS');
+  el('fnoi-excel-vac').onclick=()=>generar('VACACIONES');
   el('fnoi-recargar').onclick=()=>cargar(obra);
   return cargar(obra);
  }
  async function cargar(obra){
   const t=++st.turno,c=root.PLATINUM_PERSONAL?.contexto(),I=root.PLATINUM_IDSE;
-  st.datos=st.resultado=null;el('fnoi-excel').disabled=true;
-  el('fnoi-estado').setAttribute('role','status');el('fnoi-estado').textContent='Consultando faltas del centro…';el('fnoi-avisos').innerHTML='';el('fnoi-tabla').innerHTML='';el('fnoi-excluidas').hidden=true;
+  st.datos=st.resultado=st.vacaciones=st.recibos=null;el('fnoi-excel').disabled=el('fnoi-excel-vac').disabled=true;
+  el('fnoi-estado').setAttribute('role','status');el('fnoi-estado').textContent='Consultando faltas y vacaciones del centro…';el('fnoi-avisos').innerHTML='';el('fnoi-tabla').innerHTML='';el('fnoi-vac').hidden=el('fnoi-excluidas').hidden=true;
   try{
    if(!st.semanas.length){
     const cal=await root.PLATINUM_PERIODOS.cargar(obra.id);if(!vigente(t,c,obra))return;
@@ -248,33 +281,55 @@
    }
    const datos=await leerSemana(obra,st.semana,t);
    if(!vigente(t,c,obra))return;
-   st.datos=datos;el('fnoi-recargar').disabled=false;calcular();
+   const calculo=calcular(obra,datos),ids=new Set([...calculo.faltas.filas,...calculo.vacaciones.filas].map(x=>x.trabajador_id));
+   if(ids.size){
+    // El Excel identifica por número: se compara con el que trae el último recibo timbrado de cada persona.
+    el('fnoi-estado').textContent='Comprobando sus números en los recibos de NOI…';
+    const V=root.PLATINUM_VACACIONES_NOI,r=await V.leerRecibos(obra,st.semanas,st.semana,datos.fichas.filter(w=>ids.has(w.id)),()=>vigente(t,c,obra)).catch(e=>({...V.evidencia([]),error:e.message}));
+    if(!r||!vigente(t,c,obra))return;
+    st.recibos=r;calculo.faltas=V.cotejar(calculo.faltas,r);calculo.vacaciones=V.cotejar(calculo.vacaciones,r);
+   }
+   Object.assign(st,{datos,resultado:calculo.faltas,vacaciones:calculo.vacaciones});el('fnoi-recargar').disabled=false;pintar();
   }catch(e){
    if(!vigente(t,c,obra))return;
-   el('fnoi-estado').setAttribute('role','alert');el('fnoi-estado').textContent='No se pudieron consultar las faltas: '+e.message;el('fnoi-recargar').disabled=false;
+   el('fnoi-estado').setAttribute('role','alert');el('fnoi-estado').textContent='No se pudo consultar: '+e.message;el('fnoi-recargar').disabled=false;
   }
  }
- function calcular(){
-  if(!st.datos||!st.semana)return;
-  st.resultado=construir({obraId:st.obra.id,semana:st.semana,...st.datos});
-  pintar();
+ function calcular(obra,datos){
+  const faltas=construir({obraId:obra.id,semana:st.semana,...datos}),vacaciones=root.PLATINUM_VACACIONES_NOI.construir({obraId:obra.id,semana:st.semana,vacaciones:datos.vac.vacaciones,fichas:datos.fichas,ocupados:ocupados(faltas),festivo});
+  // El número repetido también cuenta entre los dos archivos: la falta de una persona y las vacaciones de otra.
+  const todas=[faltas,vacaciones].flatMap(r=>[...r.filas,...r.excluidas.filter(x=>x.motivo==='NUMERO_REPETIDO')]);
+  return {faltas:separarRepetidas(faltas,todas),vacaciones:separarRepetidas(vacaciones,todas)};
  }
  function pintar(){
-  const {filas,excluidas}=st.resultado,r=resumen(filas),d=st.datos,av=[];
-  el('fnoi-estado').textContent=(r.renglones?plural(r.faltas,'día de falta','días de falta')+' y '+plural(r.incapacidades,'incapacidad','incapacidades')+' · '+plural(r.personas,'persona','personas'):'Sin faltas ni incapacidades para exportar')+' · '+root.PLATINUM_IDSE.etiquetaSemana(st.semana);
-  el('fnoi-excel').disabled=!filas.length||!!d.permiso.error;
+  const {filas,excluidas}=st.resultado,r=resumen(filas),d=st.datos,av=[],V=root.PLATINUM_VACACIONES_NOI,vac=st.vacaciones,rv=V.resumen(vac.filas),rec=st.recibos;
+  el('fnoi-estado').textContent=(r.renglones?plural(r.faltas,'día de falta','días de falta')+' y '+plural(r.incapacidades,'incapacidad','incapacidades')+' · '+plural(r.personas,'persona','personas'):'Sin faltas ni incapacidades para exportar')
+   +(rv.dias?' · '+plural(rv.dias,'día','días')+' de vacaciones de '+plural(rv.personas,'persona','personas'):'')+' · '+root.PLATINUM_IDSE.etiquetaSemana(st.semana);
+  el('fnoi-excel').disabled=!filas.length||!!d.permiso.error;el('fnoi-excel-vac').disabled=!vac.filas.length||!!d.permiso.error;
+  const quien=x=>'#'+(x.clave??x.no)+' '+x.nombre,otros=new Map([...excluidas,...vac.excluidas].filter(x=>x.motivo==='NUMERO_NOI'||x.motivo==='NUMERO_AJENO').map(x=>[x.trabajador_id,quien(x)+(x.numeroNoi?' (en NOI es el #'+x.numeroNoi+')':' (en NOI es de otra persona)')]));
+  if(otros.size)av.push('Su número no es el de NOI y el archivo se lo cargaría a otra persona. No van; corrige su ficha o, si el número cambió después de esta nómina, captúralas a mano: '+[...otros.values()].join(', ')+'. Si ya importaste algo con ese número, revísalo en NOI.');
+  if(rec?.error&&!rec.periodos)av.push('No se pudo comprobar en los recibos que los números sean los de NOI ('+rec.error+'). Compáralos en NOI.');
+  else if(rec){
+   const sin=new Map([...st.resultado.sinRecibo||[],...vac.sinRecibo||[]].map(x=>[x.clave,quien(x)])),quienes=[...sin.values()].join(', ')+'.';
+   if(sin.size)av.push(!rec.periodos?'No hay recibos recientes de este centro para comprobar los números. Compáralos en NOI.':rec.error?'No se pudieron leer todos los recibos ('+rec.error+'). Comprueba en NOI el número de: '+quienes:rec.desfase||otros.size?'Este centro tiene números distintos en NOI. Comprueba allá el de quien aún no tiene recibo: '+quienes:'Aún sin recibo para comprobar su número en NOI: '+quienes);
+  }
+  const quitadas=vac.excluidas.filter(x=>['ANULADA','BAJA','FALTA','INCAPACIDAD','PERMISO'].includes(x.motivo));
   if(d.noi){
    const p=posteriores(st.resultado,st.semana,d.noi.cargado),quienes=xs=>xs.map(x=>'#'+x.clave+' '+x.nombre+' ('+plural(x.dias,'día','días')+')').join(', ')+'.',que=[];
    if(p.capturadas.length)que.push('Después se capturaron faltas o incapacidades de '+plural(p.capturadas.length,'persona','personas')+', así que NOI pudo pagar completo: '+quienes(p.capturadas));
    if(p.editadas.length)que.push('Después se editaron casos del IMSS. Revisa si cambió el certificado o quién paga: '+quienes(p.editadas));
-   if(p.otras)que.push('Hay cambios posteriores en «No van en el archivo».');
+   const vacNuevas=new Map(vac.filas.filter(x=>x.creada&&Date.parse(x.creada)>Date.parse(d.noi.cargado)).map(x=>[x.trabajador_id,quien(x)]));
+   if(vacNuevas.size)que.push('Después se registraron vacaciones. Revisa si NOI ya les pagó esa prima: '+[...vacNuevas.values()].join(', ')+'.');
+   if(p.otras||vac.excluidas.some(x=>x.creada&&Date.parse(x.creada)>Date.parse(d.noi.cargado)))que.push('Hay cambios posteriores en «No van en el archivo».');
+   if(quitadas.length)que.push('Revisa los días de vacaciones que ya no van.');
+   if(d.vac.error)que.push('Las vacaciones no se revisaron.');
    if(!que.length)que.push(d.permiso.salud?'No hay nada capturado ni editado después.':'No hay faltas capturadas después.');
    if(!d.permiso.salud)que.push('Las incapacidades no se revisaron.');
    av.push('El '+momento(d.noi.cargado)+' ya se cargó el reporte de NOI de esta semana ('+d.noi.archivo+'). '+que.join(' '));
   }
   if(st.sinQuincena)av.push('La quincena vigente no está documentada. Incorpórala en Recibos PDF y XML → Calendario NOI.');
   if(d.sinCierres)av.push('No se pudo revisar si esta semana ya tiene reporte de NOI cargado.');
-  if(!d.permiso.salud)av.push(d.permiso.error?'No se pudo comprobar tu permiso para ver incapacidades. Presiona «Actualizar» antes de generar.':'Tu usuario no ve incapacidades: alguna de estas faltas puede tener certificado. Pide a un ADMIN o CONTADOR que genere el archivo.');
+  if(!d.permiso.salud)av.push(d.permiso.error?'No se pudo comprobar tu permiso para ver incapacidades. Presiona «Actualizar» antes de generar.':'Tu usuario no ve incapacidades: alguna de estas faltas o vacaciones puede tener certificado. Pide a un ADMIN o CONTADOR que genere el archivo.');
   const lista=xs=>xs.map(x=>'#'+x.clave+' '+x.nombre+' ('+ddmm(x.fecha||x.desde)+')').join(', '),domingo=sinDomingo(st.resultado,d.fichas,st.semana,festivo),fe=filas.filter(x=>x.clase==='FALTA'&&festivo(x.desde));
   if(domingo.length)av.push('Faltaron todos los días hábiles y no tienen el domingo. Si fue semana completa, captúralo y presiona «Actualizar»: '+lista(domingo)+'.');
   if(fe.length)av.push('Hay faltas en descanso obligatorio, que se deja libre. Revisa si van: '+lista(fe)+'.');
@@ -285,27 +340,37 @@
   if(emp.length)av.push('Estos días de certificado los paga la empresa y el archivo los lleva como incapacidad. Revisa que NOI los pague: '+emp.map(x=>'#'+x.clave+' '+x.nombre+' ('+x.empresa.map(ddmm).join(', ')+')').join(', ')+'.');
   // La falta que inicia el mismo día que el certificado se sobrescribe al importar; las demás se quedan en NOI.
   const borrar=excluidas.filter(x=>x.motivo==='ANULADA'||x.motivo==='CUBIERTA'&&!filas.some(y=>y.trabajador_id===x.trabajador_id&&y.desde===x.desde));
-  if(borrar.length)av.push('Estas faltas se anularon o las cubre un certificado. Si ya las habías importado, bórralas en NOI: '+lista(borrar.map(x=>({...x,clave:x.no})))+'.');
+  if(borrar.length)av.push('Estas faltas o incapacidades se anularon, o las cubre un certificado. Si ya las habías importado, bórralas en NOI: '+lista(borrar.map(x=>({...x,clave:x.no})))+'.');
+  if(d.vac.error)av.push('No se pudieron leer las vacaciones ('+d.vac.error+'). Presiona «Actualizar».');
+  const altas=rec?V.altasDistintas(vac.filas,d.fichas,rec):[],pagadas=V.primasPagadas(vac.filas,d.fichas,d.vac.pagos||[]);
+  if(altas.length)av.push('NOI tiene otra fecha de alta y puede rechazar estas vacaciones. Revisa cuál es la correcta antes de importar: '+altas.map(x=>quien(x)+' (en NOI '+ddmm(x.noi)+', en su ficha '+ddmm(x.ficha)+')').join(', ')+'.');
+  if(pagadas.length)av.push('Ya tienen registrado un pago de prima de ese año. Revisa que NOI no la pague otra vez: '+pagadas.map(x=>quien(x)+(x.fechas.length?' ('+x.fechas.map(ddmm).join(', ')+')':'')).join(', ')+'.');
+  if(vac.filas.length&&d.vac.pagos===null)av.push('No se pudo revisar si alguna prima ya está registrada como pagada.');
+  if(quitadas.length)av.push('Estos días de vacaciones ya no van: se quitaron, son posteriores a su baja o tienen falta, incapacidad o permiso. Si ya los habías importado, bórralos en NOI: '+quitadas.map(x=>quien(x)+' ('+rango(x)+')').join(', ')+'.');
   el('fnoi-avisos').innerHTML=av.map(x=>'<p class="idse-aviso" role="note">'+escH(x)+'</p>').join('');
   el('fnoi-tabla').innerHTML='<table class="idse"><thead><tr>'+['Clave','Trabajador','Concepto','Tipo NOI','Inicio','Fin','Certificado','Capturada o editada'].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'
    +(filas.length?filas.map(x=>'<tr><td class="idse-clave">'+x.clave+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.tipo+'</td><td class="idse-fecha">'+ddmm(x.desde)+'</td><td class="idse-fecha">'+ddmm(x.hasta)+'</td><td class="idse-clave">'+escH(x.certificado||'')+'</td><td class="idse-fecha">'+escH(momento(x.capturada))+'</td></tr>').join('')
-    :'<tr><td colspan="8"><div class="empty">No hay nada que importar en NOI para esta semana.</div></td></tr>')+'</tbody></table>';
-  const det=el('fnoi-excluidas'),g=new Map();
-  for(const x of excluidas){const k=[x.trabajador_id,x.motivo,x.clase,x.motivo==='AJUSTE'?x.aplica.join():x.folio||''].join('|');if(!g.has(k))g.set(k,{...x,fechas:[]});g.get(k).fechas.push(!x.desde?'Sin fecha':x.desde===x.hasta?ddmm(x.desde):ddmm(x.desde)+' – '+ddmm(x.hasta));}
-  det.hidden=!excluidas.length;
-  det.querySelector('summary').textContent='No van en el archivo: '+excluidas.length;
+    :'<tr><td colspan="8"><div class="empty">No hay faltas ni incapacidades que importar en NOI.</div></td></tr>')+'</tbody></table>';
+  el('fnoi-vac').hidden=!vac.filas.length;
+  el('fnoi-vac').innerHTML=vac.filas.length?'<table class="idse"><thead><tr>'+['Clave','Trabajador','Vacaciones','Años cumplidos','Días de prima','Se paga el'].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'
+   +vac.filas.map(x=>'<tr><td class="idse-clave">'+x.clave+'</td><td>'+escH(x.nombre)+'</td><td class="idse-fecha">'+ddmm(x.desde)+'</td><td>'+x.antiguedad+'</td><td>'+x.prima.toFixed(2)+'</td><td class="idse-fecha">'+ddmm(x.pago)+'</td></tr>').join('')+'</tbody></table>':'';
+  const det=el('fnoi-excluidas'),g=new Map(),todas=[...excluidas,...vac.excluidas].sort(orden);
+  for(const x of todas){const k=[x.trabajador_id,x.motivo,x.clase,x.motivo==='AJUSTE'?x.aplica.join():x.folio||''].join('|');if(!g.has(k))g.set(k,{...x,fechas:[]});g.get(k).fechas.push(!x.desde?'Sin fecha':rango(x));}
+  det.hidden=!todas.length;
+  det.querySelector('summary').textContent='No van en el archivo: '+todas.length;
   det.querySelector('div').innerHTML='<div class="tbl-card idse-tabla-exc"><table class="idse"><thead><tr><th scope="col">Clave</th><th scope="col">Trabajador</th><th scope="col">Concepto</th><th scope="col">Fechas</th><th scope="col">Motivo</th></tr></thead><tbody>'
-   +[...g.values()].map(x=>'<tr><td class="idse-clave">'+escH(x.no??'—')+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.fechas.join(', ')+'</td><td>'+escH(MOTIVOS[x.motivo])+(x.motivo==='FOLIO'&&x.folio?': '+escH(x.folio):x.motivo==='AJUSTE'?': '+x.aplica.map(ddmm).join(' al '):'')+'</td></tr>').join('')+'</tbody></table></div>';
+   +[...g.values()].map(x=>'<tr><td class="idse-clave">'+escH(x.no??'—')+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.fechas.join(', ')+'</td><td>'+escH((x.clase==='VACACIONES'?V.MOTIVOS:MOTIVOS)[x.motivo])+(x.numeroNoi?': en NOI es el #'+x.numeroNoi:x.motivo==='FOLIO'&&x.folio?': '+escH(x.folio):x.motivo==='AJUSTE'?': '+x.aplica.map(ddmm).join(' al '):'')+'</td></tr>').join('')+'</tbody></table></div>';
  }
- function generar(){
-  if(!st.resultado?.filas.length||obraActual()?.id!==st.obra?.id)return;
+ function generar(cual){
+  const V=root.PLATINUM_VACACIONES_NOI,vac=cual==='VACACIONES',filas=(vac?st.vacaciones:st.resultado)?.filas;
+  if(!filas?.length||obraActual()?.id!==st.obra?.id)return;
   const X=root.XLSX;if(!X){aviso('No se cargó el generador de Excel. Recarga la página.','err');return;}
   try{
-   const wb=libro(X,st.resultado.filas),nombre=root.PLATINUM_IDSE.nombreArchivo('FALTAS',st.obra,st.semana).replace(/^IDSE_/,'NOI_');
+   const wb=(vac?V.libro:libro)(X,filas),nombre=root.PLATINUM_IDSE.nombreArchivo(cual,st.obra,st.semana).replace(/^IDSE_/,'NOI_');
    X.writeFile(wb,nombre);wb.__auditObraIds=[st.obra.id];
    if(typeof registrarExportacion==='function')Promise.resolve(registrarExportacion(wb,nombre)).catch(()=>{});
-   aviso('Excel generado: '+plural(st.resultado.filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Actualizar información».','ok');
+   aviso('Excel generado: '+plural(filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Actualizar información».','ok');
   }catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
  }
- root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,HOJA,COLUMNAS,MOTIVOS,contratado,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
+ root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,HOJA,COLUMNAS,MOTIVOS,contratado,nombreDe,impedimento,separarRepetidas,ocupados,hoja,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

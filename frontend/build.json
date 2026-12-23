@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.1",
-  "entry": "assets/platinum-app.6b0f86fd2f3a7ec2.js",
-  "sha256": "6b0f86fd2f3a7ec23c5b24a3e73628e7b5becda5b6be69050208c1a4b377dcb6",
-  "integrity": "sha384-1jWdeHu2DI8+4Ba88ChhjgXIjsywzNsimdipwhpK9LzldRhziIQaEkxHTxMjbHlU",
+  "version": "2026-12-23.2",
+  "entry": "assets/platinum-app.a12f2eb19eb43ad4.js",
+  "sha256": "a12f2eb19eb43ad45da135e832af5c3254369c2da1829f299f1e7ba4b62869f0",
+  "integrity": "sha384-N9OfC2+GYLAR6Tl+hArd2me34C3d3ee9sN1nBgeNSpujf1Tj2i3Ro51WEfmWQUDV",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "286b546e58300c08306379020d55eab19b1eb562c4db19e3b479573ac2100edb"
+      "sha256": "d09fbc5f0940ec64d3dc75a2d2aa06bd70c54def61c75cc1859e243729a17918"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -78,7 +78,7 @@
     },
     {
       "path": "frontend/modulos/18-exportacion-banca-tarjetas.js",
-      "sha256": "93ef3cee8dc404311f790b983fdfb531124f47a6248f93e201a8b906ca82fb49"
+      "sha256": "d905551acb71af2dfeec85a5b6190106b0c47d34ab6dd70f185efcfb1b37a55b"
     },
     {
       "path": "frontend/modulos/19-cheques.js",
@@ -442,7 +442,11 @@
     },
     {
       "path": "frontend/modulos/109-exportacion-faltas-noi.js",
-      "sha256": "1f44e51ca8d0ac20c148d22991c4187d3573c92a257c8a79b4eb98edb367da83"
+      "sha256": "4ea34b9f9da8096fafa30f69db404188d8595fb5f5eba98ce4e1418ad1ff92a5"
+    },
+    {
+      "path": "frontend/modulos/110-vacaciones-noi.js",
+      "sha256": "219f0141042b73c8e16dc3cde3e56505d7d9656153b620d7024ad1687b6096d3"
     }
   ]
 }
