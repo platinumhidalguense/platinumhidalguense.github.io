@@ -45,7 +45,7 @@ const netoPrivate=recibosPrivate&&revisionPrivate&&fs.readdirSync('supabase/migr
 suites.push('test_cheques_fuentes_ui','test_proyeccion_destinos','test_proyeccion_tres_importes','test_exportacion_altas_noi','test_imss_periodos_ui');
 if(fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_cheques_existentes_expedicion_independiente.sql')))suites.push('test_cheque_existente_sin_cierre_pg');
 else console.log('ALCANCE PÚBLICO CAPTURA DE CHEQUES: el contrato UI se prueba; las 37 comprobaciones PostgreSQL de expedición independiente requieren la migración privada.');
-suites.push('test_noi_identidad_ui','test_cheque_estado_cierre_ui','test_noi_s30_regresion','test_finiquito_cero_confirmado','test_noi_ceros_ui');
+suites.push('test_noi_identidad_ui','test_cheque_estado_cierre_ui','test_noi_s30_regresion','test_finiquito_cero_confirmado','test_noi_ceros_ui','test_noi_foto_reapertura_ui');
 const identidadPrivate=netoPrivate&&fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_noi_identidad_y_estado_expedicion.sql'));
 if(identidadPrivate)suites.push('test_noi_identidad_pg');
 const cerosPrivate=identidadPrivate&&fs.readdirSync('supabase/migrations').some(n=>n.endsWith('_noi_ceros_sin_servicio_confirmado.sql'));

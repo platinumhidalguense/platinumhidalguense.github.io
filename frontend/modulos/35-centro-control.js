@@ -267,25 +267,30 @@ async function ctrlRespaldosCeroNOI(cruces,items,cierre){
   const fins=proyFiniquitosSemana(personal,cierre.snapshot?.desde,cierre.snapshot?.hasta,historicos);
   return {sinServicio,finiquitos:new Set(fins.filter(w=>w.monto_finiquito!=null&&Number(w.monto_finiquito)===0).map(w=>w.id))};
 }
+/* Preparar reabre el cierre: la pantalla se arma otra vez con otro objeto de cierre y sin lectura. Por eso el archivo y sus
+   finiquitos se conservan aquí, y el contexto se compara por centro, usuario y cierre, no por identidad de objetos. */
 async function ctrlActualizarFotoNOI(){
-  const st=window._CTRLNOI,c=window._CTRL_CIERRE,obra=OBRA.id,flow=window.PLATINUM_FLOWS;
-  if(!st?.file||!st.finiquitosFuera?.length||!c||!flow||st.actualizando)return;
-  if(!['BORRADOR','REVISADO'].includes(c.estado)){toast('Solicita reapertura: la fotografía autorizada no se modifica.','err');return;}
+  const st=window._CTRLNOI,c=window._CTRL_CIERRE,obra=OBRA.id,usuario=USER?.id,flow=window.PLATINUM_FLOWS;
+  if(!st?.file||!st.finiquitosFuera?.length||!c||!flow||window._CTRLNOI_FOTO)return;
+  const editable=x=>['BORRADOR','REVISADO'].includes(x.estado),protegida='Solicita reapertura: la fotografía autorizada no se modifica.';
+  if(!editable(c)){toast(protegida,'err');return;}
   if(!confirm('¿Preparar la fotografía actual del borrador y volver a comparar este archivo NOI? No se autoriza el cierre ni se alteran pagos.'))return;
-  st.actualizando=true;const btn=$('noi-foto');if(btn)btn.disabled=true;
+  const completa=x=>st.finiquitosFuera.every(id=>(x?.snapshot?.items||[]).some(i=>i.trabajador_id===id&&i.tipo==='FINIQUITO'&&Number(i.monto)===0));
+  const exigir=()=>{if(OBRA?.id!==obra||USER?.id!==usuario||window._CTRL_CIERRE?.id!==c.id)throw Error('Cambió el centro o el cierre; este archivo no se volvió a comparar. Abre otra vez la conciliación.');};
+  const consultar=async()=>{const d=await flow.call('DETALLE',{cierre_id:c.id});exigir();return d.cierre;};
+  let lista=false;const btn=$('noi-foto');window._CTRLNOI_FOTO=true;if(btn)btn.disabled=true;
   try{
-    await flow.abrirCierre(c.id);
-    if(OBRA.id!==obra||window._CTRL_CIERRE!==c||window._CTRLNOI!==st)throw Error('Cambió el contexto; no se preparó este archivo.');
-    await flow.preparar(c.id);
-    if(OBRA.id!==obra||window._CTRL_CIERRE!==c||window._CTRLNOI!==st)throw Error('Cambió el contexto; vuelve a abrir la conciliación.');
-    const d=await flow.call('DETALLE',{cierre_id:c.id});
-    if(!st.finiquitosFuera.every(id=>(d.cierre?.snapshot?.items||[]).some(i=>i.trabajador_id===id&&i.tipo==='FINIQUITO'&&Number(i.monto)===0))){
-      toast('La fotografía no se ha aplicado. Revisa el flujo de preparación o la aprobación histórica; no se guardó NOI.','err');return;
+    // Estado vigente sin reabrir: otra persona pudo autorizar el cierre o preparar la fotografía.
+    const previo=await consultar();
+    if(!editable(previo))throw Error(protegida);
+    if(!completa(previo)){await flow.preparar(c.id);exigir();}
+    if(!completa(window._CTRL_CIERRE)){
+      if(!completa(await consultar())){toast('La fotografía no se ha aplicado. Revisa el flujo de preparación o la aprobación histórica; no se guardó NOI.','err');return;}
+      await ctrlOpenConciliacion(c.id);exigir();
     }
-    await ctrlOpenConciliacion(c.id);
-    if(OBRA.id!==obra||window._CTRL_CIERRE?.id!==c.id)throw Error('Cambió el centro o el cierre.');
-    await ctrlLeerArchivoNOI({files:[st.file]});
-  }catch(e){toast(e.message,'err');}finally{st.actualizando=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
+    lista=true;
+  }catch(e){toast(e.message,'err');}finally{window._CTRLNOI_FOTO=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
+  if(lista)return window.PLATINUM_CONCILIADOR.releerNOI(st.file,st.hash);
 }
 async function ctrlLeerArchivoNOI(inp){
   const file=inp.files&&inp.files[0];if(!file)return;
