@@ -36,7 +36,7 @@ function openPdfImport(){
     <div class="m-head"><h2>📎 Importar acuses IMSS</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);margin-bottom:14px">Sube uno o varios PDFs (individuales o combinados). La app <b>lee cada página</b>, encuentra el NSS o CURP y lo liga al trabajador. Los PDFs combinados se separan solos por trabajador. Nada se guarda hasta que confirmes.</p>
-      <p style="background:var(--blue-bg);border-radius:8px;padding:9px 12px;font-size:12px;color:var(--txt);margin-bottom:14px">🆕 <b>Constancias IMSS con varios movimientos:</b> si el acuse del IDSE trae hasta <b>10 altas / reingresos / bajas / modificaciones</b> (aunque la tabla siga en la 2ª página), se leen <b>todos</b> los renglones y cada uno se liga a su trabajador por NSS. El tipo de movimiento y la fecha se toman del propio acuse, renglón por renglón.</p>
+      <p style="background:var(--blue-bg);border-radius:8px;padding:9px 12px;font-size:12px;color:var(--txt);margin-bottom:14px"><b>Constancias del IDSE (de 1 a 10 movimientos):</b> se leen <b>todos</b> los renglones (aunque la tabla siga en la 2ª página) y cada uno se liga a su trabajador por NSS. <b>El tipo de movimiento y la fecha se toman del propio acuse</b>, renglón por renglón; los de este formulario sólo se usan en los PDFs que no se puedan leer así.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
         <div><label>Categoría</label><select id="pdf-cat" onchange="pdfCatChange()"><option value="ACUSE_IMSS">ACUSE IMSS</option></select></div>
         <div><label>Tipo de movimiento</label><select id="pdf-sub"><option>ALTA</option><option>BAJA</option><option>MODIFICACION SALARIAL</option></select><div class="fhint">"MODIFICACION SALARIAL" = acuse IMSS de modificación de salario (mov. 08). Al archivarlo, deja el movimiento IMSS en "MODIFICACIÓN CON ACUSE".</div></div>
@@ -77,8 +77,8 @@ function matchWorkerInText(txt){
    ============================================================ */
 const MOV_IMSS={'1':'ALTA','2':'BAJA','7':'MODIFICACION SALARIAL','8':'REINGRESO'};
 const CAUSA_BAJA={'0':'','1':'TÉRMINO DEL CONTRATO','2':'SEPARACIÓN VOLUNTARIA','3':'ABANDONO DE EMPLEO','4':'DEFUNCIÓN','5':'CLAUSURA','6':'OTRA','7':'AUSENTISMO','8':'RESCISIÓN DE CONTRATO','9':'JUBILACIÓN','A':'PENSIÓN'};
-/* Subtipo con el que se archiva y movimiento IMSS que queda en la ficha */
-const SUBTIPO_ACUSE=t=>t==='BAJA'?'BAJA':(t==='MODIFICACION SALARIAL'?'MODIFICACION SALARIAL':'ALTA');
+/* Subtipo con el que se archiva y movimiento IMSS que queda en la ficha. otro: el que se usa si el tipo no se reconoce. */
+const SUBTIPO_ACUSE=(t,otro='ALTA')=>t==='BAJA'||t==='MODIFICACION SALARIAL'?t:(t==='ALTA'||t==='REINGRESO'?'ALTA':otro);
 function parseAcuseIMSS(txt){
   const t=String(txt||'').replace(/\s+/g,' ');
   if(!/movimientos afiliatorios|Relaci[oó]n de movimientos/i.test(t))return null;
@@ -154,7 +154,7 @@ async function parsePdfs(inp){
         texts.push(t);
         owners.push(matchWorkerInText(t.toUpperCase()));
       }
-      /* ¿Es una constancia IDSE con VARIOS movimientos (hasta 10)? Se lee el
+      /* ¿Es una constancia IDSE (de 1 a 10 movimientos)? Se lee el
          documento COMPLETO (todas las páginas juntas, porque la tabla continúa
          en la 2ª sin repetir encabezado) y se genera una fila por movimiento:
          el mismo PDF se archiva en el expediente de cada trabajador. */
@@ -176,12 +176,19 @@ async function parsePdfs(inp){
                 causa_baja:'',causa_baja_txt:''}))};
         }
       }
-      if(ac&&ac.total>=2){
-        ac.movimientos.forEach((mv,k)=>{
-          const w=matchWorkerAcuse(mv);
-          PDFIMP.push({name:file.name,bytes:buf,ownerId:w?w.id:null,pages:doc.numPages,sel:!!w,sem:'',
-            acuse:ac,mov:mv,multi:true,idx:k+1});
-        });
+      /* Una fila por movimiento, con el tipo y la fecha de SU renglón. La persona es la del NSS del renglón; si ninguna
+         ficha lo tiene, la que ya se halló por NSS o CURP en el texto; al final, la del mismo nombre. Con un solo
+         movimiento, un homónimo con otro NSS no se asigna: queda por identificar. */
+      const filasAcuse=(a,hallada,archivo)=>a.movimientos.forEach((mv,k)=>{
+        const tocayo=matchWorkerAcuse({nombre:mv.nombre}),otroNss=a.total===1&&mv.nss&&tocayo&&String(tocayo.nss||'').trim();
+        const w=matchWorkerAcuse({nss:mv.nss})||hallada||(otroNss?null:tocayo);
+        PDFIMP.push({...archivo,ownerId:w?w.id:null,sel:!!w,sem:'',acuse:a,mov:mv,multi:a.total>1,idx:k+1});
+      });
+      /* Un movimiento pero varias personas en el texto = varias constancias en un solo PDF (sólo se leyó la primera):
+         se separa por trabajador, abajo, y cada parte se lee por su cuenta. */
+      const personas=[...new Set(owners.filter(Boolean))],combinado=!!ac&&ac.total===1&&personas.length>1;
+      if(ac&&ac.total>=1&&!combinado){
+        filasAcuse(ac,ac.total===1?personas[0]:null,{name:file.name,bytes:buf,pages:doc.numPages});
         continue;
       }
       const groups=[];let cur=null;
@@ -200,7 +207,10 @@ async function parsePdfs(inp){
           const idxs=[];for(let k=g.from;k<=g.to;k++)idxs.push(k);
           const cp=await nd.copyPages(src,idxs);cp.forEach(pg=>nd.addPage(pg));
           const bytes=await nd.save();
-          PDFIMP.push({name:file.name.replace(/\.pdf$/i,'')+`_p${g.from+1}-${g.to+1}.pdf`,bytes,ownerId:g.w?g.w.id:null,pages:idxs.length,sel:!!g.w,sem:detectaSemanaRecibo(texts[g.from]||'')});
+          const parte={name:file.name.replace(/\.pdf$/i,'')+`_p${g.from+1}-${g.to+1}.pdf`,bytes,pages:idxs.length};
+          const suyo=combinado?parseAcuseIMSS(texts.slice(g.from,g.to+1).join(' ')):null;
+          if(suyo)filasAcuse(suyo,suyo.total===1?g.w:null,parte);
+          else PDFIMP.push({...parte,ownerId:g.w?g.w.id:null,sel:!!g.w,sem:detectaSemanaRecibo(texts[g.from]||'')});
         }
       }
     }catch(e){PDFIMP.push({name:file.name,error:String(e).slice(0,80),sel:false});}
@@ -247,17 +257,23 @@ async function marcarDuplicadosPdf(){
 function renderPdfImp(){
   if(!PDFIMP.length){$('pdf-prev').innerHTML='<div class="empty">No se pudo leer ningún PDF.</div>';return;}
   const okN=PDFIMP.filter(x=>x.ownerId).length;
-  /* Resumen del acuse multipágina (lote, registro patronal, folio, movimientos) */
-  const ac=(PDFIMP.find(x=>x.acuse)||{}).acuse;
-  const cab=ac?(ac.porIA?IA_BANNER:'')+`
+  /* Resumen de las constancias leídas: con una, su lote, registro patronal y folio; con varias, sólo cuántas son. */
+  const acs=[...new Set(PDFIMP.map(x=>x.acuse).filter(Boolean))],ac=acs[0];
+  const cab=ac?(acs.some(a=>a.porIA)?IA_BANNER:'')+`
     <div style="background:var(--blue-bg);border:1px solid var(--border);border-radius:9px;padding:11px 14px;margin-bottom:10px;font-size:12.5px;line-height:1.7">
-      <b>📄 Constancia IMSS con ${ac.total} movimiento(s)</b> — se detectaron TODOS los renglones del acuse.<br>
+      ${acs.length>1?`<b>📄 ${acs.length} constancias IMSS con ${PDFIMP.filter(x=>x.mov).length} movimiento(s)</b> — el tipo y la fecha de cada uno salen de su acuse.`
+      :`<b>📄 Constancia IMSS con ${ac.total} movimiento(s)</b> — ${ac.total>1?'se detectaron TODOS los renglones del acuse':'el tipo y la fecha salen del acuse'}.<br>
       <span style="color:var(--mut)">Lote</span> <b>${esc(ac.lote||'—')}</b> ·
       <span style="color:var(--mut)">Registro patronal</span> <b>${esc(ac.registro_patronal||'—')}</b> ·
       <span style="color:var(--mut)">Folio</span> <b>${esc(ac.folio||'—')}</b> ·
       <span style="color:var(--mut)">Recibido</span> <b>${esc(ac.fecha_lote||'—')} ${esc(ac.hora_lote||'')}</b>
-      <div style="color:var(--mut);font-size:11.5px;margin-top:4px">La constancia ampara a todos: se archiva completa en el expediente de cada trabajador y cada quien recibe el movimiento IMSS que le corresponde.</div>
+      ${ac.total>1?'<div style="color:var(--mut);font-size:11.5px;margin-top:4px">La constancia ampara a todos: se archiva completa en el expediente de cada trabajador y cada quien recibe el movimiento IMSS que le corresponde.</div>':''}`}
     </div>`:'';
+  /* Lo que no se pudo leer del único renglón se archiva con lo elegido en el formulario: se avisa antes de guardar. */
+  const faltaLeer=x=>{
+    const f=x.mov&&x.acuse.total===1?[!SUBTIPO_ACUSE(x.mov.tipo,'')&&'el tipo',!dmyISO(x.mov.fecha_mov)&&'la fecha'].filter(Boolean):[];
+    return f.length?`<br><span style="color:var(--amber);font-weight:700">⚠ No se leyó ${f.join(' ni ')}: se usará lo elegido arriba</span>`:'';
+  };
   $('pdf-prev').innerHTML=cab+`
     <div style="margin-bottom:8px;font-size:12.5px"><b>${okN}</b> de <b>${PDFIMP.length}</b> documentos identificados automáticamente. Asigna manualmente los que falten.</div>
     <div class="imp-row head" style="grid-template-columns:26px 1.6fr 1.6fr .8fr"><span></span><span>Documento</span><span>Trabajador</span><span>Estado</span></div>
@@ -265,7 +281,7 @@ function renderPdfImp(){
       ?`<div class="imp-row" style="grid-template-columns:26px 1.6fr 1.6fr .8fr"><span></span><span>${esc(x.name)}</span><span style="color:var(--red)">${esc(x.error)}</span><span class="imp-tag imp-SINREGISTRO">ERROR</span></div>`
       :`<div class="imp-row" style="grid-template-columns:26px 1.6fr 1.6fr .8fr${x.dup?';background:var(--amber-bg)':''}">
         <span><input type="checkbox" style="width:auto" ${x.sel?'checked':''} onchange="PDFIMP[${i}].sel=this.checked"></span>
-        <span>${esc(x.name)}<br><span style="color:var(--mut);font-size:11px">${x.pages} pág.${x.sem?' · semana <b style="color:var(--green)">'+esc(x.sem)+'</b> (auto)':''}${x.mov?` · <b>${esc(x.idx)}/${esc(x.acuse.total)}</b> · <b style="color:var(--blue)">${esc(x.mov.tipo)}</b> · NSS ${esc(x.mov.nss)} · ${esc(x.mov.fecha_mov)}${x.mov.sal_base?' · SBC $'+money(x.mov.sal_base):''}${x.mov.causa_baja_txt?' · '+esc(x.mov.causa_baja_txt):''}<br><span style="color:var(--mut)">en el acuse: ${esc(x.mov.nombre||'—')}</span>`:''}</span>${x.dup?`<br><span style="color:var(--amber);font-size:11px;font-weight:700">⚠ DUPLICADO: ${esc(x.dup)}</span>`:''}</span>
+        <span>${esc(x.name)}<br><span style="color:var(--mut);font-size:11px">${x.pages} pág.${x.sem?' · semana <b style="color:var(--green)">'+esc(x.sem)+'</b> (auto)':''}${x.mov?` · <b>${esc(x.idx)}/${esc(x.acuse.total)}</b> · <b style="color:var(--blue)">${esc(x.mov.tipo)}</b> · NSS ${esc(x.mov.nss)} · ${esc(x.mov.fecha_mov)}${x.mov.sal_base?' · SBC $'+money(x.mov.sal_base):''}${x.mov.causa_baja_txt?' · '+esc(x.mov.causa_baja_txt):''}<br><span style="color:var(--mut)">en el acuse: ${esc(x.mov.nombre||'—')}</span>${faltaLeer(x)}`:''}</span>${x.dup?`<br><span style="color:var(--amber);font-size:11px;font-weight:700">⚠ DUPLICADO: ${esc(x.dup)}</span>`:''}</span>
         <span><select onchange="PDFIMP[${i}].ownerId=this.value||null;PDFIMP[${i}].sel=!!this.value">
           <option value="">— asignar trabajador —</option>
           ${WORKERS.map(w=>`<option value="${w.id}" ${x.ownerId===w.id?'selected':''}>${esc(fullName(w))}</option>`).join('')}
@@ -282,10 +298,11 @@ async function applyPdfImport(){
   const sel=PDFIMP.filter(x=>x.sel&&x.ownerId&&!x.error);
   if(!sel.length){toast('No hay documentos identificados y seleccionados.','err');return;}
   const nDup=sel.filter(x=>x.dup).length;
-  const multi=sel.filter(x=>x.mov);
+  const multi=sel.filter(x=>x.mov),constancias=new Set(multi.map(x=>x.acuse)).size,otros=sel.length-multi.length;
   const detalle=multi.length
-    ? `${multi.length} movimiento(s) de la constancia IMSS (lote ${multi[0].acuse.lote||'—'}):\n`+
+    ? `${multi.length} movimiento(s) de ${constancias>1?constancias+' constancias IMSS':`la constancia IMSS (lote ${multi[0].acuse.lote||'—'})`}:\n`+
       Object.entries(multi.reduce((a,x)=>{a[x.mov.tipo]=(a[x.mov.tipo]||0)+1;return a;},{})).map(([k,v])=>`   · ${v} ${k}`).join('\n')+
+      (otros?`\n   · ${otros} documento(s) más con el tipo y la fecha del formulario`:'')+
       `\n\nLa constancia completa se archiva en el expediente de cada uno y a cada quien se le pone SU movimiento IMSS.`
     : `${sel.length} documento(s) como ${cat==='ACUSE_IMSS'?'ACUSE IMSS '+sub:'RECIBO DE NÓMINA'}`;
   if(!confirm(`¿Archivar ${detalle}${nDup?`\n\n⚠ ATENCIÓN: ${nDup} de ellos están marcados como DUPLICADOS (ya existen en un expediente) y se archivarían POR SEGUNDA VEZ.`:''}`))return;
@@ -295,10 +312,10 @@ async function applyPdfImport(){
   for(const x of sel){
     if(!mismaCaptura()){toast('Cambió el centro o la sesión. Se detuvo la importación; los archivos ya guardados se conservan.','err');return;}
     const w=WORKERS.find(z=>z.id===x.ownerId);
-    /* En un acuse multipágina cada trabajador manda su propio subtipo y su
-       propia fecha de movimiento (las que trae SU renglón del acuse), no las
-       del formulario: un mismo lote puede traer altas, bajas y modificaciones. */
-    const subX=x.mov?SUBTIPO_ACUSE(x.mov.tipo):sub;
+    /* En una constancia leída por renglones, el subtipo y la fecha son los de
+       SU renglón, no los del formulario: un mismo lote puede traer altas, bajas
+       y modificaciones. El formulario sólo suple lo que no se pudo leer. */
+    const subX=x.mov?SUBTIPO_ACUSE(x.mov.tipo,x.acuse.total===1?sub:'ALTA'):sub;
     const fdX=x.mov?(dmyISO(x.mov.fecha_mov)||fd):fd;
     const nombreX=x.mov
       ?`ACUSE_IMSS_${x.mov.tipo.replace(/\s+/g,'_')}_LOTE${x.acuse.lote||''}_${(w?fullName(w):x.mov.nombre||'').replace(/\s+/g,'_')}.pdf`

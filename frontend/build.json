@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.3",
-  "entry": "assets/platinum-app.1860dcdcf3ab8ae6.js",
-  "sha256": "1860dcdcf3ab8ae6763ec976e68712cef97e2ad4f0969140091c48ee5196ab61",
-  "integrity": "sha384-WjgSm2/agLfVq/wNRX4NJr9EHStvDRDGb26ohhafbax7LAm5/nfqMPncoPsgDmJT",
+  "version": "2026-12-23.5",
+  "entry": "assets/platinum-app.7bd3430b55fabc2c.js",
+  "sha256": "7bd3430b55fabc2c8430ed62f71f53a4961eb6f00748a8f7d01b7f503887f2a6",
+  "integrity": "sha384-hTxhyiU0zVxB/hQz2IF220jyUr7eFqu08y+wI46W2+eq0wjufN5uzu6rrHiHg75U",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "caf6287a6dcdbf80a50ae7975e36e222434593196254f287884860ebe20f4dfe"
+      "sha256": "56ca4a46fa564f4b4458e024667fa9bb69061867910c5d6824f0b57210d090ca"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -62,7 +62,7 @@
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
-      "sha256": "86b81b0667c662824be056d56882d9ccf2110807aac3d5dbd2aaaeb889612ec5"
+      "sha256": "090c5f7057d5350a767cbbad298db8db58729114c3710a04acac1ca145cf4a13"
     },
     {
       "path": "frontend/modulos/15-banca-conciliacion.js",
