@@ -138,8 +138,8 @@
   return `<td><button type="button" class="flt-c ${fijo?'':m} ${duda&&!m&&!fijo?'duda':''}" data-k="${esc(k)}" ${fijo||!edita?'disabled':''} title="${esc(texto)}" aria-label="${esc(`${fullName(w)}, ${DIA[diaDe(f)]} ${Number(f.slice(-2))}: ${texto}`)}">${esc(fijo?fijo.letra:m||(duda?'½':''))}</button></td>`;
  };
  function pintarRejilla(l){
-  const edita=puedeEditarTrabajador(),q=l.q.trim().toUpperCase(),con=new Set([...l.marcas.keys(),...l.dudas.keys()].map(k=>k.split('|')[0]));
-  const filas=l.grupos.map(g=>{const gente=g.gente.filter(w=>(!q||(fullName(w)+' '+w.no_trab).toUpperCase().includes(q))&&(!l.solo||con.has(w.id)));
+  const llano=v=>typeof padronTextoBusqueda==='function'?padronTextoBusqueda(v):String(v).toUpperCase().trim(),edita=puedeEditarTrabajador(),q=llano(l.q),con=new Set([...l.marcas.keys(),...l.dudas.keys()].map(k=>k.split('|')[0]));
+  const filas=l.grupos.map(g=>{const gente=g.gente.filter(w=>(!q||llano(fullName(w)+' '+w.no_trab).includes(q))&&(!l.solo||con.has(w.id)));
    return gente.length?`<tr class="flt-g"><td colspan="8">${esc(g.contratista)}${g.cuadrilla?' · '+esc(g.cuadrilla):''} · ${gente.length}</td></tr>`+gente.map(w=>`<tr><td><b>${esc(fullName(w))}</b> <span class="fhint">#${esc(w.no_trab??'—')}</span></td>${l.dias.map(f=>celda(l,w,f,edita)).join('')}</tr>`).join(''):'';}).join('');
   const n=isoWeekDe(OBRA,new Date(l.desde+'T12:00')),o=l.origen;
   gl('cuerpo').innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-flt="antes" aria-label="Semana anterior">‹</button><b>Semana ${esc(n)} · ${esc(fmtD(l.desde))} al ${esc(fmtD(l.hasta))}</b><button class="btn" data-flt="despues" aria-label="Semana siguiente">›</button><input id="flt-q" placeholder="Buscar nombre o número" aria-label="Buscar nombre o número" value="${esc(l.q)}" style="flex:1;min-width:170px;width:auto"><label style="display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0"><input type="checkbox" id="flt-solo" style="width:auto" ${l.solo?'checked':''}> Sólo con marcas</label></div>

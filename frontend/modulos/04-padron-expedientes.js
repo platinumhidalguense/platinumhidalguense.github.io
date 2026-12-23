@@ -147,7 +147,7 @@ function openResumen(){
       <div class="sect">Activos por puesto (catálogo unificado)</div>
       ${resumenPuestosHTML()}
       <div class="sect">Por contratista</div>
-      <table style="min-width:0">
+      <div class="tbl-wrap"><table style="min-width:0">
         <thead><tr><th>Contratista</th><th style="text-align:right">Activos</th><th style="text-align:right">Bajas</th><th style="text-align:right">Pendientes</th><th style="text-align:right">Total</th></tr></thead>
         <tbody>
           ${(window._RES=rows)&&rows.map((r,i)=>`<tr onclick="filtrarContratista(window._RES[${i}].c)">
@@ -162,7 +162,7 @@ function openResumen(){
             <td style="text-align:right;color:var(--amber)">${T.p}</td>
             <td style="text-align:right">${T.t}</td></tr>
         </tbody>
-      </table>
+      </table></div>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
 }

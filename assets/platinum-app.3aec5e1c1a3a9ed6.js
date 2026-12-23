@@ -2582,7 +2582,7 @@ function openResumen(){
       <div class="sect">Activos por puesto (catálogo unificado)</div>
       ${resumenPuestosHTML()}
       <div class="sect">Por contratista</div>
-      <table style="min-width:0">
+      <div class="tbl-wrap"><table style="min-width:0">
         <thead><tr><th>Contratista</th><th style="text-align:right">Activos</th><th style="text-align:right">Bajas</th><th style="text-align:right">Pendientes</th><th style="text-align:right">Total</th></tr></thead>
         <tbody>
           ${(window._RES=rows)&&rows.map((r,i)=>`<tr onclick="filtrarContratista(window._RES[${i}].c)">
@@ -2597,7 +2597,7 @@ function openResumen(){
             <td style="text-align:right;color:var(--amber)">${T.p}</td>
             <td style="text-align:right">${T.t}</td></tr>
         </tbody>
-      </table>
+      </table></div>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
 }
@@ -12051,14 +12051,14 @@ function openCuadrillas(verInactivas=false){
         <div><button class="btn dark" onclick="guardarCuadrilla()">➕ Agregar</button></div>
       </div>`}
       <div class="sect" style="margin-top:16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>${conInactivas?'Cuadrillas activas e inactivas':'Cuadrillas activas'} (${cs.length})</span>${inactivas.length?`<button class="btn" onclick="openCuadrillas(${!conInactivas})">${conInactivas?'Ocultar inactivas':'Ver inactivas ('+inactivas.length+')'}</button>`:''}</div>
-      ${cs.length?`<table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
+      ${cs.length?`<div class="tbl-wrap"><table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
         ${cs.map(c=>`<tr><td><b>${esc(c.contratista)}</b></td><td>${esc(c.nombre)}${c.activa===false?' <span class="badge BAJA">Inactiva</span>':''}</td>
           <td>${esc(cuadLider(c)||'—')}</td><td style="text-align:right">${cuenta(c.id)}</td>
           <td style="text-align:right;white-space:nowrap">${!escribe?'':`
             ${c.activa===false?`<button class="btn" style="padding:3px 8px" onclick="reactivarCuadrilla('${c.id}')">Reactivar</button>`:''}
             <button class="btn" style="padding:3px 8px" onclick="openEditCuadrilla('${c.id}')" title="Cambiar nombre, cabeza u orden">✎</button>
             ${quita?`<button class="btn" style="padding:3px 8px" onclick="borrarCuadrilla('${c.id}')" title="Borrar">🗑</button>`:''}`}</td></tr>`).join('')}
-        </tbody></table>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
+        </tbody></table></div>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>
@@ -17824,7 +17824,7 @@ async function frecCargar(){
     window._FALTREC=filas;window._FALTRECSEM=ns;
     $('fr-export').classList.toggle('hide',!filas.length);
     out.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><span class="imp-tag imp-ASIGNAR">${todos.length} en cierre/NOI</span><span class="imp-tag imp-COINCIDE">${conPdf} con recibo PDF</span><span class="imp-tag ${filas.length?'imp-CONFLICTO':'imp-COINCIDE'}">${filas.length} faltante(s)</span><span class="imp-tag imp-ASIGNAR">${conXml} con XML fiscal</span></div>
-      ${filas.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .7fr"><span>Trabajador</span><span>Recibo PDF ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns}</span><span>CFDI XML</span></div>${filas.map(x=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr .7fr"><span><b>${esc(fullName(x.w))}</b><br><small>#${x.w.no_trab??'—'} · ${esc(x.w.estatus)}</small></span><span style="color:var(--red)">FALTA</span><span>${x.xml?'✔ '+x.xml:'—'}</span></div>`).join('')}`:`<div class="empty">✔ Los ${todos.length} trabajadores del cierre ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns} tienen su recibo PDF archivado.</div>`}`;
+      ${filas.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .7fr"><span>Trabajador</span><span>Recibo PDF ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns}</span><span>CFDI XML</span></div>${filas.map(x=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr .7fr"><span><b>${esc(fullName(x.w))}</b><br><small>#${x.w.no_trab??'—'} · ${esc(x.w.estatus)}</small></span><span style="color:var(--red)">FALTA</span><span>${x.xml?'✔ '+x.xml:'—'}</span></div>`).join('')}`:todos.length?`<div class="empty">✔ Los ${todos.length} trabajadores del cierre ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns} tienen su recibo PDF archivado.</div>`:`<div class="empty">No hay personas que revisar en ${typeof periodoBreve==='function'?periodoBreve(ns):'S'+ns}: ese periodo todavía no tiene cierre guardado o no corresponde a este centro. No significa que los recibos estén completos.</div>`}`;
   }catch(e){out.innerHTML=`<div class="empty" style="color:var(--red)">No se pudo revisar: ${esc(typeof textoError==='function'?textoError(e):e.message||e)}</div>`;}
   finally{if(btn)btn.disabled=false;}
 }
@@ -19106,7 +19106,7 @@ async function openControlEmpresarial(){
       ctrlLeer(CTRL_TABLAS.mov),ctrlLeer(CTRL_TABLAS.docs),ctrlLeer(CTRL_TABLAS.inc)].map(p=>Promise.resolve(p).catch(e=>({error:e}))));
     if(OBRA?.id!==obraId||!$('ctrl-home'))return;
     const INDICADORES=[['b','Cierres en proceso',x=>x.estado!=='PAGADO'&&x.estado!=='CANCELADO'],['r','Diferencias NOI',()=>true],['a','Movimientos pendientes',x=>!['ACEPTADO','CANCELADO'].includes(x.estado)],
-      ['r','Documentos vencidos',x=>x.estado_manual==='VIGENTE'&&x.fecha_vencimiento&&x.fecha_vencimiento<hoy],['a','Incidentes abiertos',x=>x.estado!=='CERRADO']];
+      ['r','Documentos vencidos o por vencer',x=>x.estado_manual==='VIGENTE'&&x.fecha_vencimiento&&(Date.parse(x.fecha_vencimiento)-Date.parse(hoy))/864e5<=(x.alerta_dias??30)],['a','Incidentes abiertos',x=>x.estado!=='CERRADO']];
     // Una consulta que falla nunca se muestra como cero: el indicador lo dice y los demás siguen disponibles.
     const fallas=r.map((x,k)=>x?.error||!Array.isArray(x?.data)?[INDICADORES[k][1],ctrlFaltaScript(x?.error||'sin respuesta')]:null).filter(Boolean);
     $('ctrl-home').innerHTML=`
@@ -23261,8 +23261,8 @@ function nominaFormularioPeriodo(){
   return `<td><button type="button" class="flt-c ${fijo?'':m} ${duda&&!m&&!fijo?'duda':''}" data-k="${esc(k)}" ${fijo||!edita?'disabled':''} title="${esc(texto)}" aria-label="${esc(`${fullName(w)}, ${DIA[diaDe(f)]} ${Number(f.slice(-2))}: ${texto}`)}">${esc(fijo?fijo.letra:m||(duda?'½':''))}</button></td>`;
  };
  function pintarRejilla(l){
-  const edita=puedeEditarTrabajador(),q=l.q.trim().toUpperCase(),con=new Set([...l.marcas.keys(),...l.dudas.keys()].map(k=>k.split('|')[0]));
-  const filas=l.grupos.map(g=>{const gente=g.gente.filter(w=>(!q||(fullName(w)+' '+w.no_trab).toUpperCase().includes(q))&&(!l.solo||con.has(w.id)));
+  const llano=v=>typeof padronTextoBusqueda==='function'?padronTextoBusqueda(v):String(v).toUpperCase().trim(),edita=puedeEditarTrabajador(),q=llano(l.q),con=new Set([...l.marcas.keys(),...l.dudas.keys()].map(k=>k.split('|')[0]));
+  const filas=l.grupos.map(g=>{const gente=g.gente.filter(w=>(!q||llano(fullName(w)+' '+w.no_trab).includes(q))&&(!l.solo||con.has(w.id)));
    return gente.length?`<tr class="flt-g"><td colspan="8">${esc(g.contratista)}${g.cuadrilla?' · '+esc(g.cuadrilla):''} · ${gente.length}</td></tr>`+gente.map(w=>`<tr><td><b>${esc(fullName(w))}</b> <span class="fhint">#${esc(w.no_trab??'—')}</span></td>${l.dias.map(f=>celda(l,w,f,edita)).join('')}</tr>`).join(''):'';}).join('');
   const n=isoWeekDe(OBRA,new Date(l.desde+'T12:00')),o=l.origen;
   gl('cuerpo').innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-flt="antes" aria-label="Semana anterior">‹</button><b>Semana ${esc(n)} · ${esc(fmtD(l.desde))} al ${esc(fmtD(l.hasta))}</b><button class="btn" data-flt="despues" aria-label="Semana siguiente">›</button><input id="flt-q" placeholder="Buscar nombre o número" aria-label="Buscar nombre o número" value="${esc(l.q)}" style="flex:1;min-width:170px;width:auto"><label style="display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0"><input type="checkbox" id="flt-solo" style="width:auto" ${l.solo?'checked':''}> Sólo con marcas</label></div>
@@ -30758,8 +30758,10 @@ async function openFiniquitosDistintos(){
    if(!confirm(`Crear ${sel.length} cheque(s) de aguinaldo por $${money(sel.reduce((s,f)=>s+Number(f.importe),0))}?`))return;
    const r=await api('CONFIRMAR_CHEQUES',{expediente_id:u.id,seleccion:sel.map(f=>({trabajador_id:f.trabajador_id,parte:f.parte})),huella:c.huella,confirmacion:'CONFIRMAR CHEQUES REVISADOS'});
    toast(r.creados+' cheque(s) pendientes de expedir.','ok');u.candidatos=null;u.seleccion=new Set();await recargar(u,4);u.candidatos=await api('CANDIDATOS',{expediente_id:u.id});return pintar(u);}
-  if(a==='expedir'){const f=u.folios?.[b.dataset.id]||{};let num=f.num,con=f.con;
-   if(!num){num=prompt('Número de cheque:');if(num==null)return;}if(!con){con=prompt('Consecutivo:');if(con==null)return;}
+  if(a==='expedir'){const f=u.folios?.[b.dataset.id]||{},q=pendientesCheque(u).find(x=>x.id===b.dataset.id),quien=q?`#${q.p.numero} ${q.p.nombre} · $${money(q.importe)}`:'este cheque';let num=f.num,con=f.con;
+   if(!num){num=prompt(quien+'\nNúmero de cheque:');if(num==null)return;}if(!con){con=prompt(quien+'\nConsecutivo:');if(con==null)return;}
+   if(!num.trim()||!con.trim())throw Error('Falta el número o el consecutivo de '+quien+'.');
+   if(!confirm(`¿Expedir el cheque ${num.trim()} / ${con.trim()} de ${quien}? Queda registrado como pagado.`))return;
    await api('EXPEDIR_CHEQUE',{cheque_id:b.dataset.id,num_cheque:num.trim(),consecutivo:con.trim(),...(u.fechaCheque?{fecha:u.fechaCheque}:{})});toast('Cheque expedido y registrado como pago.','ok');return recargar(u,4);}
   if(a==='entregar'){await api('ENTREGAR_CHEQUE',{cheque_id:b.dataset.id});return recargar(u,4);}
   if(a==='cancelar-cheque'){const motivo=prompt('Motivo de la cancelación (queda en la bitácora):');if(motivo==null)return;await api('CANCELAR_CHEQUE',{cheque_id:b.dataset.id,motivo:motivo.trim()});toast('Cheque cancelado; su folio queda ocupado.','ok');u.candidatos=null;return recargar(u,4);}
@@ -36880,7 +36882,8 @@ function jornadaCamposSnapshot(filas){
     cfg.estado?.('Conciliación guardándose…');
     try{respuesta=await cfg.importar(st,c);exigir();if(!respuesta||Number(respuesta.filas)!==st.rows.length||!respuesta.diagnostico)throw Error('El servidor no confirmó las filas y el diagnóstico del guardado.');}
     catch(error){exigir();try{d=comprobarContexto(await cfg.leer());}catch(verificacion){error.message+=' No fue posible comprobar si se guardó. Conserva el original y reintenta de forma segura.';throw error;}if(!prueba(d))throw error;recuperado=true;}
-    d=comprobarContexto(await cfg.leer());if(!prueba(d))throw Error('El guardado no coincide con el reporte, las filas o la fotografía vigente. No se habilitó el avance.');
+    let leida;try{leida=await cfg.leer();}catch(error){exigir();error.message='El servidor recibió la conciliación, pero no se pudo comprobar. Pulsa otra vez «Guardar conciliación»: no se duplica. '+(error.message||'');throw error;}
+    d=comprobarContexto(leida);if(!prueba(d))throw Error('El guardado no coincide con el reporte, las filas o la fotografía vigente. No se habilitó el avance.');
    }
    cfg.estado?.('Conciliación guardada; comprobando vínculo del original…');
    try{
@@ -39869,6 +39872,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   if(def.panel.includes('testigos')){if(t1&&t1===t2)r.push(['rojo','Los dos testigos deben ser personas distintas.']);
    for(const n of new Set([t1,t2]))if(n){const l=lista().filter(w=>!w.eliminado&&mayus(fullName(w))===n);if(l.length?l.every(w=>w.estatus==='BAJA'):E.testigos?.bajas?.includes(n))r.push(['ambar',`${n} está dado de baja: confirma que puede firmar como testigo o elige a otra persona.`]);}
    if(nom&&[t1,t2].includes(nom))r.push(['rojo','El trabajador no puede ser testigo de su propio documento.']);}
+  if(cl==='RH-ACTA'&&(E.op.tipo_acta==='SUSPENSION'||/SUSPENSI/.test(plano(c.sancion))))r.push(['ambar','Este documento no descuenta los días de suspensión en la nómina. Captúralos también en el calendario del trabajador o en «Faltas de la semana».']);
   // Un acta por cada falta es lo normal: ahí se avisa por la fecha de la falta, no por la del documento.
   const ya=E.actas.find(a=>es(a)&&a.detalle.formato===cl&&a.fecha===hoy&&a.id!==E.guardado?.id);
   if(ya&&!['RH-ACTA','RH-RES-02'].includes(cl))r.push(['ambar',`Ya hay un ${cl} de esta persona con fecha ${corta(hoy)}. Para corregirlo, ábrelo desde la lista de Actas.`]);

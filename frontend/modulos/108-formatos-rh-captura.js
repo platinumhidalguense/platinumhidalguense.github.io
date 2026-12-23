@@ -641,6 +641,7 @@
   if(def.panel.includes('testigos')){if(t1&&t1===t2)r.push(['rojo','Los dos testigos deben ser personas distintas.']);
    for(const n of new Set([t1,t2]))if(n){const l=lista().filter(w=>!w.eliminado&&mayus(fullName(w))===n);if(l.length?l.every(w=>w.estatus==='BAJA'):E.testigos?.bajas?.includes(n))r.push(['ambar',`${n} está dado de baja: confirma que puede firmar como testigo o elige a otra persona.`]);}
    if(nom&&[t1,t2].includes(nom))r.push(['rojo','El trabajador no puede ser testigo de su propio documento.']);}
+  if(cl==='RH-ACTA'&&(E.op.tipo_acta==='SUSPENSION'||/SUSPENSI/.test(plano(c.sancion))))r.push(['ambar','Este documento no descuenta los días de suspensión en la nómina. Captúralos también en el calendario del trabajador o en «Faltas de la semana».']);
   // Un acta por cada falta es lo normal: ahí se avisa por la fecha de la falta, no por la del documento.
   const ya=E.actas.find(a=>es(a)&&a.detalle.formato===cl&&a.fecha===hoy&&a.id!==E.guardado?.id);
   if(ya&&!['RH-ACTA','RH-RES-02'].includes(cl))r.push(['ambar',`Ya hay un ${cl} de esta persona con fecha ${corta(hoy)}. Para corregirlo, ábrelo desde la lista de Actas.`]);

@@ -60,7 +60,7 @@ async function openControlEmpresarial(){
       ctrlLeer(CTRL_TABLAS.mov),ctrlLeer(CTRL_TABLAS.docs),ctrlLeer(CTRL_TABLAS.inc)].map(p=>Promise.resolve(p).catch(e=>({error:e}))));
     if(OBRA?.id!==obraId||!$('ctrl-home'))return;
     const INDICADORES=[['b','Cierres en proceso',x=>x.estado!=='PAGADO'&&x.estado!=='CANCELADO'],['r','Diferencias NOI',()=>true],['a','Movimientos pendientes',x=>!['ACEPTADO','CANCELADO'].includes(x.estado)],
-      ['r','Documentos vencidos',x=>x.estado_manual==='VIGENTE'&&x.fecha_vencimiento&&x.fecha_vencimiento<hoy],['a','Incidentes abiertos',x=>x.estado!=='CERRADO']];
+      ['r','Documentos vencidos o por vencer',x=>x.estado_manual==='VIGENTE'&&x.fecha_vencimiento&&(Date.parse(x.fecha_vencimiento)-Date.parse(hoy))/864e5<=(x.alerta_dias??30)],['a','Incidentes abiertos',x=>x.estado!=='CERRADO']];
     // Una consulta que falla nunca se muestra como cero: el indicador lo dice y los demás siguen disponibles.
     const fallas=r.map((x,k)=>x?.error||!Array.isArray(x?.data)?[INDICADORES[k][1],ctrlFaltaScript(x?.error||'sin respuesta')]:null).filter(Boolean);
     $('ctrl-home').innerHTML=`

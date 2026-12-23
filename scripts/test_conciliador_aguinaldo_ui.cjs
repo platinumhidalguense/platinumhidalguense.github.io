@@ -172,6 +172,10 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  ok(toasts.at(-1).s.includes('2 cheque(s) pendientes'),'cheques creados');
  respuestas=['7001','N-9'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
  ok(toasts.at(-1).t==='err'&&toasts.at(-1).s.includes('Folio ocupado'),'folio de nómina ocupado: se rechaza');
+ // Antes de registrar el pago se ve de quién es el cheque; decir que no, no registra nada.
+ {const si=box.confirm,pide=box.prompt,vistos=[];box.prompt=m=>{vistos.push(m);return pide(m);};box.confirm=m=>{vistos.push(m);return false;};const antes=toasts.length;
+  respuestas=['8001','A-1'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
+  ok(vistos.length===3&&vistos.every(v=>/#2 .+ · \$[\d,.]+/.test(v))&&/8001 \/ A-1/.test(vistos[2])&&toasts.length===antes,'dice persona, importe y folio, y se puede cancelar');box.confirm=si;box.prompt=pide;}
  respuestas=['8001','A-1'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
  respuestas=['8002','A-2'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
  click(document.querySelector('[data-cag="entregar"]'));await tick(30);

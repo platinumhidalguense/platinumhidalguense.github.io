@@ -97,14 +97,14 @@ function openCuadrillas(verInactivas=false){
         <div><button class="btn dark" onclick="guardarCuadrilla()">➕ Agregar</button></div>
       </div>`}
       <div class="sect" style="margin-top:16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>${conInactivas?'Cuadrillas activas e inactivas':'Cuadrillas activas'} (${cs.length})</span>${inactivas.length?`<button class="btn" onclick="openCuadrillas(${!conInactivas})">${conInactivas?'Ocultar inactivas':'Ver inactivas ('+inactivas.length+')'}</button>`:''}</div>
-      ${cs.length?`<table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
+      ${cs.length?`<div class="tbl-wrap"><table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
         ${cs.map(c=>`<tr><td><b>${esc(c.contratista)}</b></td><td>${esc(c.nombre)}${c.activa===false?' <span class="badge BAJA">Inactiva</span>':''}</td>
           <td>${esc(cuadLider(c)||'—')}</td><td style="text-align:right">${cuenta(c.id)}</td>
           <td style="text-align:right;white-space:nowrap">${!escribe?'':`
             ${c.activa===false?`<button class="btn" style="padding:3px 8px" onclick="reactivarCuadrilla('${c.id}')">Reactivar</button>`:''}
             <button class="btn" style="padding:3px 8px" onclick="openEditCuadrilla('${c.id}')" title="Cambiar nombre, cabeza u orden">✎</button>
             ${quita?`<button class="btn" style="padding:3px 8px" onclick="borrarCuadrilla('${c.id}')" title="Borrar">🗑</button>`:''}`}</td></tr>`).join('')}
-        </tbody></table>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
+        </tbody></table></div>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>

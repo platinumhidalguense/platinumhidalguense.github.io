@@ -20,6 +20,7 @@ function fixture(op={}){
  f=fixture({saved:true});r=await f.service.guardar(f.capture);ok(r.guardado&&f.info().imports===0,'reabrir guardado sólo confirma vínculo');
  f=fixture({linkError:true});r=await f.service.guardar(f.capture);ok(r.guardado&&r.vinculo_pendiente,'fallo posterior se distingue de fallo de guardado');ok(f.remote.resumen.noi.guardado,'no se deshace una conciliación ya confirmada');
  f=fixture({noPersist:true});await assert.rejects(f.service.guardar(f.capture),/57014/);n++;ok(!f.remote.resumen.noi.guardado&&f.info().links===0,'error SQL no marca bandera');
+ f=fixture({readError:true});await assert.rejects(f.service.guardar(f.capture),/El servidor recibió la conciliación.*no se duplica.*RED/);n++;ok(f.info().imports===1&&f.remote.resumen.noi.guardado&&f.info().links===0,'guardado sin poder comprobar: lo dice y no avanza');
  f=fixture({sucio:true});r=await f.service.guardar(f.capture);ok(r.guardado&&!r.datos.resumen.noi.cero,'fuente desactualizada no habilita avanzar');
  for(const change of [f=>f.capture.escritura=false,f=>f.capture.archivo.propuesta.snapshot_sha256='anterior',f=>f.capture.archivo.sha256='otro',f=>f.capture.lectura.rows[0].monto_noi=99]){f=fixture();change(f);await assert.rejects(f.service.guardar(f.capture));n++;ok(f.info().imports===0,'captura inválida no llega a importar');}
  f=fixture({hashError:true});await assert.rejects(f.service.guardar(f.capture),/huella/);n++;

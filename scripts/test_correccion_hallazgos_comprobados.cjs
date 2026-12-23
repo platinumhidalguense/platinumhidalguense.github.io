@@ -65,6 +65,29 @@ const campos=(c,o)=>c.document.body.insertAdjacentHTML('beforeend',Object.entrie
  {const c=caja({sha256Hex:async()=>'h',PDFIMP:[{name:'a.pdf',bytes:new Uint8Array(1),sel:true,ownerId:'x'}]});correr(c,tomar('14-importacion-documental.js',['marcarDuplicadosPdf']));
   c.sb=base(()=>({data:null,error:{message:'red'}}));await correr(c,'marcarDuplicadosPdf()');eq([correr(c,'PDFIMP[0].sel'),correr(c,'PDFIMP.sinComprobar')],[false,true],'nada marcado');}
 
+ // 35 · Un documento que ya entró en su plazo de aviso cuenta antes de vencer.
+ {const s=modulo('35-centro-control.js'),m=s.match(/\['r','(Documentos vencidos o por vencer)',(x=>.+?\?\?30\))\],\['a'/);ok(m,'el indicador dice que incluye los que están por vencer');
+  const cuenta=new Function('hoy','return '+m[2])('2026-12-23'),d=(v,o={})=>cuenta({estado_manual:'VIGENTE',fecha_vencimiento:v,alerta_dias:30,...o});
+  eq([d('2026-12-20'),d('2027-01-12'),d('2027-03-01'),d('2027-01-12',{alerta_dias:5}),d('2026-12-20',{estado_manual:'RENOVADO'}),!!d(null)],[true,true,false,false,false,false],'vencido y por vencer sí; lejano, renovado o sin fecha no');}
+
+ // 32 · Sin nadie que revisar no se dice que los recibos están completos.
+ {const c=caja({normSem:v=>String(v).replace(/\D/g,''),skeletonRows:()=>'',concFuentesSemana:async()=>[{trabajador_id:1,recibos_pdf:1}],ctrlEsperadosPagoSemana:()=>gente});let gente=[];
+  c.document.body.insertAdjacentHTML('beforeend','<div id="fr-out"></div><button id="fr-export" class="hide"></button>');campos(c,{'fr-sem':'S50'});correr(c,tomar('32-legajos.js',['frecCargar']));const ve=async()=>{await correr(c,'frecCargar()');return c.$('fr-out').querySelector('.empty').textContent;};
+  const vacio=await ve();gente=[{w:{id:1,no_trab:1,nombre:'A'}}];const lleno=await ve();ok(/No hay personas que revisar/.test(vacio)&&!/✔/.test(vacio)&&/^✔ Los 1 trabajadores/.test(lleno),'vacío no es completo');}
+
+ // 57 · El buscador de «Faltas de la semana» no distingue acentos.
+ {const s=modulo('57-calendario-trabajador.js'),x=s.match(/const llano=.+?q=llano\(l\.q\)/)[0].replace(/^const /,'var ').replace('edita=puedeEditarTrabajador(),',''),f=s.match(/\(!q\|\|llano\(fullName\(w\)\+' '\+w\.no_trab\)\.includes\(q\)\)/)[0];
+  const c=caja();correr(c,tomar('04-padron-expedientes.js',['padronTextoBusqueda']));const halla=(q,nombre)=>correr(c,`(()=>{const l={q:${JSON.stringify(q)}},w=${JSON.stringify({id:1,no_trab:44,nombre})};${x};return ${f};})()`);
+  eq([halla('jose','PÉREZ JOSÉ'),halla('JOSÉ','PEREZ JOSE'),halla('44','PÉREZ JOSÉ'),halla('',"X"),halla('ANA','PÉREZ JOSÉ')],[true,true,true,true,false],'con o sin acento, o por número');}
+
+ // 108 · La suspensión disciplinaria avisa que no descuenta por sí sola.
+ {const s=modulo('108-formatos-rh-captura.js'),m=s.match(/if\((cl==='RH-ACTA'&&\(.+?\))\)r\.push\(\['ambar','Este documento no descuenta los días de suspensión/);ok(m,'aviso presente');
+  const f=new Function('cl','E','c','plano','return '+m[1]),p=t=>String(t||'').toUpperCase(),v=(cl,t,sancion)=>f(cl,{op:{tipo_acta:t}},{sancion},p);
+  eq([v('RH-ACTA','SUSPENSION',''),v('RH-ACTA','ACTA ADMINISTRATIVA','Suspensión de 3 días'),v('RH-ACTA','AMONESTACION ESCRITA','Amonestación'),v('RH-RES-01','SUSPENSION','')],[true,true,false,false],'sólo cuando hay suspensión');}
+
+ // 04 y 21 · En el celular se desplaza la tabla, no la ventana.
+ ok(/<div class="tbl-wrap"><table class="tb">[\s\S]+?<\/table><\/div>`:'<div class="empty"><div class="big">👷/.test(modulo('21-cuadrillas.js'))&&/<div class="tbl-wrap"><table style="min-width:0">[\s\S]+?<\/table><\/div>/.test(tomar('04-padron-expedientes.js',['openResumen'])),'tablas dentro de su propio desplazamiento');
+
  // 109 y 29 · Textos y límites que antes no decían la causa.
  ok(/personas\.length>400/.test(modulo('29-bajas-creditos-motor.js'))&&/la activa está en otro centro/.test(modulo('29-bajas-creditos-motor.js')),'límite de 400 y ficha activa en otro centro');
  await settle();console.log('OK correcciones comprobadas: '+n+' verificaciones');

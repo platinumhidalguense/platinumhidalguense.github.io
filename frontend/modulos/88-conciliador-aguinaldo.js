@@ -884,8 +884,10 @@
    if(!confirm(`Crear ${sel.length} cheque(s) de aguinaldo por $${money(sel.reduce((s,f)=>s+Number(f.importe),0))}?`))return;
    const r=await api('CONFIRMAR_CHEQUES',{expediente_id:u.id,seleccion:sel.map(f=>({trabajador_id:f.trabajador_id,parte:f.parte})),huella:c.huella,confirmacion:'CONFIRMAR CHEQUES REVISADOS'});
    toast(r.creados+' cheque(s) pendientes de expedir.','ok');u.candidatos=null;u.seleccion=new Set();await recargar(u,4);u.candidatos=await api('CANDIDATOS',{expediente_id:u.id});return pintar(u);}
-  if(a==='expedir'){const f=u.folios?.[b.dataset.id]||{};let num=f.num,con=f.con;
-   if(!num){num=prompt('Número de cheque:');if(num==null)return;}if(!con){con=prompt('Consecutivo:');if(con==null)return;}
+  if(a==='expedir'){const f=u.folios?.[b.dataset.id]||{},q=pendientesCheque(u).find(x=>x.id===b.dataset.id),quien=q?`#${q.p.numero} ${q.p.nombre} · $${money(q.importe)}`:'este cheque';let num=f.num,con=f.con;
+   if(!num){num=prompt(quien+'\nNúmero de cheque:');if(num==null)return;}if(!con){con=prompt(quien+'\nConsecutivo:');if(con==null)return;}
+   if(!num.trim()||!con.trim())throw Error('Falta el número o el consecutivo de '+quien+'.');
+   if(!confirm(`¿Expedir el cheque ${num.trim()} / ${con.trim()} de ${quien}? Queda registrado como pagado.`))return;
    await api('EXPEDIR_CHEQUE',{cheque_id:b.dataset.id,num_cheque:num.trim(),consecutivo:con.trim(),...(u.fechaCheque?{fecha:u.fechaCheque}:{})});toast('Cheque expedido y registrado como pago.','ok');return recargar(u,4);}
   if(a==='entregar'){await api('ENTREGAR_CHEQUE',{cheque_id:b.dataset.id});return recargar(u,4);}
   if(a==='cancelar-cheque'){const motivo=prompt('Motivo de la cancelación (queda en la bitácora):');if(motivo==null)return;await api('CANCELAR_CHEQUE',{cheque_id:b.dataset.id,motivo:motivo.trim()});toast('Cheque cancelado; su folio queda ocupado.','ok');u.candidatos=null;return recargar(u,4);}
