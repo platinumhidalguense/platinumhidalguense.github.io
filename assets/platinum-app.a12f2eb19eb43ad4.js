@@ -1062,7 +1062,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-23.1';
+const APP_VERSION='2026-12-23.2';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 function chequearVersion(){
@@ -2162,7 +2162,7 @@ async function refrescaDocsDe(id){
 function fichaPagosHTML(w){
   // Pago bancario con fecha real, referencia, concepto, periodo y aplicación comprobada (resolución bancaria del servidor).
   const ps=(PAGOS||[]).filter(p=>p.trabajador_id===w.id).sort((a,b)=>String(b.fecha_pago||'').localeCompare(String(a.fecha_pago||''))||(parseInt(normSem(b.semana))||0)-(parseInt(normSem(a.semana))||0)||String(b.created_at).localeCompare(String(a.created_at)));
-  const res=window.PAGOS_RESOLUCION||new Map(),APL={CONCILIADO:'Conciliado · aplicado a la obligación',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',CHEQUE_CANCELADO:'Conciliado · cheque sustituido',PAGO_PARCIAL:'Aplicación parcial',VINCULACION_PENDIENTE:'Registrado · vinculación pendiente',PREVISION_POR_AUTORIZAR:'Registrado · incluye previsión: se aplica después de autorizar el cierre',RECHAZADO_REGISTRADO:'Rechazo registrado'};
+  const res=window.PAGOS_RESOLUCION||new Map(),APL={CONCILIADO:'Conciliado · aplicado a la obligación',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',CHEQUE_CANCELADO:'Conciliado · cheque sustituido',PAGO_PARCIAL:'Aplicación parcial',VINCULACION_PENDIENTE:'Registrado · vinculación pendiente',RECHAZADO_REGISTRADO:'Rechazo registrado'};
   const aplicacion=p=>{const r=res.get(p.id);if(r)return (APL[r.estado]||String(r.estado||'').replace(/_/g,' ').toLowerCase())+(r.resultado?.explicacion?' · '+r.resultado.explicacion:'');return p.conciliacion_archivo_id||p.banco_operacion_clave?'Registrado · aplicación por confirmar':'Registro previo sin resolución bancaria';};
   const lista=ps.map(p=>{const c=p.banco_contexto||{};return `<div class="kv" data-ficha-pago="${esc(p.id)}"><b>${esc(p.semana||'—')} · ${esc(c.concepto&&c.concepto!=='TODOS'?c.concepto:p.descripcion||'Pago')} · ${esc(p.origen||'TRANSFERENCIA')}</b><span><b>$${money(p.importe)}</b> · ${esc(fmtD(p.fecha_pago)||'fecha pendiente')} · ${esc(p.banco||'BBVA')} · <span class="badge ${String(p.estado).toUpperCase()==='RECHAZADO'?'BAJA':'ACTIVO'}">${esc(p.estado||'EXITOSO')}</span>${p.folio_lote?`<br><span style="font-size:11px;color:var(--mut)">Referencia ${esc(p.folio_lote)}${p.cuenta_mask?' · cuenta '+esc(p.cuenta_mask):''}</span>`:''}<br><span style="font-size:11px" data-ficha-aplicacion>${esc(aplicacion(p))}</span></span></div>`;}).join('');
   return `<div class="sect">Pagos bancarios importados (${ps.length})</div>${window.PAGOS_RESOLUCION_ERROR?`<p class="fhint">Aplicación no consultada: ${esc(window.PAGOS_RESOLUCION_ERROR)}</p>`:''}${ps.length?`<div style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px">${lista}</div>`:'<div class="kv"><b>—</b><span>Sin pagos globales o individuales vinculados.</span></div>'}`;
@@ -8850,6 +8850,7 @@ function openExports(){
       <p style="color:var(--mut);font-size:12.5px;margin:14px 0">Excel con la hoja <b>Trabajadores NUEVOS</b> y sus claves de puesto para NOI, más el <b>TXT de altas SUA</b>. Conserva las columnas del formato de contabilidad. Verificar en el sistema antes de aplicar.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn dark" onclick="openAltasNOI()">⬇ Concatenar TXT y Excel (NOI + SUA)</button>
+        <button class="btn" onclick="closeModal();PLATINUM_FALTAS_NOI.abrir()">⬇ Faltas y vacaciones de la semana (NOI)</button>
       </div>
       <div class="sect" style="margin-top:18px">Portales IMSS (donde se presentan los movimientos)</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -26329,7 +26330,7 @@ function bajaDocumento(motivo,escenario){
   // Confirmación global: sólo operaciones listas y marcadas, con la misma acción CONFIRMAR (revalidación de huellas, subtransacción
   // por operación, idempotencia del servidor). Tramos secuenciales para no exceder el límite por llamada.
   const LISTAS=new Set(['LISTO','YA_CONCILIADO']),FINALES=new Set(['CONCILIADO','CONCILIADO_REUTILIZADO','CHEQUE_CANCELADO']),TRAMO=20;
-  const categoria=p=>p.estado==='DUPLICADO_EN_ARCHIVO'?'DUPLICADO':/^PAGO_(RECHAZADO|PENDIENTE|POR_VERIFICAR)$/.test(p.estado)?'BANCO':p.estado==='AGUINALDO_POR_CONCILIAR'?'AGUINALDO':p.accion_cheque==='CONFIRMAR_CANCELACION'||/CHEQUE/.test(p.estado)?'CHEQUE':['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)?'IMPORTE':p.motivo_lote==='PERIODO'?'PERIODO':'REVISION';
+  const categoria=p=>p.estado==='DUPLICADO_EN_ARCHIVO'?'DUPLICADO':/^PAGO_(RECHAZADO|PENDIENTE|POR_VERIFICAR)$/.test(p.estado)?'BANCO':p.accion_cheque==='CONFIRMAR_CANCELACION'||/CHEQUE/.test(p.estado)?'CHEQUE':['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)?'IMPORTE':p.motivo_lote==='PERIODO'?'PERIODO':'REVISION';
   // 08/12/2026 (H2): una operación sin obligación en el periodo del original sólo se registra sola (vinculación
   // pendiente) si la identidad es por cuenta (no sólo por nombre) y la persona no tiene obligaciones en otros periodos
   // cercanos: con obligaciones en otra semana es un periodo por resolver, no un pago de esta semana.
@@ -26339,9 +26340,8 @@ function bajaDocumento(motivo,escenario){
   const dias=(a,b)=>(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/864e5;
   const obligacionesCercanas=(p,r)=>(Array.isArray(p.opciones)?p.opciones:[]).filter(o=>o.trabajador_id===p.trabajador_id&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.fecha||'')||!/^\d{4}-\d{2}-\d{2}$/.test(String(o.hasta||''))||(d=>d>=-3&&d<=16)(dias(r.fecha,String(o.hasta)))));
   // 11/12/2026: periodo de la transferencia sin fuente. Ninguna opción de la persona cubre la semana del original (o, en
-  // «Varios periodos», la fecha bancaria): no hay conciliación NOI guardada, nómina autorizada ni recibo timbrado verificado
-  // de ese periodo. 23/12/2026: el orden real es conciliar NOI → dispersar → subir comprobantes → timbrar; con la conciliación
-  // guardada el servidor ya da la obligación (NOI_CONCILIADO), sin esperar cierre ni timbrado. Es la causa de «Vinculación pendiente» cuando la nómina de la semana aún no se autoriza; no es error de lectura.
+  // «Varios periodos», la fecha bancaria): no hay nómina autorizada (cierre o versión) ni recibo timbrado verificado de ese
+  // periodo. Es la causa de «Vinculación pendiente» cuando la nómina de la semana aún no se autoriza; no es error de lectura.
   const diaISO=x=>String(x||'').slice(0,10),esDia=x=>/^\d{4}-\d{2}-\d{2}$/.test(x);
   const semanaArchivo=()=>Number(estado?.archivo?.contexto?.semana)||null;
   const cubrePeriodo=(o,r,sem)=>!!o&&(sem?Number(o.semana)===sem:esDia(r.fecha||'')&&esDia(diaISO(o.desde))&&esDia(diaISO(o.hasta))&&diaISO(o.desde)<=r.fecha&&r.fecha<=diaISO(o.hasta));
@@ -26357,23 +26357,14 @@ function bajaDocumento(motivo,escenario){
    const alguna=pv.filas.some(p=>{const r=recs[p.fila-1]||{};return cubrePeriodo(p.fuente,r,sem)||(Array.isArray(p.opciones)?p.opciones:[]).some(o=>cubrePeriodo(o,r,sem));});
    if(!alguna){for(const p of pv.filas){const r=recs[p.fila-1]||{};if(sinFuentePeriodo(p,r)){sin++;if(esDia(r.fecha||''))fechas.add(r.fecha);}}}
    if(sin){const fs=[...fechas].sort(),periodo=sem?'S'+sem:'el periodo del '+(fs.length?fs.map(fechaMx).join(', '):'pago');
-    // La previsión social no está en NOI: lo único que falta es autorizar el cierre.
-    if(a.contexto?.concepto==='PREVISION_SOCIAL')res={operaciones:sin,semana:sem,fechas:fs,periodo,motivo:'La previsión social no está en NOI: se concilia al autorizar el cierre de '+periodo+'.',
-     texto:'La previsión social no está en NOI: estas '+sin+' operación(es) quedan con «Vinculación pendiente» hasta que se autorice el cierre de '+periodo+'. Después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF.'};
-    else res={operaciones:sin,semana:sem,fechas:fs,periodo,
-     motivo:'Sin conciliación NOI guardada ni recibo timbrado de '+periodo+' para esta persona: se concilia al guardar la conciliación NOI de ese periodo; si ya la guardaste, revisa la diferencia de su renglón.',
-     texto:'Ninguna operación de este original tiene obligación de '+periodo+': no hay conciliación NOI guardada, nómina autorizada ni recibos timbrados de ese periodo para estas personas. '
-      +'Por eso '+sin+' operación(es) quedan con «Vinculación pendiente»; no es un error de lectura. Guarda la conciliación NOI de '+(sem?'S'+sem:'ese periodo')
-      +' en el Conciliador (no hace falta autorizar ni timbrar) y después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF. Si ya la guardaste, revisa ahí la diferencia de su renglón.'};}
+    res={operaciones:sin,semana:sem,fechas:fs,periodo,
+     motivo:'Sin nómina autorizada ni recibo timbrado verificado de '+periodo+': se concilia al autorizar ese cierre.',
+     texto:'Ninguna operación de este original tiene obligación de '+periodo+': no hay nómina autorizada (cierre) ni recibos timbrados verificados de ese periodo para estas personas. '
+      +'Por eso '+sin+' operación(es) quedan con «Vinculación pendiente»; no es un error de lectura. Autoriza el cierre de '+(sem?'S'+sem:'ese periodo')
+      +' (o incorpora sus recibos timbrados) y después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF.'};}
    memoSinNomina={pv,rev:a.revision,res};return res;}
-  // 23/12/2026: PREVISION_POR_AUTORIZAR: el depósito incluye la previsión social de la fotografía (no está en NOI). La persona y su
-  // nómina ya están identificadas; el pago se registra ahora y se aplica completo al autorizar el cierre.
-  // Un solo depósito por la suma exacta de lo que la persona tiene en la semana del original (nómina y finiquito): el pago se registra
-  // y se reparte al autorizar; no se adivina un parcial.
-  const sumaPropia=(p,r)=>{const cs=obligacionesCercanas(p,r),sem=semanaArchivo();return !!sem&&cs.length>1&&cs.every(o=>Number(o.semana)===sem)&&cs.reduce((x,o)=>x+Math.round(Number(o.importe)*100),0)===Math.round(Number(r.importe)*100);};
-  const previsionRegistrable=(p,r)=>p.estado==='PREVISION_POR_AUTORIZAR'&&!!p.trabajador_id&&r.estado==='EXITOSO';
-  const vinculoRegistrable=(p,r)=>previsionRegistrable(p,r)||p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&r.estado==='EXITOSO'&&p.accion_cheque!=='CONFIRMAR_CANCELACION'
-   &&(IDENTIDAD_FUERTE.has(r.asociacion?.metodo)||IDENTIDAD_FUERTE.has(r.asociacion?.estado))&&(!obligacionesCercanas(p,r).length||sumaPropia(p,r));
+  const vinculoRegistrable=(p,r)=>p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&r.estado==='EXITOSO'&&p.accion_cheque!=='CONFIRMAR_CANCELACION'
+   &&(IDENTIDAD_FUERTE.has(r.asociacion?.metodo)||IDENTIDAD_FUERTE.has(r.asociacion?.estado))&&!obligacionesCercanas(p,r).length;
   // Misma regla para el lote y para «Confirmar importación y conciliación» (pie): una vinculación pendiente con
   // obligación de la persona en otro periodo cercano, o con identidad sólo por nombre, no se registra sin decisión
   // individual en «Resolver operación». Devuelve la causa o null.
@@ -26387,11 +26378,6 @@ function bajaDocumento(motivo,escenario){
    return null;}
   const centavos=x=>Math.round(Number(x)*100);
   function bloqueoVinculo(p){const r=estado?.archivo?.propuesta?.records?.[p.fila-1]||{};
-   // 23/12/2026: el depósito es el aguinaldo de la persona (importe idéntico al de su folio): no se aplica como parcial o
-   // excedente de la nómina; se concilia en su folio con el mismo PDF.
-   if(p.estado==='AGUINALDO_POR_CONCILIAR'){const g=p.aguinaldo||{};
-    return{categoria:'AGUINALDO',motivo:'Es el aguinaldo de la persona'+(g.folio?' (folio '+g.folio+(g.ejercicio?' de '+g.ejercicio:'')+')':'')+(g.pagado?': ya está conciliado en su folio. Aquí no falta nada.':(estado?.resultados||[]).some(x=>x?.fila===p.fila&&x.pago_id)?': concílialo en el Conciliador de aguinaldo. El pago ya quedó registrado aquí, sin aplicarse a la nómina.':': súbelo en el Conciliador de aguinaldo. No se registra como pago de nómina.')};}
-   if(p.estado==='FUENTE_DOCUMENTAL_CAMBIADA')return{categoria:'REVISION',motivo:'El importe de esta persona en la conciliación NOI o en su recibo cambió después de su primer pago: revisa su renglón en el Conciliador.'};
    // N2: un parcial/excedente cuyo importe coincide al centavo con OTRA obligación cercana de la misma persona es, casi
    // seguro, el pago de esa otra semana (p. ej. pago atrasado): no se aplica como parcial sin decisión individual.
    if(['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)&&p.trabajador_id&&Number.isFinite(Number(r.importe))){
@@ -26405,7 +26391,7 @@ function bajaDocumento(motivo,escenario){
    return m||{categoria:'REVISION',motivo:sinNomina?sinNomina.motivo:'Vinculación pendiente: revísala en «Resolver operación».'};}
   function resumenListas(){
    const a=estado?.archivo,pv=estado?.previa;if(!a||!pv||pv.parcial||pv.revision!==a.revision)return null;
-   const recs=a.propuesta?.records||[],hechas=new Map((estado.resultados||[]).map(r=>[r?.fila,r])),listas=[],excluidas={CHEQUE:[],IMPORTE:[],REVISION:[],PERIODO:[],AGUINALDO:[],BANCO:[],DUPLICADO:[]};let conciliadas=0,desmarcadas=0;
+   const recs=a.propuesta?.records||[],hechas=new Map((estado.resultados||[]).map(r=>[r?.fila,r])),listas=[],excluidas={CHEQUE:[],IMPORTE:[],REVISION:[],PERIODO:[],BANCO:[],DUPLICADO:[]};let conciliadas=0,desmarcadas=0;
    for(const p of pv.filas){const r=recs[p.fila-1]||{};
     if(FINALES.has(hechas.get(p.fila)?.estado)){conciliadas++;continue;}
     // Persona identificada y transferencia exitosa sin obligación aprobada: se registra el pago con vinculación pendiente.
@@ -26413,9 +26399,8 @@ function bajaDocumento(motivo,escenario){
     if(!vinculo&&(!LISTAS.has(p.estado)||p.accion_cheque==='CONFIRMAR_CANCELACION')){
      const b=p.trabajador_id?bloqueoVinculo(p):null;
      excluidas[b?b.categoria:categoria(p)].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:b?b.motivo:p.explicacion||p.motivo||p.estado});continue;}
-    // Leída antes de tener fuente: el servidor ya reconoce a la persona, pero la lectura guardada no la tiene ni la marcó.
-    if(!r.seleccionado){if(!r.trabajador_id&&p.trabajador_id)excluidas.REVISION.push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:'La persona se reconoció después de la lectura: marca su casilla para registrarla.'});else desmarcadas++;continue;}
-    listas.push({vinculo_pendiente:vinculo,...(p.estado==='PREVISION_POR_AUTORIZAR'?{prevision:true}:{}),fila:p.fila,huella:p.huella,titular:r.titular||'',importe:r.importe});
+    if(!r.seleccionado){desmarcadas++;continue;}
+    listas.push({vinculo_pendiente:vinculo,fila:p.fila,huella:p.huella,titular:r.titular||'',importe:r.importe});
    }
    return{listas,vinculo_pendiente:listas.filter(x=>x.vinculo_pendiente).length,excluidas,conciliadas,desmarcadas,importe:listas.reduce((x,y)=>x+(Number(y.importe)||0),0)};
   }
@@ -26441,7 +26426,6 @@ function bajaDocumento(motivo,escenario){
    const anotar=(rs,repetido)=>{for(const rr of rs||[]){const f=l.filas[rr.fila];if(!f)continue;
     if(FINALES.has(rr.estado))Object.assign(f,{estado:repetido||rr.estado==='CONCILIADO_REUTILIZADO'?'YA_EXISTENTE':'CONFIRMADO',motivo:repetido?'Ya conciliada':rr.estado==='CONCILIADO_REUTILIZADO'?'Pago existente reutilizado':null});
     else if(rr.pago_id&&rr.estado==='VINCULACION_PENDIENTE')Object.assign(f,{estado:'CONFIRMADO',motivo:'Pago registrado · vinculación pendiente'});
-    else if(rr.pago_id&&rr.estado==='PREVISION_POR_AUTORIZAR')Object.assign(f,{estado:'CONFIRMADO',motivo:'Pago registrado · incluye previsión social: se aplica completo después de autorizar el cierre'});
     else if(rr.pago_id&&rr.estado==='AUTORIZACION_PENDIENTE')Object.assign(f,{estado:'POR_AUTORIZAR',motivo:'Pago registrado · pendiente de conciliador autorizado'});
     else if(rr.estado==='ERROR_RECUPERABLE')Object.assign(f,{estado:'FALLIDO',motivo:rr.explicacion||'Error recuperable'});
     else Object.assign(f,{estado:'PENDIENTE',motivo:rr.explicacion||rr.estado});}};
@@ -26495,7 +26479,7 @@ function bajaDocumento(motivo,escenario){
    if(ocupado||enLote)throw Error('Espera a que termine la operación actual');
    const lista=[...new Set(ids||pendientes().map(a=>a.id))];if(!lista.length)throw Error('No hay originales con operaciones sin registrar');
    const t0=secuencia,nombres=new Map([...(estado.resumen?.filas||[]),...estado.archivos].map(a=>[a.id,a.nombre]));
-   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0,POR_AUTORIZAR:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,PERIODO:0,AGUINALDO:0,BANCO:0,DUPLICADO:0},desmarcadas:0};
+   const r=estado.lotePendientes={total:lista.length,hechos:0,en_curso:true,detenido:null,archivos:[],totales:{CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0,POR_AUTORIZAR:0},excluidas:{CHEQUE:0,IMPORTE:0,REVISION:0,PERIODO:0,BANCO:0,DUPLICADO:0},desmarcadas:0};
    enLote=true;avisar();
    try{
     for(const id of lista){
@@ -26537,7 +26521,7 @@ function bajaDocumento(motivo,escenario){
 /* Entrada única para incorporar evidencia bancaria actual e histórica. */
 (function(){
  'use strict';let vista=null,contador=0;
- const etiquetas={LISTO:'Listo para conciliar',YA_CONCILIADO:'Ya conciliado · reutilizar pago',VINCULACION_PENDIENTE:'Vinculación pendiente',IDENTIDAD_POR_REVISAR:'Revisar identidad / cuenta',CICLO_POR_REVISAR:'Revisar ciclo laboral',PERIODO_POR_REVISAR:'Resolver periodo',PAGO_PARCIAL:'Pago parcial',EXCEDENTE:'Excedente por revisar',CONFIRMACION_PENDIENTE:'Confirmación de cheque pendiente',CHEQUE_PROTEGIDO:'Cheque entregado / protegido',VARIOS_CHEQUES:'Varios cheques por revisar',CHEQUE_CANCELADO:'Cheque cancelado y pago conciliado',CONCILIADO:'Conciliado',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',ERROR_RECUPERABLE:'Error recuperable',RECHAZADO_REGISTRADO:'Rechazo archivado',BANCO_PENDIENTE:'Estado bancario pendiente',AUTORIZACION_PENDIENTE:'Pendiente de conciliador autorizado',AGUINALDO_POR_CONCILIAR:'Es aguinaldo · súbelo en su folio',PREVISION_POR_AUTORIZAR:'Incluye previsión · se aplica después de autorizar',FUENTE_DOCUMENTAL_CAMBIADA:'Cambió su NOI o recibo · revisar'};
+ const etiquetas={LISTO:'Listo para conciliar',YA_CONCILIADO:'Ya conciliado · reutilizar pago',VINCULACION_PENDIENTE:'Vinculación pendiente',IDENTIDAD_POR_REVISAR:'Revisar identidad / cuenta',CICLO_POR_REVISAR:'Revisar ciclo laboral',PERIODO_POR_REVISAR:'Resolver periodo',PAGO_PARCIAL:'Pago parcial',EXCEDENTE:'Excedente por revisar',CONFIRMACION_PENDIENTE:'Confirmación de cheque pendiente',CHEQUE_PROTEGIDO:'Cheque entregado / protegido',VARIOS_CHEQUES:'Varios cheques por revisar',CHEQUE_CANCELADO:'Cheque cancelado y pago conciliado',CONCILIADO:'Conciliado',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',ERROR_RECUPERABLE:'Error recuperable',RECHAZADO_REGISTRADO:'Rechazo archivado',BANCO_PENDIENTE:'Estado bancario pendiente',AUTORIZACION_PENDIENTE:'Pendiente de conciliador autorizado'};
  const ETAPAS={ARCHIVADO:'Archivado',INCOMPLETO:'Lectura incompleta',LEIDO:'Leído · sin trabajador',ASOCIADO:'Trabajador identificado · sin registrar',REGISTRADO:'Pago registrado',VINCULO:'Pago registrado · vinculación pendiente',CONCILIADO:'Pago aplicado',
   RECHAZADO:'Rechazada por el banco · sin pago',BANCO_PENDIENTE:'Pendiente en el banco · sin pago'};
  // Avance real de un original (08/12/2026): «Leído» no es «registrado». Con el resumen del servidor se muestran las
@@ -26549,7 +26533,7 @@ function bajaDocumento(motivo,escenario){
   if(r>=n||a.pendiente===false&&r>0)return 'Registrado · '+r+' de '+n+(extra?' · '+extra:'');return (r?'Parcial · ':'Leído · ')+r+' de '+n+' registradas'+(extra?' · '+extra:'');};
  const CAMPOS_EVIDENCIA={beneficiario:'Beneficiario',cuenta_destino:'Cuenta destino',ordenante:'Ordenante',cuenta_origen:'Cuenta origen',importe:'Importe',fecha:'Fecha',referencia:'Referencia',estado:'Estado'};
  let secResolver=0;
- const EXCLUIDAS={CHEQUE:'Requieren decisión de cheque (confírmalas con «Confirmar importación y conciliación»)',IMPORTE:'Importe por revisar (parcial o excedente)',PERIODO:'Periodo por resolver (sin obligación de esta semana: otra semana o falta su conciliación NOI)',AGUINALDO:'Son aguinaldo (se concilian en su folio del Conciliador de aguinaldo con el mismo PDF)',REVISION:'Por revisar (identidad, ciclo o vínculo)',BANCO:'Rechazadas o pendientes en el banco (no se registran como pago)',DUPLICADO:'Duplicadas en el archivo'},
+ const EXCLUIDAS={CHEQUE:'Requieren decisión de cheque (confírmalas con «Confirmar importación y conciliación»)',IMPORTE:'Importe por revisar (parcial o excedente)',PERIODO:'Periodo por resolver (sin obligación de esta semana: otra semana o nómina sin autorizar)',REVISION:'Por revisar (identidad, ciclo o vínculo)',BANCO:'Rechazadas o pendientes en el banco (no se registran como pago)',DUPLICADO:'Duplicadas en el archivo'},
   LOTE={CONFIRMADO:'Confirmada',YA_EXISTENTE:'Ya existente',FALLIDO:'Fallida',PENDIENTE:'Pendiente',PROCESANDO:'Procesando',POR_AUTORIZAR:'Por autorizar'};
  const FINAL_FILA=new Set(['CONCILIADO','CONCILIADO_REUTILIZADO','CHEQUE_CANCELADO','RECHAZADO_REGISTRADO']);
  // 09/12/2026 (R-9): un pago registrado que espera a un conciliador autorizado se cuenta aparte; no es fallida ni «sin registrar».
@@ -26557,12 +26541,12 @@ function bajaDocumento(motivo,escenario){
  // Se avisa ANTES de registrar: quien no concilia deja los pagos registrados «por autorizar» (regla vigente, banco_puede_conciliar).
  const avisoConciliador=s=>s&&s.puede_conciliar===false?'\nTu cuenta registra los pagos, pero no concilia: quedarán «por autorizar» hasta que un conciliador autorizado (administrador de cierre o permiso «conciliar transferencias») los retome con «Registrar lo listo».':'';
  const totalesTexto=t=>`Confirmadas ${t.CONFIRMADO} · ya existentes ${t.YA_EXISTENTE} · fallidas ${t.FALLIDO} · pendientes ${t.PENDIENTE}`+porAutorizar(t);
- const monto=n=>n==null?'Por determinar':'$'+money(n),etiqueta=s=>etiquetas[s]||String(s||'Pendiente').replace(/_/g,' '),etiquetaDe=p=>p?.estado==='AGUINALDO_POR_CONCILIAR'&&p.aguinaldo?.pagado?'Aguinaldo · ya conciliado en su folio':etiqueta(p?.estado);
+ const monto=n=>n==null?'Por determinar':'$'+money(n),etiqueta=s=>etiquetas[s]||String(s||'Pendiente').replace(/_/g,' ');
  // 11/12/2026: conteo real de lo que el servidor registró (conciliado, registrado con vínculo pendiente, error o sin registrar).
- const conteoResultados=rs=>{const c={conciliadas:0,vinculo:0,por_autorizar:0,por_revisar:0,errores:0,sin_registrar:0,registradas:0};for(const x of rs||[]){if(!x)continue;
-  if(FINAL_FILA.has(x.estado))c.conciliadas++;else if(x.pago_id&&['VINCULACION_PENDIENTE','PREVISION_POR_AUTORIZAR'].includes(x.estado))c.vinculo++;else if(x.pago_id&&x.estado==='AUTORIZACION_PENDIENTE')c.por_autorizar++;
-  else if(x.estado==='ERROR_RECUPERABLE')c.errores++;else if(x.pago_id&&x.estado!=='BANCO_PENDIENTE')c.por_revisar++;else c.sin_registrar++;}c.registradas=c.conciliadas+c.vinculo+c.por_autorizar+c.por_revisar;return c;};
- const textoConteo=c=>[c.conciliadas+' conciliada(s)',c.vinculo?c.vinculo+' registrada(s) con vinculación pendiente':'',c.por_autorizar?c.por_autorizar+' por autorizar':'',c.por_revisar?c.por_revisar+' registrada(s) por revisar (mira su causa)':'',
+ const conteoResultados=rs=>{const c={conciliadas:0,vinculo:0,por_autorizar:0,errores:0,sin_registrar:0,registradas:0};for(const x of rs||[]){if(!x)continue;
+  if(FINAL_FILA.has(x.estado))c.conciliadas++;else if(x.pago_id&&x.estado==='VINCULACION_PENDIENTE')c.vinculo++;else if(x.pago_id&&x.estado==='AUTORIZACION_PENDIENTE')c.por_autorizar++;
+  else if(x.estado==='ERROR_RECUPERABLE')c.errores++;else c.sin_registrar++;}c.registradas=c.conciliadas+c.vinculo+c.por_autorizar;return c;};
+ const textoConteo=c=>[c.conciliadas+' conciliada(s)',c.vinculo?c.vinculo+' registrada(s) con vinculación pendiente':'',c.por_autorizar?c.por_autorizar+' por autorizar':'',
   c.errores?c.errores+' con error recuperable (reintenta)':'',c.sin_registrar?c.sin_registrar+' sin registrar (revisa su causa)':''].filter(Boolean).join(' · ');
  // Un aviso por causa (no por archivo): los originales del mismo periodo sin nómina comparten el mismo texto.
  const avisosPeriodo=filas=>{const g=new Map();for(const f of filas||[])if(f.aviso_periodo)g.set(f.aviso_periodo,[...(g.get(f.aviso_periodo)||[]),f.nombre]);
@@ -26590,7 +26574,7 @@ function bajaDocumento(motivo,escenario){
      <label data-bh-quincena-label hidden>Quincena<select data-bh-quincena><option value="1" ${Number(opciones.quincena)!==2?'selected':''}>Primera</option><option value="2" ${Number(opciones.quincena)===2?'selected':''}>Segunda</option><option value="">Varias · resolver por operación</option></select></label>
      <label>Concepto<select data-bh-concepto>${[['TODOS','Mixto · resolver por operación'],['NOMINA','Nómina'],['FINIQUITO','Finiquitos'],['PREVISION_SOCIAL','Previsión social']].map(([k,t])=>`<option value="${k}" ${opciones.concepto===k?'selected':''}>${t}</option>`).join('')}</select></label>
     </div><button type="button" class="btn" data-bh="contexto" style="margin:10px 0">Actualizar contexto y archivos</button>
-    <p class="fhint">La fecha de transferencia se conserva separada del periodo laboral. Con la conciliación NOI guardada ya puedes subir los comprobantes: no hace falta autorizar el cierre ni timbrar antes. El timbrado y la autorización posteriores usan la misma obligación, sin duplicar pagos.</p>
+    <p class="fhint">La fecha de transferencia se conserva separada del periodo laboral. Puedes incorporar evidencia sin fotografía; las nóminas autorizadas conservan sus importes y controles.</p>
     <div role="status" aria-live="polite" data-bh-mensaje>Preparando contexto…</div><div data-bh-archivos></div><div data-bh-lectura></div>
    </div><div class="m-foot"><button type="button" class="btn" data-bh="cerrar">Cerrar</button><button type="button" class="btn" data-bh="previa" disabled>Revisar obligación y cheque</button><button type="button" class="btn dark" data-bh="confirmar" disabled>Confirmar importación y conciliación</button></div></div>`,'lg');
   const host=$(clave),v={host,usuario,servicio:null,pagina:0,opciones,ocupado:false};vista=v;
@@ -26676,7 +26660,7 @@ function bajaDocumento(motivo,escenario){
       <span class="badge" data-bh-etapa="${i}">${esc(ETAPAS[v.servicio.etapa?.(i)]||'Leído')}</span><button type="button" class="btn" data-bh="resolver" data-i="${i}" ${!s.puede_importar?'disabled':''}>Resolver operación</button></td>
      <td>${esc(r.fecha||'Pendiente')}<br>${esc(r.estado||'Pendiente')}<div class="fhint">${esc(r.folio||'Referencia pendiente')}</div></td><td>${monto(r.importe)}</td>
      <td>${esc(f?.nombre||'Sin obligación vinculada')}<br>${esc(f?.concepto||r.concepto||s.contexto.concepto)}<div class="fhint">${f?`S${f.semana} · ${esc(f.desde)} al ${esc(f.hasta)} · ${esc(f.periodicidad)}`:'Periodo laboral por verificar'}</div>${p?.complemento_prevision?'<div class="fhint">Se aplica también '+monto(Number(r.importe)-Number(p.saldo_fiscal))+' a previsión autorizada, separada del neto fiscal.</div>':''}${f?.fecha_baja?'<div class="fhint">Ciclo '+esc(f.ciclo_desde||'por verificar')+' · baja '+esc(f.fecha_baja)+'</div>':''}</td>
-     <td><strong>${esc(res&&(FINAL_FILA.has(res.estado)||!p)?etiqueta(res.estado):p?.estado?etiquetaDe(p):etiqueta(res?.estado||'PENDIENTE_DE_VISTA_PREVIA'))}</strong>${res&&p&&!FINAL_FILA.has(res.estado)&&res.estado!==p.estado?'<p class="fhint">Resultado anterior: '+esc(etiqueta(res.estado))+'</p>':res?.explicacion?'<p class="fhint">'+esc(res.explicacion)+'</p>':''}${lote?.filas?.[i+1]?'<p class="fhint" data-bh-lote-fila="'+(i+1)+'">Lote: '+esc(LOTE[lote.filas[i+1].estado]||lote.filas[i+1].estado)+(lote.filas[i+1].motivo?' · '+esc(lote.filas[i+1].motivo):'')+'</p>':''}${p?'<div class="fhint">Saldo anterior: '+monto(p.saldo_antes)+'</div>':''}</td>
+     <td><strong>${esc(etiqueta(res&&(FINAL_FILA.has(res.estado)||!p)?res.estado:p?.estado||res?.estado||'PENDIENTE_DE_VISTA_PREVIA'))}</strong>${res&&p&&!FINAL_FILA.has(res.estado)&&res.estado!==p.estado?'<p class="fhint">Resultado anterior: '+esc(etiqueta(res.estado))+'</p>':res?.explicacion?'<p class="fhint">'+esc(res.explicacion)+'</p>':''}${lote?.filas?.[i+1]?'<p class="fhint" data-bh-lote-fila="'+(i+1)+'">Lote: '+esc(LOTE[lote.filas[i+1].estado]||lote.filas[i+1].estado)+(lote.filas[i+1].motivo?' · '+esc(lote.filas[i+1].motivo):'')+'</p>':''}${p?'<div class="fhint">Saldo anterior: '+monto(p.saldo_antes)+'</div>':''}</td>
      <td>${ch?`Cheque ${esc(ch.num_cheque||'sin número')} · consecutivo ${esc(ch.consecutivo||'sin consecutivo')}<br>${monto(ch.importe)} · ${esc(ch.estatus)}`:'Sin cheque activo'}${p?.pagos_similares?.some(pg=>String(pg.semana).replace(/\D/g,'')!==String(p.periodo.semana))?'<div class="fhint">El pago compatible se vinculará al periodo laboral mostrado si no tiene aplicaciones anteriores.</div>':''}<div class="fhint">${esc(accion)}</div>${p?.pagos_similares?.length?'<div class="fhint">Se reutilizará el pago compatible existente, salvo operación distinta documentada.</div>':''}</td></tr>`;});
    const sinNomina=v.servicio.periodoSinNomina?.();
    q('[data-bh-lectura]').innerHTML=`<h3>${esc(archivo.nombre)} · ${filas.length} operaciones</h3>
@@ -26710,25 +26694,24 @@ function bajaDocumento(motivo,escenario){
    box.innerHTML=`<div class="card" data-bh-subidos-panel style="margin:8px 0;padding:8px"><b>${u.en_curso?'Cargando '+u.filas.length+' de '+u.total+' original(es)…':'Resultado de la carga: '+u.filas.length+' original(es)'}</b>
     <div style="overflow:auto">${ctrlTabla(['Archivo','Resultado','Operaciones','Con trabajador','Listas para registrar','Detalle'],u.filas.map(f=>`<tr data-bh-subido="${esc(f.id||'')}"><td>${esc(f.nombre||'')}</td>
      <td>${f.error?'<b style="color:var(--red)">No se cargó</b>':f.repetido?'Ya estaba archivado · se reutiliza su lectura':'Archivado y leído'}${f.tipo?' · '+esc(f.tipo==='GLOBAL'?'global':'individual'):''}</td><td>${NUM(f.operaciones)}</td><td>${NUM(f.asociadas)}</td><td>${NUM(f.listas)}</td>
-     <td>${f.error?esc(f.error):[f.incompletas?f.incompletas+' con lectura incompleta':'',f.paginas_pendientes?f.paginas_pendientes+' página(s) pendientes':'',f.sin_fuente?f.sin_fuente+' sin conciliación NOI guardada ni recibo timbrado de su periodo (vinculación pendiente)':'',f.previa_error?'Vista previa: '+f.previa_error:''].filter(Boolean).map(esc).join(' · ')||'—'}</td></tr>`),'Sin archivos.')}</div>
+     <td>${f.error?esc(f.error):[f.incompletas?f.incompletas+' con lectura incompleta':'',f.paginas_pendientes?f.paginas_pendientes+' página(s) pendientes':'',f.sin_fuente?f.sin_fuente+' sin nómina autorizada ni recibo timbrado de su periodo (vinculación pendiente)':'',f.previa_error?'Vista previa: '+f.previa_error:''].filter(Boolean).map(esc).join(' · ')||'—'}</td></tr>`),'Sin archivos.')}</div>
     ${avisosPeriodo(u.filas)}${!u.en_curso&&ok.length?`<button type="button" class="btn dark" data-bh="subidos-lote" ${bloqueo?'disabled':''}>Registrar lo listo en ${ok.length} original(es) cargado(s)</button>`:''}</div>`;}
   function pintarPendientes(s){const box=q('[data-bh-pendientes]');if(!box)return;
    const pend=v.servicio.pendientes?.()||[],ops=pend.reduce((t,a)=>t+(a.exitosas_sin_registrar!=null?a.exitosas_sin_registrar:a.operaciones!=null?Math.max(0,a.operaciones-(a.registradas||0)):0),0),sinLeer=pend.filter(a=>a.sin_lectura).length,l=s.lotePendientes,bloqueo=v.ocupado||!s.puede_importar||!!v.contextoSucio;
    // 09/12/2026 (R-9): pagos registrados que esperan conciliador autorizado. Quien puede conciliar los ve como pendientes (el
    // servidor los marca) y los concilia con el mismo recorrido; quien no puede sólo recibe el aviso.
-   const vinc=pend.reduce((t,a)=>t+(Number(a.vinculables)||0),0),porAut=pend.reduce((t,a)=>t+(Number(a.por_autorizar)||0),0),espera=!s.puede_conciliar?Number(s.resumen?.totales?.por_autorizar)||0:0;
+   const porAut=pend.reduce((t,a)=>t+(Number(a.por_autorizar)||0),0),espera=!s.puede_conciliar?Number(s.resumen?.totales?.por_autorizar)||0:0;
    // Mientras se recarga el contexto del mismo centro se conserva la lista (inhabilitada) para no cerrar lo abierto (H12).
    if(!pend.length&&!l&&!espera){if(box.innerHTML&&box.dataset.obra===String(s.obra_id||'')&&['contexto','archivos','resumen'].some(k=>['CARGANDO','PENDIENTE'].includes(s.secciones?.[k]?.estado))){for(const b of box.querySelectorAll('button'))b.disabled=true;return;}box.innerHTML='';return;}
    box.dataset.obra=String(s.obra_id||'');
-   box.innerHTML=`<div class="card" data-bh-pendientes-panel style="margin:8px 0;padding:8px"><b>Originales con transferencias exitosas sin registrar: ${pend.length}${ops?' · '+ops+' operación(es)':''}${sinLeer?' · '+sinLeer+' sin lectura':''}${vinc?' · '+vinc+' pago(s) registrado(s) cuya obligación ya existe':''}${porAut?' · '+porAut+' pago(s) registrado(s) por autorizar':''}</b>
-    ${vinc?'<p class="fhint" data-bh-vinculables>Incluye pagos registrados con vinculación pendiente cuya obligación ya existe (conciliación NOI guardada, cierre o recibo). «Registrar lo listo» concilia los que coinciden, con el mismo pago y sin duplicarlo; los que piden confirmar identidad o cheque se resuelven abriendo el original.</p>':''}
+   box.innerHTML=`<div class="card" data-bh-pendientes-panel style="margin:8px 0;padding:8px"><b>Originales con transferencias exitosas sin registrar: ${pend.length}${ops?' · '+ops+' operación(es)':''}${sinLeer?' · '+sinLeer+' sin lectura':''}${porAut?' · '+porAut+' pago(s) registrado(s) por autorizar':''}</b>
     ${porAut?'<p class="fhint" data-bh-por-autorizar="conciliar">Incluye pagos ya registrados que esperaban a un conciliador autorizado: «Registrar lo listo» con tu cuenta los concilia sin duplicar el pago.</p>':''}${espera?'<p class="fhint" data-bh-por-autorizar="esperar">'+espera+' pago(s) registrado(s) esperan a un conciliador autorizado (administrador de cierre o permiso «conciliar transferencias»). Quien lo tenga los concilia con «Registrar lo listo»; no se registran de nuevo.</p>':''}
     <p class="fhint">Leído no es pagado: el pago aparece en la ficha cuando su operación se registra. «Registrar lo listo» abre cada original, lo relee si cambió el lector, actualiza su vista previa y registra sólo las operaciones exitosas con trabajador, obligación e importe compatibles. Las que requieren decisión (cheque, pago parcial, identidad, periodo o duplicado) quedan sin cambios con su causa. No envía dinero al banco.</p>
     ${pend.length?`<details data-bh-det="pend-lista"><summary>Ver originales pendientes</summary><ul>${pend.slice(0,30).map(a=>`<li data-bh-pendiente="${esc(a.id)}">${esc(a.nombre)} · ${esc(avanceArchivo(a))} <button type="button" class="btn" data-bh="abrir-original" data-id="${esc(a.id)}" ${bloqueo?'disabled':''}>Abrir</button></li>`).join('')}${pend.length>30?'<li>y '+(pend.length-30)+' más</li>':''}</ul></details>
     <button type="button" class="btn dark" data-bh="pendientes-lote" ${bloqueo?'disabled':''}>Registrar lo listo en ${pend.length} original(es) pendiente(s)</button>`:''}
     ${l?`<div data-bh-pendientes-estado role="status" aria-live="polite"><progress max="${l.total||1}" value="${l.hechos}"></progress> ${l.hechos} de ${l.total} original(es)${l.en_curso?' · procesando…':''} · registradas ${l.totales.CONFIRMADO} · ya existentes ${l.totales.YA_EXISTENTE} · fallidas ${l.totales.FALLIDO} · pendientes ${l.totales.PENDIENTE}${esc(porAutorizar(l.totales))}
      ${Object.entries(EXCLUIDAS).filter(([k])=>l.excluidas[k]).map(([k,t])=>'<div class="fhint">'+esc(t)+': '+l.excluidas[k]+'</div>').join('')}${l.detenido?'<p class="fhint"><b>Recorrido detenido:</b> '+esc(l.detenido)+'</p>':''}
-     <details data-bh-det="pend-detalle"><summary>Detalle por original</summary><ul>${l.archivos.map(f=>`<li data-bh-pendiente-resultado="${esc(f.id)}">${esc(f.nombre)} · ${esc(({PROCESANDO:'Procesando',TERMINADO:'Terminado',CON_FALLAS:'Con fallas',DETENIDO:'Detenido',ERROR:'Error',SIN_LISTAS:'Sin operaciones listas',SIN_PENDIENTES_LISTAS:'Sin operaciones listas pendientes',SIN_VISTA_PREVIA:'Sin vista previa',SIN_LECTURA:'Sin operaciones legibles',SIN_NOMINA:'Falta la conciliación NOI del periodo'})[f.estado]||f.estado)} · registradas ${f.confirmadas} · ya existentes ${f.ya_existentes}${f.fallidas?' · fallidas '+f.fallidas:''}${f.por_autorizar?' · por autorizar '+f.por_autorizar:''}${f.motivo?' · '+esc(f.motivo):''}</li>`).join('')}</ul></details></div>`:''}</div>`;}
+     <details data-bh-det="pend-detalle"><summary>Detalle por original</summary><ul>${l.archivos.map(f=>`<li data-bh-pendiente-resultado="${esc(f.id)}">${esc(f.nombre)} · ${esc(({PROCESANDO:'Procesando',TERMINADO:'Terminado',CON_FALLAS:'Con fallas',DETENIDO:'Detenido',ERROR:'Error',SIN_LISTAS:'Sin operaciones listas',SIN_PENDIENTES_LISTAS:'Sin operaciones listas pendientes',SIN_VISTA_PREVIA:'Sin vista previa',SIN_LECTURA:'Sin operaciones legibles',SIN_NOMINA:'Sin nómina autorizada del periodo'})[f.estado]||f.estado)} · registradas ${f.confirmadas} · ya existentes ${f.ya_existentes}${f.fallidas?' · fallidas '+f.fallidas:''}${f.por_autorizar?' · por autorizar '+f.por_autorizar:''}${f.motivo?' · '+esc(f.motivo):''}</li>`).join('')}</ul></details></div>`:''}</div>`;}
   async function registrarPendientes(ids,origen){
    const pend=ids||v.servicio.pendientes().map(a=>a.id);if(!pend.length)throw Error('No hay originales con operaciones sin registrar');
    if(!confirm(`Se abrirán ${pend.length} original(es) ${origen==='subidos'?'recién cargado(s)':'con operaciones sin registrar'} y se registrarán sólo las operaciones listas: transferencia exitosa, trabajador identificado y obligación e importe compatibles.\nLas que requieren decisión (cheque, pago parcial, identidad, periodo o duplicado) quedan sin cambios con su causa.\nCada operación se revalida en el servidor y no se duplica si ya estaba registrada. No se envía dinero al banco.`+avisoConciliador(v.servicio.estado())+`\n¿Continuar?`))return;
@@ -26754,25 +26737,12 @@ function bajaDocumento(motivo,escenario){
    if(!p){fallo('La vista previa no devolvió esta operación. Reintenta o reprocesa la lectura.');return;}
    const op=Array.isArray(p.opciones)?p.opciones:[],similares=Array.isArray(p.pagos_similares)?p.pagos_similares:[];
    const personas=[...(s.personas||[])].sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre))),actualW=r.trabajador_id||p.trabajador_id||'';
-   // La obligación elegida antes puede haber cambiado de clave (NOI conciliada → obligación → recibo timbrado): se marca la vigente.
-   // Un aguinaldo o un depósito con previsión abre sin obligación elegida: corregir otro dato no lo convierte en parcial de la nómina.
-   const claveActual=op.some(f=>f.clave===r.fuente_clave)?r.fuente_clave:['AGUINALDO_POR_CONCILIAR','PREVISION_POR_AUTORIZAR'].includes(p.estado)?'':p.fuente?.clave;
-   const opcionesObligacion=(xs,sel)=>xs.map(f=>`<option value="${esc(f.clave)}" ${sel===f.clave?'selected':''}>${esc(f.nombre)} · S${esc(f.semana)} · ${esc(f.concepto)} · ${monto(f.importe)} · ${esc(f.desde)} / ${esc(f.hasta)}</option>`).join('');
-   // 23/12/2026: al elegir a la persona se ofrecen sus obligaciones ya consultadas del periodo (el banco escribió distinto su
-   // nombre y la vista previa no las trae); si una sola coincide al centavo queda propuesta. Falta el cotejo de identidad.
-   // De las fuentes del contexto abierto sólo cuentan las del periodo del original (el contexto puede ser otra semana), y una por
-   // persona, periodo y concepto (la misma obligación cambia de clave al registrarse).
-   const dia=x=>String(x||'').slice(0,10),semO=Number(s.archivo.contexto?.semana)||null,conO=s.archivo.contexto?.concepto,
-    mesO=s.archivo.contexto?.periodicidad==='QUINCENAL'&&Number(s.archivo.contexto.mes)||0,quinO=Number(s.archivo.contexto?.quincena)||0,
-    propia=f=>(semO?Number(f.semana)===semO:mesO?Number(dia(f.desde).slice(5,7))===mesO&&(!quinO||(Number(dia(f.desde).slice(8))<=15?1:2)===quinO):!!r.fecha&&dia(f.desde)<=r.fecha&&r.fecha<=dia(f.hasta))&&(!conO||['TODOS','MIXTO'].includes(conO)||f.concepto===conO),
-    llave=f=>[f.trabajador_id,f.semana,dia(f.desde),f.concepto].join('|');
-   const obligacionesDe=w=>{const vistas=new Set(),xs=[...op,...(s.fuentes||[]).filter(f=>f&&propia(f))].filter(f=>f&&f.clave&&(!w||!f.trabajador_id||f.trabajador_id===w)&&!vistas.has(llave(f))&&vistas.add(llave(f)));return w?xs:op;};let disponibles=op;
    box.dataset.brEstado='LISTO';
-   box.innerHTML=`<p>Original: ${esc(s.archivo.nombre)} · página ${r.pagina||'—'} · ${esc(etiquetaDe(p))}${p.explicacion?' · '+esc(p.explicacion):''}. La obligación fija el centro, ciclo y periodo; la fecha bancaria se conserva.</p>
+   box.innerHTML=`<p>Original: ${esc(s.archivo.nombre)} · página ${r.pagina||'—'} · ${esc(etiqueta(p.estado))}${p.explicacion?' · '+esc(p.explicacion):''}. La obligación fija el centro, ciclo y periodo; la fecha bancaria se conserva.</p>
     <p class="fhint">Beneficiario leído: <b>${esc(r.titular||'pendiente')}</b>${r.ordenante?' · ordenante: '+esc(r.ordenante):''}${r.asociacion?.aviso?' · '+esc(r.asociacion.aviso):''}</p>
     <label>Trabajador (beneficiario)<select data-br-trabajador><option value="">Sin trabajador · conservar pendiente</option>${personas.map(w=>`<option value="${esc(w.id)}" ${w.id===actualW?'selected':''}>${esc(w.nombre)}${w.numero!=null?' · #'+esc(w.numero):''}${w.cuenta?' · cuenta …'+esc(String(w.cuenta).replace(/\D/g,'').slice(-4)):''}</option>`).join('')}</select></label>
-    <label>Obligación histórica<select data-br-fuente><option value="">Sin obligación · conservar vínculo pendiente</option>${opcionesObligacion(op,claveActual)}</select></label>
-    ${op.length?'':'<p class="fhint" data-br-sin-obligacion>No hay obligación compatible para este periodo. Si eliges a la persona, guarda para consultar las suyas; sin obligación, al confirmar el pago se registra con vinculación pendiente.</p>'}
+    <label>Obligación histórica<select data-br-fuente><option value="">Sin obligación · conservar vínculo pendiente</option>${op.map(f=>`<option value="${esc(f.clave)}" ${(r.fuente_clave||p.fuente?.clave)===f.clave?'selected':''}>${esc(f.nombre)} · S${esc(f.semana)} · ${esc(f.concepto)} · ${monto(f.importe)} · ${esc(f.desde)} / ${esc(f.hasta)}</option>`).join('')}</select></label>
+    ${op.length?'':'<p class="fhint" data-br-sin-obligacion>No hay obligación aprobada compatible para este periodo. Al confirmar, el pago se registra con vinculación pendiente.</p>'}
     <div class="grid" style="grid-template-columns:1fr 1fr"><label>Titular (beneficiario)<input data-br-titular value="${esc(r.titular||'')}"></label><label>Cuenta destino / máscara<input data-br-cuenta value="${esc(r.cuenta||r.mask||'')}"></label>
      <label>Fecha real de transferencia<input type="date" data-br-fecha value="${esc(r.fecha||'')}"></label><label>Referencia bancaria<input data-br-folio value="${esc(r.folio||'')}"></label>
      <label>Importe de la operación<input type="number" min=".01" step=".01" data-br-importe value="${r.importe??''}"></label><label>Estado bancario<select data-br-estado>${['EXITOSO','RECHAZADO','PENDIENTE'].map(e=>`<option value="${e}" ${e===r.estado?'selected':''}>${e}</option>`).join('')}</select></label></div>
@@ -26781,15 +26751,10 @@ function bajaDocumento(motivo,escenario){
     <p data-br-mensaje role="status" class="fhint">Las correcciones se guardan como revisión de lectura. El archivo original no cambia.</p>`;
    const pie=box.parentElement.querySelector('[data-br-pie]');pie.innerHTML='<button type="button" class="btn" onclick="closeModal2()">Cancelar</button><button type="button" class="btn dark" data-br-guardar>Guardar y revisar</button>';
    const b=x=>box.querySelector(x),guardarBtn=pie.querySelector('[data-br-guardar]');
-   b('[data-br-trabajador]').addEventListener('change',()=>{const w=b('[data-br-trabajador]').value,sel=b('[data-br-fuente]');disponibles=obligacionesDe(w);
-    const exactas=w?disponibles.filter(f=>f.trabajador_id===w&&Math.round(Number(f.importe)*100)===Math.round(Number(b('[data-br-importe]').value)*100)):[];
-    const elegida=disponibles.some(f=>f.clave===sel.value)?sel.value:exactas.length===1&&(semO||mesO&&quinO||op.includes(exactas[0]))?exactas[0].clave:'';
-    sel.innerHTML='<option value="">Sin obligación · conservar vínculo pendiente</option>'+opcionesObligacion(disponibles,elegida);sel.value=elegida;
-    const sin=b('[data-br-sin-obligacion]');if(sin)sin.hidden=disponibles.length>0;});
    guardarBtn.onclick=async()=>{const msg=b('[data-br-mensaje]');
-    try{const f=disponibles.find(f=>f.clave===b('[data-br-fuente]').value),w=b('[data-br-trabajador]').value||null;
+    try{const f=op.find(f=>f.clave===b('[data-br-fuente]').value),w=b('[data-br-trabajador]').value||null;
      if(f&&w&&f.trabajador_id&&f.trabajador_id!==w)throw Error('La obligación elegida pertenece a otra persona.');
-     const c={fuente_clave:f?.clave||null,trabajador_id:f?.trabajador_id||w,concepto:f?.concepto||(r.fuente_clave?s.archivo.contexto?.concepto:r.concepto),semana:f?.semana||(r.fuente_clave?null:r.semana),titular:b('[data-br-titular]').value.trim(),cuenta:b('[data-br-cuenta]').value.trim(),mask:b('[data-br-cuenta]').value.replace(/\D/g,'').slice(-4),
+     const c={fuente_clave:f?.clave||null,trabajador_id:f?.trabajador_id||w,concepto:f?.concepto||r.concepto,semana:f?.semana||r.semana,titular:b('[data-br-titular]').value.trim(),cuenta:b('[data-br-cuenta]').value.trim(),mask:b('[data-br-cuenta]').value.replace(/\D/g,'').slice(-4),
       fecha:b('[data-br-fecha]').value,folio:b('[data-br-folio]').value.trim(),importe:Number(b('[data-br-importe]').value),estado:b('[data-br-estado]').value,
       confirmar_identidad:b('[data-br-identidad]').checked,referencia_identidad:b('[data-br-ref]').value.trim(),pago_existente_id:b('[data-br-pago]')?.value||null,
       confirmar_pago_distinto:!!b('[data-br-distinto]')?.checked,referencia_distinta:b('[data-br-distinto-ref]')?.value||'',seleccionado:true,
@@ -26826,28 +26791,28 @@ function bajaDocumento(motivo,escenario){
     let r=v.servicio.resumenListas();if(!r){mensaje('Actualizando la vista previa…');await v.servicio.revisar();r=v.servicio.resumenListas();}
     if(!r?.listas.length)throw Error('No hay operaciones listas y marcadas para confirmar. Revisa las excluidas y su motivo.');
     const fuera=Object.entries(EXCLUIDAS).map(([k,t])=>r.excluidas[k]?.length?`\n${t}: ${r.excluidas[k].length}`:'').join('');
-    if(!confirm(`Se confirmarán ${r.listas.length} operación(es) listas por ${monto(r.importe)}, con la misma conciliación que «Confirmar importación y conciliación».`+(r.listas.some(x=>x.prevision)?`\nDe ellas, ${r.listas.filter(x=>x.prevision).length} incluyen previsión social: el pago queda registrado y se aplica completo después de autorizar el cierre; si la semana ya terminó, usa entonces «Registrar lo listo».`:'')+(r.listas.some(x=>x.vinculo_pendiente&&!x.prevision)?`\nDe ellas, ${r.listas.filter(x=>x.vinculo_pendiente&&!x.prevision).length} se registrarán con vinculación pendiente (persona identificada por nombre y cuenta, sin ninguna obligación suya en los periodos cercanos, o cuyo depósito suma su nómina y su finiquito de la semana); podrás vincularlas después.`:'')+(r.desmarcadas?`\nDesmarcadas por ti: ${r.desmarcadas}.`:'')+(fuera?`\nNo se incluyen:${fuera}`:'')+avisoConciliador(v.servicio.estado())+`\nCada operación conserva la revalidación de obligación, identidad, importe y cheque. Ningún cheque se cancela sin tu decisión individual.\n¿Continuar sin preguntar por cada operación?`))return;
+    if(!confirm(`Se confirmarán ${r.listas.length} operación(es) listas por ${monto(r.importe)}, con la misma conciliación que «Confirmar importación y conciliación».`+(r.vinculo_pendiente?`\nDe ellas, ${r.vinculo_pendiente} se registrarán con vinculación pendiente (persona identificada por nombre y cuenta, sin ninguna obligación suya en los periodos cercanos); podrás vincularlas después.`:'')+(r.desmarcadas?`\nDesmarcadas por ti: ${r.desmarcadas}.`:'')+(fuera?`\nNo se incluyen:${fuera}`:'')+avisoConciliador(v.servicio.estado())+`\nCada operación conserva la revalidación de obligación, identidad, importe y cheque. Ningún cheque se cancela sin tu decisión individual.\n¿Continuar sin preguntar por cada operación?`))return;
     const l=await v.servicio.confirmarListas();mensaje((l.detenido?'Lote detenido: '+l.detenido+' · ':'Lote terminado · ')+totalesTexto(l.totales));return;
    }
    if(a==='reintentar-fallidas'){const l=await v.servicio.reintentarFallidas();mensaje((l.detenido?'Lote detenido: '+l.detenido+' · ':'Reintento terminado · ')+totalesTexto(l.totales));return;}
    if(a==='confirmar'){
-    const s=v.servicio.estado(),cs=[],retenidas=[];let aguis=0;
+    const s=v.servicio.estado(),cs=[],retenidas=[];
     for(const p of s.previa.filas){if(!s.archivo.propuesta.records[p.fila-1].seleccionado)continue;const c={fila:p.fila,huella:p.huella};
      // 08/12/2026: misma regla que el lote; el periodo o la identidad dudosa se deciden en «Resolver operación».
-     const b=v.servicio.bloqueoVinculo?.(p);if(b){if(b.categoria==='AGUINALDO')aguis++;retenidas.push('Fila '+p.fila+' · '+(s.archivo.propuesta.records[p.fila-1].titular||'Titular pendiente')+': '+b.motivo);continue;}
+     const b=v.servicio.bloqueoVinculo?.(p);if(b){retenidas.push('Fila '+p.fila+' · '+(s.archivo.propuesta.records[p.fila-1].titular||'Titular pendiente')+': '+b.motivo);continue;}
      if(p.accion_cheque==='CONFIRMAR_CANCELACION'){const q=p.cheques.find(q=>q.estatus!=='CANCELADO');c.cheque_id=q.id;c.cheque_huella=p.cheque_huella;
       c.decision=confirm(`Este finiquito tiene el cheque ${q.num_cheque||'sin número'}, consecutivo ${q.consecutivo||'sin consecutivo'}, por ${monto(q.importe)}, en estado ${q.estatus}. La transferencia ${s.archivo.propuesta.records[p.fila-1].folio||'sin referencia'} corresponde al mismo trabajador y periodo.\n\nAceptar: confirmar cancelación y conciliar.\nCancelar: conservar cheque y dejar por revisar.\nEsta cancelación interna no realiza gestiones ante el banco.`)?'CANCELAR':'CONSERVAR';
      }cs.push(c);
     }
     const aviso=retenidas.length?'\n\nQuedan sin registrar hasta resolverlas una por una:\n'+retenidas.slice(0,8).join('\n')+(retenidas.length>8?'\ny '+(retenidas.length-8)+' más':''):'';
     // N2: los parciales y excedentes se nombran antes de confirmar (el lote los excluye; aquí es decisión explícita).
-    const parciales=cs.map(c=>s.previa.filas.find(p=>p.fila===c.fila)).filter(p=>p&&['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)).map(p=>'Fila '+p.fila+' · '+(s.archivo.propuesta.records[p.fila-1].titular||'Titular pendiente')+' · '+etiqueta(p.estado)+' · '+(p.fuente?.concepto||p.concepto||'concepto sin leer')+' · transferencia '+monto(s.archivo.propuesta.records[p.fila-1].importe)+(p.saldo_antes!=null?' · saldo de la obligación '+monto(p.saldo_antes):'')+(p.fuente?.semana?' (S'+p.fuente.semana+')':'')+(p.aguinaldo?' · OJO: es igual a su aguinaldo'+(p.aguinaldo.folio?' (folio '+p.aguinaldo.folio+')':''):''));
+    const parciales=cs.map(c=>s.previa.filas.find(p=>p.fila===c.fila)).filter(p=>p&&['PAGO_PARCIAL','EXCEDENTE'].includes(p.estado)).map(p=>'Fila '+p.fila+' · '+(s.archivo.propuesta.records[p.fila-1].titular||'Titular pendiente')+' · '+etiqueta(p.estado)+' · transferencia '+monto(s.archivo.propuesta.records[p.fila-1].importe)+(p.saldo_antes!=null?' · saldo de la obligación '+monto(p.saldo_antes):'')+(p.fuente?.semana?' (S'+p.fuente.semana+')':''));
     const avisoParcial=parciales.length?'\n\nSe aplicarán con importe distinto al de su obligación ('+parciales.length+'):\n'+parciales.slice(0,8).join('\n')+(parciales.length>8?'\ny '+(parciales.length-8)+' más':'')+'\nSi alguna corresponde a otra semana, cancela y resuélvela en «Resolver operación».':'';
     const sinNom=v.servicio.periodoSinNomina?.();
-    if(!cs.length)throw Error(sinNom&&!aguis?sinNom.texto:retenidas.length?'Ninguna operación marcada puede registrarse así. '+retenidas.slice(0,8).join(' · ')+(retenidas.length>8?' · y '+(retenidas.length-8)+' más':''):'Selecciona las operaciones a importar');
+    if(!cs.length)throw Error(sinNom?sinNom.texto:retenidas.length?'Ninguna operación marcada puede registrarse así. '+retenidas.slice(0,8).join(' · ')+(retenidas.length>8?' · y '+(retenidas.length-8)+' más':''):'Selecciona las operaciones a importar');
     if(!confirm(`¿Confirmas incorporar ${cs.length} operación(es) con las acciones mostradas? Las no conciliables conservarán su vínculo pendiente.${avisoParcial}${aviso}`))return;
     const rc=await v.servicio.confirmar(cs),c=conteoResultados(rc?.resultados);
-    mensaje((c.registradas?'Resultado guardado: ':'No se registró ningún pago: ')+textoConteo(c)+'.'+(retenidas.length?' '+retenidas.length+' operación(es) quedaron sin registrar'+(aguis===retenidas.length?': son aguinaldo y se concilian en su folio.':(sinNom?' por falta de la conciliación NOI del periodo o':' por resolver')+' (la causa de cada una está en el original).'):''));
+    mensaje((c.registradas?'Resultado guardado: ':'No se registró ningún pago: ')+textoConteo(c)+'.'+(retenidas.length?' '+retenidas.length+' operación(es) quedaron sin registrar'+(sinNom?' por falta de nómina autorizada del periodo.':' por resolver en «Resolver operación».'):''));
    }
   }catch(err){mensaje(err.message);toast(err.message,'err');}});
   try{await calendario();await cargar();if(opciones.archivo_id)await v.servicio.seleccionar(opciones.archivo_id);if(opciones.original){await v.servicio.subir([opciones.original]);}}catch(e){mensaje(e.message);}
@@ -28294,7 +28259,7 @@ async function cargarMarcaReversion(w){
    const estado=c?up(c.estado):'SIN_CIERRE';
    obligs.push({id:o.id,obra_id:o.obra_id,empresa:empresaDe(o.obra_id),trabajador_id:o.trabajador_id,numero:o.numero??null,nombre:o.nombre||'',
     semana:Number(o.semana),concepto:up(o.tipo),metodo:up(o.metodo),importe:mic(o.importe),cierre_id:o.cierre_id||null,cierre_origen:o.cierre_origen||null,version_id:o.version_id||null,
-    exigible,documental:!!(o.vigente&&!o.cierre_id&&!o.version_id),estado_cierre:estado,provisional:exigible&&(REABIERTOS.includes(estado)||!!(fl&&fl.sucio)),
+    exigible,estado_cierre:estado,provisional:exigible&&(REABIERTOS.includes(estado)||!!(fl&&fl.sucio)),
     periodicidad:p.periodicidad,periodo_desde:p.desde,periodo_hasta:p.hasta,fecha_pago:p.fecha_pago,...ads,...cuadrillaEn(o.trabajador_id,p.hasta),
     visible:obraVisible(o.obra_id)&&(up(o.tipo)!=='PREVISION_SOCIAL'||!!permisos.vip),
     efectivo:0n,cubierto:0n,conciliado:0n,anulado:0n,excedente:0n,por_vincular:0n,saldo:0n,ops:new Set()});
@@ -28878,7 +28843,7 @@ async function cargarMarcaReversion(w){
    if(x.clase==='POR_VINCULAR')ex('POR_VINCULAR','AMBAR',base,x.importe,'Operación registrada pendiente de vincular a la obligación',ll);
    if(x.clase==='REMANENTE_EXCEDENTE')ex('EXCEDENTE_NO_APLICADO','ROJO',base,x.importe,'Pago mayor al exigible de la persona-semana (posible doble pago o diferencia de importe)',ll);
    if(x.clase==='REMANENTE_SIN_ASIGNAR')ex('SIN_ASIGNAR','AMBAR',base,x.importe,x.trabajador_id?'Pago sin obligación exigible (sin cierre autorizado)':'Pago sin trabajador asignado',ll);
-   if(x.clase==='APLICADA_NO_EXIGIBLE')ex('SIN_ASIGNAR','AMBAR',base,x.importe,b.obligPorId.get(x.obligacion_id)?.documental?'Pago conciliado con NOI o recibo; falta autorizar el cierre':'Aplicación vigente a una obligación archivada',ll);
+   if(x.clase==='APLICADA_NO_EXIGIBLE')ex('SIN_ASIGNAR','AMBAR',base,x.importe,'Aplicación vigente a una obligación archivada',ll);
    if(x.clase==='APLICADA_ANULADA')ex('OPERACION_ANULADA','ROJO',base,x.importe,'Aplicación vigente sobre operación revertida, cancelada o no exitosa',ll);
    if(x.clase==='EFECTIVO')ex('EFECTIVO_SIN_COMPROBANTE','INFO',base,x.importe,'Efectivo autorizado sin comprobante bancario',ll);
    if(op)opsSel.add(op.id);
@@ -35388,3 +35353,561 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
 
  window.PLATINUM_FORMATOS_RH=Object.freeze({abrir,corregir,documento,word:documentoWord,es,antesCerrar,plantillas:()=>{if(!escribe())return toast('Tu usuario no puede cambiar los formatos.','err');if(ocupado())return;montar();verPlantillas();},_pruebas:{estado:()=>E,ahora,habiles,larga,leer,registro:()=>registro(),avisos:()=>avisos(),salida,armarFiniquito}});
 })();
+/* Faltas e incapacidades para NOI (2026-12-23): Excel con la plantilla oficial «Faltas» de Aspel NOI 11 (carpeta Ejemplos), que se
+   importa en Nómina > Faltas > Importar faltas. Sustituye la captura día por día. Sólo lectura: no cambia incidencias, casos IMSS,
+   descuentos, sueldos ni cierres. La misma ventana genera el de vacaciones y prima (110) y comprueba los números con los recibos.
+   Fuentes: incidencias_empleados (AUSENCIA aplicada, con su fecha exacta), control_casos_imss (sólo con permiso de salud) y la ficha.
+   NOI guarda una falta por trabajador y día (llave clave + fecha): con «Actualizar información» volver a importar no duplica, pero
+   tampoco borra en NOI una falta que aquí se anuló. */
+(function(root){
+ 'use strict';
+ /* ---------------- Núcleo puro (sin DOM ni red) ---------------- */
+ const HOJA='Faltas';
+ // Encabezados y orden exactos de la plantilla: la asociación automática de NOI va por orden de columnas.
+ const COLUMNAS=Object.freeze([['clave','Clave trabajador',11],['tipo','Tipo falta',9],['pct','% falta',9],['certificado','Certificado IMSS',14],['pct_imss','% pagado por IMSS',12],
+  ['desde','Fecha inicio',12],['hasta','Fecha fin',12],['incapacidad','Clave tipo de incapacidad',14],['obs','Observaciones',24]].map(Object.freeze));
+ const AUSENTISMO=Object.freeze([2,9]);// catálogo NOI: 2 con séptimo día, 9 sin séptimo día
+ /* Ramo del certificado → tipo de falta, clave de incapacidad y porcentajes, como en los ejemplos de Aspel (tipo 1 sin porcentajes). */
+ const RAMOS=Object.freeze({
+  ENFERMEDAD_GENERAL:Object.freeze({tipo:1,incapacidad:2,pct:null,pct_imss:null,texto:'Incapacidad · enfermedad general'}),
+  MATERNIDAD:Object.freeze({tipo:1,incapacidad:3,pct:null,pct_imss:null,texto:'Incapacidad · maternidad'}),
+  RIESGO_TRABAJO:Object.freeze({tipo:17,incapacidad:1,pct:100,pct_imss:100,texto:'Incapacidad · riesgo de trabajo'})
+ });
+ const MOTIVOS=Object.freeze({
+  SIN_FICHA:'No se encontró su ficha (papelera o sin acceso)',
+  OTRO_CENTRO:'Ahora está en otro centro, con otro número. Captúrala a mano en el centro que le pagó esos días',
+  DE_OTRO_CENTRO:'Se capturó en su centro anterior. Captúrala a mano sólo si este centro le paga esos días',
+  SIN_NUMERO:'La ficha no tiene número de trabajador',
+  PERIODICIDAD:'Su nómina no es de este tipo (semanal o quincenal). Elige la que le toca o captúrala a mano',
+  AJUSTE:'Falta retroactiva. Si no la cubre un certificado, captúrala a mano en la nómina de NOI que la descuenta',
+  NUMERO_REPETIDO:'Su número de trabajador lo tiene otra persona de esta nómina',
+  FUERA_DE_CONTRATO:'Fecha anterior a su ingreso o posterior a su baja',
+  TIPO:'Tipo de falta sin equivalencia automática. Captúrala a mano',
+  CUBIERTA:'Ese día ya va como incapacidad. Si ya estaba en NOI como falta, bórrala allá',
+  ANULADA:'Se anuló en la plataforma. Si ya estaba en NOI, bórrala allá',
+  SIN_CERTIFICADO:'Falta el certificado del IMSS o sus datos',
+  FOLIO:'Folio de certificado vacío o no válido (dos letras y seis números)',
+  ENCIMADA:'Se encima con otro certificado de la misma persona',
+  NUMERO_NOI:'En NOI tiene otro número en esta nómina. Corrige su ficha o, si cambió después, captúrala a mano',
+  NUMERO_AJENO:'NOI usa ese número para otra persona. Corrige el de su ficha y presiona «Actualizar»'
+ });
+ const FOLIO=/^[A-Z]{2}\d{6}$/;
+ const iso=v=>v==null?'':String(v).slice(0,10);
+ const dia=(f,n)=>{const d=new Date(f+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ const esDomingo=f=>new Date(f+'T00:00:00Z').getUTCDay()===0;
+ const ultima=(...xs)=>xs.flatMap(x=>[x?.created_at,x?.updated_at]).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).pop()||null;
+ const nombreDe=w=>w?[w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' '):'';
+ /* La persona estaba contratada ese día según su ficha (ciclo actual y, si reingresó, el anterior). */
+ function contratado(w,f){
+  const alta=iso(w.fecha_alta),re=iso(w.fecha_reingreso),baja=iso(w.fecha_baja),esBaja=w.estatus==='BAJA';
+  if(re&&f>=re)return !esBaja||!baja||baja<re||f<=baja;
+  if(alta&&f<alta)return false;
+  return !(baja&&(esBaja||re&&baja<re)&&f>baja);
+ }
+ /* Lo que impide exportar cualquier movimiento de esa persona en este centro y nómina. */
+ function impedimento(w,obraId,semana){
+  return !w||w.eliminado?'SIN_FICHA':w.obra_id!==obraId?'OTRO_CENTRO':!(Number.isInteger(Number(w.no_trab))&&Number(w.no_trab)>0)?'SIN_NUMERO':(w.periodo_pago||'SEMANAL')!==(semana.periodicidad||'SEMANAL')?'PERIODICIDAD':null;
+ }
+ const orden=(a,b)=>(a.clave??a.no??0)-(b.clave??b.no??0)||a.nombre.localeCompare(b.nombre,'es')||a.desde.localeCompare(b.desde);
+ /* Dos personas con la misma clave se sobrescribirían en NOI: ninguna sale hasta corregirlo. todas: lo que se compara, si es más que filas. */
+ function separarRepetidas({filas,excluidas},todas=filas){
+  const duenos=new Map();for(const x of todas){if(!duenos.has(x.clave))duenos.set(x.clave,new Set());duenos.get(x.clave).add(x.trabajador_id);}
+  const unica=x=>duenos.get(x.clave).size===1;
+  return {filas:filas.filter(unica).sort(orden),excluidas:[...excluidas,...filas.filter(x=>!unica(x)).map(x=>({...x,motivo:'NUMERO_REPETIDO'}))].sort(orden)};
+ }
+ function construir({obraId,semana,faltas=[],casos=[],fichas=[]}){
+  const ficha=new Map(fichas.map(w=>[w.id,w])),filas=[],excluidas=[],cubiertos=new Set();
+  const persona=id=>{const w=ficha.get(id);return {trabajador_id:id,nombre:nombreDe(w)||'Sin ficha',no:w?.no_trab??null};};
+  const impide=id=>impedimento(ficha.get(id),obraId,semana);
+  const diasDe=s=>Array.isArray(s.detalle_dias)?s.detalle_dias:[];
+  const ajeno=x=>!!x.obra_id&&x.obra_id!==obraId;
+  const fuera=(base,motivo)=>excluidas.push({...base,motivo}),descartado=c=>c.estado==='DESCARTADO'||!!c.eliminado_en;
+  for(const c of [...casos].sort((a,b)=>iso(a.certificado_desde).localeCompare(iso(b.certificado_desde))||String(a.id).localeCompare(String(b.id)))){
+   if(descartado(c))continue;
+   if(!c.certificado_desde||!c.certificado_hasta){
+    // Caso abierto que aún espera su certificado: no hay fechas que exportar, pero se dice.
+    const w=ficha.get(c.trabajador_id),f=iso(c.fecha_evento);
+    if(c.estado!=='CERRADO'&&(f||iso(c.created_at))<=semana.hasta&&(!w||contratado(w,semana.desde)||contratado(w,semana.hasta)))fuera({...persona(c.trabajador_id),clase:'INCAPACIDAD',concepto:'Incapacidad',desde:f,hasta:f,creada:c.created_at||null,capturada:ultima(c),sinFechas:true},'SIN_CERTIFICADO');
+    continue;
+   }
+   const dias=[];for(let f=iso(c.certificado_desde)>semana.desde?iso(c.certificado_desde):semana.desde;f<=iso(c.certificado_hasta)&&f<=semana.hasta;f=dia(f,1))dias.push(f);
+   if(!dias.length)continue;
+   const r=RAMOS[c.ramo_certificado],folio=String(c.folio_certificado||'').trim().toUpperCase(),w=ficha.get(c.trabajador_id);
+   const base={...persona(c.trabajador_id),clase:'INCAPACIDAD',concepto:r?.texto||'Incapacidad',desde:dias[0],hasta:dias[dias.length-1],folio,creada:c.created_at||null,
+    // Quién paga cada día se guarda por semana: también es un cambio del caso.
+    capturada:ultima(c,...(c.semanas||[]).filter(s=>diasDe(s).some(d=>iso(d.fecha)>=semana.desde&&iso(d.fecha)<=semana.hasta)))};
+   const no=impide(c.trabajador_id)||(ajeno(c)?'DE_OTRO_CENTRO':null);if(no){fuera(base,no);continue;}
+   const vigentes=dias.filter(f=>contratado(w,f));
+   if(!vigentes.length){fuera(base,'FUERA_DE_CONTRATO');continue;}
+   base.desde=vigentes[0];base.hasta=vigentes[vigentes.length-1];
+   if(!r||c.tipo_certificado==='SIN_CERTIFICADO'){fuera(base,'SIN_CERTIFICADO');continue;}
+   if(!FOLIO.test(folio)){fuera(base,'FOLIO');continue;}
+   if(vigentes.some(f=>cubiertos.has(c.trabajador_id+'|'+f))){fuera(base,'ENCIMADA');continue;}
+   vigentes.forEach(f=>cubiertos.add(c.trabajador_id+'|'+f));
+   const pagador=new Map((c.semanas||[]).flatMap(diasDe).map(d=>[iso(d.fecha),d.pagador]));
+   filas.push({...base,clave:Number(w.no_trab),tipo:r.tipo,pct:r.pct,certificado:folio,pct_imss:r.pct_imss,incapacidad:r.incapacidad,obs:null,dias:vigentes.length,empresa:vigentes.filter(f=>pagador.get(f)==='EMPRESA'),
+    // El certificado y la calificación del caso no coinciden: el tipo de falta cambia el pago y el timbrado.
+    revisar:c.ramo_certificado==='RIESGO_TRABAJO'?['NO_APLICA','NO_TRABAJO'].includes(c.calificacion_rt):c.calificacion_rt==='SI_TRABAJO'});
+  }
+  const vistos=new Set();
+  for(const i of [...faltas].sort((a,b)=>(a.estado==='ANULADO')-(b.estado==='ANULADO'))){
+   const f=iso(i.fecha_aplicacion),llave=i.empleado_id+'|'+f,aplica=[iso(i.desde_aplicacion),iso(i.hasta_aplicacion)],enSemana=f>=semana.desde&&f<=semana.hasta;
+   // Retroactiva: ocurrió en una fecha y se descuenta en otra nómina. Se muestra en las dos, sin exportarla en ninguna.
+   const ajuste=!!i.retroactivo&&!!aplica[0]&&!!aplica[1]&&(f<aplica[0]||f>aplica[1]),anulada=i.estado==='ANULADO';
+   if(!anulada&&i.estado!=='APLICADO'||i.clase!=='AUSENCIA'||!(enSemana||ajuste&&aplica[0]<=semana.hasta&&aplica[1]>=semana.desde)||vistos.has(llave))continue;
+   const w=ficha.get(i.empleado_id),no=impide(i.empleado_id),tipo=Number(i.id_incidencia),base={...persona(i.empleado_id),clase:'FALTA',concepto:tipo===9?'Falta sin séptimo día':'Falta',desde:f,hasta:f,creada:i.created_at||null,capturada:(anulada?ultima(i):i.created_at)||null,aplica};
+   if(anulada){
+    // Sólo importa si pudo llegar a NOI con la clave de este centro, y si el archivo no la sobrescribe.
+    if(no||ajeno(i)||ajuste||!contratado(w,f)||filas.some(x=>x.trabajador_id===i.empleado_id&&x.desde===f))continue;
+    vistos.add(llave);fuera(base,'ANULADA');continue;
+   }
+   vistos.add(llave);
+   const motivo=cubiertos.has(llave)?'CUBIERTA':!no&&!contratado(w,f)?'FUERA_DE_CONTRATO':ajuste?'AJUSTE':no||(ajeno(i)?'DE_OTRO_CENTRO':!AUSENTISMO.includes(tipo)?'TIPO':null);
+   if(motivo){fuera(base,motivo);continue;}
+   filas.push({...base,clave:Number(w.no_trab),tipo,pct:100,certificado:null,pct_imss:null,incapacidad:null,obs:null,dias:1});
+  }
+  // Certificado que se descartó o retiró: si ya se importó, NOI lo conserva (salvo que otro renglón inicie el mismo día y lo sobrescriba).
+  for(const c of casos)if(descartado(c)&&RAMOS[c.ramo_certificado]&&c.tipo_certificado!=='SIN_CERTIFICADO'&&FOLIO.test(String(c.folio_certificado||'').trim().toUpperCase())&&!impide(c.trabajador_id)&&!ajeno(c)){
+   const a=iso(c.certificado_desde),b=iso(c.certificado_hasta),desde=a>semana.desde?a:semana.desde,hasta=b<semana.hasta?b:semana.hasta;
+   if(!a||!b||desde>hasta||[...filas,...excluidas.filter(x=>x.motivo==='ANULADA'&&x.clase==='INCAPACIDAD')].some(x=>x.trabajador_id===c.trabajador_id&&x.desde===desde))continue;
+   fuera({...persona(c.trabajador_id),clase:'INCAPACIDAD',concepto:RAMOS[c.ramo_certificado].texto,desde,hasta,folio:String(c.folio_certificado).trim().toUpperCase(),creada:c.created_at||null,capturada:ultima(c,{updated_at:c.eliminado_en})},'ANULADA');
+  }
+  return separarRepetidas({filas,excluidas});
+ }
+ /* Días con falta o incapacidad vigente, para no exportarlos también como vacaciones: 'id|fecha' → 'FALTA' | 'INCAPACIDAD'. */
+ function ocupados({filas,excluidas}){
+  const m=new Map(),LIBRE=['ANULADA','CUBIERTA','FUERA_DE_CONTRATO'];
+  for(const x of [...filas,...excluidas.filter(x=>!x.sinFechas&&!LIBRE.includes(x.motivo))])for(let f=x.desde;f<=x.hasta;f=dia(f,1))if(m.get(x.trabajador_id+'|'+f)!=='INCAPACIDAD')m.set(x.trabajador_id+'|'+f,x.clase);
+  return m;
+ }
+ function resumen(filas){
+  const n=(xs,k)=>new Set(xs.map(x=>x[k])).size,faltas=filas.filter(x=>x.clase==='FALTA'),inc=filas.filter(x=>x.clase==='INCAPACIDAD');
+  return {renglones:filas.length,personas:n(filas,'trabajador_id'),faltas:faltas.length,incapacidades:inc.length,domingos:faltas.filter(x=>esDomingo(x.desde)).length};
+ }
+ /* Regla de captura en NOI: la semana completa lleva también el domingo; el descanso obligatorio se deja libre.
+    Personas que faltaron todos los días hábiles y no tienen el domingo: sin él, en semana con festivo se les pagaría parte.
+    En quincena se revisan las semanas de lunes a domingo que caben completas en ella. */
+ function sinDomingo({filas,excluidas=[]},fichas,semana,festivo=()=>false){
+  const inicios=[],ficha=new Map(fichas.map(w=>[w.id,w])),faltas=new Map();
+  if(dia(semana.desde,6)===semana.hasta)inicios.push(semana.desde);
+  else for(let f=semana.desde;dia(f,6)<=semana.hasta;f=dia(f,1))if(esDomingo(dia(f,6)))inicios.push(f);
+  for(const x of filas)if(x.clase==='FALTA'){if(!faltas.has(x.trabajador_id))faltas.set(x.trabajador_id,{clave:x.clave,nombre:x.nombre,dias:new Set()});faltas.get(x.trabajador_id).dias.add(x.desde);}
+  return inicios.flatMap(ini=>{
+   const dias=[0,1,2,3,4,5,6].map(n=>dia(ini,n)),domingo=dias.find(esDomingo),habiles=dias.filter(f=>f!==domingo&&!festivo(f));
+   if(festivo(domingo))return [];
+   const otra=id=>filas.some(x=>x.trabajador_id===id&&x.clase!=='FALTA'&&x.desde<=dias[6]&&x.hasta>=ini)||excluidas.some(x=>x.trabajador_id===id&&x.motivo!=='ANULADA'&&!x.sinFechas&&x.desde<=domingo&&x.hasta>=domingo);
+   return [...faltas].filter(([id,p])=>!p.dias.has(domingo)&&habiles.every(f=>p.dias.has(f))&&contratado(ficha.get(id),domingo)&&!otra(id)).map(([,p])=>({clave:p.clave,nombre:p.nombre,fecha:domingo}));
+  });
+ }
+ /* Qué cambió después de cargar el reporte de NOI de esa nómina. capturadas: no existían, así que NOI pudo pagar completo.
+    editadas: casos que ya existían y alguien tocó. otras: cambios que no afectan lo que pagó esta nómina, o que aún no se sabe. */
+ const AJENAS=['CUBIERTA','ANULADA','FUERA_DE_CONTRATO','PERIODICIDAD','DE_OTRO_CENTRO'];
+ function posteriores({filas,excluidas=[]},semana,cargado){
+  const t=Date.parse(cargado),tarde=f=>!!f&&Date.parse(f)>t,r={capturadas:new Map(),editadas:new Map()};let otras=false;
+  for(const x of [...filas,...excluidas]){
+   const nueva=tarde(x.creada);if(!nueva&&!tarde(x.capturada))continue;
+   if(x.sinFechas||AJENAS.includes(x.motivo)||x.motivo==='AJUSTE'&&!(x.aplica[0]<=semana.hasta&&x.aplica[1]>=semana.desde)){otras=true;continue;}
+   const m=nueva?r.capturadas:r.editadas;
+   if(!m.has(x.trabajador_id))m.set(x.trabajador_id,{clave:x.clave??x.no??'—',nombre:x.nombre,dias:new Set()});
+   for(let f=x.desde;f<=x.hasta;f=dia(f,1))m.get(x.trabajador_id).dias.add(f);
+  }
+  const lista=m=>[...m.values()].map(x=>({...x,dias:x.dias.size}));
+  return {capturadas:lista(r.capturadas),editadas:lista(r.editadas),otras};
+ }
+ const serial=f=>{const [y,m,d]=f.split('-').map(Number);return (Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/86400000;};
+ /* Libro de una hoja con los encabezados de la plantilla. formatos: columna → formato ('dd/mm/yyyy' fecha, '@' texto; si no, número). */
+ function hoja(X,nombre,columnas,filas,formatos){
+  const ws={},fuente={name:'Arial',sz:10};
+  columnas.forEach(([,titulo],j)=>{ws[X.utils.encode_cell({r:0,c:j})]={t:'s',v:titulo,s:{font:{...fuente,bold:true},alignment:{wrapText:true,vertical:'center'}}};});
+  filas.forEach((x,i)=>columnas.forEach(([k],j)=>{
+   const v=x[k];if(v==null||v==='')return;
+   const z=formatos[k]||'0',fecha=z==='dd/mm/yyyy',texto=z==='@';
+   ws[X.utils.encode_cell({r:i+1,c:j})]={t:texto?'s':'n',v:fecha?serial(v):texto?String(v):Number(v),z,s:{font:fuente,numFmt:z}};
+  }));
+  ws['!ref']=X.utils.encode_range({s:{r:0,c:0},e:{r:filas.length,c:columnas.length-1}});
+  ws['!cols']=columnas.map(c=>({wch:c[2]}));ws['!rows']=[{hpt:30}];
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,nombre);
+  return wb;
+ }
+ const libro=(X,filas)=>hoja(X,HOJA,COLUMNAS,filas,{desde:'dd/mm/yyyy',hasta:'dd/mm/yyyy',certificado:'@',obs:'@'});
+
+ /* ---------------- Lecturas (sólo lectura, contexto vigente) ---------------- */
+ const LOTE=80;
+ async function leerSemana(obra,semana,turno){
+  const P=root.PLATINUM_PERSONAL,k='faltasnoi:'+obra.id+':'+turno,leer=(t,c,f)=>P.leer(t,k+':'+c,f).then(r=>r.filas);
+  const permiso=typeof ctrlPermisoSalud==='function'?await ctrlPermisoSalud():{salud:false,error:'no cargó el control de incapacidades'};
+  const {desde,hasta}=semana,cert=`and(certificado_desde.lte.${hasta},certificado_hasta.gte.${desde})`;
+  const ausencias=(q,mas='')=>q.select('id,obra_id,empleado_id,fecha_aplicacion,id_incidencia,clase,estado,retroactivo,desde_aplicacion,hasta_aplicacion,created_at,updated_at'+mas).eq('clase','AUSENCIA').in('estado',['APLICADO','ANULADO'])
+   .or(`and(fecha_aplicacion.gte.${desde},fecha_aplicacion.lte.${hasta}),and(retroactivo.is.true,desde_aplicacion.lte.${hasta},hasta_aplicacion.gte.${desde})`);
+  const certificados=(q,mas='')=>q.select('id,obra_id,trabajador_id,fecha_evento,ramo_certificado,tipo_certificado,calificacion_rt,certificado_desde,certificado_hasta,folio_certificado,estado,eliminado_en,created_at,updated_at,semanas:control_casos_imss_semanas(detalle_dias,created_at,updated_at)'+mas)
+   .or(cert+`,and(certificado_desde.is.null,or(fecha_evento.is.null,fecha_evento.lte.${hasta}))`);
+  // Quien cambió de centro conserva sus capturas en el anterior: se leen aparte para avisarlo aquí.
+  const PERSONA=',trabajadores!inner(obra_id)',llegaron=q=>q.eq('trabajadores.obra_id',obra.id).neq('obra_id',obra.id);
+  const [faltasCentro,casosCentro,faltasPrevias,casosPrevios,cierres,vac]=await Promise.all([
+   leer('incidencias_empleados','faltas',q=>ausencias(q).eq('obra_id',obra.id)),
+   permiso.salud?leer('control_casos_imss','casos',q=>certificados(q).eq('obra_id',obra.id)):[],
+   leer('incidencias_empleados','faltasprevias',q=>llegaron(ausencias(q,PERSONA))),
+   permiso.salud?leer('control_casos_imss','casosprevios',q=>llegaron(certificados(q,PERSONA))):[],
+   // El aviso de «ya se cargó NOI» es un apoyo: si no se puede leer, el archivo se genera igual y se dice.
+   leer('control_cierres_nomina','cierres',q=>q.select('id,archivo_noi,noi:control_conciliacion_noi(created_at)').eq('obra_id',obra.id).not('archivo_noi','is',null).eq('snapshot->>desde',semana.desde).eq('snapshot->>hasta',semana.hasta).limit(1,{referencedTable:'noi'})).catch(()=>null),
+   // Si las vacaciones no se pueden leer, las faltas se generan igual y se dice.
+   root.PLATINUM_VACACIONES_NOI.leer(leer,obra,semana).catch(e=>({vacaciones:[],ids:[],pagos:[],error:e.message}))
+  ]);
+  const faltas=[...faltasCentro,...faltasPrevias],casos=[...casosCentro,...casosPrevios];
+  const ids=[...new Set([...faltas.map(x=>x.empleado_id),...casos.map(x=>x.trabajador_id),...vac.ids])].filter(Boolean).sort(),fichas=[];
+  for(let i=0;i<ids.length;i+=LOTE)fichas.push(...await leer('trabajadores','fichas'+i,q=>q.select('id,obra_id,eliminado,estatus,no_trab,nombres,primer_apellido,segundo_apellido,fecha_alta,fecha_baja,fecha_reingreso,periodo_pago').in('id',ids.slice(i,i+LOTE))));
+  const noi=(cierres||[]).map(c=>({archivo:c.archivo_noi,cargado:c.noi?.[0]?.created_at||null})).filter(c=>c.cargado).sort((a,b)=>b.cargado.localeCompare(a.cargado))[0]||null;
+  return {faltas,casos,fichas,permiso,noi,sinCierres:!cierres,vac};
+ }
+
+ /* ---------------- Vista ---------------- */
+ const festivo=f=>{try{return root.PLATINUM_JORNADA.descansosObligatorios(f.slice(0,4)).some(d=>d.fecha===f);}catch(e){return false;}};
+ const obraActual=()=>typeof OBRA!=='undefined'?OBRA:null;
+ const aviso=(m,c)=>{if(typeof toast==='function')toast(m,c);};
+ const st={turno:0,obra:null,semanas:[],semana:null,datos:null,resultado:null,vacaciones:null,recibos:null};
+ const el=id=>document.getElementById(id);
+ const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const ddmm=f=>f?f.slice(8,10)+'/'+f.slice(5,7)+'/'+f.slice(0,4):'';
+ const rango=x=>x.desde===x.hasta?ddmm(x.desde):ddmm(x.desde)+' – '+ddmm(x.hasta);
+ const momento=t=>t?new Date(t).toLocaleString('es-MX',{timeZone:'America/Mexico_City',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+ const plural=(n,uno,varios)=>n+' '+(n===1?uno:varios);
+ function vigente(t,c,obra){
+  const P=root.PLATINUM_PERSONAL;
+  return t===st.turno&&el('fnoi-root')?.dataset.obra===String(obra.id)&&(!P||P.vigente(c))&&obraActual()?.id===obra.id;
+ }
+ function abrir(){
+  const obra=obraActual(),I=root.PLATINUM_IDSE;
+  if(!obra){aviso('Selecciona un centro de trabajo.','err');return;}
+  if(!I||!root.PLATINUM_VACACIONES_NOI){aviso('No cargó el calendario del centro. Recarga la plataforma.','err');return;}
+  Object.assign(st,{obra,semanas:[],semana:st.obra?.id===obra.id?st.semana:null,datos:null,resultado:null,vacaciones:null,recibos:null});
+  const empresa=typeof razonSocialEmpresa==='function'&&typeof empresaDeObra==='function'?razonSocialEmpresa(empresaDeObra(obra)):obra.empresa_codigo||'';
+  modal(`<div class="m-head"><h2 id="fnoi-titulo">Faltas y vacaciones para NOI</h2><span class="idse-contexto">${escH(obra.nombre)}${empresa?' · '+escH(empresa):''}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
+   <div class="m-body" id="fnoi-root" data-obra="${escH(obra.id)}">
+    <p class="idse-nota">Archivos con las plantillas oficiales de NOI 11 para importar en un paso las faltas, incapacidades y vacaciones de la nómina. No cambia nada en la plataforma.</p>
+    <div class="idse-filtros">
+     <div class="idse-filtro-semana"><label for="fnoi-semana">Nómina</label><select id="fnoi-semana" disabled><option>Consultando calendario…</option></select></div>
+     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel" disabled>Excel de faltas</button></div>
+     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel-vac" disabled>Excel de vacaciones</button></div>
+    </div>
+    <p id="fnoi-estado" class="idse-estado" role="status" aria-live="polite">Consultando faltas y vacaciones del centro…</p>
+    <div id="fnoi-avisos" class="idse-avisos"></div>
+    <details id="fnoi-excluidas" class="idse-excepciones" hidden><summary></summary><div></div></details>
+    <section id="fnoi-vac" class="tbl-card idse-vacaciones" tabindex="0" aria-label="Vacaciones y prima" hidden></section>
+    <div class="tbl-card idse-tabla" id="fnoi-tabla" tabindex="0" aria-labelledby="fnoi-estado"></div>
+    <details class="idse-excepciones"><summary>Cómo importar las faltas en NOI</summary><ol class="fhint">
+     <li>Con la nómina de estas fechas abierta: <b>Nómina › Faltas › Importar faltas › Siguiente</b>.</li>
+     <li>Tipo <b>Excel</b>, elige el archivo y la hoja <b>${HOJA}</b>. Actualización: <b>Actualizar información</b>. Asociación: <b>Automática</b>. Marca <b>La primera fila con nombres de campo</b>.</li>
+     <li>Compara la vista preliminar con esta tabla y presiona <b>Iniciar</b>.</li>
+     <li>Si después anulas una falta aquí, quítala también en NOI: importar de nuevo no la borra. Lo mismo si un certificado la sustituye, se descarta o cambia de fecha de inicio.</li></ol></details>
+    <details class="idse-excepciones"><summary>Cómo importar las vacaciones en NOI</summary><ol class="fhint">
+     <li>Una sola vez, en los parámetros generales de NOI: activa <b>Captura días de disfrute y Prima Vacacional (PV)</b>. Sin él, NOI paga de golpe todos los días del año.</li>
+     <li>Con la nómina de estas fechas abierta: <b>Nómina › Vacaciones › Importar vacaciones</b>. Tipo <b>Excel</b>, hoja <b>${root.PLATINUM_VACACIONES_NOI.HOJA}</b>, <b>Actualizar información</b>, asociación <b>Automática</b> y <b>La primera fila con nombres de campo</b>.</li>
+     <li>La prima (25 % de los días disfrutados) se paga en la nómina que termina en la fecha de pago del archivo. Revísala en la prenómina.</li>
+     <li>Si después quitas un día aquí, o le capturas baja, falta o incapacidad, bórralo también en NOI: importar de nuevo no lo borra.</li></ol></details>
+   </div>
+   <div class="m-foot"><button type="button" class="btn" id="fnoi-recargar" disabled>Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg idse-modal');
+  el('fnoi-semana').onchange=e=>{st.semana=st.semanas.find(s=>s.id===e.target.value)||null;return cargar(obra);};
+  el('fnoi-excel').onclick=()=>generar('FALTAS');
+  el('fnoi-excel-vac').onclick=()=>generar('VACACIONES');
+  el('fnoi-recargar').onclick=()=>cargar(obra);
+  return cargar(obra);
+ }
+ async function cargar(obra){
+  const t=++st.turno,c=root.PLATINUM_PERSONAL?.contexto(),I=root.PLATINUM_IDSE;
+  st.datos=st.resultado=st.vacaciones=st.recibos=null;el('fnoi-excel').disabled=el('fnoi-excel-vac').disabled=true;
+  el('fnoi-estado').setAttribute('role','status');el('fnoi-estado').textContent='Consultando faltas y vacaciones del centro…';el('fnoi-avisos').innerHTML='';el('fnoi-tabla').innerHTML='';el('fnoi-vac').hidden=el('fnoi-excluidas').hidden=true;
+  try{
+   if(!st.semanas.length){
+    const cal=await root.PLATINUM_PERIODOS.cargar(obra.id);if(!vigente(t,c,obra))return;
+    const estricto=!!root.PLATINUM_PERIODOS.estricto(obra),base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
+    const periodos=cal?.periodos||[];
+    st.semanas=I.semanasCentro({periodos,estricto,base:estricto?null:String(base).slice(0,10)});
+    // Un centro PLATINUM que paga por quincena (ADMON QUINCENAL) tiene documentadas sus quincenas: se ofrecen y abre en ellas.
+    const quincenas=estricto?[]:I.semanasCentro({periodos:periodos.filter(p=>p?.periodicidad==='QUINCENAL'),estricto:true});
+    st.semanas=[...st.semanas,...quincenas].sort((a,b)=>a.desde.localeCompare(b.desde)||a.hasta.localeCompare(b.hasta));
+    if(!st.semanas.length)throw Error('El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.');
+    const hoy=root.PLATINUM_PERIODOS.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):new Date().toISOString().slice(0,10);
+    const deHoy=(quincenas.length?quincenas:st.semanas).filter(s=>s.desde<=hoy&&s.hasta>=hoy);
+    st.sinQuincena=!!quincenas.length&&!deHoy.length;
+    st.semana=st.semanas.find(s=>s.id===st.semana?.id)||deHoy.find(s=>s.periodicidad==='SEMANAL')||deHoy[0]||I.semanaInicial(quincenas.length?quincenas:st.semanas,hoy);
+    const sel=el('fnoi-semana');
+    sel.innerHTML=st.semanas.slice().reverse().map(s=>`<option value="${escH(s.id)}"${s.id===st.semana.id?' selected':''}>${escH(I.etiquetaSemana(s))}</option>`).join('');
+    sel.disabled=false;
+   }
+   const datos=await leerSemana(obra,st.semana,t);
+   if(!vigente(t,c,obra))return;
+   const calculo=calcular(obra,datos),ids=new Set([...calculo.faltas.filas,...calculo.vacaciones.filas].map(x=>x.trabajador_id));
+   if(ids.size){
+    // El Excel identifica por número: se compara con el que trae el último recibo timbrado de cada persona.
+    el('fnoi-estado').textContent='Comprobando sus números en los recibos de NOI…';
+    const V=root.PLATINUM_VACACIONES_NOI,r=await V.leerRecibos(obra,st.semanas,st.semana,datos.fichas.filter(w=>ids.has(w.id)),()=>vigente(t,c,obra)).catch(e=>({...V.evidencia([]),error:e.message}));
+    if(!r||!vigente(t,c,obra))return;
+    st.recibos=r;calculo.faltas=V.cotejar(calculo.faltas,r);calculo.vacaciones=V.cotejar(calculo.vacaciones,r);
+   }
+   Object.assign(st,{datos,resultado:calculo.faltas,vacaciones:calculo.vacaciones});el('fnoi-recargar').disabled=false;pintar();
+  }catch(e){
+   if(!vigente(t,c,obra))return;
+   el('fnoi-estado').setAttribute('role','alert');el('fnoi-estado').textContent='No se pudo consultar: '+e.message;el('fnoi-recargar').disabled=false;
+  }
+ }
+ function calcular(obra,datos){
+  const faltas=construir({obraId:obra.id,semana:st.semana,...datos}),vacaciones=root.PLATINUM_VACACIONES_NOI.construir({obraId:obra.id,semana:st.semana,vacaciones:datos.vac.vacaciones,fichas:datos.fichas,ocupados:ocupados(faltas),festivo});
+  // El número repetido también cuenta entre los dos archivos: la falta de una persona y las vacaciones de otra.
+  const todas=[faltas,vacaciones].flatMap(r=>[...r.filas,...r.excluidas.filter(x=>x.motivo==='NUMERO_REPETIDO')]);
+  return {faltas:separarRepetidas(faltas,todas),vacaciones:separarRepetidas(vacaciones,todas)};
+ }
+ function pintar(){
+  const {filas,excluidas}=st.resultado,r=resumen(filas),d=st.datos,av=[],V=root.PLATINUM_VACACIONES_NOI,vac=st.vacaciones,rv=V.resumen(vac.filas),rec=st.recibos;
+  el('fnoi-estado').textContent=(r.renglones?plural(r.faltas,'día de falta','días de falta')+' y '+plural(r.incapacidades,'incapacidad','incapacidades')+' · '+plural(r.personas,'persona','personas'):'Sin faltas ni incapacidades para exportar')
+   +(rv.dias?' · '+plural(rv.dias,'día','días')+' de vacaciones de '+plural(rv.personas,'persona','personas'):'')+' · '+root.PLATINUM_IDSE.etiquetaSemana(st.semana);
+  el('fnoi-excel').disabled=!filas.length||!!d.permiso.error;el('fnoi-excel-vac').disabled=!vac.filas.length||!!d.permiso.error;
+  const quien=x=>'#'+(x.clave??x.no)+' '+x.nombre,otros=new Map([...excluidas,...vac.excluidas].filter(x=>x.motivo==='NUMERO_NOI'||x.motivo==='NUMERO_AJENO').map(x=>[x.trabajador_id,quien(x)+(x.numeroNoi?' (en NOI es el #'+x.numeroNoi+')':' (en NOI es de otra persona)')]));
+  if(otros.size)av.push('Su número no es el de NOI y el archivo se lo cargaría a otra persona. No van; corrige su ficha o, si el número cambió después de esta nómina, captúralas a mano: '+[...otros.values()].join(', ')+'. Si ya importaste algo con ese número, revísalo en NOI.');
+  if(rec?.error&&!rec.periodos)av.push('No se pudo comprobar en los recibos que los números sean los de NOI ('+rec.error+'). Compáralos en NOI.');
+  else if(rec){
+   const sin=new Map([...st.resultado.sinRecibo||[],...vac.sinRecibo||[]].map(x=>[x.clave,quien(x)])),quienes=[...sin.values()].join(', ')+'.';
+   if(sin.size)av.push(!rec.periodos?'No hay recibos recientes de este centro para comprobar los números. Compáralos en NOI.':rec.error?'No se pudieron leer todos los recibos ('+rec.error+'). Comprueba en NOI el número de: '+quienes:rec.desfase||otros.size?'Este centro tiene números distintos en NOI. Comprueba allá el de quien aún no tiene recibo: '+quienes:'Aún sin recibo para comprobar su número en NOI: '+quienes);
+  }
+  const quitadas=vac.excluidas.filter(x=>['ANULADA','BAJA','FALTA','INCAPACIDAD','PERMISO'].includes(x.motivo));
+  if(d.noi){
+   const p=posteriores(st.resultado,st.semana,d.noi.cargado),quienes=xs=>xs.map(x=>'#'+x.clave+' '+x.nombre+' ('+plural(x.dias,'día','días')+')').join(', ')+'.',que=[];
+   if(p.capturadas.length)que.push('Después se capturaron faltas o incapacidades de '+plural(p.capturadas.length,'persona','personas')+', así que NOI pudo pagar completo: '+quienes(p.capturadas));
+   if(p.editadas.length)que.push('Después se editaron casos del IMSS. Revisa si cambió el certificado o quién paga: '+quienes(p.editadas));
+   const vacNuevas=new Map(vac.filas.filter(x=>x.creada&&Date.parse(x.creada)>Date.parse(d.noi.cargado)).map(x=>[x.trabajador_id,quien(x)]));
+   if(vacNuevas.size)que.push('Después se registraron vacaciones. Revisa si NOI ya les pagó esa prima: '+[...vacNuevas.values()].join(', ')+'.');
+   if(p.otras||vac.excluidas.some(x=>x.creada&&Date.parse(x.creada)>Date.parse(d.noi.cargado)))que.push('Hay cambios posteriores en «No van en el archivo».');
+   if(quitadas.length)que.push('Revisa los días de vacaciones que ya no van.');
+   if(d.vac.error)que.push('Las vacaciones no se revisaron.');
+   if(!que.length)que.push(d.permiso.salud?'No hay nada capturado ni editado después.':'No hay faltas capturadas después.');
+   if(!d.permiso.salud)que.push('Las incapacidades no se revisaron.');
+   av.push('El '+momento(d.noi.cargado)+' ya se cargó el reporte de NOI de esta semana ('+d.noi.archivo+'). '+que.join(' '));
+  }
+  if(st.sinQuincena)av.push('La quincena vigente no está documentada. Incorpórala en Recibos PDF y XML → Calendario NOI.');
+  if(d.sinCierres)av.push('No se pudo revisar si esta semana ya tiene reporte de NOI cargado.');
+  if(!d.permiso.salud)av.push(d.permiso.error?'No se pudo comprobar tu permiso para ver incapacidades. Presiona «Actualizar» antes de generar.':'Tu usuario no ve incapacidades: alguna de estas faltas o vacaciones puede tener certificado. Pide a un ADMIN o CONTADOR que genere el archivo.');
+  const lista=xs=>xs.map(x=>'#'+x.clave+' '+x.nombre+' ('+ddmm(x.fecha||x.desde)+')').join(', '),domingo=sinDomingo(st.resultado,d.fichas,st.semana,festivo),fe=filas.filter(x=>x.clase==='FALTA'&&festivo(x.desde));
+  if(domingo.length)av.push('Faltaron todos los días hábiles y no tienen el domingo. Si fue semana completa, captúralo y presiona «Actualizar»: '+lista(domingo)+'.');
+  if(fe.length)av.push('Hay faltas en descanso obligatorio, que se deja libre. Revisa si van: '+lista(fe)+'.');
+  const rt=filas.filter(x=>x.revisar),folios=xs=>xs.map(x=>'#'+x.clave+' '+x.nombre+' ('+x.certificado+')').join(', '),como=rt.filter(x=>x.tipo===17),falta=rt.filter(x=>x.tipo!==17);
+  if(como.length)av.push('Revisa antes de importar. Van como riesgo de trabajo por su certificado, pero el caso no está calificado así: '+folios(como)+'.');
+  if(falta.length)av.push('Revisa antes de importar. Su certificado no es de riesgo de trabajo, pero el IMSS calificó el caso como tal: '+folios(falta)+'.');
+  const emp=filas.filter(x=>x.empresa?.length);
+  if(emp.length)av.push('Estos días de certificado los paga la empresa y el archivo los lleva como incapacidad. Revisa que NOI los pague: '+emp.map(x=>'#'+x.clave+' '+x.nombre+' ('+x.empresa.map(ddmm).join(', ')+')').join(', ')+'.');
+  // La falta que inicia el mismo día que el certificado se sobrescribe al importar; las demás se quedan en NOI.
+  const borrar=excluidas.filter(x=>x.motivo==='ANULADA'||x.motivo==='CUBIERTA'&&!filas.some(y=>y.trabajador_id===x.trabajador_id&&y.desde===x.desde));
+  if(borrar.length)av.push('Estas faltas o incapacidades se anularon, o las cubre un certificado. Si ya las habías importado, bórralas en NOI: '+lista(borrar.map(x=>({...x,clave:x.no})))+'.');
+  if(d.vac.error)av.push('No se pudieron leer las vacaciones ('+d.vac.error+'). Presiona «Actualizar».');
+  const altas=rec?V.altasDistintas(vac.filas,d.fichas,rec):[],pagadas=V.primasPagadas(vac.filas,d.fichas,d.vac.pagos||[]);
+  if(altas.length)av.push('NOI tiene otra fecha de alta y puede rechazar estas vacaciones. Revisa cuál es la correcta antes de importar: '+altas.map(x=>quien(x)+' (en NOI '+ddmm(x.noi)+', en su ficha '+ddmm(x.ficha)+')').join(', ')+'.');
+  if(pagadas.length)av.push('Ya tienen registrado un pago de prima de ese año. Revisa que NOI no la pague otra vez: '+pagadas.map(x=>quien(x)+(x.fechas.length?' ('+x.fechas.map(ddmm).join(', ')+')':'')).join(', ')+'.');
+  if(vac.filas.length&&d.vac.pagos===null)av.push('No se pudo revisar si alguna prima ya está registrada como pagada.');
+  if(quitadas.length)av.push('Estos días de vacaciones ya no van: se quitaron, son posteriores a su baja o tienen falta, incapacidad o permiso. Si ya los habías importado, bórralos en NOI: '+quitadas.map(x=>quien(x)+' ('+rango(x)+')').join(', ')+'.');
+  el('fnoi-avisos').innerHTML=av.map(x=>'<p class="idse-aviso" role="note">'+escH(x)+'</p>').join('');
+  el('fnoi-tabla').innerHTML='<table class="idse"><thead><tr>'+['Clave','Trabajador','Concepto','Tipo NOI','Inicio','Fin','Certificado','Capturada o editada'].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'
+   +(filas.length?filas.map(x=>'<tr><td class="idse-clave">'+x.clave+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.tipo+'</td><td class="idse-fecha">'+ddmm(x.desde)+'</td><td class="idse-fecha">'+ddmm(x.hasta)+'</td><td class="idse-clave">'+escH(x.certificado||'')+'</td><td class="idse-fecha">'+escH(momento(x.capturada))+'</td></tr>').join('')
+    :'<tr><td colspan="8"><div class="empty">No hay faltas ni incapacidades que importar en NOI.</div></td></tr>')+'</tbody></table>';
+  el('fnoi-vac').hidden=!vac.filas.length;
+  el('fnoi-vac').innerHTML=vac.filas.length?'<table class="idse"><thead><tr>'+['Clave','Trabajador','Vacaciones','Años cumplidos','Días de prima','Se paga el'].map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'
+   +vac.filas.map(x=>'<tr><td class="idse-clave">'+x.clave+'</td><td>'+escH(x.nombre)+'</td><td class="idse-fecha">'+ddmm(x.desde)+'</td><td>'+x.antiguedad+'</td><td>'+x.prima.toFixed(2)+'</td><td class="idse-fecha">'+ddmm(x.pago)+'</td></tr>').join('')+'</tbody></table>':'';
+  const det=el('fnoi-excluidas'),g=new Map(),todas=[...excluidas,...vac.excluidas].sort(orden);
+  for(const x of todas){const k=[x.trabajador_id,x.motivo,x.clase,x.motivo==='AJUSTE'?x.aplica.join():x.folio||''].join('|');if(!g.has(k))g.set(k,{...x,fechas:[]});g.get(k).fechas.push(!x.desde?'Sin fecha':rango(x));}
+  det.hidden=!todas.length;
+  det.querySelector('summary').textContent='No van en el archivo: '+todas.length;
+  det.querySelector('div').innerHTML='<div class="tbl-card idse-tabla-exc"><table class="idse"><thead><tr><th scope="col">Clave</th><th scope="col">Trabajador</th><th scope="col">Concepto</th><th scope="col">Fechas</th><th scope="col">Motivo</th></tr></thead><tbody>'
+   +[...g.values()].map(x=>'<tr><td class="idse-clave">'+escH(x.no??'—')+'</td><td>'+escH(x.nombre)+'</td><td>'+escH(x.concepto)+'</td><td>'+x.fechas.join(', ')+'</td><td>'+escH((x.clase==='VACACIONES'?V.MOTIVOS:MOTIVOS)[x.motivo])+(x.numeroNoi?': en NOI es el #'+x.numeroNoi:x.motivo==='FOLIO'&&x.folio?': '+escH(x.folio):x.motivo==='AJUSTE'?': '+x.aplica.map(ddmm).join(' al '):'')+'</td></tr>').join('')+'</tbody></table></div>';
+ }
+ function generar(cual){
+  const V=root.PLATINUM_VACACIONES_NOI,vac=cual==='VACACIONES',filas=(vac?st.vacaciones:st.resultado)?.filas;
+  if(!filas?.length||obraActual()?.id!==st.obra?.id)return;
+  const X=root.XLSX;if(!X){aviso('No se cargó el generador de Excel. Recarga la página.','err');return;}
+  try{
+   const wb=(vac?V.libro:libro)(X,filas),nombre=root.PLATINUM_IDSE.nombreArchivo(cual,st.obra,st.semana).replace(/^IDSE_/,'NOI_');
+   X.writeFile(wb,nombre);wb.__auditObraIds=[st.obra.id];
+   if(typeof registrarExportacion==='function')Promise.resolve(registrarExportacion(wb,nombre)).catch(()=>{});
+   aviso('Excel generado: '+plural(filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Actualizar información».','ok');
+  }catch(e){aviso('No se pudo generar el Excel: '+e.message,'err');}
+ }
+ root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,HOJA,COLUMNAS,MOTIVOS,contratado,nombreDe,impedimento,separarRepetidas,ocupados,hoja,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
+})(typeof window!=='undefined'?window:globalThis);
+/* Vacaciones y prima vacacional para NOI (2026-12-23): Excel con la plantilla oficial «Vacaciones» de Aspel NOI 11, que se importa en
+   Nómina > Vacaciones > Importar vacaciones. Se genera desde la misma ventana que las faltas (109). Sólo lectura: no cambia
+   vacaciones, primas, sueldos ni cierres.
+   Regla de la empresa: la prima se paga al tomar las vacaciones, el 25 % de los días disfrutados (art. 80 LFT), con la nómina en que
+   se disfrutan. NOI guarda un movimiento por trabajador y fecha de disfrute. Por eso sale un renglón por día: aunque cambien las fechas,
+   una falta o la antigüedad, importar de nuevo actualiza cada día sin duplicarlo. Lo que aquí se quitó hay que borrarlo allá.
+   También comprueba, con los recibos XML archivados, que el número de la ficha sea el que usa NOI: el Excel sólo identifica por número. */
+(function(root){
+ 'use strict';
+ const HOJA='Vacaciones',PRIMA=0.25;
+ // Registros de la misma tabla que ocupan el día completo. El permiso con goce no: puede ser de horas (lactancia).
+ const OCUPA=Object.freeze({INCAPACIDAD:'INCAPACIDAD','PERMISO SIN GOCE':'PERMISO'});
+ // Encabezados y orden exactos de la plantilla (el de antigüedad lleva un espacio al final).
+ const COLUMNAS=Object.freeze([['clave','Clave trabajador',11],['antiguedad','Antigüedad ',11],['desde','Fecha de disfrute',12],['dias','Días de disfrute',10],
+  ['pago','Fecha de pago de PV',12],['prima','Días de Prima Vacacional',13]].map(Object.freeze));
+ const MOTIVOS=Object.freeze({
+  SIN_FICHA:'No se encontró su ficha (papelera o sin acceso)',
+  OTRO_CENTRO:'Ahora está en otro centro, con otro número. Captúralas a mano en el centro que le pagó esos días',
+  DE_OTRO_CENTRO:'Se registraron en su centro anterior. Captúralas a mano sólo si este centro le paga esos días',
+  SIN_NUMERO:'La ficha no tiene número de trabajador',
+  PERIODICIDAD:'Su nómina no es de este tipo (semanal o quincenal). Elige la que le toca',
+  NUMERO_REPETIDO:'Su número de trabajador lo tiene otra persona de esta nómina',
+  NUMERO_NOI:'En NOI tiene otro número en esta nómina. Corrige su ficha o, si cambió después, captúrala a mano',
+  NUMERO_AJENO:'NOI usa ese número para otra persona. Corrige el de su ficha y presiona «Actualizar»',
+  FUERA_DE_CONTRATO:'Fecha anterior a su ingreso',
+  BAJA:'Posterior a su baja. Si ya estaba en NOI, bórrala allá',
+  REINGRESO:'De antes de su reingreso. Captúralas a mano en NOI con su antigüedad anterior',
+  SIN_ANIO:'Adelantadas: aún no cumple un año y NOI no las acepta. Su prima se paga con un movimiento a la nómina',
+  EXCEDE:'Rebasa los días que le tocan por su antigüedad y NOI no los acepta. Si ya estaba en NOI, bórrala allá',
+  DIAS:'Los días registrados no son los laborables de esas fechas. Quita el registro y captúralo de nuevo',
+  SIN_FECHAS:'Vino del control de vacaciones con un total de días, sin sus fechas',
+  DUPLICADA:'Está registrada dos veces y se descuenta doble de su saldo. Quita uno de los registros',
+  EN_OTRO_CENTRO:'También está registrada en su centro anterior. Aquí ya va una vez: no quites la de este centro',
+  FALTA:'Ese día también tiene falta. Deja sólo una de las dos',
+  INCAPACIDAD:'Ese día también tiene incapacidad. Deja sólo una de las dos',
+  PERMISO:'Ese día también tiene permiso sin goce. Deja sólo uno de los dos',
+  ANULADA:'Se quitó en la plataforma. Si ya estaba en NOI, bórrala allá'
+ });
+ const iso=v=>v==null?'':String(v).slice(0,10);
+ const dia=(f,n)=>{const d=new Date(f+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ const esDomingo=f=>new Date(f+'T00:00:00Z').getUTCDay()===0;
+ const ingreso=w=>iso(w?.fecha_reingreso||w?.fecha_alta);
+ const cumplidos=(ini,f)=>!ini||f<ini?0:Number(f.slice(0,4))-Number(ini.slice(0,4))-(f.slice(5)<ini.slice(5)?1:0);
+ const dias=(a,b)=>{const r=[];for(let f=a;f&&b&&f<=b;f=dia(f,1))r.push(f);return r;};
+
+ /* ---------------- Núcleo puro (sin DOM ni red) ---------------- */
+ /* vacaciones: registros del último año de cada persona (activos y quitados), con sus incapacidades y permisos. ocupados: Map
+    'id|fecha' → 'FALTA' o 'INCAPACIDAD'. Un renglón por día laborable: domingos y descansos obligatorios no cuentan. */
+ function construir({obraId,semana,vacaciones=[],fichas=[],ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
+  const F=root.PLATINUM_FALTAS_NOI,ficha=new Map(fichas.map(w=>[w.id,w])),filas=[],excluidas=[],personas=new Map(),propios=new Map();
+  const enNomina=f=>f>=semana.desde&&f<=semana.hasta;
+  for(const v of vacaciones){
+   const d=iso(v.fecha_inicio),h=iso(v.fecha_fin);if(!d||!h||h<d)continue;
+   if(v.tipo&&v.tipo!=='VACACIONES'){if(OCUPA[v.tipo]&&v.activo!==false)for(const f of dias(d,h))if(enNomina(f)&&propios.get(v.trabajador_id+'|'+f)!=='INCAPACIDAD')propios.set(v.trabajador_id+'|'+f,OCUPA[v.tipo]);continue;}
+   const laborables=dias(d,h).filter(f=>!esDomingo(f)&&!festivo(f)),importada=/^IMPORTADO CONTROL VACACIONES/.test(v.notas||'');
+   if(!personas.has(v.trabajador_id))personas.set(v.trabajador_id,[]);
+   personas.get(v.trabajador_id).push({v,d,h,laborables,importada,activa:v.activo!==false,ajena:!!v.obra_id&&v.obra_id!==obraId,exacta:!importada&&Number(v.dias)===laborables.length});
+  }
+  for(const [id,regs] of personas){
+   if(!regs.some(r=>r.h>=semana.desde&&r.d<=semana.hasta))continue;
+   const w=ficha.get(id),re=iso(w?.fecha_reingreso),inicio=f=>re&&f>=re?re:iso(w?.fecha_alta)||re,no=F.impedimento(w,obraId,semana),persona={trabajador_id:id,nombre:F.nombreDe(w)||'Sin ficha',no:w?.no_trab??null,clase:'VACACIONES',concepto:'Vacaciones'};
+   const fuera=(r,xs,motivo)=>{for(const t of tramos(xs))excluidas.push({...persona,desde:t[0],hasta:t[t.length-1],motivo,creada:r.v.created_at||null});};
+   // Cada día cuenta una vez: gana el registro de este centro. Lo que no se puede fechar por día cuenta como total.
+   const mapa=new Map(),cargos=[],vigentes=new Set(regs.filter(r=>r.activa&&!r.ajena&&!r.importada).flatMap(r=>r.laborables));
+   for(const r of regs.filter(r=>r.activa).sort((a,b)=>b.exacta-a.exacta||a.ajena-b.ajena||a.d.localeCompare(b.d)||String(a.v.created_at||'').localeCompare(String(b.v.created_at||'')))){
+    const suyos=r.laborables.filter(enNomina);
+    if(!r.exacta){
+     const n=Math.max(0,Number(r.v.dias)||0),ver=suyos.length||r.laborables.length||!n?suyos:dias(r.d,r.h).filter(enNomina);// sólo domingo o descanso: también se dice
+     cargos.push({f:r.d,n});
+     if(ver.length)fuera(r,ver,no||(r.importada?'SIN_FECHAS':r.ajena?'DE_OTRO_CENTRO':'DIAS'));
+     continue;
+    }
+    fuera(r,suyos.filter(f=>mapa.has(f)),r.ajena?'EN_OTRO_CENTRO':'DUPLICADA');
+    for(const f of r.laborables)if(!mapa.has(f)){mapa.set(f,r);cargos.push({f,n:1,r});}
+   }
+   const usados=new Map(),validos=new Map(),detenidos=new Map();
+   for(const c of cargos.sort((a,b)=>a.f.localeCompare(b.f))){
+    const ini=inicio(c.f),a=cumplidos(ini,c.f),total=(usados.get(ini+a)||0)+c.n;usados.set(ini+a,total);
+    if(!c.r||!enNomina(c.f))continue;
+    const motivo=no||(c.r.ajena?'DE_OTRO_CENTRO':!F.contratado(w,c.f)?(iso(w.fecha_baja)&&c.f>iso(w.fecha_baja)?'BAJA':'FUERA_DE_CONTRATO'):ocupados.get(id+'|'+c.f)||propios.get(id+'|'+c.f)||(re&&c.f<re?'REINGRESO':a<1?'SIN_ANIO':total>derecho(a)?'EXCEDE':null));
+    const m=motivo?detenidos:validos,k=motivo?motivo+'|'+c.r.v.id:a+'|'+c.r.v.id;
+    if(!m.has(k))m.set(k,{r:c.r,a,motivo,xs:[]});m.get(k).xs.push(c.f);
+   }
+   for(const {r,xs,motivo} of detenidos.values())fuera(r,xs,motivo);
+   for(const {r,a,xs} of validos.values())for(const f of xs)
+    filas.push({...persona,clave:Number(w.no_trab),antiguedad:a,desde:f,hasta:f,dias:1,pago:semana.hasta,prima:PRIMA,creada:r.v.created_at||null});
+   // Quitada en la plataforma: sólo importa si pudo llegar a NOI y ningún registro vigente ocupa ese día.
+   if(!no){
+    const vistos=new Set();
+    for(const r of regs)if(!r.activa&&!r.ajena&&!r.importada){
+     const xs=r.laborables.filter(f=>enNomina(f)&&!vigentes.has(f)&&!vistos.has(f)&&cumplidos(iso(w.fecha_alta)||re,f)>0);// adelantada desde su alta: NOI nunca la aceptó
+     xs.forEach(f=>vistos.add(f));fuera(r,xs,'ANULADA');
+    }
+   }
+  }
+  return F.separarRepetidas({filas,excluidas});
+ }
+ /* Días seguidos de calendario, para mostrar juntos los que no van. */
+ function tramos(xs){
+  const r=[];for(const f of [...xs].sort()){const u=r[r.length-1];if(u&&dia(u[u.length-1],1)===f)u.push(f);else r.push([f]);}
+  return r;
+ }
+ function resumen(filas){return {renglones:filas.length,personas:new Set(filas.map(x=>x.trabajador_id)).size,dias:filas.reduce((s,x)=>s+x.dias,0),prima:filas.reduce((s,x)=>s+x.prima,0)};}
+
+ /* Lo que dicen los recibos timbrados por NOI: con qué número y con qué fecha de alta tiene a cada persona. archivos: los del centro,
+    del periodo más reciente al más antiguo. corte: último día de la nómina; un reingreso posterior aún no cuenta en ella. */
+ function evidencia(archivos,fichas=[],corte='9999-12-31'){
+  const ficha=new Map(fichas.map(w=>[w.id,w])),de=new Map(),dueno=new Map(),vistos=new Set();let desfase=false;
+  for(const a of archivos){
+   const d=a?.datos||{},numero=Number(d.numero_empleado_documento);
+   if(a?.formato!=='XML'||!a.documento_id||!a.trabajador_id||!Number.isInteger(numero)||numero<1)continue;
+   const w=ficha.get(a.trabajador_id),hasta=iso(d.hasta),previo=d.resultado?.numero;
+   const re=iso(w?.fecha_reingreso)<=corte?iso(w?.fecha_reingreso):'',inicia=re||iso(w?.fecha_alta),alta=iso(d.ciclo_inicio_documento);
+   // Finiquito del ciclo anterior pagado después de su reingreso: trae el número con el que se fue.
+   if(re&&['FINIQUITO','MIXTO'].includes(d.concepto)&&alta&&alta<re)continue;
+   if(previo!=null&&previo!==''&&Number(previo)!==numero)desfase=true;
+   // De cada persona cuenta sólo su recibo más reciente: NOI pudo cambiarle el número y dejar libre el anterior.
+   if(!vistos.has(a.trabajador_id)&&!dueno.has(numero))dueno.set(numero,{id:a.trabajador_id,hasta});
+   vistos.add(a.trabajador_id);
+   // Un recibo de antes de su reingreso puede traer el número del ciclo anterior.
+   if(!de.has(a.trabajador_id)&&!(inicia&&hasta<inicia))de.set(a.trabajador_id,{numero,alta,hasta});
+  }
+  return {de,dueno,desfase};
+ }
+ function cotejar({filas,excluidas},ev){
+  const van=[],no=[...excluidas],sinRecibo=new Map();
+  for(const x of filas){
+   const r=ev.de.get(x.trabajador_id),dueno=ev.dueno.get(x.clave);
+   if(r&&r.numero!==x.clave)no.push({...x,motivo:'NUMERO_NOI',numeroNoi:r.numero});
+   else if(dueno&&dueno.id!==x.trabajador_id&&(!r||dueno.hasta>r.hasta))no.push({...x,motivo:'NUMERO_AJENO'});
+   else{van.push(x);if(!r)sinRecibo.set(x.trabajador_id,{clave:x.clave,nombre:x.nombre});}
+  }
+  return {filas:van,excluidas:no.sort((a,b)=>(a.clave??a.no??0)-(b.clave??b.no??0)||a.nombre.localeCompare(b.nombre,'es')||a.desde.localeCompare(b.desde)),sinRecibo:[...sinRecibo.values()]};
+ }
+ /* NOI calcula la antigüedad con su propia fecha de alta: si le da otros años, puede rechazar las vacaciones. */
+ function altasDistintas(filas,fichas,ev){
+  const ficha=new Map(fichas.map(w=>[w.id,w])),r=new Map();
+  for(const x of filas){const e=ev.de.get(x.trabajador_id);if(e?.alta&&cumplidos(e.alta,x.desde)!==x.antiguedad&&!r.has(x.trabajador_id))r.set(x.trabajador_id,{clave:x.clave,nombre:x.nombre,noi:e.alta,ficha:ingreso(ficha.get(x.trabajador_id))});}
+  return [...r.values()];
+ }
+ /* Primas que alguien ya registró como pagadas del mismo año de servicio (periodo = año en que vencen esas vacaciones). */
+ function primasPagadas(filas,fichas,pagos=[]){
+  const ficha=new Map(fichas.map(w=>[w.id,w])),r=new Map();
+  for(const x of filas){
+   const vence=Number(ingreso(ficha.get(x.trabajador_id)).slice(0,4))+x.antiguedad+1,p=pagos.filter(p=>p.activo!==false&&p.trabajador_id===x.trabajador_id&&Number(p.periodo)===vence);
+   if(p.length)r.set(x.trabajador_id,{clave:x.clave,nombre:x.nombre,fechas:p.map(y=>iso(y.fecha_pago)).filter(Boolean).sort()});
+  }
+  return [...r.values()];
+ }
+ function libro(X,filas){return root.PLATINUM_FALTAS_NOI.hoja(X,HOJA,COLUMNAS,filas,{desde:'dd/mm/yyyy',pago:'dd/mm/yyyy',prima:'0.00'});}
+
+ /* ---------------- Lecturas (sólo lectura) ---------------- */
+ /* Un año hacia atrás: hace falta para saber cuántos días lleva del que le toca. */
+ async function leer(consulta,obra,semana){
+  const base=(q,mas='')=>q.select('id,trabajador_id,obra_id,tipo,fecha_inicio,fecha_fin,dias,notas,activo,created_at'+mas).in('tipo',['VACACIONES',...Object.keys(OCUPA)]).lte('fecha_inicio',semana.hasta).gte('fecha_fin',dia(semana.desde,-366));
+  const [propias,previas]=await Promise.all([
+   consulta('vacaciones','vacaciones',q=>base(q).eq('obra_id',obra.id)),
+   consulta('vacaciones','vacacionesprevias',q=>base(q,',trabajadores!inner(obra_id)').eq('trabajadores.obra_id',obra.id).neq('obra_id',obra.id))
+  ]);
+  const filas=[...propias,...previas],ids=[...new Set(filas.filter(v=>v.tipo==='VACACIONES'&&iso(v.fecha_fin)>=semana.desde).map(v=>v.trabajador_id))];
+  const pagos=ids.length?await consulta('prima_pagos','primas',q=>q.select('id,trabajador_id,periodo,fecha_pago,activo').in('trabajador_id',ids)).catch(()=>null):[];
+  return {vacaciones:filas.filter(v=>ids.includes(v.trabajador_id)),ids,pagos};
+ }
+ /* Recibos del centro, de la nómina elegida hacia atrás, hasta ubicar a todas las personas del archivo (tres nóminas con recibos como
+    máximo). Si alguien aún no tiene recibo se leen las tres: su número puede ser de otra persona que no cobró en la última. */
+ async function leerRecibos(obra,semanas,semana,personas,sigue=()=>true){
+  const per=s=>s.periodicidad||'SEMANAL',previas=semanas.filter(s=>s.hasta<=semana.hasta&&per(s)===per(semana)).sort((a,b)=>b.hasta.localeCompare(a.hasta)).slice(0,6),archivos=[];let con=0,error=null;
+  for(const p of previas){
+   const de=evidencia(archivos,personas,semana.hasta).de;
+   if(con>2||con&&personas.every(w=>de.has(w.id)))break;
+   const contexto={empresa_codigo:obra.empresa_codigo,anio:p.ejercicio,periodicidad:per(p),semana:p.clave,mes:null,quincena:null,...(p.documentado?{periodo_id:String(p.id).slice(2)}:{})};
+   const r=await sb.rpc('control_archivo_recibos',{p_accion:'CONTEXTO',p_datos:{modo_archivo:'INDEPENDIENTE',obra_id:obra.id,contexto}});
+   if(!sigue())return null;
+   if(r.error){error=r.error.message||'sin respuesta';break;}
+   const suyos=(r.data?.archivos||[]).filter(a=>a.formato==='XML'&&a.documento_id&&a.trabajador_id&&a.datos?.numero_empleado_documento);
+   // Baja y reingreso en la misma nómina: primero los del ciclo más reciente, sin importar en qué orden se subieron.
+   if(suyos.length){con++;archivos.push(...suyos.sort((a,b)=>iso(b.datos.ciclo_inicio_documento).localeCompare(iso(a.datos.ciclo_inicio_documento))));}
+  }
+  return {...evidencia(archivos,personas,semana.hasta),error,periodos:con};
+ }
+ root.PLATINUM_VACACIONES_NOI=Object.freeze({HOJA,COLUMNAS,MOTIVOS,construir,resumen,evidencia,cotejar,altasDistintas,primasPagadas,cumplidos,libro,leer,leerRecibos});
+})(typeof window!=='undefined'?window:globalThis);

@@ -78,7 +78,7 @@ async function correr(version,{datos,G}){
   await paso('proyeccion_10_abrir',boton('Proyección de nómina'),`!!document.getElementById('py-btn')&&!document.getElementById('py-btn').disabled`);
   await paso('proyeccion_10',`await exportProyeccion();`,`__BLOBS.length>nb`,true);
   await page.evaluate(()=>closeModal(true));
-  await paso('idse_100_abrir',boton('Altas y bajas para IDSE'),`!!document.getElementById('idse-semana')&&!document.getElementById('idse-semana').disabled`);
+  await paso('idse_100_abrir',boton('DISPMAG para IDSE'),`!!document.getElementById('idse-semana')&&!document.getElementById('idse-semana').disabled`);
   await page.evaluate(()=>closeModal(true));
   await paso('expedientes_11',boton('Exportar expedientes (filtro actual)'),`__BLOBS.length>nb`,true);
   /* Tablero con una fuente que falla (sólo versión actual, primera repetición): aviso con la causa y «Reintentar», sin

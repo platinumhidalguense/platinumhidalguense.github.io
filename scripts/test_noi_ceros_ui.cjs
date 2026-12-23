@@ -36,10 +36,12 @@ let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;},read=()=>box.ctrlLeerArc
  ok(!pas.includes('sábado 12:00')&&!pas.includes('PAGO PENDIENTE')&&pas.includes('los pagos registrados no cambian'),'Periodo pasado: sin instrucciones de la semana en curso');
  ok(box.window._CTRLNOI.porRevisar===1,'Cuenta las diferencias que se confirman al guardar');await read();
  const st=box.window._CTRLNOI;let prepared=0;
- box.window.PLATINUM_FLOWS={abrirCierre:async()=>{},preparar:async()=>{prepared++;},call:async()=>({cierre:c})};
+ // La reapertura real se prueba en test_noi_foto_reapertura_ui; aquí reabrir antes de preparar es un error.
+ box.window.PLATINUM_FLOWS={abrirCierre:async()=>{throw Error('No se reabre antes de preparar');},preparar:async()=>{prepared++;},call:async()=>({cierre:c})};
+ box.window.PLATINUM_CONCILIADOR={releerNOI:f=>box.ctrlLeerArchivoNOI({files:[f]})};
  confirmed=false;await box.ctrlActualizarFotoNOI();ok(prepared===0,'Cancelar no prepara');confirmed=true;
  c.estado='AUTORIZADO';await box.ctrlActualizarFotoNOI();ok(prepared===0&&messages.at(-1).includes('reapertura'),'Fotografía autorizada no se modifica');c.estado='BORRADOR';
- st.actualizando=true;await box.ctrlActualizarFotoNOI();ok(prepared===0,'Doble clic bloqueado');st.actualizando=false;
+ box.window._CTRLNOI_FOTO=true;await box.ctrlActualizarFotoNOI();ok(prepared===0,'Doble clic bloqueado');box.window._CTRLNOI_FOTO=false;
  await box.ctrlActualizarFotoNOI();ok(prepared===1&&messages.at(-1).includes('no se ha aplicado'),'No anuncia éxito si el flujo rechazó preparación o requiere regularización histórica');
  box.ctrlOpenConciliacion=async()=>{box.window._CTRL_CIERRE={...c};box.window._CTRLNOI=null;};
  box.window.PLATINUM_FLOWS.preparar=async()=>{c.snapshot.items=[{trabajador_id:'w',numero:1,nombre:'PRUEBA ANA',tipo:'FINIQUITO',monto:0,retenciones:0}];};

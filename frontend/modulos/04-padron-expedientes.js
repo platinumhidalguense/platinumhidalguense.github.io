@@ -450,23 +450,38 @@ async function openPapelera(){
   modal(`
     <div class="m-head"><h2>🗑 Papelera de trabajadores</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Solo tú puedes ver esta lista — no aparecen en conteos, proyecciones ni exportaciones de nadie. Restaurar los regresa exactamente con el estatus que tenían.</p>
+      <p style="color:var(--mut);margin-bottom:14px">Solo tú puedes ver esta lista — no aparecen en conteos, proyecciones ni exportaciones de nadie. Restaurar los regresa exactamente con el estatus que tenían. Su número sigue ocupado en el centro hasta que lo liberes.</p>
       ${rows.length?rows.map(w=>{const o=OBRAS.find(x=>x.id===w.obra_id);return `
         <div class="hist-item">
           <div class="hist-top"><span class="who">${esc(fullName(w))}</span><span class="badge ${w.estatus}">${w.estatus}</span>
-            <button class="btn" style="margin-left:auto" onclick="restaurarTrabajador('${w.id}')">♻ Restaurar</button></div>
-          <div style="font-size:12px;color:var(--mut)">${esc(o?o.nombre:'—')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
+            <span style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${w.no_trab!=null?`<button class="btn" onclick="liberarNumeroPapelera('${w.id}',${Number(w.no_trab)},this)">Liberar número</button>`:''}
+            <button class="btn" onclick="restaurarTrabajador('${w.id}')">♻ Restaurar</button></span></div>
+          <div style="font-size:12px;color:var(--mut)">${w.no_trab!=null?'<b>#'+esc(w.no_trab)+'</b> ocupado':'Sin número'} · ${esc(o?o.nombre:'—')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
         </div>`;}).join(''):'<div class="empty">🗑 Papelera vacía. Nada eliminado.</div>'}
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+}
+/* Quita sólo el número de una ficha que sigue en la papelera, para poder usarlo en el centro. */
+async function liberarNumeroPapelera(id,num,boton){
+  if(!esAdmin()){toast('Solo el administrador puede liberar números de la papelera.','err');return;}
+  if(!confirm(`¿Liberar el número ${num}? La ficha sigue en la papelera, sin número. Si después la restauras, habrá que asignarle uno.`))return;
+  if(boton)boton.disabled=true;
+  markWrite();
+  let data=null,error=null;
+  try{({data,error}=await sb.from('trabajadores').update({no_trab:null}).eq('id',id).eq('eliminado',true).eq('no_trab',num).select('id'));}catch(e){error=e;}
+  if(error)toast('No se pudo liberar el número: '+error.message,'err');
+  else if(data?.length!==1)toast('La ficha cambió desde que abriste la papelera. No se liberó nada; revísala de nuevo.','err');
+  else toast(`El número ${num} quedó libre.`,'ok');
+  if(boton&&!boton.isConnected)return;
+  openPapelera();
 }
 async function restaurarTrabajador(id){
   if(!esAdmin()){toast('Solo el administrador puede restaurar.','err');return;}
   if(!confirm('¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
   markWrite();
-  const {error}=await sb.from('trabajadores').update({eliminado:false}).eq('id',id);
+  const {data,error}=await sb.from('trabajadores').update({eliminado:false}).eq('id',id).select('no_trab');
   if(error){toast('Error: '+error.message,'err');return;}
-  toast('Trabajador restaurado.','ok');
+  toast(data?.[0]&&data[0].no_trab==null?'Trabajador restaurado sin número: asígnalo en su ficha.':'Trabajador restaurado.','ok');
   closeModal();
   await loadObraData(OBRA.id);refreshCounts();
   openPapelera();
