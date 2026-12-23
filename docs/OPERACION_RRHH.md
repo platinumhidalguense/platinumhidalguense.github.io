@@ -25,3 +25,13 @@ Se organizan por semana y número de trabajador: altas, bajas, reingresos, incap
 Una evidencia modificada exige revisar de nuevo. Los usuarios de consulta no pueden confirmar tareas. Sólo el administrador configura nuevas versiones de las plantillas o cancela un proceso, conservando su bitácora y todos los comprobantes. Las plantillas anteriores no se reescriben.
 
 El botón **?** abre esta orientación de forma resumida dentro del módulo. Los controles internos no sustituyen presentaciones ante IMSS, IDSE, SUA, NOI ni la validación de las personas autorizadas.
+
+## 5. Formatos de rescisión y actas
+
+En **Actas**, **＋ Nuevo documento** pide al trabajador y muestra los formatos: reporte de faltas (RH-RES-01), acta por inasistencias (RH-RES-02), solicitud de aclaración (RH-RES-03), aviso de rescisión (RH-RES-04), cédula y recibo de finiquito (RH-RES-05), entrega de bienes (RH-RES-06), control del expediente (RH-RES-07), carátula y acta por otro motivo. El documento abre lleno con la ficha y las faltas del calendario; se corrige en el panel o escribiendo sobre la hoja. Lo que no está registrado sale con renglón para llenarse a mano.
+
+Los textos son propuestas: léelos antes de imprimir. El documento sólo afirma que no hay permiso, vacaciones o incapacidad cuando se pudieron consultar; quien no tiene permiso de salud recibe el aviso de confirmarlas. Una falta con justificante, aviso o respuesta del trabajador no se cuenta como injustificada. Si quien revisa decide que no la justifica, lo indica en el aviso y queda dicho; un permiso, unas vacaciones o una incapacidad registrados no se descartan ahí: se corrigen en PLATINUM. Las fechas que no estén en el calendario de faltas se señalan. Con avisos rojos, **Guardar** pide confirmarlo en la misma ventana. El medio con que se detectó la falta se elige la primera vez y después se recuerda. En RH-RES-05 la fecha de pago queda en blanco hasta que se escriba, la prima de antigüedad sólo se sugiere y el recibo no registra ningún pago.
+
+**Guardar e imprimir** y **Guardar y bajar Word** crean el registro en Actas. Abrirlo de nuevo desde la lista corrige ese mismo registro. Si la conexión falla, se puede volver a guardar: no se duplica. Guardar un documento no cambia el estatus del trabajador, sus faltas, su finiquito ni sus pagos.
+
+**Personalizar** cambia textos, apartados, firmas, logo y membrete de un documento; **Usar siempre así** o **⚙ Personalizar formatos** lo dejan como formato de la razón social; si otra persona lo cambió mientras tanto, se avisa y no se reemplaza. Los documentos ya guardados conservan el texto con el que se hicieron. La baja por despido justificado abre RH-RES-04 y la de abandono, RH-RES-02.

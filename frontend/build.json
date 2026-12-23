@@ -1,16 +1,16 @@
 {
-  "version": "2026-12-22.3",
-  "entry": "assets/platinum-app.f9f2554fc525f277.js",
-  "sha256": "f9f2554fc525f2774b1c510647833622774bef6ced4312f1e4740cb1cb7ff527",
-  "integrity": "sha384-ceXtSqWhngLjByPV4lPHQDE8o6hU19ofDOSMdMDUWU3qYWj2ezTei29nN2t4+JFJ",
+  "version": "2026-12-22.4",
+  "entry": "assets/platinum-app.5eed1de2393aef94.js",
+  "sha256": "5eed1de2393aef94599fdeb5022553dbe7b46e6952807730da5255b475466ad2",
+  "integrity": "sha384-pMcHAWMkbOMi6uMDOaocSustB/H55DFoi3yw0dE11y6IRAjUSkHUq6OIuBGWCigZ",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "cc769d6c789deea9e6fafa18c3b955670cdbfed8299e6de09e97f357d1718663"
+      "sha256": "d477e2e2bb3b42d8a2f91eabfff0f381c95e61ca67545fd0dd7396eae891a890"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "2e94a7ede5de8c68e02a6921fac3a4d5eabeb98e9452b33c9caa6c3e1a650875"
+      "sha256": "7fbcc5aa0791ed9088965a3a0e04780218ea2ef593372f2d06bb6cfe3f916841"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -50,7 +50,7 @@
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
-      "sha256": "feaba785b651877e3c7a60b6b8605e5ba82b9ccc5bc244d3aa5e8b1bae7f715c"
+      "sha256": "657b62883f3cf483328135d89be07de0edaadbdcf04e6582cbe5fd2256cbd382"
     },
     {
       "path": "frontend/modulos/12-bloques-entregas.js",
@@ -102,7 +102,7 @@
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",
-      "sha256": "8603f03596c32e97ca56e965c7d663cd42a1d1cfc2f9a61d62e34f3fe015934d"
+      "sha256": "f297f007d957d8158798bbe37a2c56680b18f1bca289b43d5e0fd60cb233135d"
     },
     {
       "path": "frontend/modulos/25-validaciones-cfdi.js",
@@ -122,7 +122,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "201caa62100980834998eb43da08e699a8725369497ad3b495af82f3fb4be706"
+      "sha256": "3f3125bcaaf31a7f74fb05b1baa066f8030229958d7e84aa2879349d34c70e12"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
@@ -426,11 +426,19 @@
     },
     {
       "path": "frontend/modulos/105-acta-faltas.js",
-      "sha256": "3d409d900fa5afe397175f7f4b58ecd84dff4cae9b9a06ed1b02356e1cef5e3c"
+      "sha256": "139c6c21770e2c832a48b4c5a6d329a94e6b48fb62410117c317c15abd1e0504"
     },
     {
       "path": "frontend/modulos/106-documentos-drive.js",
       "sha256": "ee3d50521cdce42c445150ccf65335b85713e7628cd5958c7ecc0245485d93c4"
+    },
+    {
+      "path": "frontend/modulos/107-formatos-rh.js",
+      "sha256": "6fa063aa8110b15316f0c99d66194ca139b3a2ead4afbef95db8d07a27bbf955"
+    },
+    {
+      "path": "frontend/modulos/108-formatos-rh-captura.js",
+      "sha256": "fd6a4535c93ef74b93429c387f93760af78768e951987e199e2b392725e879e1"
     }
   ]
 }

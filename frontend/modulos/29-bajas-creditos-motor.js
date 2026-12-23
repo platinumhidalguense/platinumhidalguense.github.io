@@ -148,7 +148,7 @@ function generarBajaDoc(id){
   }
   if(cat==='RENUNCIA VOLUNTARIA')return openRenuncia(id);
   if(cat==='DESPIDO JUSTIFICADO (ART. 47 LFT)')return openRescision(id);
-  if(cat==='ABANDONO DE TRABAJO')return openActaForm ? openActaAbandono(id) : null;
+  if(cat==='ABANDONO DE TRABAJO')return openActaAbandono(id);
   if(cat==='DEFUNCION')return openDefuncion(id);
   return openConvenio(id); // TERMINO DE CONTRATO U OBRA, MUTUO ACUERDO, OTRO
 }
@@ -170,7 +170,7 @@ function openSeparacionDoc(id){
         <div><label>Monto finiquito ($)</label><input id="sd-fin" type="number" step="0.01" value="${w.monto_finiquito??''}" placeholder="usa 🧮 Prestaciones para calcularlo"></div>
         <div><label>Detalle / observación</label><input id="sd-det" placeholder="opcional"></div>
       </div>
-      <p style="margin-top:10px;font-size:11.5px;color:var(--mut)">Renuncia → carta de renuncia + recibo · Término de contrato/obra o mutuo acuerdo → convenio de terminación (art. 53 LFT) + recibo · Despido justificado → aviso de rescisión (art. 47) · Abandono → acta de hechos · Defunción → pago a beneficiarios (art. 115). <b>No cambia el estatus del trabajador.</b></p>
+      <p style="margin-top:10px;font-size:11.5px;color:var(--mut)">Renuncia → carta de renuncia + recibo · Término de contrato/obra o mutuo acuerdo → convenio de terminación (art. 53 LFT) + recibo · Despido justificado → aviso de rescisión (RH-RES-04) · Abandono → acta por inasistencias (RH-RES-02) · Defunción → pago a beneficiarios (art. 115). <b>No cambia el estatus del trabajador.</b></p>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>
@@ -190,7 +190,7 @@ function generarSeparacionDoc(id){
   closeModal();
   try{ generarBajaDoc(id); }         // los generadores leen w.* de forma síncrona
   finally{ Object.assign(w,bak); }   // restaura los valores originales de inmediato
-  toast('Documento generado (borrador, sin baja). El trabajador sigue ACTIVO.','ok');
+  toast(['DESPIDO JUSTIFICADO (ART. 47 LFT)','ABANDONO DE TRABAJO'].includes(cat)?'Revisa el documento y guárdalo para imprimirlo. El trabajador sigue ACTIVO.':'Documento generado (borrador, sin baja). El trabajador sigue ACTIVO.','ok');
 }
 function bajaDocBase(w){
   const cc=cartaCfg();
@@ -224,30 +224,22 @@ function openConvenio(id){
   <div class="firmas"><div><b>"EL PATRÓN"</b><br><br>${esc((CFGEMP['empresa_PLATINUM']||{}).representante||'')}</div><div><b>"EL TRABAJADOR"</b><br><br>${esc(fullName(w))}<br>FIRMA Y HUELLA</div></div>
   <div class="firmas"><div><b>TESTIGO</b></div><div><b>TESTIGO</b></div></div>`,'Convenio '+fullName(w));
 }
-function openRescision(id){
-  const w=WORKERS.find(x=>x.id===id); if(!w)return;
-  const {cc,fmtL,EMP}=bajaDocBase(w);
-  docWin(`
-  <h1>AVISO DE RESCISIÓN DE LA RELACIÓN DE TRABAJO<br>(ARTÍCULO 47 DE LA LEY FEDERAL DEL TRABAJO)</h1>
-  <div class="fecha">${esc(cc.lugar)}, a ${fmtL(w.fecha_baja)}</div>
-  <p><b>C. ${esc(fullName(w))}</b><br>Trabajador con puesto de ${esc(w.puesto||'')}<br>P R E S E N T E</p>
-  <p>Por este conducto, ${EMP} le comunica que con fecha <b>${fmtL(w.fecha_baja)}</b> se rescinde la relación de trabajo <b>sin responsabilidad para el patrón</b>, con fundamento en el artículo 47 de la Ley Federal del Trabajo, por la(s) siguiente(s) causa(s):</p>
-  <p style="border:1px solid #999;border-radius:4px;padding:10px;min-height:70px"><b>CONDUCTA(S) Y FECHA(S) EN QUE SE INCURRIÓ:</b><br>${esc((w.observaciones||'').split('BAJA:').pop()||'')}&nbsp;</p>
-  <p>Se le hace saber que las prestaciones devengadas (partes proporcionales de aguinaldo, vacaciones y prima vacacional) están a su disposición. El presente aviso se le entrega personalmente en términos del artículo 47; en caso de negativa a recibirlo, el patrón lo hará del conocimiento del Tribunal competente dentro de los cinco días hábiles siguientes, proporcionando su último domicilio registrado.</p>
-  <div class="firmas"><div><b>POR LA EMPRESA</b></div><div><b>RECIBÍ ORIGINAL — EL TRABAJADOR</b><br><br>${esc(fullName(w))}<br>FECHA Y HORA: ________________</div></div>
-  <div class="firmas"><div><b>TESTIGO</b></div><div><b>TESTIGO</b></div></div>`,'Rescisión '+fullName(w));
+/* Rescisión y abandono usan los formatos de Recursos Humanos: se abren llenos para revisarlos, guardarlos en Actas e
+   imprimirlos. La fecha, el motivo y el monto se copian aquí mismo porque el borrador sin baja los restaura enseguida. */
+/* Causa que se escribió al separar a la persona. Un reingresado conserva «BAJA: …» de su relación anterior: sólo describe esta
+   separación si hoy está dado de baja. */
+function bajaCausa(w){
+  const partes=String(w.observaciones||'').split(w.estatus==='BAJA'?/BAJA:|SEPARACION \(borrador\):/:/SEPARACION \(borrador\):/);
+  return partes.length>1?partes.pop().split(' | ')[0].replace(/^\s*(DESPIDO JUSTIFICADO \(ART\. 47 LFT\)|ABANDONO DE TRABAJO)\s*[—:-]*\s*/,'').trim():'';
 }
-function openActaAbandono(id){
+function bajaFormatoRH(id,formato,mas={}){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
-  const {cc,fmtL,EMP}=bajaDocBase(w);
-  docWin(`
-  <h1>ACTA ADMINISTRATIVA DE HECHOS — ABANDONO DE TRABAJO</h1>
-  <div class="fecha">${esc(cc.lugar)}, a ${fmtL(w.fecha_baja)}</div>
-  <p>En las instalaciones de ${esc(OBRA.nombre)}, de ${EMP}, se hace constar que el trabajador <b>${esc(fullName(w))}</b> (${esc(w.puesto||'')}, NSS ${esc(w.nss||'—')}) dejó de presentarse a laborar sin causa justificada ni aviso, configurando faltas de asistencia injustificadas en términos del artículo 47 fracción X de la Ley Federal del Trabajo.</p>
-  <p><b>DÍAS DE INASISTENCIA:</b> _______________________________________________</p>
-  <p>Se levantó la presente ante dos testigos para los efectos legales conducentes, quedando a disposición del trabajador sus prestaciones devengadas.</p>
-  <div class="firmas"><div><b>POR LA EMPRESA</b></div><div><b>TESTIGO</b></div><div><b>TESTIGO</b></div></div>`,'Abandono '+fullName(w));
+  const observacion=bajaCausa(w);
+  return window.PLATINUM_FORMATOS_RH.abrir(id,formato,{fecha_baja:w.fecha_baja,observacion,...mas,
+    ficha:{fecha_baja:w.fecha_baja,motivo_baja:w.motivo_baja,monto_finiquito:w.monto_finiquito}});
 }
+function openRescision(id){return bajaFormatoRH(id,'RH-RES-04',{otraCausa:true});}
+function openActaAbandono(id){return bajaFormatoRH(id,'RH-RES-02',{todas:true});}
 function openDefuncion(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
   const {cc,fmtL,EMP}=bajaDocBase(w);

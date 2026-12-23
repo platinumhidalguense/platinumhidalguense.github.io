@@ -2,95 +2,43 @@
 function renderActasView(){
   if(!$('actas-tbody'))return;
   const q=($('actas-q').value||'').trim().toUpperCase();
-  let rows=ACTAS.filter(a=>a.activo!==false).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
-  if(q)rows=rows.filter(a=>{const w=WORKERS.find(x=>x.id===a.trabajador_id);return (w?fullName(w):'').toUpperCase().includes(q)||a.tipo.includes(q)||String(a.motivo).toUpperCase().includes(q);});
+  const MEDIDAS=['AMONESTACION ESCRITA','LLAMADA DE ATENCION','SUSPENSION'],vivas=ACTAS.filter(a=>a.activo!==false),RH=window.PLATINUM_FORMATOS_RH;
+  const escribe=typeof puedeEditarTrabajador!=='function'||puedeEditarTrabajador();
+  let rows=[...vivas].sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
+  if(q)rows=rows.filter(a=>{const w=WORKERS.find(x=>x.id===a.trabajador_id);return (w?fullName(w):'').toUpperCase().includes(q)||a.tipo.includes(q)||String(a.detalle?.formato||'').includes(q)||String(a.motivo).toUpperCase().includes(q);});
   const mes=today().slice(0,7);
   $('actas-stats').innerHTML=`
-    <div class="stat r"><div class="n">${ACTAS.filter(a=>a.activo!==false&&a.tipo==='ACTA ADMINISTRATIVA').length}</div><div class="l">Actas administrativas</div></div>
-    <div class="stat a"><div class="n">${ACTAS.filter(a=>a.activo!==false&&a.tipo!=='ACTA ADMINISTRATIVA').length}</div><div class="l">Amonestaciones / llamadas</div></div>
-    <div class="stat b"><div class="n">${ACTAS.filter(a=>a.activo!==false&&String(a.fecha).slice(0,7)===mes).length}</div><div class="l">Este mes</div></div>`;
+    <div class="stat r"><div class="n">${vivas.filter(a=>a.tipo==='ACTA ADMINISTRATIVA').length}</div><div class="l">Actas administrativas</div></div>
+    <div class="stat a"><div class="n">${vivas.filter(a=>MEDIDAS.includes(a.tipo)).length}</div><div class="l">Amonestaciones / llamadas</div></div>
+    <div class="stat g"><div class="n">${vivas.filter(a=>a.tipo!=='ACTA ADMINISTRATIVA'&&!MEDIDAS.includes(a.tipo)).length}</div><div class="l">Documentos de rescisión</div></div>
+    <div class="stat b"><div class="n">${vivas.filter(a=>String(a.fecha).slice(0,7)===mes).length}</div><div class="l">Este mes</div></div>`;
   $('actas-tbody').innerHTML=rows.map(a=>{
-    const w=WORKERS.find(x=>x.id===a.trabajador_id);
-    return `<tr onclick="generarActaDoc('${a.id}')">
+    const w=WORKERS.find(x=>x.id===a.trabajador_id),rh=!!RH?.es(a);
+    return `<tr onclick="${rh&&escribe?'PLATINUM_FORMATOS_RH.corregir':'generarActaDoc'}('${a.id}')">
       <td>${fmtD(a.fecha)}</td><td><b>${esc(w?fullName(w):'—')}</b></td>
-      <td><span class="badge ${a.tipo==='ACTA ADMINISTRATIVA'?'BAJA':(a.tipo==='SUSPENSION'?'PENDIENTE':'ENTREGADO')}">${esc(a.tipo)}</span></td>
+      <td><span class="badge ${a.tipo==='ACTA ADMINISTRATIVA'?'BAJA':(a.tipo==='SUSPENSION'?'PENDIENTE':'ENTREGADO')}">${esc(a.tipo)}</span>${rh&&a.detalle.formato!=='RH-ACTA'?` <small style="color:var(--mut)">${esc(a.detalle.formato)}</small>`:''}</td>
       <td>${esc(a.motivo)}</td><td>${esc(a.sancion)||'—'}</td><td>${esc(a.creado_por)}</td>
-      <td><button class="btn" style="padding:3px 10px;font-size:11.5px" onclick="event.stopPropagation();generarActaDoc('${a.id}')">🖨</button></td>
+      <td style="white-space:nowrap"><button class="btn" style="padding:3px 10px;font-size:11.5px" title="Imprimir" aria-label="Imprimir" onclick="event.stopPropagation();generarActaDoc('${a.id}')">🖨</button>${rh?` <button class="btn" style="padding:3px 10px;font-size:11.5px" title="Bajar en Word" onclick="event.stopPropagation();PLATINUM_FORMATOS_RH.word('${a.id}')">Word</button>${escribe?` <button class="btn" style="padding:3px 10px;font-size:11.5px" title="Abrir para corregirlo" onclick="event.stopPropagation();PLATINUM_FORMATOS_RH.corregir('${a.id}')">Abrir</button>`:''}`:''}</td>
     </tr>`;
-  }).join('')||'<tr><td colspan="7"><div class="empty"><div class="big">📋</div>Sin actas registradas. Usa ＋ Nueva acta.</div></td></tr>';
+  }).join('')||'<tr><td colspan="7"><div class="empty"><div class="big">📋</div>Sin actas registradas. Usa ＋ Nuevo documento.</div></td></tr>';
 }
-/* Testigos de actas (2026-12-11): uno fijo y otro a elegir de una lista corta, configurados en config.actas_testigos
-   ({fijo:{id,nombre},opciones:[{id,nombre}]}): los nombres viven en la base, no en el código público. Al abrir el
-   formulario se actualizan con la ficha vigente y se quita de la lista a quien ya no esté activo. Sin configuración,
-   los testigos se escriben a mano como antes. */
+/* Testigos de actas (2026-12-11): uno fijo y otros a elegir, configurados en config.actas_testigos
+   ({fijo:{id,nombre},opciones:[{id,nombre}]}): los nombres viven en la base, no en el código público. Los formatos de
+   Recursos Humanos proponen al fijo y encabezan la lista con los demás; todo se puede cambiar o escribir a mano. */
 function actaTestigosCfg(){
   const c=(typeof CFGEMP==='object'&&CFGEMP)?CFGEMP.actas_testigos:null;
   const p=x=>x&&x.id&&String(x.nombre||'').trim()?{id:String(x.id),nombre:String(x.nombre).trim().toUpperCase()}:null;
   const fijo=p(c?.fijo),opciones=(Array.isArray(c?.opciones)?c.opciones:[]).map(p).filter(x=>x&&x.id!==fijo?.id);
   return fijo&&opciones.length?{fijo,opciones}:null;
 }
-async function actaTestigosRefrescar(T){
-  try{
-    const {data,error}=await sb.from('trabajadores').select('id,nombres,primer_apellido,segundo_apellido,estatus,eliminado').in('id',[T.fijo.id,...T.opciones.map(o=>o.id)]);
-    const t1=$('ac-t1'),sel=$('ac-t2');
-    if(error||!Array.isArray(data)||!t1||!sel||t1.dataset.id!==T.fijo.id)return;
-    for(const r of data){
-      const nombre=fullName(r).toUpperCase(),activo=!r.eliminado&&r.estatus==='ACTIVO';
-      if(r.id===T.fijo.id){if(nombre)t1.value=nombre;continue;}
-      const op=[...sel.querySelectorAll('option')].find(o=>o.value===r.id);if(!op)continue;
-      if(!activo&&sel.querySelectorAll('option').length>1)op.remove();else if(nombre)op.textContent=nombre;
-    }
-  }catch(e){}
-}
-function openActaForm(trabId){
-  const w=trabId?WORKERS.find(x=>x.id===trabId):null;
-  const T=actaTestigosCfg();
-  modal(`
-    <div class="m-head"><h2>📋 Nueva acta / amonestación</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body">
-      <div class="grid" style="grid-template-columns:1fr 1fr">
-        <div class="c2" style="grid-column:span 2"><label>Trabajador *</label><input id="ac-trab" list="dl-trab-actas" value="${esc(w?fullName(w):'')}">
-          <datalist id="dl-trab-actas">${WORKERS.map(x=>`<option>${esc(fullName(x))}</option>`).join('')}</datalist></div>
-        <div><label>Tipo *</label><select id="ac-tipo">${['LLAMADA DE ATENCION','AMONESTACION ESCRITA','ACTA ADMINISTRATIVA','SUSPENSION'].map(t=>`<option>${t}</option>`).join('')}</select></div>
-        <div><label>Fecha de los hechos</label><input id="ac-fecha" type="date" value="${today()}"></div>
-        <div class="c2" style="grid-column:span 2"><label>Motivo (breve) *</label><input id="ac-motivo" placeholder="FALTAS INJUSTIFICADAS, ABANDONO DE ÁREA, INDISCIPLINA..."></div>
-        <div class="c2" style="grid-column:span 2"><label>Descripción de los hechos</label><textarea id="ac-desc" rows="4" placeholder="Narración clara: qué pasó, dónde, cuándo, quién lo presenció..."></textarea></div>
-        <div class="c2" style="grid-column:span 2"><label>Sanción aplicada (si la hay)</label><input id="ac-sancion" placeholder="AMONESTACIÓN, SUSPENSIÓN 1 DÍA SIN GOCE (ART. 423 LFT)..."></div>
-        ${T?`<div><label for="ac-t1">Testigo 1 (fijo)</label><input id="ac-t1" readonly data-id="${esc(T.fijo.id)}" value="${esc(T.fijo.nombre)}"></div>
-        <div><label for="ac-t2">Testigo 2</label><select id="ac-t2">${T.opciones.map(o=>`<option value="${esc(o.id)}">${esc(o.nombre)}</option>`).join('')}</select></div>`
-        :`<div><label for="ac-t1">Testigo 1</label><input id="ac-t1"></div>
-        <div><label for="ac-t2">Testigo 2</label><input id="ac-t2"></div>`}
-      </div>
-      <p style="margin-top:10px;font-size:12px;color:var(--mut)">Se guarda en el expediente y se genera el documento para firmas (trabajador y 2 testigos). Si el trabajador se niega a firmar, los testigos dan fe.</p>
-    </div>
-    <div class="m-foot">
-      <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="saveActa()">💾 Guardar y generar</button>
-    </div>`,'md');
-  if(T)return actaTestigosRefrescar(T);
-}
-async function saveActa(){
-  const nom=$('ac-trab').value.trim().toUpperCase();
-  const w=WORKERS.find(x=>fullName(x).toUpperCase()===nom);
-  if(!w){toast('Selecciona un trabajador válido de la lista.','err');return;}
-  if(!$('ac-motivo').value.trim()){toast('Indica el motivo.','err');return;}
-  const t1=$('ac-t1'),t2=$('ac-t2'),lista=t2.tagName==='SELECT';
-  const op=lista?[...t2.querySelectorAll('option')].find(o=>o.value===t2.value):null;
-  const testigo1=t1.value.trim().toUpperCase(),testigo2=(lista?(op?.textContent||''):t2.value).trim().toUpperCase();
-  if(lista&&(!op||!testigo1)){toast('Elige el segundo testigo.','err');return;}
-  if(lista&&[t1.dataset.id,t2.value].includes(w.id)){toast('El trabajador no puede ser testigo de su propia acta.','err');return;}
-  markWrite();
-  const rec={trabajador_id:w.id,obra_id:w.obra_id,tipo:$('ac-tipo').value,fecha:$('ac-fecha').value||today(),
-    motivo:$('ac-motivo').value.trim().toUpperCase(),descripcion:$('ac-desc').value.trim(),
-    sancion:$('ac-sancion').value.trim().toUpperCase(),testigo1,testigo2,creado_por:USER.email};
-  const {data,error}=await sb.from('actas').insert(rec).select();
-  if(error){toast('Error: '+error.message,'err');return;}
-  closeModal();toast('Acta guardada. Generando documento...','ok');
-  await loadObraData(OBRA.id);
-  if(data&&data[0])setTimeout(()=>generarActaDoc(data[0].id),300);
-}
+/* Todas las actas nuevas salen de los formatos de Recursos Humanos (107 y 108): se elige trabajador y formato. */
+function openActaForm(trabId=null,formato=null){return window.PLATINUM_FORMATOS_RH.abrir(trabId,formato);}
+function saveActa(){return openActaForm();} // la captura y el guardado viven en 108-formatos-rh-captura.js
+/* Reimprime un acta guardada con el formato con el que se levantó. El diseño general de abajo sólo sirve a las actas
+   anteriores al 22/12/2026. */
 function generarActaDoc(actaId){
   const a=ACTAS.find(x=>x.id===actaId); if(!a)return;
+  if(window.PLATINUM_FORMATOS_RH?.es(a))return void PLATINUM_FORMATOS_RH.documento(a);
   if(window.PLATINUM_ACTA_FALTAS?.es(a))return void PLATINUM_ACTA_FALTAS.documento(a);
   const w=WORKERS.find(x=>x.id===a.trabajador_id);
   const cc=cartaCfg();

@@ -48,7 +48,9 @@ function expedienteCampos(w,idx=null){
   const chq=idx?(idx.chq.get(w.id)||[]):(CHEQUES||[]).filter(c=>c.trabajador_id===w.id&&!c.eliminado);
   const des=idx?(idx.des.get(w.id)||[]):(DESC||[]).filter(x=>x.trabajador_id===w.id&&x.activo);
   const nRecs=p?p.recs:recibosDe(w.id).length;
-  const nActas=idx?(idx.actas.get(w.id)||[]).length:(ACTAS||[]).filter(a=>a.trabajador_id===w.id&&a.activo!==false).length;
+  // Los formatos de rescisión, finiquito y entrega de bienes también viven en Actas: se cuentan aparte.
+  const misActas=idx?(idx.actas.get(w.id)||[]):(ACTAS||[]).filter(a=>a.trabajador_id===w.id&&a.activo!==false),esActa=a=>['ACTA ADMINISTRATIVA','AMONESTACION ESCRITA','LLAMADA DE ATENCION','SUSPENSION'].includes(a.tipo);
+  const nActas=misActas.filter(esActa).length,nDocsRH=misActas.length-nActas;
   const nom=(idx?[...(idx.nom.get(w.id)||[])]:(NOM||[]).filter(n=>n.trabajador_id===w.id&&n.activo!==false))
     .sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)))[0];
 
@@ -122,6 +124,7 @@ function expedienteCampos(w,idx=null){
     ['Saldo de vacaciones',vac?vac.saldo:null],
     ['Ausencia vigente',fh?`${fh.tipo} hasta ${fmtD(fh.fecha_fin)}`:null],
     ['Actas administrativas',nActas||null],
+    ['Otros documentos de Recursos Humanos',nDocsRH||null],
     ['NOM-035',nom?`${nom.guia} · ${fmtD(nom.fecha)} · ${nom.resultado}`:null],
     'EXPEDIENTE',
     ...DOCS.map(k=>[k,d[k]]),

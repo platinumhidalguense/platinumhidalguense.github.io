@@ -245,6 +245,7 @@ function rangoTexto(d1,d2){if(!d1||!d2)return'';const a=new Date(d1+'T12:00'),b=
 function closeModal(force=false){
   if(!force&&window.PLATINUM_AGUINALDO_UI?.antesCerrar?.()===false)return;
   if(!force&&window.PLATINUM_BAJA?.antesCerrar?.()===false)return;
+  if(!force&&window.PLATINUM_FORMATOS_RH?.antesCerrar?.()===false)return;
   if(!force&&$('ar-recibos')?.dataset.busy==='1')return;
   const formulario=$('worker-form-body');
   if(formulario&&!force){
@@ -283,6 +284,7 @@ function closeModal2(){
   if(ov.length>1){
     if(window.PLATINUM_AGUINALDO_UI?.antesCerrar?.(ov[ov.length-1])===false)return;
     if(window.PLATINUM_BAJA?.antesCerrar?.(ov[ov.length-1])===false)return;
+    if(window.PLATINUM_FORMATOS_RH?.antesCerrar?.(ov[ov.length-1])===false)return;
     const ultimo=ov[ov.length-1],volver=window.PLATINUM_FICHA?.antesCerrar(ultimo);
     ultimo.remove();volver?.();
   }

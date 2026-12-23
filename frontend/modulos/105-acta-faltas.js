@@ -1,15 +1,8 @@
-/* Acta administrativa de hechos por falta de asistencia injustificada (14/12/2026). Una acta por trabajador y por el
-   día específico de la falta (no un recuento del historial), dentro del apartado de Actas de cualquier centro. El
-   documento sale membretado con la razón social del centro del trabajador (logo, RFC, domicilio y registro patronal)
-   y con el contenido que respalda la LFT y la LSS: lugar, fecha y hora; centro de trabajo; identificación del
-   trabajador; hechos (día, jornada, sin permiso ni causa justificada acreditada); audiencia del trabajador;
-   fundamento legal; efectos; cierre y firmas del trabajador y dos testigos (mismo criterio que las demás actas: sin
-   firma de la empresa ni leyenda al pie). Se guarda en actas como ACTA ADMINISTRATIVA con los datos del formato en
-   detalle, para reimprimirla idéntica desde la lista. El calendario de incidencias sólo se consulta para avisar si
-   ese día ya está registrado como falta; no limita la captura. */
+/* Acta por falta de asistencia injustificada del 14/12/2026: diseño anterior, sólo para reimprimir idénticas las actas
+   que se guardaron con él (detalle.formato = FALTAS_INJUSTIFICADAS). Las nuevas usan el formato RH-RES-02. */
 (function(){
  'use strict';
- const FORMATO='FALTAS_INJUSTIFICADAS',TIPO='ACTA ADMINISTRATIVA',FALTAS=[2,9];
+ const FORMATO='FALTAS_INJUSTIFICADAS';
  const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
  const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
  const ORDINAL=['PRIMERO','SEGUNDO','TERCERO','CUARTO','QUINTO'];
@@ -21,142 +14,9 @@
   const x=new Date(v+'T12:00'),t=`${x.getDate()} de ${MESES[x.getMonth()]} de ${x.getFullYear()}`;
   return conDia?`${DIAS[x.getDay()]} ${t}`:t;
  }
- const dias=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
  const es=a=>!!(a&&a.detalle&&typeof a.detalle==='object'&&a.detalle.formato===FORMATO);
  const lista=()=>Array.isArray(WORKERS)?WORKERS:[];
- const buscar=nom=>{const n=String(nom||'').trim().toUpperCase();return n?lista().find(x=>fullName(x).toUpperCase()===n)||null:null;};
- /* Testigos (14/12/2026): cualquier trabajador activo del centro, elegido de la lista, o un nombre escrito a mano. Si hay
-    testigos configurados para las actas (config.actas_testigos), el fijo llega propuesto en el primero y los configurados
-    encabezan la lista; todo se puede cambiar. Los configurados se actualizan con su ficha vigente y salen si ya no están activos. */
- const nombreTestigo=v=>String(v||'').replace(/\s+/g,' ').trim().toUpperCase();
- const activo=x=>!x.eliminado&&String(x.estatus||'').toUpperCase()==='ACTIVO';
- function testigosLista(T){
-  const obra=typeof OBRA==='object'&&OBRA?OBRA.id:null,vistos=new Set(),r=[];
-  const poner=(id,nombre)=>{const n=nombreTestigo(nombre);if(!n||vistos.has(id||n)||r.some(o=>o.nombre===n))return;vistos.add(id||n);r.push({id:id||'',nombre:n});};
-  if(T)for(const o of [T.fijo,...T.opciones])poner(o.id,o.nombre);
-  lista().filter(x=>activo(x)&&(!obra||!x.obra_id||x.obra_id===obra)).map(x=>({id:x.id,nombre:fullName(x)})).sort((a,b)=>nombreTestigo(a.nombre).localeCompare(nombreTestigo(b.nombre),'es')).forEach(o=>poner(o.id,o.nombre));
-  return r;
- }
- async function refrescarTestigos(T){
-  if(!T)return;
-  try{
-   const ids=[T.fijo.id,...T.opciones.map(o=>o.id)];
-   const {data,error}=await sb.from('trabajadores').select('id,nombres,primer_apellido,segundo_apellido,estatus,eliminado').in('id',ids);
-   const dl=g('dl-testigos-af'),t1=g('ac-t1');
-   if(error||!Array.isArray(data)||!dl||!t1)return;
-   for(const r of data){
-    const op=[...dl.querySelectorAll('option')].find(o=>o.dataset.id===r.id);if(!op)continue;
-    const antes=op.getAttribute('value'),nombre=nombreTestigo(fullName(r));
-    if(!activo(r)){op.remove();if(r.id===T.fijo.id&&nombreTestigo(t1.value)===antes)t1.value='';continue;}
-    if(nombre&&nombre!==antes){op.setAttribute('value',nombre);if(r.id===T.fijo.id&&nombreTestigo(t1.value)===antes)t1.value=nombre;}
-   }
-  }catch(x){}
- }
- const duplicada=(trabId,falta)=>(Array.isArray(ACTAS)?ACTAS:[]).some(a=>a.activo!==false&&a.trabajador_id===trabId&&es(a)&&a.detalle.falta?.fecha===falta);
-
- /* ---------- Formulario ---------- */
- let consulta=0,guardando=false;
- async function enCalendario(trabId,fecha){
-  const {data,error}=await sb.from('incidencias_empleados').select('id').eq('empleado_id',trabId).eq('fecha_aplicacion',fecha)
-   .eq('clase','AUSENCIA').in('id_incidencia',FALTAS).eq('estado','APLICADO').limit(1);
-  if(error)throw Error(error.message||'sin respuesta');
-  return Array.isArray(data)&&data.length>0;
- }
- function avisos(){
-  const el=g('af-avisos');if(!el)return;
-  const w=buscar(g('af-trab')?.value),falta=g('af-falta')?.value,fecha=g('af-fecha')?.value||today(),m=[];
-  if(valida(falta)&&valida(fecha)){
-   if(falta>fecha)m.push('La fecha de la falta no puede ser posterior a la del acta.');
-   else if(dias(falta,fecha)>30)m.push('Pasó más de un mes desde la falta: el plazo del artículo 517 de la LFT para sancionar o rescindir por ella pudo haber vencido. El acta sirve como constancia.');
-  }
-  if(w&&valida(falta)&&duplicada(w.id,falta))m.push('Ya hay un acta por la falta de ese día para este trabajador; reimprímela desde la lista.');
-  el.innerHTML=m.map(t=>`<div style="color:var(--red,#b42318)">⚠ ${e(t)}</div>`).join('');
- }
- async function revisar(){
-  const s=++consulta,el=g('af-cal'),w=buscar(g('af-trab')?.value),falta=g('af-falta')?.value;
-  avisos();
-  if(!el)return null;
-  if(!w||!valida(falta)){el.textContent='';return null;}
-  el.textContent='Consultando el calendario…';
-  let r=null;
-  try{r=await enCalendario(w.id,falta);}
-  catch(x){if(s===consulta&&g('af-cal'))g('af-cal').textContent='No se pudo consultar el calendario: '+x.message;return null;}
-  if(s!==consulta||!g('af-cal'))return r;
-  g('af-cal').innerHTML=r
-   ?'<span style="color:var(--green,#067647)">✔ Ese día está registrado en el calendario como falta injustificada.</span>'
-   :'<span style="color:var(--amber,#b54708)">⚠ Ese día no tiene falta injustificada registrada en el calendario. Verifica antes de levantar el acta (incapacidad, permiso, vacaciones).</span>';
-  return r;
- }
- function abrir(trabId){
-  const w=trabId?lista().find(x=>x.id===trabId):null;
-  const T=typeof actaTestigosCfg==='function'?actaTestigosCfg():null;
-  modal(`
-    <div class="m-head"><h2>📋 Acta por falta injustificada</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body">
-      <div class="grid" style="grid-template-columns:1fr 1fr">
-        <div style="grid-column:span 2"><label for="af-trab">Trabajador *</label><input id="af-trab" list="dl-trab-af" value="${e(w?fullName(w):'')}">
-          <datalist id="dl-trab-af">${lista().map(x=>`<option>${e(fullName(x))}</option>`).join('')}</datalist></div>
-        <div><label for="af-falta">Día de la falta *</label><input id="af-falta" type="date" value="${today()}"></div>
-        <div><label for="af-horario">Horario o turno que debía cubrir</label><input id="af-horario" maxlength="80" placeholder="08:00 A 18:00" value="${e(w?.turno||'')}"></div>
-        <div style="grid-column:span 2;font-size:12.5px" id="af-cal"></div>
-        <div><label for="af-fecha">Fecha del acta</label><input id="af-fecha" type="date" value="${today()}"></div>
-        <div><label for="af-hora">Hora en que se levanta</label><input id="af-hora" type="time"></div>
-        <div style="grid-column:span 2"><label for="af-notas">Hechos adicionales (opcional)</label><textarea id="af-notas" rows="2" maxlength="800" placeholder="Ej.: no dio aviso; se le llamó por teléfono sin respuesta..."></textarea></div>
-        <div style="grid-column:span 2"><label><input type="checkbox" id="af-audiencia" checked> Incluir la audiencia del trabajador (lo que manifieste sobre su falta)</label></div>
-        <div style="grid-column:span 2"><label for="af-manif">Manifestación del trabajador (opcional; si se deja vacía salen líneas para escribirla a mano)</label><textarea id="af-manif" rows="2" maxlength="800"></textarea></div>
-        <div><label for="ac-t1">Testigo 1 *</label><input id="ac-t1" list="dl-testigos-af" maxlength="120" autocomplete="off" placeholder="Elige de la lista o escribe el nombre" value="${e(T?T.fijo.nombre:'')}"></div>
-        <div><label for="ac-t2">Testigo 2 *</label><input id="ac-t2" list="dl-testigos-af" maxlength="120" autocomplete="off" placeholder="Elige de la lista o escribe el nombre"></div>
-        <datalist id="dl-testigos-af">${testigosLista(T).map(o=>`<option value="${e(o.nombre)}" data-id="${e(o.id)}"></option>`).join('')}</datalist>
-        <div style="grid-column:span 2;font-size:12px;color:var(--mut)">Testigos: cualquier trabajador activo del centro (lista) o una persona escrita a mano.</div>
-        <div style="grid-column:span 2;font-size:12.5px" id="af-avisos"></div>
-      </div>
-      <p style="margin-top:10px;font-size:12px;color:var(--mut)">Documenta la falta de un solo día. Sale membretada con la razón social del centro del trabajador y se firma por el trabajador y 2 testigos; si se niega a firmar, los testigos lo hacen constar.</p>
-    </div>
-    <div class="m-foot">
-      <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" id="af-guardar">💾 Guardar y generar</button>
-    </div>`,'md');
-  for(const id of ['af-trab','af-falta'])g(id)?.addEventListener('change',()=>{
-   if(id==='af-trab'){const x=buscar(g('af-trab').value);if(x&&!g('af-horario').value.trim())g('af-horario').value=x.turno||'';}
-   revisar();
-  });
-  g('af-fecha')?.addEventListener('change',avisos);
-  g('af-guardar')?.addEventListener('click',()=>guardar());
-  const espera=[revisar()];
-  if(T)espera.push(refrescarTestigos(T));
-  return Promise.all(espera).then(()=>undefined);
- }
- async function guardar(){
-  if(guardando)return;
-  const w=buscar(g('af-trab')?.value);
-  if(!w){toast('Selecciona un trabajador válido de la lista.','err');return;}
-  const falta=g('af-falta').value,fecha=g('af-fecha').value||today();
-  if(!valida(falta)){toast('Indica el día de la falta.','err');return;}
-  if(!valida(fecha)){toast('La fecha del acta no es válida.','err');return;}
-  if(falta>fecha){toast('La fecha de la falta no puede ser posterior a la del acta.','err');return;}
-  if(duplicada(w.id,falta)){toast('Ya hay un acta por la falta de ese día para este trabajador; reimprímela desde la lista.','err');return;}
-  const testigo1=nombreTestigo(g('ac-t1')?.value),testigo2=nombreTestigo(g('ac-t2')?.value);
-  if(!testigo1||!testigo2){toast('Elige de la lista o escribe el nombre de los dos testigos.','err');return;}
-  if(testigo1===testigo2){toast('Los dos testigos deben ser personas distintas.','err');return;}
-  if([testigo1,testigo2].includes(nombreTestigo(fullName(w)))){toast('El trabajador no puede ser testigo de su propia acta.','err');return;}
-  const hora=g('af-hora').value||'',horario=g('af-horario').value.trim().toUpperCase(),notas=g('af-notas').value.trim();
-  const audiencia=!!g('af-audiencia').checked,manifestacion=audiencia?g('af-manif').value.trim():'';
-  guardando=true;
-  try{
-   let cal=null;try{cal=await enCalendario(w.id,falta);}catch(x){}
-   markWrite();
-   const detalle={formato:FORMATO,version:1,falta:{fecha:falta,en_calendario:cal===true},hora,horario,audiencia,manifestacion,notas};
-   const descripcion=`El trabajador no se presentó a laborar el ${larga(falta,true)}${horario?` (horario ${horario})`:''}, sin permiso del patrón y sin acreditar causa justificada.${notas?' '+notas:''}`;
-   const rec={trabajador_id:w.id,obra_id:w.obra_id,tipo:TIPO,fecha,motivo:`FALTA DE ASISTENCIA INJUSTIFICADA DEL ${fmtD(falta)}`,
-    descripcion,sancion:'',testigo1,testigo2,creado_por:USER.email,detalle};
-   const {data,error}=await sb.from('actas').insert(rec).select();
-   if(error){toast('Error: '+error.message,'err');return;}
-   closeModal();toast('Acta guardada. Generando documento...','ok');
-   await loadObraData(OBRA.id);
-   const fila=data&&data[0]?((Array.isArray(ACTAS)?ACTAS:[]).find(x=>x.id===data[0].id)||data[0]):null;
-   if(fila)documento(fila);
-  }finally{guardando=false;}
- }
+ const abrir=trabId=>window.PLATINUM_FORMATOS_RH.abrir(trabId,'RH-RES-02');
 
  /* ---------- Documento ---------- */
  const BL='<span class="vacio">____________</span>';
@@ -245,5 +105,5 @@
   win.document.write(html(a,w));win.document.close();
   return true;
  }
- window.PLATINUM_ACTA_FALTAS={abrir,es,documento,_pruebas:{html,larga,guardar,revisar}};
+ window.PLATINUM_ACTA_FALTAS={abrir,es,documento,_pruebas:{html,larga}};
 })();
