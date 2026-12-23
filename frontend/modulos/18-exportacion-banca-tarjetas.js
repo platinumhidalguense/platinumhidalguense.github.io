@@ -9,6 +9,7 @@ function openExports(){
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn dark" onclick="openAltasNOI()">⬇ Concatenar TXT y Excel (NOI + SUA)</button>
         <button class="btn" onclick="closeModal();PLATINUM_FALTAS_NOI.abrir()">⬇ Faltas y vacaciones de la semana (NOI)</button>
+        <button class="btn" onclick="closeModal();PLATINUM_DISPMAG.abrir()">⬇ DISPMAG: altas, bajas y salarios (IDSE)</button>
       </div>
       <div class="sect" style="margin-top:18px">Portales IMSS (donde se presentan los movimientos)</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -16,7 +17,7 @@ function openExports(){
         <button class="btn" onclick="window.open('https://serviciosdigitales.imss.gob.mx','_blank')">🖥 Escritorio Virtual IMSS</button>
         <button class="btn" onclick="window.open('https://sipare.imss.gob.mx/','_blank')">💳 SIPARE — línea de captura de cuotas</button>
       </div>
-      <p style="color:var(--mut);font-size:12px;margin-top:10px">Flujo: el sistema genera el layout → la contadora lo presenta en IDSE con la e.firma → descarga el acuse PDF → se archiva aquí con 📥 Importar → el estatus IMSS del trabajador se actualiza solo.</p>
+      <p style="color:var(--mut);font-size:12px;margin-top:10px">Flujo: el sistema genera el DISPMAG → la contadora lo sube a IDSE con la e.firma → descarga el acuse PDF → se archiva aquí con 📥 Importar → el estatus IMSS del trabajador se actualiza solo.</p>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
 }
