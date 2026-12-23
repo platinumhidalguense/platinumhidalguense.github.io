@@ -172,7 +172,7 @@
    const estado=c?up(c.estado):'SIN_CIERRE';
    obligs.push({id:o.id,obra_id:o.obra_id,empresa:empresaDe(o.obra_id),trabajador_id:o.trabajador_id,numero:o.numero??null,nombre:o.nombre||'',
     semana:Number(o.semana),concepto:up(o.tipo),metodo:up(o.metodo),importe:mic(o.importe),cierre_id:o.cierre_id||null,cierre_origen:o.cierre_origen||null,version_id:o.version_id||null,
-    exigible,estado_cierre:estado,provisional:exigible&&(REABIERTOS.includes(estado)||!!(fl&&fl.sucio)),
+    exigible,documental:!!(o.vigente&&!o.cierre_id&&!o.version_id),estado_cierre:estado,provisional:exigible&&(REABIERTOS.includes(estado)||!!(fl&&fl.sucio)),
     periodicidad:p.periodicidad,periodo_desde:p.desde,periodo_hasta:p.hasta,fecha_pago:p.fecha_pago,...ads,...cuadrillaEn(o.trabajador_id,p.hasta),
     visible:obraVisible(o.obra_id)&&(up(o.tipo)!=='PREVISION_SOCIAL'||!!permisos.vip),
     efectivo:0n,cubierto:0n,conciliado:0n,anulado:0n,excedente:0n,por_vincular:0n,saldo:0n,ops:new Set()});
@@ -756,7 +756,7 @@
    if(x.clase==='POR_VINCULAR')ex('POR_VINCULAR','AMBAR',base,x.importe,'Operación registrada pendiente de vincular a la obligación',ll);
    if(x.clase==='REMANENTE_EXCEDENTE')ex('EXCEDENTE_NO_APLICADO','ROJO',base,x.importe,'Pago mayor al exigible de la persona-semana (posible doble pago o diferencia de importe)',ll);
    if(x.clase==='REMANENTE_SIN_ASIGNAR')ex('SIN_ASIGNAR','AMBAR',base,x.importe,x.trabajador_id?'Pago sin obligación exigible (sin cierre autorizado)':'Pago sin trabajador asignado',ll);
-   if(x.clase==='APLICADA_NO_EXIGIBLE')ex('SIN_ASIGNAR','AMBAR',base,x.importe,'Aplicación vigente a una obligación archivada',ll);
+   if(x.clase==='APLICADA_NO_EXIGIBLE')ex('SIN_ASIGNAR','AMBAR',base,x.importe,b.obligPorId.get(x.obligacion_id)?.documental?'Pago conciliado con NOI o recibo; falta autorizar el cierre':'Aplicación vigente a una obligación archivada',ll);
    if(x.clase==='APLICADA_ANULADA')ex('OPERACION_ANULADA','ROJO',base,x.importe,'Aplicación vigente sobre operación revertida, cancelada o no exitosa',ll);
    if(x.clase==='EFECTIVO')ex('EFECTIVO_SIN_COMPROBANTE','INFO',base,x.importe,'Efectivo autorizado sin comprobante bancario',ll);
    if(op)opsSel.add(op.id);

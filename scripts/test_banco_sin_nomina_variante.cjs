@@ -1,8 +1,8 @@
 // Comprobantes bancarios 11/12/2026. Datos ficticios; sin navegador ni red.
 // 1) Lector: el banco recorta el nombre (campo de longitud fija) o cambia una letra (B/V). Con la cuenta de la ficha única,
 //    la variante en ambos sentidos identifica a la persona; sin cuenta, con nombre incompleto o anagrama, no.
-// 2) Periodo sin nómina: ninguna operación del original tiene obligación de su semana (nómina sin autorizar ni recibos
-//    timbrados). Aviso explícito y motivo real por operación (antes: «obligación en otro periodo (S36)»).
+// 2) Periodo sin nómina: ninguna operación del original tiene obligación de su semana (sin conciliación NOI guardada,
+//    nómina autorizada ni recibos timbrados). Aviso explícito y motivo real por operación (antes: «obligación en otro periodo (S36)»).
 // 3) «Confirmar importación y conciliación» (pie) por tramos: una sola llamada con cientos de operaciones excedía el
 //    límite del servidor y se revertía completa sin registrar nada.
 'use strict';
@@ -61,10 +61,10 @@ const S36={semana:36,desde:'2026-11-30',hasta:'2026-12-06',importe:1000};
  {const s=servidor(4);for(let f=1;f<=4;f++)s.opciones[f]=[{...S36,trabajador_id:'W'+f,clave:'OB36-'+f}];
   const svc=await abrir(s),av=svc.periodoSinNomina();
   ok(av&&av.operaciones===4&&av.semana===37,'S37 sin obligación de ninguna persona: aviso del original con 4 operaciones');
-  ok(/obligación de S37/.test(av.texto)&&/no es un error de lectura/.test(av.texto)&&/Autoriza el cierre de S37/.test(av.texto)&&/Registrar lo listo/.test(av.texto),'el aviso dice la causa y qué hacer');
+  ok(/obligación de S37/.test(av.texto)&&/no es un error de lectura/.test(av.texto)&&/Guarda la conciliación NOI de S37/.test(av.texto)&&/no hace falta autorizar ni timbrar/.test(av.texto)&&/Registrar lo listo/.test(av.texto),'el aviso dice la causa y qué hacer');
   const p1=svc.estado().previa.filas[0],b=svc.bloqueoVinculo(p1);
   eq(b.categoria,'PERIODO','la categoría no cambia (periodo por resolver)');
-  ok(/^Sin nómina autorizada ni recibo timbrado verificado de S37/.test(b.motivo)&&!/Hay una obligación de esta persona en otro periodo/.test(b.motivo),'motivo real: S37 sin nómina (no «obligación en S36»)');
+  ok(/^Sin conciliación NOI guardada ni recibo timbrado de S37/.test(b.motivo)&&!/Hay una obligación de esta persona en otro periodo/.test(b.motivo),'motivo real: S37 sin nómina (no «obligación en S36»)');
   const rl=svc.resumenListas();eq([rl.listas.length,rl.excluidas.PERIODO.length],[0,4],'nada se registra solo: las 4 quedan por periodo con su causa');
   ok(svc.periodoSinNomina()===av,'el aviso se calcula una vez por vista previa');
  }
