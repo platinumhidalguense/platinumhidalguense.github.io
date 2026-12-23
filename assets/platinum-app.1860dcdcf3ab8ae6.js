@@ -2321,23 +2321,38 @@ async function openPapelera(){
   modal(`
     <div class="m-head"><h2>🗑 Papelera de trabajadores</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Solo tú puedes ver esta lista — no aparecen en conteos, proyecciones ni exportaciones de nadie. Restaurar los regresa exactamente con el estatus que tenían.</p>
+      <p style="color:var(--mut);margin-bottom:14px">Solo tú puedes ver esta lista — no aparecen en conteos, proyecciones ni exportaciones de nadie. Restaurar los regresa exactamente con el estatus que tenían. Su número sigue ocupado en el centro hasta que lo liberes.</p>
       ${rows.length?rows.map(w=>{const o=OBRAS.find(x=>x.id===w.obra_id);return `
         <div class="hist-item">
           <div class="hist-top"><span class="who">${esc(fullName(w))}</span><span class="badge ${w.estatus}">${w.estatus}</span>
-            <button class="btn" style="margin-left:auto" onclick="restaurarTrabajador('${w.id}')">♻ Restaurar</button></div>
-          <div style="font-size:12px;color:var(--mut)">${esc(o?o.nombre:'—')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
+            <span style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${w.no_trab!=null?`<button class="btn" onclick="liberarNumeroPapelera('${w.id}',${Number(w.no_trab)},this)">Liberar número</button>`:''}
+            <button class="btn" onclick="restaurarTrabajador('${w.id}')">♻ Restaurar</button></span></div>
+          <div style="font-size:12px;color:var(--mut)">${w.no_trab!=null?'<b>#'+esc(w.no_trab)+'</b> ocupado':'Sin número'} · ${esc(o?o.nombre:'—')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
         </div>`;}).join(''):'<div class="empty">🗑 Papelera vacía. Nada eliminado.</div>'}
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+}
+/* Quita sólo el número de una ficha que sigue en la papelera, para poder usarlo en el centro. */
+async function liberarNumeroPapelera(id,num,boton){
+  if(!esAdmin()){toast('Solo el administrador puede liberar números de la papelera.','err');return;}
+  if(!confirm(`¿Liberar el número ${num}? La ficha sigue en la papelera, sin número. Si después la restauras, habrá que asignarle uno.`))return;
+  if(boton)boton.disabled=true;
+  markWrite();
+  let data=null,error=null;
+  try{({data,error}=await sb.from('trabajadores').update({no_trab:null}).eq('id',id).eq('eliminado',true).eq('no_trab',num).select('id'));}catch(e){error=e;}
+  if(error)toast('No se pudo liberar el número: '+error.message,'err');
+  else if(data?.length!==1)toast('La ficha cambió desde que abriste la papelera. No se liberó nada; revísala de nuevo.','err');
+  else toast(`El número ${num} quedó libre.`,'ok');
+  if(boton&&!boton.isConnected)return;
+  openPapelera();
 }
 async function restaurarTrabajador(id){
   if(!esAdmin()){toast('Solo el administrador puede restaurar.','err');return;}
   if(!confirm('¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
   markWrite();
-  const {error}=await sb.from('trabajadores').update({eliminado:false}).eq('id',id);
+  const {data,error}=await sb.from('trabajadores').update({eliminado:false}).eq('id',id).select('no_trab');
   if(error){toast('Error: '+error.message,'err');return;}
-  toast('Trabajador restaurado.','ok');
+  toast(data?.[0]&&data[0].no_trab==null?'Trabajador restaurado sin número: asígnalo en su ficha.':'Trabajador restaurado.','ok');
   closeModal();
   await loadObraData(OBRA.id);refreshCounts();
   openPapelera();
@@ -3229,6 +3244,8 @@ function validateWorker(w,editId,{marcar=true}={}){
   const previo=editId?WORKERS.find(x=>x.id===editId):null;
   if(previo?.estatus==='ACTIVO'&&w.forma_pago==='TRANSFERENCIA'&&String(w.cuenta||'').toUpperCase()!=='CREAR'&&!/^\d{8,20}$/.test(String(w.cuenta||''))&&!RX.clabe.test(String(w.clabe||'')))
     warns.push(`${fullName(w)||'El trabajador'} quedará ACTIVO con forma de pago TRANSFERENCIA pero sin número de cuenta, sin CLABE y sin solicitar tarjeta (CREAR): NO podrá dispersarse y sale de la requisición de tarjetas. Su pago se hará con cheque o quedará POR DEFINIR hasta que captures la cuenta o la CLABE.`);
+  if(previo?.no_trab!=null&&w.no_trab==null)
+    warns.push(`${fullName(w)||'El trabajador'} se quedará SIN NÚMERO (tenía el #${previo.no_trab}). Sin número no sale en los archivos para NOI.`);
   // CURP y RFC con inicio distinto: NO bloquea. Es un caso real y válido
   // (nombres compuestos, palabras que el SAT/RENAPO sustituyen, etc.); ambos
   // pueden ser correctos en sus instituciones. Solo se avisa para revisar.
@@ -3397,7 +3414,11 @@ async function saveWorker(id){
       ?'Guardado, pero SIN CUADRILLA: falta correr el Script 56 en Supabase. Vuelve a asignársela después de correrlo.'
       :'Guardado, pero algunos campos nuevos (registro patronal/prima o datos del beneficiario) NO se aplicaron: falta correr el Script 42 o 47 en Supabase.','err');
   }
-  if(error){toast('Error al guardar: '+error.message,'err');return;}
+  if(error){
+    const ocupado=await numeroOcupado(error,w.obra_id,w.no_trab,!id);
+    if(ocupado&&$('worker-form-body')===formularioGuardando)formEnfocarError('no_trab',ocupado);
+    toast(ocupado||'Error al guardar: '+error.message,'err');return;
+  }
   if(personal&&!personal.vigente(contexto))return;
   closeModal(true);toast(msg,'ok');
   const guardado=data?.[0];
@@ -3414,6 +3435,20 @@ async function saveWorker(id){
   if(!id)await cpAvisaAlta(fullName(w),guardado?.obra_id===OBRA.id?guardado.id:null);
   }catch(e){toast('No se pudo guardar: '+e.message,'err');}
   finally{if($('worker-form-body')===formularioGuardando)formGuardando(false);}
+}
+/* Quién ocupa un número. El candado de la base (uq_trab_obra_num) cuenta también a las bajas y a la papelera, que no se ve en el padrón. */
+function numeroTitular(o){return (fullName(o)||'otra ficha')+(o.eliminado?', que está en la papelera':o.estatus==='BAJA'?', dado de baja':'');}
+async function numeroOcupado(error,obraId,num,alta=false){
+  if(error?.code!=='23505'||!/uq_trab_obra_num/.test((error.message||'')+(error.details||'')))return '';
+  if(num==null)return 'Otra alta tomó en ese momento el número que se iba a asignar. No se guardó ningún cambio: vuelve a guardar.';
+  let o=null,libre=null;
+  try{
+    if(alta)libre=Number((await sb.from('trabajadores').select('no_trab').eq('obra_id',obraId).gt('no_trab',0).order('no_trab',{ascending:false}).limit(1)).data?.[0]?.no_trab)+1||null;
+    o=(await sb.from('trabajadores').select('estatus,eliminado,primer_apellido,segundo_apellido,nombres').eq('obra_id',obraId).eq('no_trab',num).limit(1)).data?.[0]||null;
+  }catch(e){/* Sin el nombre también se explica el motivo. */}
+  if(libre===num)libre++;
+  return `El número ${num} ya lo tiene ${o?numeroTitular(o):'otra ficha de este centro (puede estar en la papelera)'}. No se guardó ningún cambio. `+(libre?`El siguiente libre es el ${libre}. `:'')
+    +(o?.eliminado?(esAdmin()?'Usa otro número o libéralo en 🗑 Papelera.':'Usa otro número o pide al administrador que lo libere en 🗑 Papelera.'):'Usa otro número o cambia primero el de esa persona.');
 }
 async function guardarRegistroTrabajador(valores,id){
   const form=$('worker-form-body');
@@ -3641,9 +3676,14 @@ async function restoreVersion(histId,esCheque){
   if(!confirm(`¿Restaurar "${h.trabajador_nombre}" a como estaba antes de este cambio (${new Date(h.fecha).toLocaleString('es-MX')})?`))return;
   const prev={...h.datos_antes};
   IGNORE_H.forEach(k=>delete prev[k]);
+  // Un cambio de número pudo pasar por vacío: restaurar nunca quita el número que ya tiene.
+  if(prev.no_trab==null)delete prev.no_trab;
   markWrite();
   const {error}=await sb.from('trabajadores').update(prev).eq('id',h.trabajador_id);
-  if(error){toast('Error al restaurar: '+error.message,'err');return;}
+  if(error){
+    const num=prev.no_trab??(error.code==='23505'?(await sb.from('trabajadores').select('no_trab').eq('id',h.trabajador_id).limit(1)).data?.[0]?.no_trab:null);
+    toast(await numeroOcupado(error,prev.obra_id,num)||'Error al restaurar: '+error.message,'err');return;
+  }
   closeModal();toast('Información restaurada. La restauración también quedó en el historial.','ok');
   await loadObraData(OBRA.id);refreshCounts();
 }
@@ -12793,9 +12833,9 @@ async function verificarNOI(inp){
     if(!encontrados.length){$('vn-out').innerHTML='<div class="empty">No pude extraer trabajadores del PDF (¿es el "Reporte de la nómina" de NOI, clásico o moderno?).</div>';return;}
     const {data:allW,error:padronError}=await leerPorEmpresa('trabajadores','id,obra_id,no_trab,nss,curp,rfc,sd,sdi,sal_semanal,periodo_pago,primer_apellido,segundo_apellido,nombres,estatus',q=>q.eq('eliminado',false));
     if(padronError){toast('No se pudo comparar NOI: '+padronError.message,'err');return;}
-    const difs=[];let ok=0;
+    const difs=[],centro=centroDeNOI(allW||[],encontrados);let ok=0;
     encontrados.forEach(e=>{
-      const w=(allW||[]).find(x=>x.curp===e.curp)||(allW||[]).find(x=>x.nss===e.nss);
+      const w=fichaDeNOI(allW||[],e,centro);
       if(!w){difs.push({e,tipo:'NO ESTÁ EN LA BASE',det:''});return;}
       const d=[];let numDif=false,sdDif=false,sdiDif=false,quinDif=false;
       if((w.no_trab??null)!==e.clave){d.push(`número: base #${w.no_trab??'—'} vs NOI #${e.clave}`);numDif=true;}
@@ -12816,7 +12856,7 @@ async function verificarNOI(inp){
         <div class="stat b"><div class="n">${encontrados.length}</div><div class="l">Leídos del NOI</div></div>
       </div>
       ${difs.map((d,i)=>`<div class="hist-item"><div class="hist-top"><span class="badge ${d.tipo==='DIFERENCIA'?'PENDIENTE':'BAJA'}">${d.tipo}</span>
-        <span class="who">${esc(d.w?fullName(d.w):('CURP '+d.e.curp))} · NOI #${d.e.clave}</span></div>
+        <span class="who">${esc(d.w?fullName(d.w):('CURP '+d.e.curp))} · NOI #${d.e.clave}${d.w&&(d.w.obra_id!==centro||d.w.estatus==='BAJA')?' · '+esc(OBRAS.find(o=>o.id===d.w.obra_id)?.nombre||'otro centro')+(d.w.estatus==='BAJA'?' (baja)':''):''}</span></div>
         <div style="font-size:12.5px;color:var(--txt)">${esc(d.det)||'Alta en NOI pero sin registro en la base'}</div>
         ${d.w?`<div style="margin-top:5px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px 14px">
           ${d.numDif?`<label><input type="checkbox" id="vn-n-${i}" checked> ✔ número NOI <b>#${d.e.clave}</b></label>`:''}
@@ -12825,8 +12865,8 @@ async function verificarNOI(inp){
           ${d.quinDif?`<label><input type="checkbox" id="vn-q-${i}" checked> ✔ ${d.w.periodo_pago==='QUINCENAL'?'quincenal':'sueldo'} NOI <b>$${money(d.e.quincenal)}</b></label>`:''}
         </div>`:''}</div>`).join('')||'<div class="empty">✔ Todo cuadra con NOI.</div>'}
       ${difs.some(d=>d.w&&(d.numDif||d.sdDif||d.sdiDif||d.quinDif))?`<div style="margin-top:12px">
-        <button class="btn dark" onclick="aplicarVN()">💾 Aplicar a la base los cambios marcados</button>
-        <div class="fhint" style="margin-top:6px">Los números se cambian en dos fases (se liberan y se reasignan) respetando el candado anti-duplicados; si un número lo tiene alguien que no está en la lista, se omite y se te avisa. El NSS nunca se cambia automático. Todo queda en el historial.</div>
+        <button class="btn dark" id="vn-aplicar" onclick="aplicarVN()">💾 Aplicar a la base los cambios marcados</button>
+        <div class="fhint" style="margin-top:6px">Cada número se cambia en una sola escritura, respetando el candado anti-duplicados; si un número lo tiene alguien que no está en la lista (también en la papelera), la persona conserva el suyo y se te dice quién lo ocupa. El NSS nunca se cambia automático. Todo queda en el historial.</div>
       </div>`:''}`;
     window._VN=difs;
   }catch(e){$('vn-out').innerHTML='<div class="empty">Error al leer: '+esc(String(e.message||e))+'</div>';}
@@ -13489,8 +13529,151 @@ async function saveEditContratistas(){
   toast(err?`${ok} guardados, ${err} con error.`:`✔ ${ok} contratista(s) actualizados.`,err?'err':'ok');
   await loadObraData(OBRA.id);
 }
+/* ---------- Números de trabajador del NOI ----------
+   El candado uq_trab_obra_num cuenta todas las fichas del centro, también las de la papelera. Antes se borraban todos los
+   números y luego se asignaban: si uno estaba ocupado, la persona se quedaba sin número. Ahora cada ficha pasa del número
+   anterior al nuevo en una sola escritura; sólo un intercambio circular (A↔B) libera uno y, si algo falla, se regresa. Si ni así
+   se puede (sin conexión, u otra persona tomó ese número en el instante), la pantalla dice quién quedó sin número. */
+/* La persona puede tener fichas en varios centros de la empresa y cada centro lleva su propia numeración: se compara la del
+   centro del reporte y, dentro de él, la vigente antes que la baja. El centro del reporte es donde está la mayoría: cada
+   persona cuenta por la ficha que ya tiene ese número, por su única vigente o por su única ficha; con empate, el abierto. */
+function centroDeNOI(fichas,encontrados){
+  const veces=new Map();
+  for(const e of encontrados){
+    const xs=fichas.filter(x=>x.curp===e.curp),una=[xs.filter(x=>x.no_trab===e.clave),xs.filter(x=>x.estatus!=='BAJA'),xs].find(c=>c.length===1)?.[0];
+    if(una)veces.set(una.obra_id,(veces.get(una.obra_id)||0)+1);
+  }
+  const mas=Math.max(0,...veces.values());
+  return !mas||veces.get(OBRA?.id)===mas?OBRA?.id:[...veces].find(([,n])=>n===mas)[0];
+}
+function fichaDeNOI(fichas,e,centro){
+  const elegir=todas=>{
+    const aqui=todas.filter(x=>x.obra_id===centro),xs=aqui.length?aqui:todas,vigentes=xs.filter(x=>x.estatus!=='BAJA'),c=vigentes.length?vigentes:xs;
+    return c.find(x=>x.no_trab===e.clave)||c.find(x=>x.estatus==='ACTIVO')||c[0];
+  };
+  return elegir(fichas.filter(x=>x.curp===e.curp))||elegir(fichas.filter(x=>x.nss===e.nss));
+}
+const numeroClave=(obra,num)=>obra+'|'+num;
+/* sel: [{id,obra_id,num,nombre}] · fichas: todas las de esos centros, incluida la papelera. */
+function numerosPlan(sel,fichas){
+  const porId=new Map(fichas.map(f=>[f.id,f])),omitidos=[];let aplicar=[],iguales=0;
+  for(const x of sel){
+    const f=porId.get(x.id);
+    if(!f||f.eliminado||f.obra_id!==x.obra_id){omitidos.push({...x,motivo:'su ficha cambió o ya no está en el centro'});continue;}
+    if(f.no_trab===x.num){iguales++;continue;}
+    aplicar.push({...x,antes:f.no_trab??null});
+  }
+  const quitar=(lista,motivo)=>{aplicar=aplicar.filter(x=>!lista.includes(x));lista.forEach(x=>omitidos.push({...x,motivo:motivo(x)}));};
+  quitar(aplicar.filter(x=>aplicar.some(y=>y!==x&&y.obra_id===x.obra_id&&y.num===x.num)),()=>'el reporte lo asigna a más de una persona del centro');
+  // Quien se omite conserva su número, así que también detiene a quien lo esperaba: se repite hasta que ya nadie quede detenido.
+  for(let detenidos;(detenidos=aplicar.map(x=>[x,fichas.find(o=>o.obra_id===x.obra_id&&o.no_trab===x.num&&!aplicar.some(y=>y.id===o.id))]).filter(([,o])=>o)).length;)
+    quitar(detenidos.map(([x])=>x),x=>{const o=detenidos.find(([y])=>y===x)[1];return 'lo tiene '+numeroTitular(o);});
+  // Cadenas: empieza quien va a un número libre y sigue quien espera el que se desocupa. Lo que resta son intercambios circulares.
+  const tiene=new Set(aplicar.filter(x=>x.antes!=null).map(x=>numeroClave(x.obra_id,x.antes))),espera=new Map(aplicar.map(x=>[numeroClave(x.obra_id,x.num),x])),visto=new Set(),grupos=[];
+  const seguir=(x,circular)=>{const filas=[];for(let y=x;y&&!visto.has(y);y=y.antes==null?null:espera.get(numeroClave(y.obra_id,y.antes))){visto.add(y);filas.push(y);}grupos.push({circular,filas});};
+  aplicar.filter(x=>!tiene.has(numeroClave(x.obra_id,x.num))).forEach(x=>seguir(x,false));
+  aplicar.forEach(x=>{if(!visto.has(x))seguir(x,true);});
+  return {aplicar,omitidos,iguales,grupos};
+}
+const numeroEspera=ms=>new Promise(r=>setTimeout(r,ms));
+/* Una escritura por ficha, sólo si conserva el número que se leyó. Devuelve null o {motivo,dudoso,reintentar}: dudoso = no hubo
+   respuesta y pudo haberse guardado; reintentar = la base falló por algo pasajero (p. ej. tardó demasiado). x.ultimo es el último número confirmado (undefined si no se sabe) y x.vacio, si se liberó sin
+   confirmar que ya tiene otro. */
+async function numeroCambiar(x,de,a){
+  let data=null,error=null;
+  try{
+    const q=sb.from('trabajadores').update({no_trab:a}).eq('id',x.id).eq('obra_id',x.obra_id).eq('eliminado',false);
+    ({data,error}=await(de==null?q.is('no_trab',null):q.eq('no_trab',de)).select('id'));
+  }catch(e){error={message:e.message};}
+  if(!error){
+    if(data?.length===1){x.ultimo=a;x.vacio=a==null;return null;}
+    return {motivo:'la ficha cambió mientras tanto o tu usuario no puede modificarla'};
+  }
+  if(error.code==='23505')return {motivo:'otra ficha del centro ya tiene ese número'};
+  if(error.code)return {motivo:error.message||'no se pudo guardar',reintentar:true};
+  x.ultimo=undefined;if(a==null)x.vacio=true;
+  return {motivo:'no hubo respuesta del servidor',dudoso:true,reintentar:true};
+}
+async function numeroLeer(x){
+  try{const {data,error}=await sb.from('trabajadores').select('no_trab').eq('id',x.id).limit(1);if(!error&&data?.length){x.ultimo=data[0].no_trab??null;x.vacio=x.ultimo===null;return x.ultimo;}}catch(e){/* Sin lectura no se afirma nada. */}
+  return undefined;
+}
+/* Deshace un intercambio circular en orden inverso (también la ficha que falló, por si sí se guardó) hasta que la que se
+   liberó recupere su número. Cada escritura exige el número esperado, así que repetirla no altera lo ya devuelto. */
+async function numerosDeshacer(primera,otras){
+  for(let i=0;i<4;i++){
+    if(i)await numeroEspera(600*i);
+    let insistir=false;
+    for(const x of otras)insistir=!!(await numeroCambiar(x,x.num,x.antes))?.reintentar||insistir;
+    insistir=!!(await numeroCambiar(primera,null,primera.antes))?.reintentar||insistir;
+    const n=await numeroLeer(primera);
+    if(n!=null||n===null&&!insistir)return;
+  }
+}
+/* Aplica los grupos y vuelve a leer las fichas: lo que se informa es lo que quedó en la base, no lo que se intentó. */
+async function numerosAplicar(plan){
+  const motivos=new Map(),esperaban=new Map(),sueltas=[];plan.aplicar.forEach(x=>{x.ultimo=x.antes;});
+  for(const {circular,filas} of plan.grupos){
+    // Con alguien pendiente de recuperar su número no se libera el de nadie más.
+    if(circular&&sueltas.length){filas.forEach(x=>motivos.set(x.id,'no se intentó porque falló otro intercambio: vuelve a aplicar'));continue;}
+    const [primera,...resto]=filas,hechos=[];let falla=null,intacto=false;
+    // Si la respuesta se perdió pero el número ya quedó, se sigue adelante.
+    const mover=async(x,de)=>{const e=await numeroCambiar(x,de,x.num);if(e&&await numeroLeer(x)!==x.num){falla=x;motivos.set(x.id,e.motivo);}else hechos.push(x);};
+    if(circular){const e=await numeroCambiar(primera,primera.antes,null);if(e){falla=primera;intacto=!e.dudoso;motivos.set(primera.id,e.motivo);}}
+    else await mover(primera,primera.antes);
+    for(const x of resto){if(falla)break;await mover(x,x.antes);}
+    if(circular&&!falla)await mover(primera,null);
+    if(!falla)continue;
+    if(circular&&!intacto){
+      const otras=[...hechos,falla].filter(x=>x!==primera).reverse();
+      await numerosDeshacer(primera,otras);if(primera.ultimo==null)sueltas.push([primera,otras]);
+    }
+    filas.forEach(x=>{if(!motivos.has(x.id)&&(circular||!hechos.includes(x)))esperaban.set(x.id,falla);});
+  }
+  const centros=[...new Set([...plan.aplicar,...plan.omitidos].map(x=>x.obra_id))];
+  const leer=async()=>{
+    for(let i=0;plan.aplicar.length&&i<3;i++){
+      if(i)await numeroEspera(600*i);
+      const {data,error}=await fetchAllRows(()=>sb.from('trabajadores').select('id,no_trab').in('obra_id',centros));
+      if(!error)return new Map((data||[]).map(f=>[f.id,f.no_trab??null]));
+    }
+    return null;
+  };
+  let ahora=await leer();
+  // Volvió la conexión y alguien sigue sin número: se intenta devolvérselo otra vez.
+  const faltan=sueltas.filter(([x])=>ahora&&ahora.get(x.id)===null);
+  if(faltan.length){for(const [x,otras] of faltan)await numerosDeshacer(x,otras);ahora=await leer();}
+  const quedo=x=>ahora?ahora.get(x.id):x.ultimo,r={hechos:[],fallidos:[],sinNumero:[],dudosos:[],ahora};
+  for(const x of plan.aplicar){
+    const n=quedo(x),f=esperaban.get(x.id);
+    const motivo=motivos.get(x.id)||(!f?'no se guardó':quedo(f)===f.num?f.nombre+' ya tiene su número nuevo: vuelve a aplicar':'esperaba el número de '+f.nombre+', que no se pudo cambiar');
+    if(n===undefined&&x.vacio)r.sinNumero.push({...x,motivo:'no hubo respuesta al devolvérselo: confírmalo en su ficha'});
+    else (n===undefined?r.dudosos:n===x.num?r.hechos:n===null&&x.antes!=null?r.sinNumero:r.fallidos).push({...x,motivo});
+  }
+  return r;
+}
+function numerosDetalle(omitidos,r){
+  const li=(x,t)=>`<li><b>${esc(x.nombre)}</b> · ${t}</li>`,bloque=(t,xs,f)=>xs.length?`<p style="margin:12px 0 4px"><b>${t}</b></p><ul style="margin:0 0 0 18px;font-size:13px">${xs.map(f).join('')}</ul>`:'';
+  const papelera=omitidos.some(x=>/papelera/.test(x.motivo));
+  // Lo que se dice del número actual sale de la última lectura, por si alguien más lo cambió mientras tanto.
+  const actual=x=>{const n=r?.ahora?.has(x.id)?r.ahora.get(x.id):x.antes;return n===null?' · sin número':n===undefined||n===x.antes?'':' · ahora tiene el #'+n;};
+  return bloque('⚠ Quedaron sin número: asígnalo en su ficha',r?.sinNumero||[],x=>li(x,`tenía el #${x.antes} · en NOI #${x.num} · ${esc(x.motivo)}`))
+    +bloque('No se pudo confirmar: revisa su ficha',r?.dudosos||[],x=>li(x,`${x.antes==null?'sin número':'tenía el #'+x.antes} · en NOI #${x.num}`))
+    +bloque('No cambiaron',[...omitidos,...(r?.fallidos||[])],x=>li(x,`#${x.num} en NOI${actual(x)} · ${esc(x.motivo)}`))
+    +(papelera?`<p class="fhint" style="margin-top:10px">${esAdmin()?'Para usar un número de la papelera, ábrela en 🗑 Papelera, pulsa «Liberar número» y vuelve a aplicar.':'Un número de la papelera sólo lo puede liberar el administrador, en 🗑 Papelera.'}</p>`:'');
+}
+/* Si hay otra ventana abierta (el verificador o una ficha en captura), el aviso va encima y no la reemplaza. */
+function numerosAviso(titulo,texto,detalle){
+  const encima=$('modals').firstElementChild;
+  (encima?modal2:modal)(`<div class="m-head"><h2>${titulo}</h2><button class="x" onclick="closeModal2()" aria-label="Cerrar">×</button></div>
+    <div class="m-body">${texto?`<p>${esc(texto)}</p>`:''}${detalle}</div>
+    <div class="m-foot"><button class="btn dark" onclick="closeModal2()">Entendido</button></div>`,'md');
+}
 /* ---------- v16: aplicar a la base los cambios del reporte NOI ---------- */
 async function aplicarVN(){
+  if(window._VN_APLICANDO)return;
+  window._VN_APLICANDO=true;
+  try{
   const difs=window._VN||[];
   const selN=[],selS=[],selSDI=[],selQ=[];
   difs.forEach((d,i)=>{
@@ -13501,22 +13684,22 @@ async function aplicarVN(){
     if(d.quinDif&&$('vn-q-'+i)&&$('vn-q-'+i).checked)selQ.push({id:d.w.id,q:d.e.quincenal});
   });
   if(!selN.length&&!selS.length&&!selSDI.length&&!selQ.length){toast('No hay cambios marcados.','err');return;}
-  // conflictos: el número destino lo tiene alguien FUERA de la selección (misma obra)
+  // conflictos: el número destino lo tiene alguien FUERA de la selección (misma obra), también si está en la papelera
   const obraIds=[...new Set(selN.map(x=>x.obra_id))];
-  const {data:occ,error:ocupadosError}=obraIds.length?await fetchAllRows(()=>sb.from('trabajadores').select('id,no_trab,obra_id').eq('eliminado',false).in('obra_id',obraIds)):{data:[],error:null};
+  const {data:occ,error:ocupadosError}=obraIds.length?await fetchAllRows(()=>sb.from('trabajadores').select('id,no_trab,obra_id,estatus,eliminado,primer_apellido,segundo_apellido,nombres').in('obra_id',obraIds)):{data:[],error:null};
   if(ocupadosError){toast('No se pudo verificar la numeración; no se aplicó ningún cambio: '+ocupadosError.message,'err');return;}
-  const selIds=new Set(selN.map(x=>x.id));
-  const conflictos=selN.filter(x=>(occ||[]).some(o=>o.obra_id===x.obra_id&&o.no_trab===x.num&&!selIds.has(o.id)));
-  const aplicar=selN.filter(x=>!conflictos.includes(x));
-  if(conflictos.length)toast(`⚠ ${conflictos.length} número(s) ocupados por trabajadores fuera de la lista — omitidos: ${conflictos.map(c=>'#'+c.num+' ('+c.nombre.split(' ')[0]+')').join(', ')}`,'err');
-  if(!aplicar.length&&!selS.length&&!selSDI.length&&!selQ.length)return;
-  if(!confirm(`¿Aplicar del NOI: ${aplicar.length} número(s), ${selS.length} SD, ${selSDI.length} SDI y ${selQ.length} sueldo(s) quincenal/semanal?\n\nTodo queda registrado en el historial.`))return;
+  const plan=numerosPlan(selN,occ||[]),{aplicar,omitidos}=plan;
+  if(!aplicar.length&&!selS.length&&!selSDI.length&&!selQ.length){
+    if(omitidos.length)numerosAviso('Números sin aplicar','No se cambió ningún dato.',numerosDetalle(omitidos));
+    else toast('Esos números ya estaban aplicados.','ok');
+    return;
+  }
+  const aviso=omitidos.length?`\n\nConservan su número actual (${omitidos.length}):\n`+omitidos.slice(0,8).map(x=>`• ${x.nombre} → #${x.num}: ${x.motivo}`).join('\n')+(omitidos.length>8?`\n• y ${omitidos.length-8} más`:''):'';
+  if(!confirm(`¿Aplicar del NOI: ${aplicar.length} número(s), ${selS.length} SD, ${selSDI.length} SDI y ${selQ.length} sueldo(s) quincenal/semanal?${aviso}\n\nTodo queda registrado en el historial.`))return;
   markWrite();
-  let ok=0,err=0;
-  // FASE 1: liberar números
-  for(const x of aplicar){const {error}=await sb.from('trabajadores').update({no_trab:null}).eq('id',x.id);if(error)err++;}
-  // FASE 2: asignar números del NOI
-  for(const x of aplicar){const {error}=await sb.from('trabajadores').update({no_trab:x.num}).eq('id',x.id);error?err++:ok++;}
+  const boton=$('vn-aplicar');if(boton){boton.disabled=true;boton.textContent='Aplicando… no cierres esta ventana';}
+  const num=await numerosAplicar(plan);
+  let ok=num.hechos.length,err=num.fallidos.length+num.sinNumero.length+num.dudosos.length;
   // SD del NOI (si el semanal era SD×7, se sincroniza también)
   for(const x of selS){
     const upd={sd:x.sd};
@@ -13527,8 +13710,15 @@ async function aplicarVN(){
   for(const x of selSDI){const {error}=await sb.from('trabajadores').update({sdi:x.sdi}).eq('id',x.id);error?err++:ok++;}
   // sueldo quincenal/semanal = NETO del NOI (solo cuando la quincena venía completa)
   for(const x of selQ){const {error}=await sb.from('trabajadores').update({sal_semanal:x.q}).eq('id',x.id);error?err++:ok++;}
-  toast(err?`Aplicado con ${err} error(es) — revisa el historial.`:`✔ ${ok} cambio(s) del NOI aplicados a la base.`,err?'err':'ok');
-  closeModal();await loadObraData(OBRA.id);refreshCounts();
+  const resumen=err?`Aplicado con ${err} error(es) — revisa el historial.`:`✔ ${ok} cambio(s) del NOI aplicados a la base.`;
+  toast(resumen,err?'err':'ok');
+  closeModal();
+  const detalle=numerosDetalle(omitidos,num);
+  // Guardar una ficha cierra todas las ventanas: el aviso espera a que termine para no perderse.
+  for(let i=0;detalle&&i<120&&$('worker-form-body')?.dataset.busy==='1';i++)await numeroEspera(250);
+  if(detalle)numerosAviso('Resultado de los números del NOI',`${ok} cambio(s) aplicados${err?' y '+err+' con error':''}.`,detalle);
+  await loadObraData(OBRA.id);refreshCounts();
+  }finally{window._VN_APLICANDO=false;}
 }
 
 /* ---------- v13.1: RECEPCIÓN DE TARJETAS INDEPENDIENTE ---------- */
@@ -16110,30 +16300,25 @@ async function ctrlRespaldosCeroNOI(cruces,items,cierre){
   const fins=proyFiniquitosSemana(personal,cierre.snapshot?.desde,cierre.snapshot?.hasta,historicos);
   return {sinServicio,finiquitos:new Set(fins.filter(w=>w.monto_finiquito!=null&&Number(w.monto_finiquito)===0).map(w=>w.id))};
 }
-/* Preparar reabre el cierre: la pantalla se arma otra vez con otro objeto de cierre y sin lectura. Por eso el archivo y sus
-   finiquitos se conservan aquí, y el contexto se compara por centro, usuario y cierre, no por identidad de objetos. */
 async function ctrlActualizarFotoNOI(){
-  const st=window._CTRLNOI,c=window._CTRL_CIERRE,obra=OBRA.id,usuario=USER?.id,flow=window.PLATINUM_FLOWS;
-  if(!st?.file||!st.finiquitosFuera?.length||!c||!flow||window._CTRLNOI_FOTO)return;
-  const editable=x=>['BORRADOR','REVISADO'].includes(x.estado),protegida='Solicita reapertura: la fotografía autorizada no se modifica.';
-  if(!editable(c)){toast(protegida,'err');return;}
+  const st=window._CTRLNOI,c=window._CTRL_CIERRE,obra=OBRA.id,flow=window.PLATINUM_FLOWS;
+  if(!st?.file||!st.finiquitosFuera?.length||!c||!flow||st.actualizando)return;
+  if(!['BORRADOR','REVISADO'].includes(c.estado)){toast('Solicita reapertura: la fotografía autorizada no se modifica.','err');return;}
   if(!confirm('¿Preparar la fotografía actual del borrador y volver a comparar este archivo NOI? No se autoriza el cierre ni se alteran pagos.'))return;
-  const completa=x=>st.finiquitosFuera.every(id=>(x?.snapshot?.items||[]).some(i=>i.trabajador_id===id&&i.tipo==='FINIQUITO'&&Number(i.monto)===0));
-  const exigir=()=>{if(OBRA?.id!==obra||USER?.id!==usuario||window._CTRL_CIERRE?.id!==c.id)throw Error('Cambió el centro o el cierre; este archivo no se volvió a comparar. Abre otra vez la conciliación.');};
-  const consultar=async()=>{const d=await flow.call('DETALLE',{cierre_id:c.id});exigir();return d.cierre;};
-  let lista=false;const btn=$('noi-foto');window._CTRLNOI_FOTO=true;if(btn)btn.disabled=true;
+  st.actualizando=true;const btn=$('noi-foto');if(btn)btn.disabled=true;
   try{
-    // Estado vigente sin reabrir: otra persona pudo autorizar el cierre o preparar la fotografía.
-    const previo=await consultar();
-    if(!editable(previo))throw Error(protegida);
-    if(!completa(previo)){await flow.preparar(c.id);exigir();}
-    if(!completa(window._CTRL_CIERRE)){
-      if(!completa(await consultar())){toast('La fotografía no se ha aplicado. Revisa el flujo de preparación o la aprobación histórica; no se guardó NOI.','err');return;}
-      await ctrlOpenConciliacion(c.id);exigir();
+    await flow.abrirCierre(c.id);
+    if(OBRA.id!==obra||window._CTRL_CIERRE!==c||window._CTRLNOI!==st)throw Error('Cambió el contexto; no se preparó este archivo.');
+    await flow.preparar(c.id);
+    if(OBRA.id!==obra||window._CTRL_CIERRE!==c||window._CTRLNOI!==st)throw Error('Cambió el contexto; vuelve a abrir la conciliación.');
+    const d=await flow.call('DETALLE',{cierre_id:c.id});
+    if(!st.finiquitosFuera.every(id=>(d.cierre?.snapshot?.items||[]).some(i=>i.trabajador_id===id&&i.tipo==='FINIQUITO'&&Number(i.monto)===0))){
+      toast('La fotografía no se ha aplicado. Revisa el flujo de preparación o la aprobación histórica; no se guardó NOI.','err');return;
     }
-    lista=true;
-  }catch(e){toast(e.message,'err');}finally{window._CTRLNOI_FOTO=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
-  if(lista)return window.PLATINUM_CONCILIADOR.releerNOI(st.file,st.hash);
+    await ctrlOpenConciliacion(c.id);
+    if(OBRA.id!==obra||window._CTRL_CIERRE?.id!==c.id)throw Error('Cambió el centro o el cierre.');
+    await ctrlLeerArchivoNOI({files:[st.file]});
+  }catch(e){toast(e.message,'err');}finally{st.actualizando=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
 }
 async function ctrlLeerArchivoNOI(inp){
   const file=inp.files&&inp.files[0];if(!file)return;
@@ -19497,15 +19682,7 @@ function nominaFormularioPeriodo(){
  function persona(u,id){const it=(u.dato.cierre.snapshot.items||[]).find(x=>x.trabajador_id===id);return it?{...it,id:it.trabajador_id}:null;}
  function conectarInputs(u){const n=$('noi-file');if(n)n.onchange=()=>tarea('NOI',()=>cargarArchivos(u,[...n.files],1));const b=$c('bbva');if(b)b.onchange=()=>tarea('banco-subir',()=>cargarArchivos(u,[...b.files],2));}
  async function cargarArchivos(u,files,etapa){if(!valido(u))return;const refs=[];for(const file of files){if(!valido(u))return;if($c('mensaje'))$c('mensaje').textContent='Archivando '+file.name+'…';const a=await persist.subir(file,etapa);refs.push({a,file});}if(!valido(u))return;ui.estado=persist.estado();if(!visible(u))return;pintar(u);if(refs.length)await leerArchivo(u,refs[0].a,refs[0].file);}
- async function leerArchivo(u,a,file){if(!valido(u))return;if(a.etapa===1&&window._CTRLNOI_FOTO)throw Error('Espera a que termine de prepararse la fotografía y vuelve a leer este original.');if(a.etapa===3&&a.estado==='APLICADO')return persist.ver(a);const f=file||await persist.descargar(a);if(!valido(u)||!visible(u))return;if(a.etapa===1&&!$('noi-preview')){if($c('mensaje'))$c('mensaje').textContent='El original quedó archivado. Vuelve al paso 1 para continuar su lectura.';return;}try{if(a.etapa===1){archNOI=a;window._CTRL_CIERRE=u.dato.cierre;await ctrlLeerArchivoNOI({files:[f],pasado:!!u.noiPasado});if(!valido(u)||!visible(u))return;if(window._CTRLNOI){const lectura=window._CTRLNOI;const p={tipo:'NOI',registros:window._CTRLNOI.rows.length,rows:window._CTRLNOI.rows,hash:window._CTRLNOI.hash,lector:window._CTRLNOI.lector,snapshot_sha256:u.dato.cierre.snapshot_sha256};const guardado=await persist.propuesta(a,p);if(!valido(u)||window._CTRLNOI!==lectura)return;archNOI=guardado;u.lecturaNOI={lectura,archivo:guardado.id,foto:u.dato.cierre.snapshot_sha256};if($c('mensaje'))$c('mensaje').textContent='Reporte leído y comparado: '+lectura.rows.length+' registros; pendiente de guardar. Original: '+a.nombre+' · '+a.id.slice(0,8)+'.';}}else if(a.etapa===2)await leerBanco(u,a,f);else await leerTimbrados(u,[{a,file:f}]);}catch(e){if(valido(u))await persist.errorArchivo(a,e);throw e;}}
- /* Tras preparar la fotografía: el mismo original archivado se relee por el camino normal, para que quede vinculado y se pueda guardar. */
- async function releerNOI(file,sha){
-  const u=ui;if(!visible(u))throw Error('La fotografía ya está preparada. Abre otra vez el periodo y recompara el original NOI.');
-  if(archNOI)return;// ya se abrió otra lectura
-  const a=puedeNOI(u)&&[...u.estado.archivos].reverse().find(x=>x.etapa===1&&x.sha256===sha);
-  if(!a)throw Error('La fotografía ya está preparada. Vuelve a seleccionar el reporte NOI para compararlo.');
-  return leerArchivo(u,a,file);
- }
+ async function leerArchivo(u,a,file){if(!valido(u))return;if(a.etapa===3&&a.estado==='APLICADO')return persist.ver(a);const f=file||await persist.descargar(a);if(!valido(u)||!visible(u))return;if(a.etapa===1&&!$('noi-preview')){if($c('mensaje'))$c('mensaje').textContent='El original quedó archivado. Vuelve al paso 1 para continuar su lectura.';return;}try{if(a.etapa===1){archNOI=a;window._CTRL_CIERRE=u.dato.cierre;await ctrlLeerArchivoNOI({files:[f],pasado:!!u.noiPasado});if(!valido(u)||!visible(u))return;if(window._CTRLNOI){const lectura=window._CTRLNOI;const p={tipo:'NOI',registros:window._CTRLNOI.rows.length,rows:window._CTRLNOI.rows,hash:window._CTRLNOI.hash,lector:window._CTRLNOI.lector,snapshot_sha256:u.dato.cierre.snapshot_sha256};const guardado=await persist.propuesta(a,p);if(!valido(u)||window._CTRLNOI!==lectura)return;archNOI=guardado;u.lecturaNOI={lectura,archivo:guardado.id,foto:u.dato.cierre.snapshot_sha256};if($c('mensaje'))$c('mensaje').textContent='Reporte leído y comparado: '+lectura.rows.length+' registros; pendiente de guardar. Original: '+a.nombre+' · '+a.id.slice(0,8)+'.';}}else if(a.etapa===2)await leerBanco(u,a,f);else await leerTimbrados(u,[{a,file:f}]);}catch(e){if(valido(u))await persist.errorArchivo(a,e);throw e;}}
  async function guardarNOI(){
   const u=ui,a=archNOI,st=window._CTRLNOI,c=u?.dato?.cierre,registro=u?.lecturaNOI;
   if(!valido(u)||!c||window._CTRL_CIERRE!==c||!registro||registro.lectura!==st||registro.archivo!==a?.id)throw Error('Retoma la lectura del original NOI seleccionado.');
@@ -19551,7 +19728,7 @@ function nominaFormularioPeriodo(){
   if(a==='confirmar-cheques'){const ids=[...$c('candidatos').querySelectorAll('[data-cheque-id]:checked:not(:disabled)')].map(x=>x.dataset.chequeId);if(!ids.length)throw Error('Selecciona candidatos con respaldo');if(!confirm(`¿Crear ${ids.length} cheque(s) PENDIENTE por el neto del PDF? La previsión se mantiene separada y los expedidos se conservan.`))return;const r=await api('CONFIRMAR_CHEQUES',{cierre_id:u.dato.cierre.id,ids,offset:u.offset,huella:u.candidatos.huella,confirmacion:'CONFIRMAR CHEQUES REVISADOS'});toast(`${r.creados} cheque(s) pendientes creados.`,'ok');return abrirCierre(u.dato.cierre.id,4);}
  }
  async function archivoBancario(path){const nuevo=String(path||'').startsWith('conciliacion-nomina/'),bucket=nuevo?'conciliacion-nomina':'expedientes',ruta=nuevo?String(path).slice('conciliacion-nomina/'.length):path;const r=await sb.storage.from(bucket).createSignedUrl(ruta,60);if(r.error||!r.data?.signedUrl)throw Error('No se pudo abrir el comprobante privado');window.open(r.data.signedUrl,'_blank','noopener,noreferrer');}
- window.PLATINUM_CONCILIADOR=Object.freeze({estaCapturando:()=>ocupados.size>0||!!archNOI||!!ui?.archivoBanco||!!ui?.recibosRefs,desmontar:()=>{if(ui)soltarNOI(ui);ui=null;secuencia++;persist.invalidar();},abrir:(...a)=>abrir(...a).catch(e=>toast(e.message,'err')),abrirCierre,mostrarCierre:(...a)=>mostrarCierre(...a).catch(e=>toast(e.message,'err')),noiPasado,nombrePeriodo,guardarNOI:()=>tarea('guardar-noi',()=>guardarNOI()),releerNOI:(file,sha)=>tarea('leer',()=>releerNOI(file,sha)),archivoBancario,nueva});
+ window.PLATINUM_CONCILIADOR=Object.freeze({estaCapturando:()=>ocupados.size>0||!!archNOI||!!ui?.archivoBanco||!!ui?.recibosRefs,desmontar:()=>{if(ui)soltarNOI(ui);ui=null;secuencia++;persist.invalidar();},abrir:(...a)=>abrir(...a).catch(e=>toast(e.message,'err')),abrirCierre,mostrarCierre:(...a)=>mostrarCierre(...a).catch(e=>toast(e.message,'err')),noiPasado,nombrePeriodo,guardarNOI:()=>tarea('guardar-noi',()=>guardarNOI()),archivoBancario,nueva});
 })();
 /* Una lectura por contexto. Sin suscripciones ni temporizadores; las respuestas
    anteriores nunca sustituyen la semana, obra o sesión que está visible.

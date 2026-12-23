@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.3",
-  "entry": "assets/platinum-app.a7ac92a55cbf6823.js",
-  "sha256": "a7ac92a55cbf6823772206e743699bd06b95f81640e698a333016f5c4b658351",
-  "integrity": "sha384-mFoW5lbRiFCmKoD+y6MPNPUMlQmVX2BjO9uLwRIiG1rxVHCFzOV2FV70EbMTp777",
+  "version": "2026-12-23.4",
+  "entry": "assets/platinum-app.19e1d93a30d3a88c.js",
+  "sha256": "19e1d93a30d3a88cc6c6a0c69382b245b3b0e11a43bdee0462977c5664dc03cb",
+  "integrity": "sha384-Y2iVHwiIOmgYRMn4Kh6GCZXRodSVeXQ8m9La+Rrt6PwydbSaxD+hquuO9AGTvqLH",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "caf6287a6dcdbf80a50ae7975e36e222434593196254f287884860ebe20f4dfe"
+      "sha256": "8ab302db7168966238efdc6d8707d4e2cd35908934351a2568d132a00d4934dc"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -22,15 +22,15 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "9e6874f9c6498d8b698dd1c58bec638b219ba9f565a8b20ba9622348f1cbbd00"
+      "sha256": "fb93484cfcabc1439e6f275b2bdee83a1e81f2e82f875412152b35c7a1cfaaef"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "8f0a6cd24c7050d9761ea90f94bc82f817d07697da242553f923bdb85ab6641a"
+      "sha256": "a3e1e347bb27ccdf59e26c49453efb559c02bc8614d6d2038760fcc304fe26da"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
-      "sha256": "bbb6ed7f75abfc1bbd0ddba6a727c2d61a9efeca6f9acdda7afb4d6dc6cd9990"
+      "sha256": "004b3aa8b43fd62954bef8266edf017b352000296718705199c8efa50cfa5e70"
     },
     {
       "path": "frontend/modulos/07-exportacion-corporativa.js",
@@ -122,7 +122,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "3f3125bcaaf31a7f74fb05b1baa066f8030229958d7e84aa2879349d34c70e12"
+      "sha256": "4ba494bcf0ddbe597f130052381da00492b158ba93544192a33f3ca13a81d5e9"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
