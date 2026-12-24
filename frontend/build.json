@@ -1,11 +1,11 @@
 {
-  "version": "2026-12-23.7",
-  "entry": "assets/platinum-app.3aec5e1c1a3a9ed6.js",
-  "sha256": "3aec5e1c1a3a9ed6ab63a2eeaf2e1bffb0ffccd547b4e12b377f611d7595d1b1",
-  "integrity": "sha384-1iCsZLv/8Mmu1U9Imaz4AAf85l0PVge/w65ulhHJrk2WUg7YqOiTGCwJbxbaO1BA",
+  "version": "2026-12-23.8",
+  "entry": "assets/platinum-app.fa2f8866ed2d188c.js",
+  "sha256": "fa2f8866ed2d188c4fd022c9a0a3b445bc457075ad07f9a6e1f65f8633d69fe1",
+  "integrity": "sha384-XF93Jia6r+lltwSjmP3X9paxFwoDsOgFkAGc11++l0u5m8JypuIhq+I8flt58YnS",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
-    "platinum-workflows.js": "1561f9df37f0b19d40f763c00588c6ff57427cd05027931d28e644f2f870176b",
+    "platinum-workflows.js": "bfb794cc2cc24f0fac9cb21e78732d9a16792488a612b2f35b0289cb9163bae2",
     "platinum-rrhh.js": "536f49e79a9a420c89942e5b76994ec0a645256d2e1538ade04a5f9563456670",
     "platinum-pagos-sabado.js": "176d4187cf7346c1da63ba86c9583d145369b6bbfb8d7251028520f1c5484928",
     "concentrado-contratistas.js": "c1ba617acbf73d2ed1348d409de879913e4744ec406c2ce44885bfe2c75e0da2"
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "782446ec6b4253d3ba5ba8eff35b892b372fe6a47f562c7d2ccb2d2cec1eba1f"
+      "sha256": "a73781d7cf84608063f4b66990656ca283720b265518b37a89a8a4cbb8f76e9c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -29,7 +29,7 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "f6500b47b1353821b587c52568d956c485da5fddc8f05a2ea89f80cc1ae88eff"
+      "sha256": "cd58b3f9ff44452d0f44b41d8b950c20de0c6133a3a523e18432512a7b812743"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
@@ -73,7 +73,7 @@
     },
     {
       "path": "frontend/modulos/15-banca-conciliacion.js",
-      "sha256": "45bbf6eb0303714479402ae3b9f81df0d1656b9b4690eb90cab01cd4d81eac49"
+      "sha256": "531307afc285e39b4915dd05d3736af247c73169e34e4172571aace4ba9cf05c"
     },
     {
       "path": "frontend/modulos/16-control-pagos-folios.js",
@@ -105,7 +105,7 @@
     },
     {
       "path": "frontend/modulos/23-vacaciones.js",
-      "sha256": "0a882b2afdc704404c9063b75c19c1f841445cf3cc4b566ec770ec24e435c1b5"
+      "sha256": "07b5f8dbd8ac5a5b57bd392d38755fb091f02eed3f691218bfc5528b23e096d6"
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",
@@ -129,7 +129,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "58f1464d3bbdb5c0a9184e9bffe28d1b0558fdff39359060138443f77314f833"
+      "sha256": "84e6f09f3e5595389237cc353f0100569092f62dc620dc8101f9e0b620bfc78a"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
@@ -157,7 +157,7 @@
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
-      "sha256": "7402f3c672dd4ae582d939b74bc5d43cdced3c85fe3660feedbc47d527bb6d9c"
+      "sha256": "1e605b9cdc7138cb96ac35defa4d705efdccc44d6c03cf19b17eb2f2151326bd"
     },
     {
       "path": "frontend/modulos/37-avisos-infonavit.js",
@@ -253,7 +253,7 @@
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "36229c937b525adf7d803339a483a1a9996510902f2cb0e20e3c60b05e39d36d"
+      "sha256": "66c7a3e843e9e078ba3f6740550d649ba50b4a742e4e2eca7107a0f5b217ca6b"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
@@ -261,7 +261,7 @@
     },
     {
       "path": "frontend/modulos/62-conciliador-semanal-interfaz.js",
-      "sha256": "e22ab8d1b601e94f5dd6c0c0cabb68f870fc03e03943b1334ac1d9d1c343e178"
+      "sha256": "6d9f5ab4103770c085a9b25d5f7c2447f67124d7b5a8ed1c15697a5824dd3fe6"
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
@@ -333,11 +333,11 @@
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",
-      "sha256": "69afc3e11b441ffb03f795526e67ba31e932633adb860fe2d136a3cc12186b1c"
+      "sha256": "98e13ca807d7a9bbac21a905648bf8bc5aa8e78b4c3e113568748fc61f525abe"
     },
     {
       "path": "frontend/modulos/79-importacion-bancaria-interfaz.js",
-      "sha256": "520bc9fde96d9acca9222ab891cc3bab11c92d3d77655af227c680ba99cce3a6"
+      "sha256": "3c5e03cb2193d7e81d171532020ef70c1a5c2389c9bd43ee41bbe3b797dd15d4"
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
@@ -373,7 +373,7 @@
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",
-      "sha256": "c1f5939d04064dd85b10f6180d7a8e3edd27b9ac2730fc5e94ebff5cd64fe667"
+      "sha256": "7b1662000774083426a5aa05a241f12bcb9f6d64308c915b777b2f7e16aa071b"
     },
     {
       "path": "frontend/modulos/91-tablero-vista.js",
@@ -449,11 +449,11 @@
     },
     {
       "path": "frontend/modulos/109-exportacion-faltas-noi.js",
-      "sha256": "8923cfc92285965c99ea78137ff0146cd4bac527c5f78857e7e124f24d1fbf24"
+      "sha256": "a4ee0ef9a38b20fc1d31cddc9432dd303bcd4334b8ca48df51044770440f30b8"
     },
     {
       "path": "frontend/modulos/110-vacaciones-noi.js",
-      "sha256": "8a86d7db57379c64693aef56166ee75310a785ec813c600cf835cdafa053a4d1"
+      "sha256": "cdf18e7f180d219b9d55762ff943f95aeb315a2a026b606184ee7d42c387557c"
     },
     {
       "path": "frontend/modulos/111-dispmag-idse.js",

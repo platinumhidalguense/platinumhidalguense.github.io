@@ -914,7 +914,7 @@ async function leerPrestacionesTraslado(obra,trabajador=null){
   for(const [k,x] of previo.finiquitos)if(trabajador?k===trabajador:x.obra===obra)previo.finiquitos.delete(k);
   for(const x of r.data.finiquitos||[])previo.finiquitos.set(x.trabajador_id,{obra,filas:x.finiquitos||[]});
   for(const x of r.data.sueldos_prima||[])previo.sueldos.set(x.id,Number(x.sd)||0);
-  return Object.fromEntries(claves.map(k=>[k,r.data[k].filter(x=>k!=='prima_pagos'||x.activo!==false)]));
+  return {...Object.fromEntries(claves.map(k=>[k,r.data[k].filter(x=>k!=='prima_pagos'||x.activo!==false)])),siguen:r.data.siguen||[]};
 }
 /* Guardas comunes de escritura: una cuenta de consulta no llega a la base, y un guardado sólo se anuncia si la base
    confirma la fila (con las reglas de acceso, una escritura sin permiso responde «sin error» y cero filas). */

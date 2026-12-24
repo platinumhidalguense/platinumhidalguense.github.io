@@ -60,7 +60,7 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  {const L=s1.llamadas.map(x=>x.a),c0=L.indexOf('CONFIRMAR'),p0=L.lastIndexOf('PROPUESTA',c0),v0=L.lastIndexOf('PREVISUALIZAR',c0);ok(p0<v0&&v0<c0,'tras marcar todas, las filas que pasaron a marcadas se recalculan después de guardar y antes de confirmar (huella con la casilla)');ok(L.indexOf('PREVISUALIZAR')<L.indexOf('PROPUESTA'),'al abrir el original construye la vista previa automáticamente');}
  eq(de(s1,'CONFIRMAR').map(x=>x.filas.length),[20,20,6],'tramos de 20 en secuencia');
  eq(l1.totales,{CONFIRMADO:44,YA_EXISTENTE:2,FALLIDO:0,PENDIENTE:0,total:46,procesados:46},'totales');
- eq(Object.fromEntries(Object.entries(l1.excluidas).map(([k,v])=>[k,v.map(x=>x.fila)])),{CHEQUE:[47],IMPORTE:[48],REVISION:[49],PERIODO:[],BANCO:[],DUPLICADO:[50]},'excluidas por categoría (periodo y banco, vacías en este lote)');
+ eq(Object.fromEntries(Object.entries(l1.excluidas).map(([k,v])=>[k,v.map(x=>x.fila)])),{CHEQUE:[47],IMPORTE:[48],REVISION:[49],PERIODO:[],AGUINALDO:[],BANCO:[],DUPLICADO:[50]},'excluidas por categoría (periodo y banco, vacías en este lote)');
  ok(l1.excluidas.CHEQUE[0].motivo&&l1.excluidas.REVISION[0].motivo,'cada excluida con motivo');
  eq(s1.cheques,{},'ningún cheque se decide en lote');eq(mapa(s1)[47],undefined,'cheque pendiente intacto');
  // 3. Equivalencia con la confirmación por selección (misma acción CONFIRMAR, una llamada).

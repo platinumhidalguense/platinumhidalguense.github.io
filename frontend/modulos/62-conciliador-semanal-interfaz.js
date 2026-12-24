@@ -128,6 +128,7 @@ const s=service.estado();if(s.contexto&&(s.contexto.obra_id!==OBRA?.id||s.contex
  /* Primero lo que se puede hacer con esta semana; después el alcance de la consulta. */
  function avisoSemana(d){
   const c=d.detalle?.cierre,seg=window.PLATINUM_CONCILIADOR.seguimiento?.(d);
+  if(seg&&['BORRADOR','REVISADO'].includes(c.estado))return'<div id="cs-seguimiento" style="margin-bottom:8px"><b>'+esc(window.PLATINUM_CONCILIADOR.nombrePeriodo(d,d.semana))+' terminó sin autorizarse.</b> '+(seg.autorizar?'Autorízala para poder timbrar y marcarla pagada.':'Falta que la autorice una persona con acceso total; después se timbra y se marca pagada.')+' Los importes no cambian. '+boton('Ir al paso 1 · autorizar','noi-pasado')+'</div>';
   if(seg)return'<div id="cs-seguimiento" style="margin-bottom:8px"><b>'+esc(window.PLATINUM_CONCILIADOR.nombrePeriodo(d,d.semana))+' quedó '+esc(c.estado)+': aún puedes terminarla.</b> Verifica recibos, marca timbrado, vincula pagos'+(seg.pagar?' y márcala pagada':'')+'. Los importes no cambian. '+boton('Ir al paso 3 · timbrados y pagos','terminar')+'</div>';
   if(d.modo==='HISTORICO'&&['BORRADOR','REVISADO'].includes(c?.estado))return'<b>Sólo lectura.</b> Esta semana quedó sin autorizar ('+esc(c.estado)+'); desde aquí ya no se autoriza ni se cambian sus importes. ';
   return'<b>Sólo lectura.</b> ';

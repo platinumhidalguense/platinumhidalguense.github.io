@@ -21,6 +21,9 @@ const box={document,console,XLSX,Date,Math,Number,String,Object,Array,JSON,Map,S
  confirm:m=>{dialogos.push(m);return responde(m);},prompt:m=>{dialogos.push(m);return responde(m);},modal:h=>{document.getElementById('m').innerHTML=h;},modal2:h=>{document.getElementById('m2').innerHTML=h;},closeModal(){document.getElementById('m').innerHTML='';},closeModal2(){document.getElementById('m2').innerHTML='';},
  loadObraData:async()=>{box.VAC=J(D.vacaciones);box.PRIMAS=J(D.prima_pagos.filter(p=>p.activo!==false));},guardadoSinConfirmar:async q=>{const r=await q.select('id');return r.error?r.error.message:r.data.length?'':'no se guardó: el registro cambió';},
  unaVez:async(b,f)=>f(),leerPorEmpresa:async t=>({data:J(t==='trabajadores'?fichas:D[t].filter(x=>x.activo)),error:null})};
+// Los pagos de prima se leen de la persona, en todos sus centros, y de su ficha anterior.
+box.PLATINUM_PERSONAL={leer:async(t,k,f)=>{const r=await f(tabla(t));if(r.error)throw Error(r.error.message);return {filas:r.data};}};
+let previas=null;box.leerPrestacionesTraslado=async()=>previas;
 let uid=0;box._uuid=()=>'u'+(++uid);box.window=box;box.$=id=>document.getElementById(id);vm.createContext(box);
 vm.runInContext(fs.readFileSync(DIR+'33-finiquitos.js','utf8').match(/^function diasVacaciones[^\n]*/m)[0],box);
 vm.runInContext("{const R=Date,f=Date.UTC(2026,11,23,18);Date=class extends R{constructor(...a){a.length?super(...a):super(f);}static now(){return f;}};}",box); // la fecha de hoy es fija
@@ -67,9 +70,16 @@ const comparar=o=>{const r=box.vacComparar(box.vacLeerHojas(hojas(o)),fichas,D.v
  responde=()=>'capturado por error';await box.quitarVac('v1','w2');eq([D.vacaciones[0].activo,D.vacaciones[0].motivo_anulacion],[false,'CAPTURADO POR ERROR'],'se conserva con su motivo');ok(document.getElementById('vc-anulados'),'la ventana sigue abierta');responde=()=>true;
  // 9. Todos los registros, agrupados por año; un pago de prima de otro periodo también se corrige.
  D.vacaciones=Array.from({length:14},(_,i)=>({id:'h'+i,trabajador_id:'w1',activo:true,tipo:'PERMISO CON GOCE',fecha_inicio:`${2023+i%4}-03-0${1+i%9}`,fecha_fin:`${2023+i%4}-03-0${1+i%9}`,dias:1,notas:'',updated_at:'v1'}));
- D.prima_pagos=[{id:'p1',trabajador_id:'w1',periodo:2023,monto:300,fecha_pago:'2023-05-20',activo:true,updated_at:'v1',notas:''}];await box.loadObraData();box.openVacForm('w1');
+ D.prima_pagos=[{id:'p1',trabajador_id:'w1',periodo:2023,monto:300,fecha_pago:'2023-05-20',activo:true,updated_at:'v1',notas:''}];await box.loadObraData();await box.openVacForm('w1');
  const html=document.getElementById('m').innerHTML;eq((html.match(/vacEditar\('h/g)||[]).length,14,'los 14, no sólo los 10 más recientes');ok(html.includes('periodo 2023')&&html.includes("openPrimaPago('w1','p1')"),'la prima de 2023 se puede editar');
- box.openPrimaPago('w1','p1');poner({'pp-monto':'320.5','pp-periodo':2023});await box.savePrimaPago('w1','p1');eq([D.prima_pagos[0].monto,D.prima_pagos.length],[320.5,1],'corrige el mismo pago');ok(!/supabase/i.test(src.replace(/\/\*[\s\S]*?\*\//g,'')),'sin instrucciones técnicas para la oficina');
+ await box.openPrimaPago('w1','p1');poner({'pp-monto':'320.5','pp-periodo':2023});await box.savePrimaPago('w1','p1');eq([D.prima_pagos[0].monto,D.prima_pagos.length],[320.5,1],'corrige el mismo pago');
+ // Lo que pagó su ficha anterior también cuenta: el pago capturado allá y el finiquito, éste sólo en el año que pagó.
+ previas={prima_pagos:[{id:'pa',trabajador_id:'w1',ficha_origen:'w1b',periodo:2027,monto:500,fecha_pago:'2026-06-15',activo:true}]};
+ box.leerPrestacionesTraslado.previo={sueldos:new Map(),finiquitos:new Map([['w1',{filas:[{fecha_baja:'2025-08-01',desglosado:true,importe:900,dias_ganados:0,dias_proporcional:4,prima_ganada:0,prima_proporcional:4}]}]])};
+ await box.openVacForm('w1');const conPrevia=document.getElementById('vc-prima').textContent.replace(/\s+/g,' ');
+ ok(/Su finiquito anterior ya le pagó \$400\.00 de esta prima/.test(conPrevia)&&/Pagado: \$500\.00 · Falta: \$1300\.00/.test(conPrevia),'finiquito y pago de la ficha anterior: '+conPrevia);
+ eq([box.primaVac(box.WORKERS[0],true,[]).finiquito,box.primaVac(box.WORKERS[0],false,[]).finiquito],[0,400],'el finiquito no se descuenta también del año anterior');
+ previas=null;delete box.leerPrestacionesTraslado.previo;ok(!/supabase/i.test(src.replace(/\/\*[\s\S]*?\*\//g,'')),'sin instrucciones técnicas para la oficina');
  // 10. Permiso sin goce: se registra y dice que falta aplicarlo; consulta no ve botones.
  D.vacaciones=[];await box.loadObraData();box.openVacForm('w1');poner({'vc-tipo':'PERMISO SIN GOCE','vc-d1':'2026-12-22','vc-d2':'2026-12-22','vc-dias':1});box.vcDias();ok(/no descuenta en la nómina/.test(document.getElementById('vc-nomina').textContent),'lo dice antes de guardar');
  await box.saveVac('w1');const h2=document.getElementById('m').innerHTML;ok(/todavía no descuenta en la nómina/.test(h2)&&/faltasSemana\(\{desde:'2026-12-21'\}\)/.test(h2),'y después lleva a la semana correcta');

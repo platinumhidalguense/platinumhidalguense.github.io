@@ -1304,7 +1304,7 @@ async function pagoCancelarCheque(id){
    if(motivo.length<10){error('Escribe el motivo (mínimo 10 letras).');$('pc-motivo').focus();return;}
    markWrite();const r=await pedir('CORREGIR',{...datos,motivo,version:s.v.version});
    await actualizar(s.id);const fin=s.alTerminar;s=null;closeModal2();
-   toast(r.aplicado?'Pago corregido y aplicado a '+fullName(w)+'.':r.aviso?'Pago corregido. No se aplicó solo: '+r.aviso:r.pendiente_aplicar?'Pago corregido. El importe no es exacto al saldo: aplícalo desde el Conciliador.':'Pago corregido. Esa semana no tiene un saldo autorizado por aplicar.',r.aviso?'warn':'ok');
+   toast(r.aplicado?'Pago corregido y aplicado a '+fullName(w)+'.':r.aviso?'Pago corregido. No se aplicó solo: '+r.aviso:r.pendiente_aplicar?'Pago corregido. El importe no es exacto al saldo: aplícalo desde el Conciliador.':['AUTORIZADO','TIMBRADO','PAGADO'].includes(r.despues?.cierre)?'Pago corregido. Esa semana no tiene un saldo autorizado por aplicar.':'Pago corregido. Todavía no se aplica porque la semana '+sem+' no está autorizada: al autorizarla se vincula solo si es exacto al saldo. Si esa semana ya terminó, vincúlalo en el Conciliador, paso 3, «Vincular comprobantes».',r.aviso?'warn':'ok');
    if(typeof fin==='function')await fin();
   }catch(e){error(e.message);if(s)s.revisado='';if(b.isConnected)b.textContent='Revisar cambio';}
   finally{if(s)s.ocupado=false;if(b.isConnected)b.disabled=false;}
