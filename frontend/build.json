@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.6",
-  "entry": "assets/platinum-app.44fe73491f208eed.js",
-  "sha256": "44fe73491f208eedc390ac830ddc9469d2a8832821113136a25e3738227ffa7c",
-  "integrity": "sha384-lJx6R4v6IS6YUJ1YAG4OlAa9x13XgM1vDHMbhIzg/I7YAMb/fJepgIbx7nT4G7Pw",
+  "version": "2026-12-23.7",
+  "entry": "assets/platinum-app.ebf818372d2c6e3a.js",
+  "sha256": "ebf818372d2c6e3a49e37d9182cd16d7e3e7c0860397fa51c80536a1a45ff313",
+  "integrity": "sha384-i8pVh6tWiU2pOALtGcXCZGMcsyRUI8fn0i8IhV7zHFMszN547Ap1HysdVTFS79fR",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "c7551549e36e662cc410bf523e5e9b494bf01e5dca4e8c484af8ff722e8dba67"
+      "sha256": "e132efd4a34e41341671888148f1b7eaad8f894f3d2c0988eebca61c0ab8bdea"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -22,7 +22,7 @@
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
-      "sha256": "fb93484cfcabc1439e6f275b2bdee83a1e81f2e82f875412152b35c7a1cfaaef"
+      "sha256": "2b97baad696d999b17f1e54debbed432e059e9c20a9e30b3cfc463c8e044dcf6"
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
@@ -326,11 +326,11 @@
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",
-      "sha256": "2adde779a9f37a4539dd1f90d2a1156758d41aed24bd68cf7dc146be2e7df311"
+      "sha256": "9762f030472cf3f2b3914069c49b3df0bc8eea215c71f39e397a2654af2dd5ab"
     },
     {
       "path": "frontend/modulos/79-importacion-bancaria-interfaz.js",
-      "sha256": "7b9779be2ba023318769406d0d60596e231432f0b4e311a193929f08a93a2120"
+      "sha256": "56aee58e3fe16b48fc649a2d1eb38fbc4cef87b955a401aefab82d982c229755"
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
@@ -366,7 +366,7 @@
     },
     {
       "path": "frontend/modulos/90-tablero-modelo.js",
-      "sha256": "944b44a97496f68143c47d26613578eb49e8b034a432cbcec340b118fefeeab6"
+      "sha256": "7fdf04943e808bf73aaf0b81a98116d025ac08b70a876bf1a944fe3c154bec1b"
     },
     {
       "path": "frontend/modulos/91-tablero-vista.js",

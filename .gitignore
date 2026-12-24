@@ -144,3 +144,6 @@ supabase/migrations/*_aguinaldo_integro_*.sql
 
 # Aguinaldo: dispersión declarada sin comprobante bancario 18/12/2026 (privada)
 supabase/migrations/*_aguinaldo_dispersion_declarada*.sql
+
+# Pagos antes de timbrar: conciliación NOI guardada como obligación bancaria 23/12/2026 (privada)
+supabase/migrations/*_banco_noi_conciliado*.sql
