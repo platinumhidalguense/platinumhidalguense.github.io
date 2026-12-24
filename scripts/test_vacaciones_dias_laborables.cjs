@@ -96,7 +96,7 @@ async function primas(){
   await correr("openPrimaPago('w1')");eq([!!el('pp-monto'),altas.length],[false,antes+1],'y no abre otro pago');falla=false;await correr("openPrimaPago('w1')");eq([/Pagado: \$0\.00/.test(texto()),opciones()[0][1]],[true,true],'al recuperar la conexión ya lo cuenta');correr('closeModal2()');
   const id=base[0].id;falla=true;await correr(`quitarPrimaPago('${id}','w1')`);await new Promise(r=>setTimeout(r,2));eq([base[0].activo,/Falta:/.test(texto()),/No se pudieron leer sus pagos/.test(texto())],[false,false,true],'al quitarlo sin poder releer tampoco se queda con lo de antes');falla=false;}
  // La respuesta tardía de otra persona no toca la que está en pantalla.
- {let suelta;soltar=new Promise(r=>suelta=r);const p=correr("openVacForm('w2')");soltar=null;await abrir('w1');const t=[monto(),texto()];suelta();await p;elegir('w1','1');elegir('w1','0');eq([monto(),texto()],t,'lectura tardía de otra persona: el pago en pantalla no cambia');correr('closeModal2()');}
+ {let suelta;soltar=new Promise(r=>suelta=r);const p=correr("openVacForm('w2')");soltar=null;await abrir('w1');const t=[monto(),texto()];suelta();await p;elegir('w1','0');eq(monto(),'1400.00','sigue leyendo sus propios pagos');elegir('w1','1');eq([monto(),texto()],t,'lectura tardía de otra persona: el pago en pantalla no cambia');correr('closeModal2()');}
  {let suelta;soltar=new Promise(r=>suelta=r);const p=correr("openPrimaPago('w1')");el('modals').innerHTML='';suelta();soltar=null;await p;eq(capas(),0,'si cerró la ventana mientras leía, no se abre otra');}
 }
 (async()=>{
