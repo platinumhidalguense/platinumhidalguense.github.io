@@ -55,15 +55,15 @@ async function primas(){
  const {document}=parseHTML('<html><body><div id="modals"></div></body></html>'),altas=[],avisos=[],lecturas=[],HOY='2026-12-28',base=[];let falla=false,soltar=null;
  class Fecha extends Date{constructor(...a){a.length?super(...a):super(HOY+'T12:00');}}
  const box={document,console,Date:Fecha,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,parseFloat,parseInt,avisos,WORKERS:[{id:'w1',obra_id:'o1',fecha_alta:'2024-12-23',sd:400,estatus:'ACTIVO'},{id:'w2',obra_id:'o1',fecha_alta:'2020-06-01',sd:400},{id:'w3',obra_id:'o1',fecha_alta:'2025-12-20',sd:400}],VAC:[],PRIMAS:[],OBRA:{id:'o1'},USER:{email:'prueba@e2e.invalid'},
-  sb:{from:t=>({insert:r=>{altas.push([t,r]);base.push({id:'p'+altas.length,activo:true,...r});return Promise.resolve({error:null});}})},
+  sb:{from:t=>({insert:r=>{altas.push([t,r]);base.push({id:'p'+altas.length,activo:true,...r});return Promise.resolve({error:null});},update:c=>({eq:async(_,id)=>{Object.assign(base.find(x=>x.id===id),c);return {error:null};}})})},confirm:()=>true,
   PLATINUM_PERSONAL:{leer:async(t,k,f)=>{const q=[],p=new Proxy({},{get:(_,m)=>(...a)=>{q.push([m,...a]);return p;}});f(p);lecturas.push([t,q]);if(soltar)await soltar;if(falla)throw Error('sin conexión');return {filas:base.filter(x=>x.trabajador_id===q[1][2])};}}};
  box.window=box;vm.createContext(box);
  const dv=fs.readFileSync('frontend/modulos/33-finiquitos.js','utf8').match(/^function diasVacaciones.*$/m)[0],src0=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8'),deCero=k=>{const x=acorn.parse(src0,{ecmaVersion:'latest'}).body.find(y=>y.type==='FunctionDeclaration'&&y.id.name===k);return src0.slice(x.start,x.end);};
  vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'');const money=x=>Number(x).toFixed(2);const fullName=()=>'PERSONA FICTICIA';const today=()=>'${HOY}';
   const fmtD=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';const iniAntig=w=>w.fecha_reingreso||w.fecha_alta;
   function toast(m){avisos.push(m);} function markWrite(){} async function loadObraData(){} function modal(h){$('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';}
-  ${deCero('modal2')}\n${deCero('closeModal2')}\nlet PRIMAS_PERSONA=null;
-  ${dv}\n${['saldoVac','primaVac','leerPrimasPersona','pagosPersona','openVacForm','bloquePrimaVac','primaAnteriorPendiente','detallePrimaPago','openPrimaPago','cambiarAnioPrima','savePrimaPago'].map(k=>fns[k]).join('\n')}`,box);
+  ${deCero('modal2')}\n${deCero('closeModal2')}\nlet PRIMAS_PERSONA=null,PRIMAS_LECTURA=0;
+  ${dv}\n${['saldoVac','primaVac','leerPrimasPersona','pagosPersona','pintarPrimaVac','openVacForm','bloquePrimaVac','primaAnteriorPendiente','detallePrimaPago','openPrimaPago','cambiarAnioPrima','savePrimaPago','quitarPrimaPago'].map(k=>fns[k]).join('\n')}`,box);
  const el=id=>document.getElementById(id),correr=x=>vm.runInContext(x,box),texto=()=>el('vc-prima').textContent.replace(/\s+/g,' '),capas=()=>el('modals').querySelectorAll('.overlay').length;
  const opciones=()=>[...el('pp-anio').querySelectorAll('option')].map(o=>[o.textContent,o.hasAttribute('selected')]),monto=()=>el('pp-monto').value;
  // El navegador real cambia el valor del selector; aquí se fija antes de avisar, como hace el evento.
@@ -88,9 +88,15 @@ async function primas(){
  base.splice(0,9,{id:'x',trabajador_id:'w1',obra_id:'o9',periodo:2027,monto:1200,fecha_pago:'2026-12-20',activo:true});
  await abrir('w1');ok(/Pagado: \$0\.00 · Falta: \$1400\.00/.test(texto())&&/20\/12\/2026 · año que venció/.test(texto())&&!/no está registrada/.test(texto())&&opciones()[0][1],'cuenta para el año que venció, igual que en el archivo para NOI');correr('closeModal2()');
  base.length=0;await abrir('w2');eq([opciones().map(x=>x[1]),correr("primaVac(WORKERS[1]).periodo"),/no está registrada/.test(texto())],[[true,false],2027,false],'cumplió años hace meses: propone el vigente');correr('closeModal2()');
- base.push({id:'y',trabajador_id:'w3',periodo:2027,monto:300,fecha_pago:'2026-12-10',activo:true});await abrir('w3');eq([opciones().length,/Pagado: \$300\.00/.test(texto())],[1,true],'en su primer año cumplido no hay uno anterior: el pago de antes cuenta en él');correr('closeModal2()');
+ base.push({id:'y',trabajador_id:'w3',periodo:2027,monto:300,fecha_pago:'2026-12-10',activo:true},{id:'z',trabajador_id:'w3',periodo:2026,monto:100,fecha_pago:'2026-12-05',activo:true});await abrir('w3');eq([opciones().length,/Pagado: \$400\.00/.test(texto())],[1,true],'en su primer año cumplido no hay uno anterior: el pago de antes cuenta en él');correr('closeModal2()');
  falla=true;await correr("openVacForm('w1')");ok(/No se pudieron leer sus pagos \(sin conexión\)/.test(texto())&&!/Falta:|no está registrada/.test(texto()),'si no se pueden leer lo dice y no afirma nada');
  await correr("openPrimaPago('w1')");ok(!el('pp-monto')&&/No se pudieron leer sus pagos de prima: sin conexión/.test(avisos.at(-1)),'ni deja registrar a ciegas');falla=false;
+ // Si después de guardar no se puede releer, no se queda con lo de antes ni propone pagarla otra vez.
+ {base.length=0;await abrir('w1');const antes=altas.length;falla=true;await guardar('w1');eq([altas.length,/Falta:|no está registrada/.test(texto()),/No se pudieron leer sus pagos/.test(texto())],[antes+1,false,true],'pago guardado sin poder releer: lo dice');
+  await correr("openPrimaPago('w1')");eq([!!el('pp-monto'),altas.length],[false,antes+1],'y no abre otro pago');falla=false;await correr("openPrimaPago('w1')");eq([/Pagado: \$0\.00/.test(texto()),opciones()[0][1]],[true,true],'al recuperar la conexión ya lo cuenta');correr('closeModal2()');
+  const id=base[0].id;falla=true;await correr(`quitarPrimaPago('${id}','w1')`);await new Promise(r=>setTimeout(r,2));eq([base[0].activo,/Falta:/.test(texto()),/No se pudieron leer sus pagos/.test(texto())],[false,false,true],'al quitarlo sin poder releer tampoco se queda con lo de antes');falla=false;}
+ // La respuesta tardía de otra persona no toca la que está en pantalla.
+ {let suelta;soltar=new Promise(r=>suelta=r);const p=correr("openVacForm('w2')");soltar=null;await abrir('w1');const t=[monto(),texto()];suelta();await p;elegir('w1','1');elegir('w1','0');eq([monto(),texto()],t,'lectura tardía de otra persona: el pago en pantalla no cambia');correr('closeModal2()');}
  {let suelta;soltar=new Promise(r=>suelta=r);const p=correr("openPrimaPago('w1')");el('modals').innerHTML='';suelta();soltar=null;await p;eq(capas(),0,'si cerró la ventana mientras leía, no se abre otra');}
 }
 (async()=>{

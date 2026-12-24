@@ -83,10 +83,11 @@
   return {cargos,anios};
  }
  /* Pagos de prima registrados en la plataforma para el año de servicio n (periodo = año en que vencen esas vacaciones). Un pago hecho
-    antes de que empezara ese año es del anterior, aunque se haya registrado después de cumplirlo. Misma regla que «primaVac» (23). */
+    antes de que empezara ese año es del anterior, aunque se haya registrado después de cumplirlo; antes del primero no hay otro, así que
+    cuenta en él. Misma regla que «primaVac» (23). */
  const pagosDe=(pagos,id,ini,n)=>{
-  const desde=aniversario(ini,n),vence=aniversario(ini,n+1),y=Number(vence.slice(0,4));
-  return (pagos||[]).filter(p=>{const f=iso(p.fecha_pago),k=Number(p.periodo);return p.activo!==false&&p.trabajador_id===id&&(k===y?!f||f>=desde||n<2:k===y+1&&f&&f>=desde&&f<vence);});
+  const desde=n<2?ini:aniversario(ini,n),vence=aniversario(ini,n+1),y=Number(vence.slice(0,4));
+  return (pagos||[]).filter(p=>{const f=iso(p.fecha_pago),k=Number(p.periodo);return p.activo!==false&&p.trabajador_id===id&&(k===y?!f||f>=desde:(k===y+1||n<2&&k===y-1)&&!!f&&f>=desde&&f<vence);});
  };
  /* Registrada antes de esta nómina: aquí ya no se paga. La de esta nómina o posterior puede ser la de este mismo archivo. */
  const pagadaAntes=(ps,semana)=>ps.some(p=>!iso(p.fecha_pago)||iso(p.fecha_pago)<semana.desde);
@@ -101,6 +102,20 @@
   }
   const ocupado=(id,f)=>ocupados.get(id+'|'+f)||propios.get(id+'|'+f);
   return {personas,ocupado,libre:(w,id)=>f=>!ocupado(id,f)&&(!w||F.contratado(w,f))};
+ }
+ /* Los registros como estaban antes de quitar alguno. Los que no traen sus fechas por día suman sólo lo que no se volvió a capturar:
+    corregirlos no es haber llegado antes. */
+ function restaurar(w,regs){
+  const anio=f=>{const i=inicioEn(w,f);return i+'|'+cumplidos(i,f);},n=x=>Math.max(0,Number(x.v.dias)||0),r=regs.map(x=>x.exacta?{...x,activa:true}:x),fechados=new Map();
+  for(const x of r)if(x.exacta)for(const f of x.laborables){const c=String(x.v.created_at||'');if(!fechados.has(f)||fechados.get(f)<c)fechados.set(f,c);}
+  const listos=r.filter(x=>x.activa&&!x.exacta);
+  for(const x of r.filter(x=>!x.activa).sort((a,b)=>n(b)-n(a))){
+   const c=String(x.v.created_at||''),mismo=x.importada?y=>y.importada&&y.d===x.d:y=>!y.importada&&y.d<=x.h&&y.h>=x.d;
+   // La importación no trae fechas reales: la sustituye lo capturado después con fechas anteriores a ella.
+   const ya=[...fechados].filter(([f,k])=>x.importada?anio(f)===anio(x.d)&&k>c&&f<=c.slice(0,10):f>=x.d&&f<=x.h).length+listos.filter(mismo).reduce((s,y)=>s+n(y),0);
+   if(n(x)>ya)listos.push({...x,activa:true,v:{...x.v,dias:n(x)-ya}});
+  }
+  return [...r.filter(x=>x.exacta),...listos];
  }
  /* vacaciones: registros del último año de cada persona (activos y quitados), con sus incapacidades y permisos. ocupados: Map
     'id|fecha' → 'FALTA' o 'INCAPACIDAD'. Un renglón por día laborable: domingos y descansos obligatorios no cuentan. */
@@ -152,25 +167,27 @@
  /* Prima de cada persona del centro en esta nómina, por año de servicio:
     TOCA: llega al límite en ella. PAGADA: también, pero ya tiene un pago registrado de antes. Sin pago registrado: ANTES, llegó al límite
     en otra nómina; VENCE, cumple otro año en los próximos días y no llega ni con lo programado; VENCIO, lo cumplió hace poco; BAJA, se va
-    en esta nómina y la plataforma sólo le calcula la proporcional del año en curso. Lo de antes de un reingreso terminó con su baja.
+    en esta nómina y la plataforma sólo le calcula la proporcional del año en curso; SE_FUE, su baja es de una nómina reciente y pudo
+    capturarse cuando ese archivo ya estaba hecho. Lo de antes de un reingreso terminó con su baja.
     quitada: con días que ya no cuentan (se quitaron, o tienen falta o incapacidad) había llegado en otra nómina, y NOI pudo pagársela. */
  function primas({obraId,semana,vacaciones=[],fichas=[],pagos=[],ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
   const F=root.PLATINUM_FALTAS_NOI,{personas,libre}=agrupar(vacaciones,obraId,festivo,ocupados),r=[];
   for(const w of new Map(fichas.map(w=>[w.id,w])).values()){
    if(['SIN_FICHA','OTRO_CENTRO','PERIODICIDAD'].includes(F.impedimento(w,obraId,semana)))continue;
    const regs=personas.get(w.id)||[],anios=contar(w,regs,derecho,undefined,libre(w,w.id)).anios,vistos=new Set();
-   for(const {ini,fin,ultimo:tope,incierto} of ciclos(w))for(const f of [ini>semana.desde?ini:semana.desde,tope<semana.hasta?tope:semana.hasta]){
-    if(ini>semana.hasta||tope<semana.desde)continue;// ese ciclo no toca esta nómina
+   for(const {ini,fin,ultimo:tope,incierto} of ciclos(w))for(const f of tope<semana.desde?[tope]:[ini>semana.desde?ini:semana.desde,tope<semana.hasta?tope:semana.hasta]){
+    const seFue=tope<semana.desde;
+    if(ini>semana.hasta||seFue&&(iso(w.fecha_reingreso)>tope||tope<dia(semana.desde,-AVISO)))continue;// ese ciclo no toca esta nómina
     const ultimo=cumplidos(ini,f);
     for(const a of [ultimo-1,ultimo]){
      const k=ini+'|'+a,vence=a<1?'':aniversario(ini,a+1);if(a<1||vistos.has(k)||vence<dia(semana.desde,-AVISO))continue;vistos.add(k);
      const d=derecho(a),y=anios.get(k)||{derecho:d,limite:limite(d),usados:0,cruce:null},ps=pagosDe(pagos,w.id,ini,a);
      const base={trabajador_id:w.id,clave:w.no_trab,nombre:F.nombreDe(w),antiguedad:a,derecho:y.derecho,limite:y.limite,usados:y.usados,llego:y.cruce,vence,prima:y.derecho*PRIMA};
      if(y.cruce&&y.cruce>=semana.desde&&y.cruce<=semana.hasta){
-      const con=contar(w,regs.map(x=>x.exacta?{...x,activa:true}:x),derecho,undefined,f=>F.contratado(w,f)).anios.get(k).cruce;
+      const con=contar(w,restaurar(w,regs),derecho,undefined,f=>F.contratado(w,f)).anios.get(k).cruce;
       r.push({...base,estado:pagadaAntes(ps,semana)?'PAGADA':'TOCA',quitada:!ps.length&&con<semana.desde,fechas:ps.map(p=>iso(p.fecha_pago)).filter(Boolean).sort()});
      }else if(ps.length||incierto)continue;
-     else if(fin&&fin<=semana.hasta)r.push({...base,estado:'BAJA'});
+     else if(fin&&fin<=semana.hasta)r.push({...base,estado:seFue?'SE_FUE':'BAJA',baja:fin});
      else if(vence<semana.desde)r.push({...base,estado:'VENCIO'});
      else if(y.cruce&&y.cruce<semana.desde)r.push({...base,estado:'ANTES'});
      else if(!y.cruce&&vence<=dia(semana.hasta,AVISO)&&(!fin||vence<=fin))r.push({...base,estado:'VENCE'});
@@ -228,7 +245,7 @@
 
  /* ---------------- Lecturas (sólo lectura) ---------------- */
  /* Un año hacia atrás, para saber cuántos días lleva del que le toca, y lo ya programado de los próximos días. veteranos: personas del
-    centro con al menos un año, activas o que se van en esta nómina, para avisar qué primas faltan aunque no tengan vacaciones en ella.
+    centro con al menos un año, activas o con baja reciente, para avisar qué primas faltan aunque no tengan vacaciones en ella.
     revisados: de quiénes se leyó todo su año; de los demás no se puede decir nada. ausentes: días de otras nóminas en que tuvieron falta o
     certificado, que no cuentan para llegar a su prima ('id|fecha' → causa). salud: el usuario puede ver incapacidades. */
  async function leer(consulta,obra,semana,salud=true){
@@ -237,7 +254,7 @@
   const [propias,previas,veteranos]=await Promise.all([
    consulta('vacaciones','vacaciones',q=>base(q).eq('obra_id',obra.id)),
    consulta('vacaciones','vacacionesprevias',q=>base(q,',trabajadores!inner(obra_id)').eq('trabajadores.obra_id',obra.id).neq('obra_id',obra.id)),
-   consulta('trabajadores','veteranos',q=>q.select(root.PLATINUM_FALTAS_NOI.FICHA).eq('obra_id',obra.id).or('estatus.eq.ACTIVO,fecha_baja.gte.'+semana.desde).lte('fecha_alta',dia(semana.hasta,-365))).catch(()=>null)
+   consulta('trabajadores','veteranos',q=>q.select(root.PLATINUM_FALTAS_NOI.FICHA).eq('obra_id',obra.id).or('estatus.eq.ACTIVO,fecha_baja.gte.'+dia(semana.desde,-AVISO)).lte('fecha_alta',dia(semana.hasta,-365))).catch(()=>null)
   ]);
   const filas=[...propias,...previas],ids=[...new Set(filas.filter(v=>v.tipo==='VACACIONES'&&iso(v.fecha_inicio)<=semana.hasta&&iso(v.fecha_fin)>=semana.desde).map(v=>v.trabajador_id))];
   const todos=[...new Set([...ids,...(veteranos||[]).map(w=>w.id)])],vacaciones=filas.filter(v=>todos.includes(v.trabajador_id));

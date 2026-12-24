@@ -54,27 +54,38 @@ function gozadosEnAnio(w,anio){
    sus vacaciones = próximo aniversario). Los pagos viven en prima_pagos (Script 48),
    clasificados por el AÑO del vencimiento (periodo). */
 /* anterior: el año de servicio que terminó en su último aniversario, para registrar una prima que se pagó tarde. Un pago hecho antes de
-   que empezara un año es del anterior, aunque se haya registrado después de cumplirlo (misma regla que el archivo para NOI, 110). */
+   que empezara un año es del anterior, aunque se haya registrado después de cumplirlo; antes del primero no hay otro, así que cuenta en
+   él (misma regla que el archivo para NOI, 110). */
 function primaVac(w,anterior=false,filas=PRIMAS){
   const v=saldoVac(w),n=anterior?v.anios-1:v.anios,s=!anterior?v:n>0?{derecho:diasVacaciones(n),vigencia:v.aniv}:{derecho:0,vigencia:null};
-  let inicio=null;if(n>1){const d=new Date(iniAntig(w)+'T12:00');d.setFullYear(d.getFullYear()+n);inicio=d.toISOString().slice(0,10);}
+  let inicio=iniAntig(w)||null;if(n>1){const d=new Date(inicio+'T12:00');d.setFullYear(d.getFullYear()+n);inicio=d.toISOString().slice(0,10);}
   const sd=Number(w.sd)||0;
   const total=Math.round(0.25*s.derecho*sd*100)/100;
   const periodo=s.vigencia?parseInt(String(s.vigencia).slice(0,4)):null;
-  const suyo=p=>{const f=String(p.fecha_pago||'').slice(0,10),k=Number(p.periodo);return k===periodo?!inicio||!f||f>=inicio:k===periodo+1&&!!f&&(!inicio||f>=inicio)&&f<s.vigencia;};
+  const suyo=p=>{const f=String(p.fecha_pago||'').slice(0,10),k=Number(p.periodo);return k===periodo?!f||f>=inicio:(k===periodo+1||n===1&&k===periodo-1)&&!!f&&f>=inicio&&f<s.vigencia;};
   const pagos=(filas||[]).filter(p=>p.activo!==false&&p.trabajador_id===w.id&&(periodo==null||suyo(p)));
   const pagado=Math.round(pagos.reduce((a,p)=>a+(Number(p.monto)||0),0)*100)/100;
   const falta=Math.max(0,Math.round((total-pagado)*100)/100);
-  return {total,pagado,falta,limite:s.vigencia,periodo,derecho:s.derecho,sd,pagos,inicio};
+  return {total,pagado,falta,limite:s.vigencia,periodo,derecho:s.derecho,sd,pagos,inicio,primero:n<2};
 }
 /* Pagos de prima de una persona en todos los centros: quien se trasladó conserva los del anterior, y el padrón ligero aún no trae ninguno.
-   Sin esta lectura no se dice cuánto falta ni qué año se debe. */
-let PRIMAS_PERSONA=null;
-async function leerPrimasPersona(id){
-  const r=await window.PLATINUM_PERSONAL.leer('prima_pagos','persona:'+id,q=>q.select('id,trabajador_id,periodo,monto,fecha_pago,notas,activo').eq('trabajador_id',id));
-  PRIMAS_PERSONA={id,filas:r.filas};
+   Sin esta lectura no se dice cuánto falta ni qué año se debe. Cada lectura guarda su propio resultado: una que llega tarde no toca la
+   de la persona que está en pantalla, y nunca se reutiliza la de antes de registrar o quitar un pago. */
+let PRIMAS_PERSONA=null,PRIMAS_LECTURA=0;
+function leerPrimasPersona(id){
+  const p=PRIMAS_PERSONA={id,filas:null,error:''};
+  p.lectura=(async()=>{
+    try{p.filas=(await window.PLATINUM_PERSONAL.leer('prima_pagos','persona:'+id+':'+(++PRIMAS_LECTURA),q=>q.select('id,trabajador_id,periodo,monto,fecha_pago,notas,activo').eq('trabajador_id',id))).filas;}
+    catch(e){p.error=e.message||'sin respuesta';}
+    if(p===PRIMAS_PERSONA)pintarPrimaVac(id);
+  })();
+  return p.lectura;
 }
 function pagosPersona(w){return PRIMAS_PERSONA&&PRIMAS_PERSONA.id===w.id?PRIMAS_PERSONA.filas:null;}
+function pintarPrimaVac(id){
+  const c=$('vc-prima'),w=WORKERS.find(x=>x.id===id);
+  if(c&&w&&c.dataset.trabajador===id)c.innerHTML=bloquePrimaVac(w);
+}
 function vacAnioSel(){const e=$('vac-anio');return e&&e.value?parseInt(e.value):new Date().getFullYear();}
 function renderVacViews(){
   if(!$('vac-tbody'))return;
@@ -117,7 +128,7 @@ function renderVacViews(){
 }
 function openVacForm(trabId){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  const s=saldoVac(w);
+  const s=saldoVac(w),lectura=leerPrimasPersona(trabId);
   const regs=VAC.filter(v=>v.trabajador_id===trabId&&v.activo).sort((a,b)=>String(b.fecha_inicio).localeCompare(String(a.fecha_inicio)));
   modal(`
     <div class="m-head"><h2>🌴 Vacaciones y permisos · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
@@ -149,12 +160,11 @@ function openVacForm(trabId){
       <button class="btn" onclick="closeModal()">Cerrar</button>
       <button class="btn dark" onclick="saveVac('${trabId}')">💾 Registrar</button>
     </div>`,'md');
-  const pintar=error=>{const c=$('vc-prima');if(c&&c.dataset.trabajador===trabId)c.innerHTML=bloquePrimaVac(w,error);};
-  return leerPrimasPersona(trabId).then(()=>pintar(),e=>pintar(e.message||'sin respuesta'));
+  return lectura;
 }
 /* Prima de la persona en su ventana de vacaciones. Se pinta otra vez al terminar de leer sus pagos. */
-function bloquePrimaVac(w,error){
-  const filas=pagosPersona(w),pr=primaVac(w,false,filas||[]),previa=primaVac(w,true,filas||[]);
+function bloquePrimaVac(w){
+  const filas=pagosPersona(w),error=PRIMAS_PERSONA&&PRIMAS_PERSONA.id===w.id?PRIMAS_PERSONA.error:'',pr=primaVac(w,false,filas||[]),previa=primaVac(w,true,filas||[]);
   const pagos=[...pr.pagos,...(previa.limite?previa.pagos.map(p=>({...p,vencido:previa.limite})):[])].sort((a,b)=>String(b.fecha_pago||'').localeCompare(String(a.fecha_pago||'')));
   return `<div style="background:var(--green-bg,#e8f5ee);border-radius:8px;padding:10px 12px;font-size:12.5px;margin-bottom:8px;line-height:1.8">
         Corresponde: <b>$${money(pr.total)}</b> <span style="color:var(--mut)">(25% × ${pr.derecho} días × $${money(pr.sd)} SD)</span> · ${filas?`Pagado: <b>$${money(pr.pagado)}</b> · <b style="color:${pr.falta>0.005?'var(--accent,#c0392b)':'var(--green)'}">Falta: $${money(pr.falta)}</b>`:error?`<b style="color:var(--accent,#c0392b)">No se pudieron leer sus pagos (${esc(error)}). Cierra y vuelve a abrir.</b>`:'Consultando sus pagos…'}${pr.limite?` · fecha límite: <b>${fmtD(pr.limite)}</b>`:''}
@@ -212,10 +222,15 @@ function detallePrimaPago(pr){
 }
 async function openPrimaPago(trabId){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  try{if(!pagosPersona(w))await leerPrimasPersona(trabId);}catch(e){toast('No se pudieron leer sus pagos de prima: '+(e.message||'sin respuesta'),'err');return;}
+  if(!pagosPersona(w)){
+    const p=PRIMAS_PERSONA&&PRIMAS_PERSONA.id===trabId&&!PRIMAS_PERSONA.error?PRIMAS_PERSONA:null;
+    await(p?p.lectura:leerPrimasPersona(trabId));
+  }
   // Mientras leía pudo cerrar la ventana, o dar dos clics.
   if($('pp-monto')||!$('vc-prima')||$('vc-prima').dataset.trabajador!==trabId)return;
-  const filas=pagosPersona(w)||[],anterior=primaAnteriorPendiente(w),pr=primaVac(w,anterior,filas),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
+  const filas=pagosPersona(w);
+  if(!filas){toast('No se pudieron leer sus pagos de prima: '+(PRIMAS_PERSONA?.error||'intenta de nuevo'),'err');return;}
+  const anterior=primaAnteriorPendiente(w),pr=primaVac(w,anterior,filas),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
   const opciones=[[false,primaVac(w,false,filas),'Vence'],[true,primaVac(w,true,filas),'Venció']].filter(o=>o[1].limite);
   modal2(`
     <div class="m-head"><h2>💵 Pago de prima vacacional · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal2()">×</button></div>
@@ -232,8 +247,9 @@ async function openPrimaPago(trabId){
 }
 /* Cambia de año en la misma ventana: conserva fecha, notas y el monto si ya se corrigió a mano. */
 function cambiarAnioPrima(trabId){
-  const w=WORKERS.find(x=>x.id===trabId),m=$('pp-monto'); if(!w||!m)return;
-  const pr=primaVac(w,$('pp-anio').value==='1',pagosPersona(w)||[]),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
+  const w=WORKERS.find(x=>x.id===trabId),m=$('pp-monto'),filas=w&&pagosPersona(w); if(!m)return;
+  if(!filas){closeModal2();return;}
+  const pr=primaVac(w,$('pp-anio').value==='1',filas),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
   $('pp-detalle').innerHTML=detallePrimaPago(pr);
   if(m.value===m.dataset.propuesto)m.value=propuesto;
   m.dataset.propuesto=propuesto;
@@ -244,12 +260,12 @@ async function savePrimaPago(trabId){
   if(!(monto>0)){toast('Indica un monto válido.','err');return;}
   if(!fecha){toast('Indica la fecha del pago.','err');return;}
   const pr=primaVac(w,$('pp-anio')?.value==='1');
-  if(pr.inicio&&fecha<pr.inicio){toast(`El pago es anterior al inicio de ese año de servicio (${fmtD(pr.inicio)}). Revisa la fecha o el año.`,'err');return;}
+  if(pr.inicio&&fecha<pr.inicio){toast(`El pago es anterior ${pr.primero?'a su ingreso':'al inicio de ese año de servicio'} (${fmtD(pr.inicio)}). Revisa la fecha o el año.`,'err');return;}
   markWrite();
   const {error}=await sb.from('prima_pagos').insert({trabajador_id:trabId,obra_id:w.obra_id,periodo:pr.periodo,monto,fecha_pago:fecha,notas:($('pp-notas').value||'').trim().toUpperCase(),creado_por:USER.email});
   if(error){if(/prima_pagos.*does not exist|relation .*prima_pagos/i.test(error.message||'')){toast('Falta correr el Script 48 (tabla prima_pagos) en Supabase.','err');return;}toast('Error: '+error.message,'err');return;}
   toast('Pago de prima registrado.','ok');
-  closeModal2();
+  closeModal2();leerPrimasPersona(trabId);pintarPrimaVac(trabId);
   await loadObraData(OBRA.id);
   openVacForm(trabId);
 }
@@ -258,7 +274,7 @@ async function quitarPrimaPago(id,trabId){
   markWrite();
   const {error}=await sb.from('prima_pagos').update({activo:false}).eq('id',id);
   if(error){toast('Error: '+error.message,'err');return;}
-  toast('Pago quitado.','ok');
+  toast('Pago quitado.','ok');leerPrimasPersona(trabId);pintarPrimaVac(trabId);
   await loadObraData(OBRA.id);
   openVacForm(trabId);
 }

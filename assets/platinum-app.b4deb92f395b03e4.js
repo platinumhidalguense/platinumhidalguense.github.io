@@ -11334,27 +11334,38 @@ function gozadosEnAnio(w,anio){
    sus vacaciones = próximo aniversario). Los pagos viven en prima_pagos (Script 48),
    clasificados por el AÑO del vencimiento (periodo). */
 /* anterior: el año de servicio que terminó en su último aniversario, para registrar una prima que se pagó tarde. Un pago hecho antes de
-   que empezara un año es del anterior, aunque se haya registrado después de cumplirlo (misma regla que el archivo para NOI, 110). */
+   que empezara un año es del anterior, aunque se haya registrado después de cumplirlo; antes del primero no hay otro, así que cuenta en
+   él (misma regla que el archivo para NOI, 110). */
 function primaVac(w,anterior=false,filas=PRIMAS){
   const v=saldoVac(w),n=anterior?v.anios-1:v.anios,s=!anterior?v:n>0?{derecho:diasVacaciones(n),vigencia:v.aniv}:{derecho:0,vigencia:null};
-  let inicio=null;if(n>1){const d=new Date(iniAntig(w)+'T12:00');d.setFullYear(d.getFullYear()+n);inicio=d.toISOString().slice(0,10);}
+  let inicio=iniAntig(w)||null;if(n>1){const d=new Date(inicio+'T12:00');d.setFullYear(d.getFullYear()+n);inicio=d.toISOString().slice(0,10);}
   const sd=Number(w.sd)||0;
   const total=Math.round(0.25*s.derecho*sd*100)/100;
   const periodo=s.vigencia?parseInt(String(s.vigencia).slice(0,4)):null;
-  const suyo=p=>{const f=String(p.fecha_pago||'').slice(0,10),k=Number(p.periodo);return k===periodo?!inicio||!f||f>=inicio:k===periodo+1&&!!f&&(!inicio||f>=inicio)&&f<s.vigencia;};
+  const suyo=p=>{const f=String(p.fecha_pago||'').slice(0,10),k=Number(p.periodo);return k===periodo?!f||f>=inicio:(k===periodo+1||n===1&&k===periodo-1)&&!!f&&f>=inicio&&f<s.vigencia;};
   const pagos=(filas||[]).filter(p=>p.activo!==false&&p.trabajador_id===w.id&&(periodo==null||suyo(p)));
   const pagado=Math.round(pagos.reduce((a,p)=>a+(Number(p.monto)||0),0)*100)/100;
   const falta=Math.max(0,Math.round((total-pagado)*100)/100);
-  return {total,pagado,falta,limite:s.vigencia,periodo,derecho:s.derecho,sd,pagos,inicio};
+  return {total,pagado,falta,limite:s.vigencia,periodo,derecho:s.derecho,sd,pagos,inicio,primero:n<2};
 }
 /* Pagos de prima de una persona en todos los centros: quien se trasladó conserva los del anterior, y el padrón ligero aún no trae ninguno.
-   Sin esta lectura no se dice cuánto falta ni qué año se debe. */
-let PRIMAS_PERSONA=null;
-async function leerPrimasPersona(id){
-  const r=await window.PLATINUM_PERSONAL.leer('prima_pagos','persona:'+id,q=>q.select('id,trabajador_id,periodo,monto,fecha_pago,notas,activo').eq('trabajador_id',id));
-  PRIMAS_PERSONA={id,filas:r.filas};
+   Sin esta lectura no se dice cuánto falta ni qué año se debe. Cada lectura guarda su propio resultado: una que llega tarde no toca la
+   de la persona que está en pantalla, y nunca se reutiliza la de antes de registrar o quitar un pago. */
+let PRIMAS_PERSONA=null,PRIMAS_LECTURA=0;
+function leerPrimasPersona(id){
+  const p=PRIMAS_PERSONA={id,filas:null,error:''};
+  p.lectura=(async()=>{
+    try{p.filas=(await window.PLATINUM_PERSONAL.leer('prima_pagos','persona:'+id+':'+(++PRIMAS_LECTURA),q=>q.select('id,trabajador_id,periodo,monto,fecha_pago,notas,activo').eq('trabajador_id',id))).filas;}
+    catch(e){p.error=e.message||'sin respuesta';}
+    if(p===PRIMAS_PERSONA)pintarPrimaVac(id);
+  })();
+  return p.lectura;
 }
 function pagosPersona(w){return PRIMAS_PERSONA&&PRIMAS_PERSONA.id===w.id?PRIMAS_PERSONA.filas:null;}
+function pintarPrimaVac(id){
+  const c=$('vc-prima'),w=WORKERS.find(x=>x.id===id);
+  if(c&&w&&c.dataset.trabajador===id)c.innerHTML=bloquePrimaVac(w);
+}
 function vacAnioSel(){const e=$('vac-anio');return e&&e.value?parseInt(e.value):new Date().getFullYear();}
 function renderVacViews(){
   if(!$('vac-tbody'))return;
@@ -11397,7 +11408,7 @@ function renderVacViews(){
 }
 function openVacForm(trabId){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  const s=saldoVac(w);
+  const s=saldoVac(w),lectura=leerPrimasPersona(trabId);
   const regs=VAC.filter(v=>v.trabajador_id===trabId&&v.activo).sort((a,b)=>String(b.fecha_inicio).localeCompare(String(a.fecha_inicio)));
   modal(`
     <div class="m-head"><h2>🌴 Vacaciones y permisos · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
@@ -11429,12 +11440,11 @@ function openVacForm(trabId){
       <button class="btn" onclick="closeModal()">Cerrar</button>
       <button class="btn dark" onclick="saveVac('${trabId}')">💾 Registrar</button>
     </div>`,'md');
-  const pintar=error=>{const c=$('vc-prima');if(c&&c.dataset.trabajador===trabId)c.innerHTML=bloquePrimaVac(w,error);};
-  return leerPrimasPersona(trabId).then(()=>pintar(),e=>pintar(e.message||'sin respuesta'));
+  return lectura;
 }
 /* Prima de la persona en su ventana de vacaciones. Se pinta otra vez al terminar de leer sus pagos. */
-function bloquePrimaVac(w,error){
-  const filas=pagosPersona(w),pr=primaVac(w,false,filas||[]),previa=primaVac(w,true,filas||[]);
+function bloquePrimaVac(w){
+  const filas=pagosPersona(w),error=PRIMAS_PERSONA&&PRIMAS_PERSONA.id===w.id?PRIMAS_PERSONA.error:'',pr=primaVac(w,false,filas||[]),previa=primaVac(w,true,filas||[]);
   const pagos=[...pr.pagos,...(previa.limite?previa.pagos.map(p=>({...p,vencido:previa.limite})):[])].sort((a,b)=>String(b.fecha_pago||'').localeCompare(String(a.fecha_pago||'')));
   return `<div style="background:var(--green-bg,#e8f5ee);border-radius:8px;padding:10px 12px;font-size:12.5px;margin-bottom:8px;line-height:1.8">
         Corresponde: <b>$${money(pr.total)}</b> <span style="color:var(--mut)">(25% × ${pr.derecho} días × $${money(pr.sd)} SD)</span> · ${filas?`Pagado: <b>$${money(pr.pagado)}</b> · <b style="color:${pr.falta>0.005?'var(--accent,#c0392b)':'var(--green)'}">Falta: $${money(pr.falta)}</b>`:error?`<b style="color:var(--accent,#c0392b)">No se pudieron leer sus pagos (${esc(error)}). Cierra y vuelve a abrir.</b>`:'Consultando sus pagos…'}${pr.limite?` · fecha límite: <b>${fmtD(pr.limite)}</b>`:''}
@@ -11492,10 +11502,15 @@ function detallePrimaPago(pr){
 }
 async function openPrimaPago(trabId){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
-  try{if(!pagosPersona(w))await leerPrimasPersona(trabId);}catch(e){toast('No se pudieron leer sus pagos de prima: '+(e.message||'sin respuesta'),'err');return;}
+  if(!pagosPersona(w)){
+    const p=PRIMAS_PERSONA&&PRIMAS_PERSONA.id===trabId&&!PRIMAS_PERSONA.error?PRIMAS_PERSONA:null;
+    await(p?p.lectura:leerPrimasPersona(trabId));
+  }
   // Mientras leía pudo cerrar la ventana, o dar dos clics.
   if($('pp-monto')||!$('vc-prima')||$('vc-prima').dataset.trabajador!==trabId)return;
-  const filas=pagosPersona(w)||[],anterior=primaAnteriorPendiente(w),pr=primaVac(w,anterior,filas),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
+  const filas=pagosPersona(w);
+  if(!filas){toast('No se pudieron leer sus pagos de prima: '+(PRIMAS_PERSONA?.error||'intenta de nuevo'),'err');return;}
+  const anterior=primaAnteriorPendiente(w),pr=primaVac(w,anterior,filas),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
   const opciones=[[false,primaVac(w,false,filas),'Vence'],[true,primaVac(w,true,filas),'Venció']].filter(o=>o[1].limite);
   modal2(`
     <div class="m-head"><h2>💵 Pago de prima vacacional · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal2()">×</button></div>
@@ -11512,8 +11527,9 @@ async function openPrimaPago(trabId){
 }
 /* Cambia de año en la misma ventana: conserva fecha, notas y el monto si ya se corrigió a mano. */
 function cambiarAnioPrima(trabId){
-  const w=WORKERS.find(x=>x.id===trabId),m=$('pp-monto'); if(!w||!m)return;
-  const pr=primaVac(w,$('pp-anio').value==='1',pagosPersona(w)||[]),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
+  const w=WORKERS.find(x=>x.id===trabId),m=$('pp-monto'),filas=w&&pagosPersona(w); if(!m)return;
+  if(!filas){closeModal2();return;}
+  const pr=primaVac(w,$('pp-anio').value==='1',filas),propuesto=pr.falta>0?pr.falta.toFixed(2):'';
   $('pp-detalle').innerHTML=detallePrimaPago(pr);
   if(m.value===m.dataset.propuesto)m.value=propuesto;
   m.dataset.propuesto=propuesto;
@@ -11524,12 +11540,12 @@ async function savePrimaPago(trabId){
   if(!(monto>0)){toast('Indica un monto válido.','err');return;}
   if(!fecha){toast('Indica la fecha del pago.','err');return;}
   const pr=primaVac(w,$('pp-anio')?.value==='1');
-  if(pr.inicio&&fecha<pr.inicio){toast(`El pago es anterior al inicio de ese año de servicio (${fmtD(pr.inicio)}). Revisa la fecha o el año.`,'err');return;}
+  if(pr.inicio&&fecha<pr.inicio){toast(`El pago es anterior ${pr.primero?'a su ingreso':'al inicio de ese año de servicio'} (${fmtD(pr.inicio)}). Revisa la fecha o el año.`,'err');return;}
   markWrite();
   const {error}=await sb.from('prima_pagos').insert({trabajador_id:trabId,obra_id:w.obra_id,periodo:pr.periodo,monto,fecha_pago:fecha,notas:($('pp-notas').value||'').trim().toUpperCase(),creado_por:USER.email});
   if(error){if(/prima_pagos.*does not exist|relation .*prima_pagos/i.test(error.message||'')){toast('Falta correr el Script 48 (tabla prima_pagos) en Supabase.','err');return;}toast('Error: '+error.message,'err');return;}
   toast('Pago de prima registrado.','ok');
-  closeModal2();
+  closeModal2();leerPrimasPersona(trabId);pintarPrimaVac(trabId);
   await loadObraData(OBRA.id);
   openVacForm(trabId);
 }
@@ -11538,7 +11554,7 @@ async function quitarPrimaPago(id,trabId){
   markWrite();
   const {error}=await sb.from('prima_pagos').update({activo:false}).eq('id',id);
   if(error){toast('Error: '+error.message,'err');return;}
-  toast('Pago quitado.','ok');
+  toast('Pago quitado.','ok');leerPrimasPersona(trabId);pintarPrimaVac(trabId);
   await loadObraData(OBRA.id);
   openVacForm(trabId);
 }
@@ -35881,7 +35897,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   // Prima del año: lo que alguien tiene que resolver o registrar.
   const en='Vacaciones › Registrar pago',dp=x=>'prima de '+x.prima.toFixed(2)+' días',lleva=x=>'lleva '+x.usados+' de '+x.derecho,conFechas=x=>quien(x)+(x.fechas?.length?' ('+x.fechas.map(ddmm).join(', ')+')':'');
   const primas=e=>st.primas.filter(x=>x.estado===e),todos=(xs,f)=>xs.map(x=>quien(x)+' ('+f(x)+')').join(', ')+'.',va=x=>vac.filas.some(y=>y.trabajador_id===x.trabajador_id&&y.antiguedad===x.antiguedad&&y.prima>0);
-  const toca=primas('TOCA'),llevan=toca.filter(va),aMano=toca.filter(x=>!va(x)&&!x.fechas.length),registrada=[...primas('PAGADA'),...toca.filter(x=>!va(x)&&x.fechas.length)],antes=primas('ANTES'),vence=primas('VENCE'),pronto=vence.filter(x=>x.vence>st.semana.hasta),ahora=vence.filter(x=>x.vence<=st.semana.hasta),vencio=primas('VENCIO'),bajas=primas('BAJA');
+  const toca=primas('TOCA'),llevan=toca.filter(va),aMano=toca.filter(x=>!va(x)&&!x.fechas.length),registrada=[...primas('PAGADA'),...toca.filter(x=>!va(x)&&x.fechas.length)],antes=primas('ANTES'),vence=primas('VENCE'),pronto=vence.filter(x=>x.vence>st.semana.hasta),ahora=vence.filter(x=>x.vence<=st.semana.hasta),vencio=primas('VENCIO'),bajas=primas('BAJA'),seFueron=primas('SE_FUE'),enFicha='su ficha › Incidencias y prestaciones › Vacaciones';
   const nuevas=llevan.filter(x=>!x.fechas.length&&!x.quitada),dudosas=llevan.filter(x=>x.quitada);
   if(nuevas.length)av.push('El archivo lleva la prima de su año. Cuando NOI la pague, regístrala en '+en+' para que no se vuelva a pagar: '+todos(nuevas,dp));
   if(dudosas.length)av.push('El archivo lleva su prima, pero con días que ya no cuentan (se quitaron, o tienen falta o incapacidad) habían llegado al 80 % en otra nómina. Revisa si NOI ya la pagó para que no salga dos veces, y regístrala en '+en+': '+todos(dudosas,dp));
@@ -35891,7 +35907,8 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   if(pronto.length)av.push('Pronto cumplen otro año y no llegan al 80 % de sus días. Su prima se debe igual: si NOI no la ha pagado, programa sus vacaciones o págala con un movimiento a la nómina, y regístrala en '+en+'. '+todos(pronto,x=>ddmm(x.vence)+', '+lleva(x)+', '+dp(x)));
   if(ahora.length)av.push('Cumplen otro año en esta nómina sin llegar al 80 % de sus días. Si NOI no ha pagado su prima, págala con un movimiento a la nómina, y regístrala en '+en+': '+todos(ahora,x=>ddmm(x.vence)+', '+lleva(x)+', '+dp(x)));
   if(vencio.length)av.push('Ya cumplieron otro año y la prima del que terminó no está registrada como pagada. Si NOI no la ha pagado, págala con un movimiento a la nómina. En los dos casos regístrala en '+en+', en el año que venció: '+todos(vencio,x=>ddmm(x.vence)+', '+dp(x)));
-  if(bajas.length)av.push('Causan baja en esta nómina y la prima de su año cumplido no está registrada como pagada. El finiquito de la plataforma sólo lleva la proporcional del año en curso: si NOI no la ha pagado, revisa que el de allá la incluya. '+todos(bajas,dp));
+  if(bajas.length)av.push('Causan baja en esta nómina y la prima de su año cumplido no está registrada como pagada. El finiquito de la plataforma sólo lleva la proporcional del año en curso: si NOI no la ha pagado, revisa que el de allá la incluya, y regístrala en '+enFicha+'. '+todos(bajas,dp));
+  if(seFueron.length)av.push('Causaron baja en una nómina anterior y la prima de su año cumplido no está registrada como pagada. El finiquito de la plataforma no la incluye: si NOI tampoco la pagó, sigue pendiente. Ya pagada, regístrala en '+enFicha+'. '+todos(seFueron,x=>'baja '+ddmm(x.baja)+', '+dp(x)));
   if(d.vac.veteranos===null)av.push('No se pudo revisar a quién se le acaba el año sin su prima. Presiona «Actualizar».');
   if(d.vac.pagos===null)av.push('No se pudo revisar qué primas ya están pagadas. Presiona «Actualizar»'+(rv.primas?' antes de generar':'')+'.');
   // Una causa por aviso, y si la persona sí va con otros días se dice: que no parezca que quedó fuera.
@@ -36012,10 +36029,11 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   return {cargos,anios};
  }
  /* Pagos de prima registrados en la plataforma para el año de servicio n (periodo = año en que vencen esas vacaciones). Un pago hecho
-    antes de que empezara ese año es del anterior, aunque se haya registrado después de cumplirlo. Misma regla que «primaVac» (23). */
+    antes de que empezara ese año es del anterior, aunque se haya registrado después de cumplirlo; antes del primero no hay otro, así que
+    cuenta en él. Misma regla que «primaVac» (23). */
  const pagosDe=(pagos,id,ini,n)=>{
-  const desde=aniversario(ini,n),vence=aniversario(ini,n+1),y=Number(vence.slice(0,4));
-  return (pagos||[]).filter(p=>{const f=iso(p.fecha_pago),k=Number(p.periodo);return p.activo!==false&&p.trabajador_id===id&&(k===y?!f||f>=desde||n<2:k===y+1&&f&&f>=desde&&f<vence);});
+  const desde=n<2?ini:aniversario(ini,n),vence=aniversario(ini,n+1),y=Number(vence.slice(0,4));
+  return (pagos||[]).filter(p=>{const f=iso(p.fecha_pago),k=Number(p.periodo);return p.activo!==false&&p.trabajador_id===id&&(k===y?!f||f>=desde:(k===y+1||n<2&&k===y-1)&&!!f&&f>=desde&&f<vence);});
  };
  /* Registrada antes de esta nómina: aquí ya no se paga. La de esta nómina o posterior puede ser la de este mismo archivo. */
  const pagadaAntes=(ps,semana)=>ps.some(p=>!iso(p.fecha_pago)||iso(p.fecha_pago)<semana.desde);
@@ -36030,6 +36048,20 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   }
   const ocupado=(id,f)=>ocupados.get(id+'|'+f)||propios.get(id+'|'+f);
   return {personas,ocupado,libre:(w,id)=>f=>!ocupado(id,f)&&(!w||F.contratado(w,f))};
+ }
+ /* Los registros como estaban antes de quitar alguno. Los que no traen sus fechas por día suman sólo lo que no se volvió a capturar:
+    corregirlos no es haber llegado antes. */
+ function restaurar(w,regs){
+  const anio=f=>{const i=inicioEn(w,f);return i+'|'+cumplidos(i,f);},n=x=>Math.max(0,Number(x.v.dias)||0),r=regs.map(x=>x.exacta?{...x,activa:true}:x),fechados=new Map();
+  for(const x of r)if(x.exacta)for(const f of x.laborables){const c=String(x.v.created_at||'');if(!fechados.has(f)||fechados.get(f)<c)fechados.set(f,c);}
+  const listos=r.filter(x=>x.activa&&!x.exacta);
+  for(const x of r.filter(x=>!x.activa).sort((a,b)=>n(b)-n(a))){
+   const c=String(x.v.created_at||''),mismo=x.importada?y=>y.importada&&y.d===x.d:y=>!y.importada&&y.d<=x.h&&y.h>=x.d;
+   // La importación no trae fechas reales: la sustituye lo capturado después con fechas anteriores a ella.
+   const ya=[...fechados].filter(([f,k])=>x.importada?anio(f)===anio(x.d)&&k>c&&f<=c.slice(0,10):f>=x.d&&f<=x.h).length+listos.filter(mismo).reduce((s,y)=>s+n(y),0);
+   if(n(x)>ya)listos.push({...x,activa:true,v:{...x.v,dias:n(x)-ya}});
+  }
+  return [...r.filter(x=>x.exacta),...listos];
  }
  /* vacaciones: registros del último año de cada persona (activos y quitados), con sus incapacidades y permisos. ocupados: Map
     'id|fecha' → 'FALTA' o 'INCAPACIDAD'. Un renglón por día laborable: domingos y descansos obligatorios no cuentan. */
@@ -36081,25 +36113,27 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
  /* Prima de cada persona del centro en esta nómina, por año de servicio:
     TOCA: llega al límite en ella. PAGADA: también, pero ya tiene un pago registrado de antes. Sin pago registrado: ANTES, llegó al límite
     en otra nómina; VENCE, cumple otro año en los próximos días y no llega ni con lo programado; VENCIO, lo cumplió hace poco; BAJA, se va
-    en esta nómina y la plataforma sólo le calcula la proporcional del año en curso. Lo de antes de un reingreso terminó con su baja.
+    en esta nómina y la plataforma sólo le calcula la proporcional del año en curso; SE_FUE, su baja es de una nómina reciente y pudo
+    capturarse cuando ese archivo ya estaba hecho. Lo de antes de un reingreso terminó con su baja.
     quitada: con días que ya no cuentan (se quitaron, o tienen falta o incapacidad) había llegado en otra nómina, y NOI pudo pagársela. */
  function primas({obraId,semana,vacaciones=[],fichas=[],pagos=[],ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
   const F=root.PLATINUM_FALTAS_NOI,{personas,libre}=agrupar(vacaciones,obraId,festivo,ocupados),r=[];
   for(const w of new Map(fichas.map(w=>[w.id,w])).values()){
    if(['SIN_FICHA','OTRO_CENTRO','PERIODICIDAD'].includes(F.impedimento(w,obraId,semana)))continue;
    const regs=personas.get(w.id)||[],anios=contar(w,regs,derecho,undefined,libre(w,w.id)).anios,vistos=new Set();
-   for(const {ini,fin,ultimo:tope,incierto} of ciclos(w))for(const f of [ini>semana.desde?ini:semana.desde,tope<semana.hasta?tope:semana.hasta]){
-    if(ini>semana.hasta||tope<semana.desde)continue;// ese ciclo no toca esta nómina
+   for(const {ini,fin,ultimo:tope,incierto} of ciclos(w))for(const f of tope<semana.desde?[tope]:[ini>semana.desde?ini:semana.desde,tope<semana.hasta?tope:semana.hasta]){
+    const seFue=tope<semana.desde;
+    if(ini>semana.hasta||seFue&&(iso(w.fecha_reingreso)>tope||tope<dia(semana.desde,-AVISO)))continue;// ese ciclo no toca esta nómina
     const ultimo=cumplidos(ini,f);
     for(const a of [ultimo-1,ultimo]){
      const k=ini+'|'+a,vence=a<1?'':aniversario(ini,a+1);if(a<1||vistos.has(k)||vence<dia(semana.desde,-AVISO))continue;vistos.add(k);
      const d=derecho(a),y=anios.get(k)||{derecho:d,limite:limite(d),usados:0,cruce:null},ps=pagosDe(pagos,w.id,ini,a);
      const base={trabajador_id:w.id,clave:w.no_trab,nombre:F.nombreDe(w),antiguedad:a,derecho:y.derecho,limite:y.limite,usados:y.usados,llego:y.cruce,vence,prima:y.derecho*PRIMA};
      if(y.cruce&&y.cruce>=semana.desde&&y.cruce<=semana.hasta){
-      const con=contar(w,regs.map(x=>x.exacta?{...x,activa:true}:x),derecho,undefined,f=>F.contratado(w,f)).anios.get(k).cruce;
+      const con=contar(w,restaurar(w,regs),derecho,undefined,f=>F.contratado(w,f)).anios.get(k).cruce;
       r.push({...base,estado:pagadaAntes(ps,semana)?'PAGADA':'TOCA',quitada:!ps.length&&con<semana.desde,fechas:ps.map(p=>iso(p.fecha_pago)).filter(Boolean).sort()});
      }else if(ps.length||incierto)continue;
-     else if(fin&&fin<=semana.hasta)r.push({...base,estado:'BAJA'});
+     else if(fin&&fin<=semana.hasta)r.push({...base,estado:seFue?'SE_FUE':'BAJA',baja:fin});
      else if(vence<semana.desde)r.push({...base,estado:'VENCIO'});
      else if(y.cruce&&y.cruce<semana.desde)r.push({...base,estado:'ANTES'});
      else if(!y.cruce&&vence<=dia(semana.hasta,AVISO)&&(!fin||vence<=fin))r.push({...base,estado:'VENCE'});
@@ -36157,7 +36191,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
 
  /* ---------------- Lecturas (sólo lectura) ---------------- */
  /* Un año hacia atrás, para saber cuántos días lleva del que le toca, y lo ya programado de los próximos días. veteranos: personas del
-    centro con al menos un año, activas o que se van en esta nómina, para avisar qué primas faltan aunque no tengan vacaciones en ella.
+    centro con al menos un año, activas o con baja reciente, para avisar qué primas faltan aunque no tengan vacaciones en ella.
     revisados: de quiénes se leyó todo su año; de los demás no se puede decir nada. ausentes: días de otras nóminas en que tuvieron falta o
     certificado, que no cuentan para llegar a su prima ('id|fecha' → causa). salud: el usuario puede ver incapacidades. */
  async function leer(consulta,obra,semana,salud=true){
@@ -36166,7 +36200,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   const [propias,previas,veteranos]=await Promise.all([
    consulta('vacaciones','vacaciones',q=>base(q).eq('obra_id',obra.id)),
    consulta('vacaciones','vacacionesprevias',q=>base(q,',trabajadores!inner(obra_id)').eq('trabajadores.obra_id',obra.id).neq('obra_id',obra.id)),
-   consulta('trabajadores','veteranos',q=>q.select(root.PLATINUM_FALTAS_NOI.FICHA).eq('obra_id',obra.id).or('estatus.eq.ACTIVO,fecha_baja.gte.'+semana.desde).lte('fecha_alta',dia(semana.hasta,-365))).catch(()=>null)
+   consulta('trabajadores','veteranos',q=>q.select(root.PLATINUM_FALTAS_NOI.FICHA).eq('obra_id',obra.id).or('estatus.eq.ACTIVO,fecha_baja.gte.'+dia(semana.desde,-AVISO)).lte('fecha_alta',dia(semana.hasta,-365))).catch(()=>null)
   ]);
   const filas=[...propias,...previas],ids=[...new Set(filas.filter(v=>v.tipo==='VACACIONES'&&iso(v.fecha_inicio)<=semana.hasta&&iso(v.fecha_fin)>=semana.desde).map(v=>v.trabajador_id))];
   const todos=[...new Set([...ids,...(veteranos||[]).map(w=>w.id)])],vacaciones=filas.filter(v=>todos.includes(v.trabajador_id));
