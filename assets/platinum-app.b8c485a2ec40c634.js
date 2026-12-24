@@ -1492,7 +1492,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-23.8';
+const APP_VERSION='2026-12-24.4';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 /* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */
@@ -2933,8 +2933,11 @@ async function liberarNumeroPapelera(id,num,boton){
 }
 async function restaurarTrabajador(id){
   if(!esAdmin()){toast('Solo el administrador puede restaurar.','err');return;}
-  const {data:w}=await sb.from('trabajadores').select('*').eq('id',id).maybeSingle();
-  const otras=w?await personaFichas(w,id):{fichas:[],otros:0};otras.fichas=otras.fichas.filter(f=>!f.papelera);
+  const {data:w,error:eLee}=await sb.from('trabajadores').select('*').eq('id',id).maybeSingle();
+  if(eLee||!w){toast('No se pudo leer la ficha para comprobar si la persona ya tiene otra. No se restauró; inténtalo de nuevo.','err');return;}
+  const otras=await personaFichas(w,id);
+  if(otras.fallo){toast('No se pudo comprobar si la persona ya tiene otra ficha. No se restauró; inténtalo de nuevo.','err');return;}
+  otras.fichas=otras.fichas.filter(f=>!f.papelera);
   if(!confirm(otras.fichas.length||otras.otros?`Esta persona ya tiene otra ficha vigente:\n\n${personaTexto(otras)}\n\nSi la restauras quedará con dos fichas, y eso detiene su aguinaldo y parte su antigüedad. ¿Restaurar de todos modos?`
     :'¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
   markWrite();
@@ -2971,7 +2974,7 @@ const WF_DERIVADOS={rfc:['⚙ CURP (parcial)','Los 10 primeros caracteres se tom
   edo_nacimiento:['⚙ CURP','Reemplaza el valor predeterminado con el de la CURP; un valor escrito a mano se conserva.'],
   no_trab:['⚙ Sugerido','Siguiente número libre del centro.'],semana_ingreso:['⚙ Sugerido','Semana de nómina en curso.'],
   sd:['⚙ Tabulador','Se propone con el tabulador del puesto o con SM+10/20/30; un SD escrito a mano se conserva.'],
-  sdi:['⚙ Calculado','Estimación de primer año a partir del SD; el SDI documentado o escrito a mano se conserva.'],
+  sdi:['⚙ Calculado','Estimación de ley a partir del SD y la antigüedad. Se conserva el escrito a mano y, mientras no cambie el SD, el de la ficha.'],
   sal_semanal:['⚙ Calculado','Neto estimado del periodo con el motor de nómina; un importe escrito a mano se conserva.'],
   banco:['⚙ CLABE','Se detecta con la CLABE; un banco escrito a mano se conserva y sólo se avisa la diferencia.']};
 const WF_ETIQUETAS={guardar:['wf-tag-g','Obligatorio'],activar:['wf-tag-a','Para ACTIVO'],opcional:['wf-tag-o','Opcional']};
@@ -3226,14 +3229,20 @@ function organizarFormularioTrabajador(){
     actualizarResumenFormulario();
   };
   root.addEventListener('input',cambio);root.addEventListener('change',cambio);
-  // SD escrito a mano: el SDI y el salario del periodo que aún son la sugerencia del puesto se calculan con ese SD.
-  $('f-sd')?.addEventListener('change',()=>{
-    const sd=Number($('f-sd').value),sdi=$('f-sdi'),sal=$('f-sal_semanal'),libre=el=>!!el.value&&el.dataset.sugerido===el.value;
+  // Al escribir el SD o cambiar la fecha de ingreso (antigüedad) o el periodo de pago, el SDI y el salario que aún son sugerencia se calculan
+  // de nuevo; al volver al SD de la ficha regresan su SDI y su salario del periodo documentados.
+  const recalcula=ev=>{
+    const sd=Number($('f-sd').value),sdi=$('f-sdi'),sal=$('f-sal_semanal'),libre=el=>!!el.value&&el.dataset.sugerido===el.value,ficha=WORKERS.find(w=>w.id===root.dataset.workerId);
     if(!(sd>0)||!(libre(sdi)||libre(sal)))return;
-    if(libre(sdi))sdi.dataset.sugerido=sdi.value=sdiInicialSugerido(sd);
-    try{const nn=sueldoNetoPeriodo(sd,sdi.value,trabajadorNominaFormulario());if(libre(sal))sal.dataset.sugerido=sal.value=nn.neto.toFixed(2);}
+    // Con el sueldo del tabulador, la nota del puesto se escribe otra vez con la antigüedad o el periodo nuevos.
+    if(ev.target.id!=='f-sd'&&libre(sdi)&&sd===Number(CFGEMP['tabulador']?.[$('f-puesto').value.trim().toUpperCase()]))return tabAssist(false,true);
+    if(libre(sdi)){if(Number(ficha?.sdi)>0&&sd===Number(ficha.sd))sdi.value=String(ficha.sdi);else sdi.dataset.sugerido=sdi.value=sdiInicialSugerido(sd,$('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value);}
+    try{const t=trabajadorNominaFormulario(),nn=sueldoNetoPeriodo(sd,sdi.value,t),doc=Number(ficha?.sal_semanal);
+      if(libre(sal)){if(doc>0&&sd===Number(ficha.sd)&&t.periodo_pago===(ficha.periodo_pago||'SEMANAL'))sal.value=doc.toFixed(2);else sal.dataset.sugerido=sal.value=nn.neto.toFixed(2);
+        if(ev.target.id==='f-periodo_pago')$('h-puesto').textContent=`Salario del periodo calculado para pago ${nn.periodo.toLowerCase()}: $${money(Number(sal.value))}.`;}}
     catch(e){$('h-puesto').textContent=e.message;}
-  });
+  };
+  ['f-sd','f-fecha_alta','f-fecha_reingreso','f-periodo_pago'].forEach(id=>$(id)?.addEventListener('change',recalcula));
   wfSeguirBloque();
 }
 /* Etiqueta cada campo como obligatorio, requerido para ACTIVO u opcional, y marca los derivados. Idempotente: se vuelve
@@ -3407,12 +3416,17 @@ async function saveIMSSWorker(id){
   }catch(e){toast('No se guardó: '+e.message,'err');}
   finally{if($('imss-save')===btn){btn.disabled=false;btn.textContent='Guardar control IMSS';}}
 }
-function sdiInicialSugerido(sd){
-  // Primer año: aguinaldo 15 días y prima de 25% sobre 12 días de vacaciones.
-  // Es una sugerencia; un SDI de NOI documentado siempre se conserva al editar.
-  return (Number(sd)*(1+(15+12*.25)/365)).toFixed(4);
+function sdiDiasVacaciones(ingreso){
+  // Vacaciones de ley por años cumplidos, como los integra NOI; sin fecha de ingreso o antes del segundo aniversario, 12 días.
+  const f=String(ingreso||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(f))return 12;
+  const h=today(),n=h.slice(0,4)-f.slice(0,4)-(h.slice(5)<f.slice(5)?1:0);return n>1?diasVacaciones(n):12;
 }
-function tabAssist(forzar=false){
+function sdiInicialSugerido(sd,ingreso){
+  // Prestaciones de ley: aguinaldo de 15 días y prima de 25% sobre las vacaciones que tocan por antigüedad.
+  // Es una sugerencia; mientras no cambie el SD, el SDI documentado de NOI se conserva al editar.
+  return (Number(sd)*(1+(15+sdiDiasVacaciones(ingreso)*.25)/365)).toFixed(4);
+}
+function tabAssist(forzar=false,porFecha=false){ // porFecha: sólo cambió la fecha de ingreso o el periodo de pago, no el puesto
   const tab=CFGEMP['tabulador']||{};
   const p=$('f-puesto').value.trim().toUpperCase();
   const sd=tab[p];
@@ -3420,7 +3434,8 @@ function tabAssist(forzar=false){
   const versionOriginal=$('worker-form-body')?.dataset?.workerId,anterior=WORKERS.find(w=>w.id===versionOriginal);
   const sdEl=$('f-sd'),sdiEl=$('f-sdi'),semEl=$('f-sal_semanal'),actual=Number(sdiEl.value),sdAnterior=Number(anterior?.sd);
   // Un campo «automático» está vacío o conserva la última sugerencia de esta captura; lo escrito a mano no se pisa.
-  const automatico=el=>!el.value||(el.dataset?.sugerido!=null&&el.value===el.dataset.sugerido);
+  // Un importe borrado se propone al elegir puesto, no al corregir una fecha.
+  const automatico=el=>el.value?el.dataset?.sugerido!=null&&el.value===el.dataset.sugerido:!porFecha;
   const sugerir=(el,v)=>{el.value=String(v);(el.dataset||(el.dataset={})).sugerido=el.value;};
   // El SD documentado de la ficha sí cambia con el puesto (cambio de puesto); uno escrito a mano en esta captura se conserva.
   const sdDocumentado=!!versionOriginal&&sdEl.value!==''&&Number(sdEl.value)===sdAnterior;
@@ -3428,30 +3443,37 @@ function tabAssist(forzar=false){
     $('h-puesto').innerHTML=`<span style="color:var(--amber)">Se conservó el SD capturado ($${money(Number(sdEl.value))}); el tabulador de ${esc(p)} sugiere $${esc(sd)}.</span> <a href="#" onclick="event.preventDefault();tabAssist(true)">Aplicar el tabulador</a>`;
     return;
   }
-  sugerir(sdEl,sd);
+  if(!porFecha)sugerir(sdEl,sd);
+  const ingreso=$('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value||'',sdiLey=sdiInicialSugerido(sd,ingreso);
   const vuelveAlDocumentado=!!versionOriginal&&Number(sd)===sdAnterior;
   // Una sugerencia del tabulador no sustituye el SDI documentado al editar; volver al salario de la ficha lo restaura.
   // SDI: libre si está vacío, conserva la sugerencia anterior o (al editar) el SDI documentado de la ficha; uno escrito a mano se conserva.
   const sdiLibre=automatico(sdiEl)||(!!versionOriginal&&sdiEl.value!==''&&Number(sdiEl.value)===Number(anterior?.sdi));
   let sdiAviso='';
   if(vuelveAlDocumentado&&automatico(sdiEl)&&Number(anterior?.sdi)>0)sdiEl.value=String(anterior.sdi);
-  else if(sdiLibre&&(!versionOriginal||!actual||Number(sd)!==sdAnterior))sugerir(sdiEl,sdiInicialSugerido(sd));
-  else if(!sdiLibre&&Number(sdiEl.value)!==Number(sdiInicialSugerido(sd)))sdiAviso=` <span style="color:var(--amber)">Se conservó el SDI capturado ($${esc(sdiEl.value)}); la estimación de primer año sería $${sdiInicialSugerido(sd)}.</span>`;
+  else if(sdiLibre&&(!versionOriginal||!actual||Number(sd)!==sdAnterior||!(Number(anterior?.sdi)>0)))sugerir(sdiEl,sdiLey);
+  else if(!sdiLibre&&Number(sdiEl.value)!==Number(sdiLey))sdiAviso=` <span style="color:var(--amber)">Se conservó el SDI capturado ($${esc(sdiEl.value)}); la estimación con prestaciones de ley sería $${sdiLey}.</span>`;
   let nn;try{nn=sueldoNetoPeriodo(sd,sdiEl.value,trabajadorNominaFormulario());}catch(e){$('h-puesto').textContent=e.message;return;}
   // Salario del periodo: alta nueva o cambio de puesto con otro SD toman el neto del motor; el importe de la ficha
-  // se conserva si el SD no cambia y un importe escrito a mano nunca se sustituye (se avisa la diferencia).
+  // se conserva si el SD no cambia y un importe escrito a mano nunca se sustituye (se avisa la diferencia). Al corregir sólo la fecha,
+  // un salario igual al de la ficha es el que se volvió a escribir: también se conserva.
   const semDoc=anterior?.sal_semanal!=null&&anterior.sal_semanal!==''?Number(anterior.sal_semanal).toFixed(2):'',semPrevio=semEl.value;
   let semAviso='';
-  if(vuelveAlDocumentado){if(automatico(semEl)&&semDoc)semEl.value=semDoc;}
-  else if(automatico(semEl)||(versionOriginal&&semDoc&&Number(semPrevio)===Number(semDoc)))sugerir(semEl,nn.neto.toFixed(2));
-  else if(Number(semPrevio)!==Number(nn.neto.toFixed(2)))semAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(semPrevio))}); el tabulador sugiere $${money(nn.neto)}.</span>`;
-  if(versionOriginal&&semDoc&&Number(semEl.value)!==Number(semDoc)&&!semAviso)semAviso=` Salario del periodo: $${money(Number(semDoc))} → $${money(Number(semEl.value))}.`;
-  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. ${sdiAviso||' El SDI nuevo es una estimación de primer año (15 días de aguinaldo, 12 de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.'}${semAviso}`;
+  const otroPeriodo=!!versionOriginal&&trabajadorNominaFormulario().periodo_pago!==(anterior?.periodo_pago||'SEMANAL');
+  if(vuelveAlDocumentado){if(automatico(semEl)){if(otroPeriodo)sugerir(semEl,nn.neto.toFixed(2));else if(semDoc)semEl.value=semDoc;}}
+  else if(automatico(semEl)||(!porFecha&&versionOriginal&&semDoc&&Number(semPrevio)===Number(semDoc)))sugerir(semEl,nn.neto.toFixed(2));
+  else if(semPrevio&&Number(semPrevio)!==Number(nn.neto.toFixed(2)))semAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(semPrevio))}); el tabulador sugiere $${money(nn.neto)}.</span>`;
+  if(versionOriginal&&semDoc&&Number(semEl.value)!==Number(semDoc)&&!semAviso)semAviso=` Salario del periodo: $${money(Number(semDoc))} → ${semEl.value?'$'+money(Number(semEl.value)):'vacío'}.`;
+  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. ${sdiAviso||`${versionOriginal&&Number(anterior?.sdi)>0&&Number(sdiEl.value)!==Number(anterior.sdi)?` <b>SDI: $${esc(anterior.sdi)} → $${esc(sdiEl.value)}.</b>`:''} El SDI nuevo es una estimación con prestaciones de ley (15 días de aguinaldo, ${sdiDiasVacaciones(ingreso)} de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.`}${semAviso}`;
 }
 function cuentaModo(){
   const crear=$('f-cuenta-modo').value==='CREAR';
-  $('f-cuenta').disabled=crear;
-  if(crear){$('f-cuenta').value='';$('h-cuenta').textContent='Se marcará CUENTA: CREAR y entrará a la próxima requisición de tarjetas.';}
+  const el=$('f-cuenta');
+  // Al volver de CREAR se recupera el número que tenía el campo al salir, aunque fuera vacío.
+  if(crear&&!el.disabled)el.dataset.previa=el.value;
+  else if(!crear&&el.disabled&&!el.value)el.value=el.dataset.previa||'';
+  el.disabled=crear;
+  if(crear){el.value='';$('h-cuenta').textContent='Se marcará CUENTA: CREAR y entrará a la próxima requisición de tarjetas.';}
   else $('h-cuenta').textContent='';
 }
 /* ---------- v32: autorrelleno desde CURP / RFC ----------
@@ -3616,9 +3638,11 @@ function dirPreview(){
 function aplicarDireccion(){
   const t=dirTexto();
   if(!t){toast('Captura al menos la calle.','err');return;}
-  if($('f-direccion'))$('f-direccion').value=t;
   const cp=(($('da-cp')&&$('da-cp').value)||'').replace(/\D/g,'');
-  if(cp.length===5&&$('f-cp'))$('f-cp').value=cp;
+  if(cp&&cp.length!==5){toast('El C.P. lleva 5 dígitos. Complétalo o déjalo vacío.','err');$('da-cp').focus();return;}
+  if($('f-direccion'))$('f-direccion').value=t;
+  if($('f-cp'))$('f-cp').value=cp;
+  if($('worker-form-body')){$('worker-form-body').dataset.dirty='1';actualizarResumenFormulario();}
   closeModal2();
   toast('Dirección aplicada en formato oficial.','ok');
 }
@@ -3873,6 +3897,13 @@ function validateWorker(w,editId,{marcar=true}={}){
   const previo=editId?WORKERS.find(x=>x.id===editId):null;
   if(previo?.estatus==='ACTIVO'&&w.forma_pago==='TRANSFERENCIA'&&String(w.cuenta||'').toUpperCase()!=='CREAR'&&!/^\d{8,20}$/.test(String(w.cuenta||''))&&!RX.clabe.test(String(w.clabe||'')))
     warns.push(`${fullName(w)||'El trabajador'} quedará ACTIVO con forma de pago TRANSFERENCIA pero sin número de cuenta, sin CLABE y sin solicitar tarjeta (CREAR): NO podrá dispersarse y sale de la requisición de tarjetas. Su pago se hará con cheque o quedará POR DEFINIR hasta que captures la cuenta o la CLABE.`);
+  if(Number(previo?.sdi)>0&&Number(w.sdi)>0&&Number(w.sd)>0){
+    const el=typeof $==='function'?$('f-sdi'):null,form=typeof $==='function'?$('worker-form-body'):null;
+    // Se compara con la ficha como se abrió: un cambio que hizo otra persona mientras tanto no es de esta captura.
+    const sdAntes=(form?.dataset?.workerId===editId&&form._wfOriginal||previo).sd,ley=sdiInicialSugerido(w.sd,w.fecha_reingreso||w.fecha_alta);
+    if(Number(w.sdi)===Number(previo.sdi)){if(Number(w.sd)!==Number(sdAntes)&&Math.abs(Number(w.sdi)-ley)>=.01)warns.push(`Cambió el salario diario (${sdAntes==null?'sin capturar':'$'+sdAntes} → $${w.sd}) pero el SDI sigue siendo el anterior ($${w.sdi}). Con prestaciones de ley sería $${ley}. Corrígelo o confírmalo con NOI.`);}
+    else if(el?.dataset?.sugerido!=null&&el.dataset.sugerido===el.value)warns.push(`El SDI cambia de $${previo.sdi} a $${w.sdi}: es una estimación con prestaciones de ley, no el dato de NOI. Verifícalo antes de avisar al IMSS.`);
+  }
   if(previo?.no_trab!=null&&w.no_trab==null)
     warns.push(`${fullName(w)||'El trabajador'} se quedará SIN NÚMERO (tenía el #${previo.no_trab}). Sin número no sale en los archivos para NOI.`);
   // CURP y RFC con inicio distinto: NO bloquea. Es un caso real y válido
@@ -4165,8 +4196,8 @@ function pasoSiguiente(accion,id){
 async function personaFichas(w,id){
   const curp=RX.curp.test(String(w.curp||''))?w.curp:'',nss=RX.nss.test(String(w.nss||''))?w.nss:'',nada={fichas:[],otros:0};
   if(!curp&&!nss)return nada;
-  try{const {data,error}=await sb.rpc('control_buscar_persona',{p:{curp,nss,excluir:id||null}});return error||!data?nada:{fichas:data.fichas||[],otros:Number(data.otros)||0};}
-  catch(e){return nada;}
+  try{const {data,error}=await sb.rpc('control_buscar_persona',{p:{curp,nss,excluir:id||null}});return error||!data?{...nada,fallo:!/^(PGRST202|42883)$/.test(error?.code||'')}:{fichas:data.fichas||[],otros:Number(data.otros)||0};}
+  catch(e){return {...nada,fallo:true};}
 }
 const personaTexto=r=>[...r.fichas.map(f=>`• ${f.nombre} · #${f.no_trab??'—'} · ${f.obra} · ${f.papelera?'EN LA PAPELERA':f.estatus}${f.estatus==='BAJA'&&f.fecha_baja?' desde el '+fmtD(f.fecha_baja):''}`),
   ...(r.otros?[`• ${r.otros} ficha(s) activa(s) en centros que no tienes asignados: consúltalo con el administrador.`]:[])].join('\n');
@@ -4680,7 +4711,7 @@ function acusesPorCambio(cambios,documentos,trabajadores){
   const porT={},con=new Set();cambios.filter(histCambiaSBC).forEach(h=>(porT[h.trabajador_id]=porT[h.trabajador_id]||[]).push({id:h.id,f:fechaMexico(h.fecha)}));
   const anota=(tid,v)=>{
     const f=fechaAcuseISO(v);if(!f||!porT[tid])return;
-    const x=porT[tid].map(c=>({...c,dias:Math.abs(Date.parse(c.f)-Date.parse(f))/864e5})).sort((a,b)=>a.dias-b.dias)[0];if(x.dias<=31)con.add(x.id);
+    const x=porT[tid].map(c=>({...c,dias:Math.abs(Date.parse(c.f)-Date.parse(f))/864e5})).sort((a,b)=>a.dias-b.dias)[0];if(x.dias<=31)porT[tid].filter(c=>c.f===x.f).forEach(c=>con.add(c.id));
   };
   (documentos||[]).forEach(d=>{if(!d.anulado&&String(d.categoria||'').trim().toUpperCase()==='ACUSE_IMSS'&&/^MODIFICACION/.test(String(d.subtipo||'').trim().toUpperCase()))anota(d.trabajador_id,d.fecha_doc);});
   (trabajadores||[]).forEach(w=>{if(w.movimiento_imss==='MODIFICACION CON ACUSE')anota(w.id,w.fecha_mov_imss);});
@@ -12140,9 +12171,9 @@ async function guardarEditCuadrilla(id){
 }
 async function reactivarCuadrilla(id){
   const obraId=OBRA.id,c=(CUADS||[]).find(x=>x.id===id);if(!c)return;
-  const {error}=await sb.from('cuadrillas').update({activa:true}).eq('id',id).eq('obra_id',obraId);
+  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update({activa:true}).eq('id',id).eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
-  if(error){toast('No se reactivó: '+error.message,'err');return;}
+  if(fallo){toast('No se reactivó: '+fallo,'err');return;}
   c.activa=true;toast(`${c.contratista} · ${c.nombre} está activa otra vez. Asigna su gente en la ficha o importando el PDF.`,'ok');
   openCuadrillas((CUADS||[]).some(x=>x.activa===false));
 }
@@ -13350,11 +13381,12 @@ function pintarPrimaVac(id){
 function vacAnioSel(){const e=$('vac-anio');return e&&e.value?parseInt(e.value):new Date().getFullYear();}
 function renderVacViews(){
   if(!$('vac-tbody'))return;
-  // poblar el selector de año una vez (del más nuevo al más viejo)
-  if($('vac-anio')&&!$('vac-anio').options.length){
-    const y=new Date().getFullYear(); let o='';
-    for(let a=y+1;a>=2024;a--)o+=`<option value="${a}" ${a===y?'selected':''}>${a}</option>`;
-    $('vac-anio').innerHTML=o;
+  // Años del selector, del más nuevo al más viejo: hasta 2024 o hasta el primer año con vacaciones registradas. Se rehace sólo si ese límite cambia.
+  const sel=$('vac-anio'),min=VAC.reduce((m,v)=>{const a=Number(String(v.fecha_inicio).slice(0,4));return v.activo&&v.tipo==='VACACIONES'&&a>=1990&&a<m?a:m;},2024);
+  if(sel&&Number(sel.options[sel.options.length-1]?.value)!==min){
+    const y=new Date().getFullYear(),previo=Number(sel.value),elegido=previo>=min?previo:y; let o='';
+    for(let a=y+1;a>=min;a--)o+=`<option value="${a}" ${a===elegido?'selected':''}>${a}</option>`;
+    sel.innerHTML=o;
   }
   const anio=vacAnioSel();
   if($('vac-anio-h'))$('vac-anio-h').textContent=anio;
@@ -13647,8 +13679,8 @@ function exportVacAnio(){
   const act=WORKERS.filter(w=>w.estatus==='ACTIVO').slice().sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
   if(!act.length){toast('No hay trabajadores activos.','err');return;}
   const rows=[],styles=[];
-  rows.push([`CONTROL DE VACACIONES Y PRIMA ${anio} — ${OBRA.nombre} — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);
-  rows.push(['NO.','TRABAJADOR','ANTIGÜEDAD','DERECHO','GOZADOS '+anio,'SALDO','VIGENCIA','PRIMA CORRESP.','PAGADO','FALTA','LÍMITE PAGO']);styles.push(ST.head);
+  rows.push([`VACACIONES GOZADAS EN ${anio} · SALDO Y PRIMA VIGENTES AL ${new Date().toLocaleDateString('es-MX')} — ${OBRA.nombre}`]);styles.push(ST.title);
+  rows.push(['NO.','TRABAJADOR','ANTIGÜEDAD','DERECHO VIGENTE','GOZADOS EN '+anio,'SALDO VIGENTE','VIGENCIA','PRIMA VIGENTE','PAGADO DE ESA PRIMA','FALTA DE ESA PRIMA','LÍMITE PAGO']);styles.push(ST.head);
   const rs=[ST.cellC,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC];
   act.forEach(w=>{
     const s=saldoVac(w),gz=gozadosEnAnio(w,anio),pr=primaVac(w);
@@ -13658,7 +13690,7 @@ function exportVacAnio(){
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+act.length,c:10}})};
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'VACACIONES '+anio);
   dl(wb,`VACACIONES_PRIMA_${anio}_${OBRA.nombre.slice(0,14).replace(/\s+/g,'_')}_${today()}.xlsx`);
-  toast('Excel de vacaciones y prima del año generado.','ok');
+  toast(`Excel generado: gozados de ${anio}; saldo y prima del periodo vigente.`,'ok');
 }
 /* ---------- IMPORTAR VACACIONES DESDE EXCEL (control de vacaciones) ----------
    Lee todas las hojas del "CONTROL DE VACACIONES", ubica a cada quien por RFC y compara, por periodo de aniversario, los
@@ -13921,14 +13953,19 @@ const nomVigente=(n,hoy=today())=>!!nomGuia(n.guia)?.cortes&&nomProxima(n.fecha)
 /* Última evaluación de factores de riesgo del centro y fecha en que toca repetirla. */
 function nomSituacion(){
   const act=WORKERS.filter(w=>w.estatus==='ACTIVO'),hoy=today(),riesgo=(NOM||[]).filter(n=>n.activo!==false&&nomGuia(n.guia)?.cortes);
-  const vigentes=riesgo.filter(n=>nomVigente(n,hoy)),ultima=riesgo.map(n=>String(n.fecha)).sort().pop()||'',proxima=ultima?nomProxima(ultima):'';
+  // Una evaluación suelta (un ingreso) no cubre al centro ni una vieja (un reingreso, un traslado) lo da por vencido. Cuenta la última de cada
+  // activo y manda la de la mitad; a quien le falte se ve en el porcentaje de plantilla con evaluación vigente.
+  const ids=new Set(act.map(w=>w.id)),porPersona=new Map();
+  for(const n of riesgo){const f=String(n.fecha);if(ids.has(n.trabajador_id)&&f>(porPersona.get(n.trabajador_id)||''))porPersona.set(n.trabajador_id,f);}
+  const fechas=[...porPersona.values()].sort(),manda=fechas[fechas.length>>1];
+  const vigentes=riesgo.filter(n=>nomVigente(n,hoy)),ultima=manda||riesgo.map(n=>String(n.fecha)).sort().pop()||'',proxima=ultima?nomProxima(ultima):'';
   return {act,riesgo,vigentes,ultima,proxima,guia:nomGuiaDelCentro(act.length),vencida:!!proxima&&proxima<=hoy};
 }
 /* Para la campana: sólo avisa si el centro ya se evaluó y toca repetir (vencida o por vencer en 60 días). */
 function nomAlerta(){
   const s=nomSituacion();if(!s.guia||!s.proxima)return [];
   const limite=new Date(today()+'T12:00');limite.setDate(limite.getDate()+60);
-  return s.proxima<=limite.toISOString().slice(0,10)?[{nombre:`Última evaluación del ${fmtD(s.ultima)}: ${s.vencida?'venció':'vence'} el ${fmtD(s.proxima)}`}]:[];
+  return s.proxima<=limite.toISOString().slice(0,10)?[{nombre:`Evaluación del ${fmtD(s.ultima)}: ${s.vencida?'venció':'vence'} el ${fmtD(s.proxima)}`}]:[];
 }
 function renderNomView(){
   if(!$('nom-tbody'))return;
@@ -14655,7 +14692,7 @@ function agAbrirSimple(){
     <div class="m-body">
       <div style="background:var(--blue-bg);border-radius:8px;padding:12px 14px;font-size:12.5px;margin-bottom:14px;line-height:1.7">
         <b>Base legal (art. 87 LFT):</b> mínimo <b>15 días de salario</b>, pagadero <b>antes del 20 de diciembre</b> (último día: 19).
-        Quien no haya cumplido el año recibe la <b>parte proporcional</b> a los días trabajados. Se calcula con la cuota diaria (SD).
+        Quien no haya cumplido el año recibe la <b>parte proporcional</b> a los días trabajados. Se calcula con la cuota diaria (SD) <b>de hoy</b>, aunque elijas otro año.
         Las bajas del año normalmente ya recibieron su proporcional en el finiquito — por eso el cálculo considera solo activos (puedes incluir bajas si hace falta).
         <b>Es sólo una idea del costo:</b> no descuenta faltas, no resta pagos anteriores ni calcula ISR. Para pagar usa «Calcular corrida».
       </div>
@@ -14697,7 +14734,7 @@ function agCalcular(){
       <span>$${money(r.w.sd)}</span><span>${r.dias}</span><span><b>$${money(r.monto)}</b></span>
     </div>`).join('')}`;
   $('ag-tot').innerHTML=`<div class="stats">
-    <div class="stat g"><div class="n">$${money(total)}</div><div class="l">Costo estimado ${anio} (${rows.length} trabajadores, ${diasAg} días, antes de ISR y sin faltas)</div></div>
+    <div class="stat g"><div class="n">$${money(total)}</div><div class="l">Costo estimado ${anio} (${rows.length} trabajadores, ${diasAg} días, antes de ISR y sin faltas${anio!==Number(today().slice(0,4))?', con el sueldo de hoy':''})</div></div>
     <div class="stat a"><div class="n">19 DIC</div><div class="l">Último día para pagar (art. 87: antes del día 20)</div></div>
     ${conTramos.length?`<div class="stat b"><div class="n">${conTramos.length}</div><div class="l">Con reingreso en ${anio}: cuenta desde que volvió</div></div>`:''}</div>`;
   $('ag-exp').classList.remove('hide');
@@ -14706,7 +14743,7 @@ function agExportar(){
   const c=window._AGC; if(!c)return;
   const rows=[],styles=[];
   rows.push([`AGUINALDO ${c.anio} — ART. 87 LFT — ${c.diasAg} DÍAS DE SALARIO`]); styles.push(ST.title);
-  rows.push(['ESTIMACIÓN DE COSTO: NO ES RECIBO NI ARCHIVO DE PAGO. Sin faltas, pagos anteriores ni ISR. Para pagar usa la corrida de aguinaldo.']); styles.push(ST.sect);
+  rows.push(['ESTIMACIÓN DE COSTO: NO ES RECIBO NI ARCHIVO DE PAGO. Con el sueldo de hoy; sin faltas, pagos anteriores ni ISR. Para pagar usa la corrida de aguinaldo.']); styles.push(ST.sect);
   rows.push(['NO.','TRABAJADOR','NSS','SD','DÍAS QUE CUENTAN','PROPORCIÓN','AGUINALDO ESTIMADO']); styles.push(ST.head);
   const rs=[ST.cellC,ST.cell,ST.cellC,ST.money,ST.cellC,ST.cellC,ST.money];
   const hs=[{hpt:26},{hpt:20},{hpt:26}];
@@ -15503,7 +15540,7 @@ function smAssist(extra){
   const f=minimoVigente($('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value);
   const sd=Math.round((f.sm+extra)*100)/100;
   $('f-sd').value=sd;
-  $('f-sdi').value=sdiInicialSugerido(sd);
+  const sdiEl=$('f-sdi');sdiEl.value=sdiInicialSugerido(sd,$('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value);(sdiEl.dataset||(sdiEl.dataset={})).sugerido=sdiEl.value;
   let nn;try{nn=sueldoNetoPeriodo(sd,$('f-sdi').value,trabajadorNominaFormulario());}catch(e){$('h-sd').textContent=e.message;return;}
   // Un salario que sigue siendo la sugerencia del puesto cambia con el SD; uno escrito a mano se conserva y se avisa.
   const sal=$('f-sal_semanal'),neto=nn.neto.toFixed(2);let salAviso='';
@@ -15639,11 +15676,10 @@ function openActaAbandono(id){return bajaFormatoRH(id,'RH-RES-02',{todas:true});
 function openDefuncion(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
   const {cc,e,fmtL,EMP,codigo}=bajaDocBase(w);
-  const monto=Number(w.monto_finiquito)||0;
   docWin(`${avisoPatronHTML(codigo,['razon'],e)}
   <h1>CONSTANCIA DE PRESTACIONES A FAVOR DE BENEFICIARIOS<br>(ARTÍCULO 115 DE LA LEY FEDERAL DEL TRABAJO)</h1>
   <div class="fecha">${esc(cc.lugar)}, a ${fmtL(w.fecha_baja)}</div>
-  <p>${EMP} hace constar el sensible fallecimiento del trabajador <b>${esc(fullName(w))}</b> (${esc(w.puesto||'')}), con fecha ${fmtL(w.fecha_baja)}, y que las prestaciones devengadas y no cobradas ascienden a <b>$${money(monto)} (${numLetras(monto)})</b>.</p>
+  <p>${EMP} hace constar el sensible fallecimiento del trabajador <b>${esc(fullName(w))}</b> (${esc(w.puesto||'')}), con fecha ${fmtL(w.fecha_baja)}, y que las prestaciones devengadas y no cobradas ascienden a <b>${importeDocumento(w.monto_finiquito)}</b>.</p>
   <p>Conforme al artículo 115 de la LFT, dichas cantidades se entregarán a los beneficiarios designados${w.beneficiario?` — designación registrada: <b>${esc(w.beneficiario)}</b> —`:''} previa declaración del Tribunal competente. Documento informativo para el trámite correspondiente.</p>
   <div class="firmas"><div><b>POR LA EMPRESA</b></div><div><b>RECIBÍ (BENEFICIARIO)</b></div></div>`,'Defunción '+fullName(w),w.estatus!=='BAJA');
 }
@@ -15712,7 +15748,9 @@ async function recalcInfonavit(accion){
   boton.disabled=true;if(accion==='APLICAR'){markWrite();out.textContent='Aplicando…';}
   const {data:r,error}=await sb.rpc('infonavit_recalculo_admin',{p_accion:accion});
   if($('ri-out')!==out)return;
-  if(error||!r){out.innerHTML=`<b style="color:var(--red)">No se completó: ${esc((typeof textoError==='function'?textoError(error):error?.message)||'sin respuesta')}. No se cambió ningún crédito.</b>`;return;}
+  // Un error con código lo contestó el servidor y no guardó nada; sin código no hubo respuesta y pudo haberse aplicado.
+  const fallo=error||(r?.resultado==='ERROR'?{code:'ERROR',message:r.mensaje||'el servidor no indicó el motivo'}:null);
+  if(fallo||!r){const duda=accion==='APLICAR'&&!fallo?.code;out.innerHTML=`<b style="color:var(--red)">${duda?'No se confirmó el recálculo':'No se completó'}: ${esc(((fallo&&(typeof textoError==='function'?textoError(fallo):fallo.message))||'sin respuesta').replace(/\.$/,''))}. ${duda?'Pudo haberse aplicado: cierra esta ventana y vuelve a abrirla para ver cómo quedaron los créditos.':'No se cambió ningún crédito.'}</b>`;return;}
   out.innerHTML=recalcTabla(r);
   if(accion==='SIMULAR'){window._RIAFE=r.afectados;window._RIBIM=r.bimestre;boton.disabled=!r.afectados;return;}
   await cargarRecalcInfonavit();const e=$('cr-recalc');if(e)e.innerHTML=recalcBadge();
@@ -20331,7 +20369,7 @@ async function ctrlAbrirCasoDesdeIncidente(id){
   if(data?.length){await openCtrlCasosIMSS();openCtrlSemanaIMSS(data[0].id);}else openCtrlNuevoCasoIMSS(id);
 }
 function openCtrlNuevoIncidente(){
-  const now=new Date(),local=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  const local=st7InputAhora();
   modal(ctrlNav('＋ Incidente o incapacidad','openCtrlIncidentes')+`<div class="m-body"><div class="grid" style="grid-template-columns:2fr 1fr">
     <div><label>Trabajador</label><select id="ci-w">${ctrlOpcionesTrabajador()}</select></div><div><label>Tipo</label><select id="ci-t"><option>ACCIDENTE</option><option>INCIDENTE</option><option>ENFERMEDAD</option><option>INCAPACIDAD</option></select></div>
     <div><label>Fecha y hora</label><input id="ci-fe" type="datetime-local" value="${local}"></div><div><label>Severidad</label><select id="ci-se"><option>LEVE</option><option>MODERADA</option><option>GRAVE</option><option>FATAL</option></select></div>
@@ -20387,8 +20425,10 @@ async function ctrlActualizarIncidente(id,up,accion,listo){
 async function ctrlExportIncidentes(){const a=window._CTRLINC||[];await ctrlExportar('INCIDENTES E INCAPACIDADES',['FECHA','NO.','TRABAJADOR','TIPO','SEVERIDAD','POSIBLE RT','CALIFICACIÓN','DÍAS INCAPACIDAD','ST-7','IMSS','ESTADO','DESCRIPCIÓN','ACCIONES','SEGUIMIENTO'],a.map(x=>[st7Fecha(x.fecha_hora),x.trabajador_numero??'',x.trabajador_nombre,x.tipo,x.severidad,x.posible_riesgo_trabajo?'SÍ':'NO',x.calificacion,x.dias_incapacidad,x.folio_st7||'',x.folio_imss||'',x.estado,x.descripcion,x.acciones_inmediatas||'',x.seguimiento||'']),'INCIDENTES_INCAPACIDADES','INCIDENTES');}
 /* ---------- ST-7: recepción, devolución y evidencia privada ---------- */
 const st7Fecha=v=>v?new Date(v).toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'}):'Pendiente';
-const st7InputAhora=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
-const st7ISO=id=>{const v=$(id)?.value;if(!v)return null;const d=new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
+// Los campos de fecha y hora se escriben y se leen en hora del centro de México, sin importar la zona del equipo.
+const st7AInput=v=>new Date(new Date(v).getTime()-6*36e5).toISOString().slice(0,16);
+const st7InputAhora=()=>st7AInput(new Date());
+const st7ISO=id=>{const v=$(id)?.value;if(!v)return null;const d=new Date(v.slice(0,16)+':00-06:00');return Number.isNaN(d.getTime())?null:d.toISOString();};
 function st7Pendientes(s){
   const avisos=[];
   if(!s.devuelto_en)avisos.push(Date.now()>new Date(s.recibido_en).getTime()+86400000?'⚠ Meta interna 24 h vencida':'Meta interna: devolver en 24 h');
@@ -20405,7 +20445,7 @@ async function openCtrlST7(){
 async function openCtrlNuevoST7(){
   const [ir,cr]=await Promise.all([
     fetchAllRows(()=>sb.from(CTRL_TABLAS.inc).select('id,trabajador_id,fecha_hora,tipo,folio_st7,estado').eq('obra_id',OBRA.id),'fecha_hora'),
-    fetchAllRows(()=>sb.from(CTRL_TABLAS.casosIMSS).select('id,trabajador_id,folio_st7,fecha_evento').eq('obra_id',OBRA.id).is('eliminado_en',null),'created_at')
+    fetchAllRows(()=>sb.from(CTRL_TABLAS.casosIMSS).select('id,trabajador_id,incidente_id,ramo_certificado,probable_riesgo_trabajo,certificado_desde,folio_st7,fecha_evento').eq('obra_id',OBRA.id).is('eliminado_en',null),'created_at')
   ]);
   if(ir.error||cr.error){toast(ctrlFaltaScript(ir.error||cr.error),'err');return;}
   window._ST7VINCULOS={inc:(ir.data||[]).filter(x=>x.estado!=='CANCELADO'),casos:cr.data||[]};
@@ -20413,7 +20453,7 @@ async function openCtrlNuevoST7(){
     <p class="fhint">Captura la hora <b>real</b> en que recibiste el ST-7. El servidor guarda además la hora de registro, que no podrás modificar. Confirma la identidad y el folio contra el documento original.</p>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
       <div style="grid-column:span 2"><label>Trabajador *</label><select id="st7-w" onchange="ctrlST7Vinculos()">${ctrlOpcionesTrabajador()}</select></div>
-      <div><label>Incidente relacionado</label><select id="st7-inc" onchange="ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
+      <div><label>Incidente relacionado</label><select id="st7-inc" onchange="ctrlST7Caso();ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
       <div><label>Caso IMSS relacionado</label><select id="st7-caso" onchange="ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
       <div><label>Folio ST-7 *</label><input id="st7-folio" maxlength="80"></div>
       <div><label>Fecha y hora de recepción *</label><input id="st7-rec" type="datetime-local" value="${st7InputAhora()}"></div>
@@ -20428,17 +20468,27 @@ async function openCtrlNuevoST7(){
 function ctrlST7Vinculos(){
   const id=$('st7-w').value,v=window._ST7VINCULOS||{inc:[],casos:[]};
   $('st7-inc').innerHTML='<option value="">Ninguno</option>'+v.inc.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc(x.tipo)} · ${st7Fecha(x.fecha_hora)}</option>`).join('');
-  $('st7-caso').innerHTML='<option value="">Ninguno</option>'+v.casos.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc(x.folio_st7||'Caso IMSS')} · ${esc(fmtD(x.fecha_evento))}</option>`).join('');
-  // Con un solo incidente o caso de la persona no hay duda: queda elegido y trae su folio y su fecha.
-  for(const [sel,lista] of [['st7-inc',v.inc],['st7-caso',v.casos]]){const suyos=lista.filter(x=>x.trabajador_id===id);$(sel).value=suyos.length===1?suyos[0].id:'';}
-  ctrlST7Precargar();
+  $('st7-caso').innerHTML='<option value="">Ninguno</option>'+v.casos.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc([x.folio_st7||'Caso IMSS',(x.ramo_certificado||'').replaceAll('_',' '),fmtD(x.fecha_evento||x.certificado_desde)].filter(Boolean).join(' · '))}</option>`).join('');
+  // El único incidente queda elegido.
+  const suyos=v.inc.filter(x=>x.trabajador_id===id);$('st7-inc').value=suyos.length===1?suyos[0].id:'';$('st7-caso').value=$('st7-caso').dataset.auto='';
+  ctrlST7Caso();ctrlST7Precargar();
+}
+/* Propone el caso IMSS del incidente elegido, también al elegirlo a mano: el único ligado a ese incidente o, sin ligar, de riesgo de trabajo y
+   posterior a él pero no a otro incidente. Con varios incidentes y ninguno elegido no propone. Lo elegido a mano, también «Ninguno», se
+   conserva, salvo un caso ligado a otro incidente. */
+function ctrlST7Caso(){
+  const id=$('st7-w').value,v=window._ST7VINCULOS||{inc:[],casos:[]},suyos=v.inc.filter(x=>x.trabajador_id===id),i=suyos.find(x=>x.id===$('st7-inc').value),dia=i?fechaMexico(i.fecha_hora):'';
+  const el=$('st7-caso'),mano=v.casos.find(x=>x.id===el.value);if(el.value!==(el.dataset.auto||'')&&(!i||!mano?.incidente_id||mano.incidente_id===i.id))return;
+  const dias=suyos.map(x=>fechaMexico(x.fecha_hora)),suyo=f=>f?f>=dia&&!dias.some(d=>d>dia&&d<=f):suyos.length<2;
+  const casos=!i&&suyos.length>1?[]:v.casos.filter(x=>x.trabajador_id===id&&(x.incidente_id?x.incidente_id===i?.id:(x.probable_riesgo_trabajo||x.ramo_certificado==='RIESGO_TRABAJO')&&suyo(x.fecha_evento||x.certificado_desde)));
+  el.value=el.dataset.auto=casos.length===1?casos[0].id:'';
 }
 /* Trae el folio y la fecha ya capturados en el incidente o el caso; lo escrito a mano no se reemplaza. */
 function ctrlST7Precargar(){
   const v=window._ST7VINCULOS||{inc:[],casos:[]},i=v.inc.find(x=>x.id===$('st7-inc').value),c=v.casos.find(x=>x.id===$('st7-caso').value);
   const poner=(id,valor)=>{const el=$(id);if(!el||el.value&&el.value!==el.dataset.auto)return;el.value=valor;el.dataset.auto=valor;};
   poner('st7-folio',i?.folio_st7||c?.folio_st7||'');
-  poner('st7-acc',i?.fecha_hora?new Date(new Date(i.fecha_hora)-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'');
+  poner('st7-acc',i?.fecha_hora?st7AInput(i.fecha_hora):'');
 }
 async function ctrlGuardarRecepcionST7(){
   const w=WORKERS.find(x=>x.id===$('st7-w').value),rec=st7ISO('st7-rec'),folio=$('st7-folio').value.trim(),de=$('st7-de').value.trim(),por=$('st7-por').value.trim();
@@ -20898,7 +20948,7 @@ function infAvisoRender(){
   const all=st.resultado||[],rs=all.filter(r=>{const d=infAvisoDiagnostico(r),a=r.aviso,w=r.trabajador;
     return (!q||infAvisoNorm([a.nombre,a.nss,a.credito,w?.nombre,w?.no_trab,w?.centro].join(' ')).includes(q))&&(!f||(f==='diferencias'?!['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(d):a.tipo===f));});
   const pend=infAvisoPendientes(all);
-  $('ia-out').innerHTML=`<p role="status"><b style="color:var(--${pend.total?'amber':'green'})">${pend.texto}</b></p><p><b>${all.length} avisos</b> · Corte ${esc(typeof fechaClara==='function'?fechaClara(st.actual.fecha_corte.replace('T',' ')):st.actual.fecha_corte.replace('T',' '))} · ${st.fresca?'Comparación contra la base actual (no sustituye la fotografía guardada)':'Fotografía de la base al importar'}.</p>
+  $('ia-out').innerHTML=`<p role="status"><b style="color:var(--${pend.total?'amber':'green'})">${pend.texto}</b></p><p><b>${all.length} avisos</b> · Corte ${esc(typeof fechaClara==='function'?fechaClara(st.actual.fecha_corte.replace('T',' ')):st.actual.fecha_corte.replace('T',' '))} · ${st.fresca==='ANTERIOR'?'Comparación anterior: no se pudo actualizar y la base pudo cambiar':st.fresca?'Comparación contra la base actual (no sustituye la fotografía guardada)':'Fotografía de la base al importar'}.</p>
     <p style="font-size:12px;color:var(--mut)">Estimados al ${esc(st.actual.fecha_corte.slice(0,10))}, con seguro de daños y días del bimestre según el motor vigente. No son autorización de retención. ${rs.length} visibles.</p>
     <div style="overflow:auto"><table style="width:100%;font-size:12px"><thead><tr><th>No. / trabajador / centro</th><th>Aviso</th><th>Crédito del aviso / ficha</th><th>Cuota o factor: aviso / ficha</th><th>Estimado del periodo</th><th>Resultado / evidencia</th></tr></thead><tbody>${rs.map(r=>{
       const a=r.aviso,w=r.trabajador,d=(r.creditos||[])[0],status=infAvisoDiagnostico(r),ok=['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(status),quin=w?.periodo==='QUINCENAL';
@@ -20908,8 +20958,8 @@ function infAvisoRender(){
 async function infAvisoActualizar(){
   const st=INFAVI;if(!st?.actual||st.busy)return;const actual=st.actual;st.busy=true;$('ia-actualizar').disabled=true;
   try{const {data,error}=await sb.rpc('infonavit_comparar_avisos',{p_empresa:st.empresa,p_rp:st.rp,p_avisos:actual.avisos,p_fecha:actual.fecha_corte.slice(0,10)});if(error)throw error;
-    if(INFAVI!==st||st.actual!==actual||!$('ia-out'))return;st.resultado=data;st.fresca=true;infAvisoRender();
-  }catch(e){if(INFAVI===st&&$('ia-msg'))$('ia-msg').textContent='No se pudo comparar: '+textoError(e);}finally{st.busy=false;if(INFAVI===st&&$('ia-actualizar'))$('ia-actualizar').disabled=false;}
+    if(INFAVI!==st||st.actual!==actual||!$('ia-out'))return;st.resultado=data;st.fresca=true;if(/^No se pudo comparar/.test($('ia-msg')?.textContent||''))$('ia-msg').textContent='';infAvisoRender();
+  }catch(e){if(INFAVI===st&&$('ia-msg')){$('ia-msg').textContent='No se pudo comparar: '+textoError(e);if(st.fresca){st.fresca='ANTERIOR';infAvisoRender();}}}finally{st.busy=false;if(INFAVI===st&&$('ia-actualizar'))$('ia-actualizar').disabled=false;}
 }
 async function infAvisoImportar(input){
   const st=INFAVI,file=input.files?.[0];if(!st||st.busy||!file)return;
@@ -30971,9 +31021,10 @@ async function openFiniquitosDistintos(){
    const p=i.partes[k];if(!p||!(Number(p.transferir)>0)||i.finiquito)continue;
    const w=WORKERS.find(x=>x.id===i.trabajador_id)||{},enParte=Number(resumen.get(i.trabajador_id)?.pagado_partes?.[k]||0),debe=r2(Number(p.transferir)-enParte);
    if(!(debe>0)){cubiertos++;continue;}
-   const cuenta=dig(w.clabe)||dig(w.cuenta),mask=String(i.cuenta_mask||''),sinCuenta=i.pago==='TRANSFERENCIA'&&!cuenta;
+   // Completar la CLABE de la misma cuenta no es cambiarla: la CLABE lleva dentro su número de cuenta (no el de la tarjeta, de 16 dígitos).
+   const cuenta=dig(w.clabe)||dig(w.cuenta),mask=String(i.cuenta_mask||''),misma=dig(w.cuenta).endsWith(mask)&&(dig(w.clabe).length<10||dig(w.cuenta).length===16||dig(w.clabe).slice(0,17).endsWith(dig(w.cuenta).slice(-10))),sinCuenta=i.pago==='TRANSFERENCIA'&&!cuenta;
    xs.push({i,w,debe,antes:r2(i.partes.slice(0,k).reduce((a,x)=>a+Number(x.transferir),0)),pago:sinCuenta?'POR DEFINIR':i.pago,
-    aviso:(enParte>0?'Ya cobró $'+money(enParte)+' de esta parte. ':'')+(sinCuenta?'La ficha ya no tiene cuenta':i.pago==='TRANSFERENCIA'&&mask&&!cuenta.endsWith(mask)&&!dig(w.cuenta).endsWith(mask)?'La cuenta cambió después de la fotografía (terminaba en '+mask+')':'')});
+    aviso:(enParte>0?'Ya cobró $'+money(enParte)+' de esta parte. ':'')+(sinCuenta?'La ficha ya no tiene cuenta':i.pago==='TRANSFERENCIA'&&mask&&!cuenta.endsWith(mask)&&!misma?'La cuenta cambió después de la fotografía (terminaba en '+mask+')':'')});
   }
   if(!xs.length)throw Error('No hay importes pendientes de pagar'+(dos?' en la parte '+(k+1):'')+'.');
   const cab=['NO.','NOMBRE','FORMA DE PAGO','CUENTA','CLABE','BANCO','AGUINALDO TOTAL','PARTES ANTERIORES','NETO A TRANSFERIR','AVISO'],fin=cab.length-1;
@@ -31402,10 +31453,12 @@ async function openFiniquitosDistintos(){
       }
       if(sinPermiso(e)||!vigente(t)){for(const x of tramo)Object.assign(l.filas[x.fila],{estado:'PENDIENTE',motivo:e.message});detener(e.message);break;}
       // Respuesta perdida: consulta lo guardado antes de marcar fallo.
-      let g=null;try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
+      let g=null;const rev=estado.archivo.revision,previas=new Map((estado.archivo.resoluciones||[]).map(x=>[x.fila,x.updated_at]));try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
       if(g)estado.archivo=g;const guardadas=new Map((g?.resoluciones||[]).map(x=>[x.fila||x.resultado?.fila,x.resultado]));
+      // Un pago pendiente de vincular sólo cuenta si se guardó en este intento: subió la revisión y cambió la marca de esa fila.
+      const nueva=f=>g.revision!==rev&&(!previas.has(f)||previas.get(f)!==g.resoluciones.find(x=>x.fila===f)?.updated_at);
       for(const x of tramo){const rr=guardadas.get(x.fila);if(FINALES.has(rr?.estado))Object.assign(l.filas[x.fila],{estado:'CONFIRMADO',motivo:'Respuesta recuperada del servidor'});
-       else if(rr?.pago_id&&rr.estado==='AUTORIZACION_PENDIENTE')Object.assign(l.filas[x.fila],{estado:'POR_AUTORIZAR',motivo:'Pago registrado · pendiente de conciliador autorizado'});else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
+       else if(rr?.pago_id&&(rr.estado==='AUTORIZACION_PENDIENTE'||nueva(x.fila)&&['VINCULACION_PENDIENTE','PREVISION_POR_AUTORIZAR'].includes(rr.estado)))anotar([{...rr,fila:x.fila}]);else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
      }
      l.totales=totalesLote(l);avisar();
     }
@@ -31534,7 +31587,7 @@ async function openFiniquitosDistintos(){
      <label>Periodicidad<select data-bh-per><option value="SEMANAL">Semanal</option><option value="QUINCENAL" ${opciones.periodicidad==='QUINCENAL'?'selected':''}>Quincenal</option></select></label>
      <label data-bh-semana-label>Semana<select data-bh-semana>${opcionesSemana(opciones.semana,obra)}</select></label>
      <label data-bh-mes-label hidden>Mes<select data-bh-mes>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1===Number(opciones.mes||new Date().getMonth()+1)?'selected':''}>${i+1}</option>`).join('')}</select></label>
-     <label data-bh-quincena-label hidden>Quincena<select data-bh-quincena><option value="1" ${Number(opciones.quincena)!==2?'selected':''}>Primera</option><option value="2" ${Number(opciones.quincena)===2?'selected':''}>Segunda</option><option value="">Varias · resolver por operación</option></select></label>
+     <label data-bh-quincena-label hidden>Quincena<select data-bh-quincena><option value="1" ${Number(opciones.quincena)===1?'selected':''}>Primera</option><option value="2" ${Number(opciones.quincena)===2?'selected':''}>Segunda</option><option value="" ${[1,2].includes(Number(opciones.quincena))?'':'selected'}>Varias · resolver por operación</option></select></label>
      <label>Concepto<select data-bh-concepto>${[['TODOS','Mixto · resolver por operación'],['NOMINA','Nómina'],['FINIQUITO','Finiquitos'],['PREVISION_SOCIAL','Previsión social']].map(([k,t])=>`<option value="${k}" ${opciones.concepto===k?'selected':''}>${t}</option>`).join('')}</select></label>
     </div><button type="button" class="btn" data-bh="contexto" style="margin:10px 0">Actualizar contexto y archivos</button>
     <p class="fhint">La fecha de transferencia se conserva separada del periodo laboral. Con la conciliación NOI guardada ya puedes subir los comprobantes: no hace falta autorizar el cierre ni timbrar antes. El timbrado y la autorización posteriores usan la misma obligación, sin duplicar pagos.</p>
@@ -33152,6 +33205,8 @@ async function cargarMarcaReversion(w){
    $('cpp-cancela-motivo').focus();c.scrollIntoView?.({block:'nearest'});
   }
   $('cpp-centro').onchange=()=>{estado.centro=$('cpp-centro').value;$('cpp-trabajador').disabled=estado.centro!==estado.obra;consultar(0);};
+  // Otra semana retira de inmediato la lista y lo elegido: nada se registra en una semana distinta de la que se ve.
+  $('cpp-semana').onchange=()=>{++estado.turno;estado.datos=null;estado.seleccion.clear();pedirCancelacion(null);$('cpp-lista').innerHTML='';$('cpp-aviso').textContent='';$('cpp-pagina').hidden=true;actualizarBoton();consultar(0);};
   $('cpp-consultar').onclick=()=>consultar(0);$('cpp-q').onkeydown=e=>{if(e.key==='Enter')consultar(0);};
   async function consultar(pagina){
    if(!valido())return;const semana=Number($('cpp-semana').value);if(!semanaValida(semana)){$('cpp-error').textContent='Escribe el número de semana del centro (por ejemplo, 54).';return;}
@@ -33193,7 +33248,8 @@ async function cargarMarcaReversion(w){
    if(b.dataset.cppCancelarSi){
     if(estado.ocupado)return;const motivo=$('cpp-cancela-motivo').value.trim();if(motivo.length<10){$('cpp-error').textContent='Escribe el motivo (10 caracteres o más) para cancelar el prerregistro.';return;}
     estado.ocupado=true;b.disabled=true;
-    try{await obtener().cancelarPrerregistro({obra_id:estado.centro,semana:estado.semana,prerregistro_id:b.dataset.cppCancelarSi,motivo});if(valido()){toast('Prerregistro cancelado; la obligación sigue pendiente.','ok');estado.ocupado=false;await consultar(estado.pagina);}}
+    try{const r=await obtener().cancelarPrerregistro({obra_id:estado.centro,semana:estado.semana,prerregistro_id:b.dataset.cppCancelarSi,motivo}),no=r?.rechazados?.[0];
+     if(valido()){toast(no?'No se canceló: '+({NO_ENCONTRADO:'el prerregistro ya no está en este periodo.',CHEQUE_CREADO:'ya se creó su cheque.',CUBIERTO_TRANSFERENCIA:'ya quedó cubierto con una transferencia.'}[no.motivo]||textoEstado(no.motivo)+'.'):'Prerregistro cancelado; la obligación sigue pendiente.',no?'err':'ok');estado.ocupado=false;await consultar(estado.pagina);}}
     catch(err){if(valido())$('cpp-error').textContent=err.message;}finally{estado.ocupado=false;if(valido())b.disabled=false;}
     return;
    }

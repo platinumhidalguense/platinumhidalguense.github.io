@@ -362,7 +362,7 @@ function agAbrirSimple(){
     <div class="m-body">
       <div style="background:var(--blue-bg);border-radius:8px;padding:12px 14px;font-size:12.5px;margin-bottom:14px;line-height:1.7">
         <b>Base legal (art. 87 LFT):</b> mínimo <b>15 días de salario</b>, pagadero <b>antes del 20 de diciembre</b> (último día: 19).
-        Quien no haya cumplido el año recibe la <b>parte proporcional</b> a los días trabajados. Se calcula con la cuota diaria (SD).
+        Quien no haya cumplido el año recibe la <b>parte proporcional</b> a los días trabajados. Se calcula con la cuota diaria (SD) <b>de hoy</b>, aunque elijas otro año.
         Las bajas del año normalmente ya recibieron su proporcional en el finiquito — por eso el cálculo considera solo activos (puedes incluir bajas si hace falta).
         <b>Es sólo una idea del costo:</b> no descuenta faltas, no resta pagos anteriores ni calcula ISR. Para pagar usa «Calcular corrida».
       </div>
@@ -404,7 +404,7 @@ function agCalcular(){
       <span>$${money(r.w.sd)}</span><span>${r.dias}</span><span><b>$${money(r.monto)}</b></span>
     </div>`).join('')}`;
   $('ag-tot').innerHTML=`<div class="stats">
-    <div class="stat g"><div class="n">$${money(total)}</div><div class="l">Costo estimado ${anio} (${rows.length} trabajadores, ${diasAg} días, antes de ISR y sin faltas)</div></div>
+    <div class="stat g"><div class="n">$${money(total)}</div><div class="l">Costo estimado ${anio} (${rows.length} trabajadores, ${diasAg} días, antes de ISR y sin faltas${anio!==Number(today().slice(0,4))?', con el sueldo de hoy':''})</div></div>
     <div class="stat a"><div class="n">19 DIC</div><div class="l">Último día para pagar (art. 87: antes del día 20)</div></div>
     ${conTramos.length?`<div class="stat b"><div class="n">${conTramos.length}</div><div class="l">Con reingreso en ${anio}: cuenta desde que volvió</div></div>`:''}</div>`;
   $('ag-exp').classList.remove('hide');
@@ -413,7 +413,7 @@ function agExportar(){
   const c=window._AGC; if(!c)return;
   const rows=[],styles=[];
   rows.push([`AGUINALDO ${c.anio} — ART. 87 LFT — ${c.diasAg} DÍAS DE SALARIO`]); styles.push(ST.title);
-  rows.push(['ESTIMACIÓN DE COSTO: NO ES RECIBO NI ARCHIVO DE PAGO. Sin faltas, pagos anteriores ni ISR. Para pagar usa la corrida de aguinaldo.']); styles.push(ST.sect);
+  rows.push(['ESTIMACIÓN DE COSTO: NO ES RECIBO NI ARCHIVO DE PAGO. Con el sueldo de hoy; sin faltas, pagos anteriores ni ISR. Para pagar usa la corrida de aguinaldo.']); styles.push(ST.sect);
   rows.push(['NO.','TRABAJADOR','NSS','SD','DÍAS QUE CUENTAN','PROPORCIÓN','AGUINALDO ESTIMADO']); styles.push(ST.head);
   const rs=[ST.cellC,ST.cell,ST.cellC,ST.money,ST.cellC,ST.cellC,ST.money];
   const hs=[{hpt:26},{hpt:20},{hpt:26}];

@@ -687,7 +687,7 @@ async function ctrlAbrirCasoDesdeIncidente(id){
   if(data?.length){await openCtrlCasosIMSS();openCtrlSemanaIMSS(data[0].id);}else openCtrlNuevoCasoIMSS(id);
 }
 function openCtrlNuevoIncidente(){
-  const now=new Date(),local=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  const local=st7InputAhora();
   modal(ctrlNav('＋ Incidente o incapacidad','openCtrlIncidentes')+`<div class="m-body"><div class="grid" style="grid-template-columns:2fr 1fr">
     <div><label>Trabajador</label><select id="ci-w">${ctrlOpcionesTrabajador()}</select></div><div><label>Tipo</label><select id="ci-t"><option>ACCIDENTE</option><option>INCIDENTE</option><option>ENFERMEDAD</option><option>INCAPACIDAD</option></select></div>
     <div><label>Fecha y hora</label><input id="ci-fe" type="datetime-local" value="${local}"></div><div><label>Severidad</label><select id="ci-se"><option>LEVE</option><option>MODERADA</option><option>GRAVE</option><option>FATAL</option></select></div>
@@ -743,8 +743,10 @@ async function ctrlActualizarIncidente(id,up,accion,listo){
 async function ctrlExportIncidentes(){const a=window._CTRLINC||[];await ctrlExportar('INCIDENTES E INCAPACIDADES',['FECHA','NO.','TRABAJADOR','TIPO','SEVERIDAD','POSIBLE RT','CALIFICACIÓN','DÍAS INCAPACIDAD','ST-7','IMSS','ESTADO','DESCRIPCIÓN','ACCIONES','SEGUIMIENTO'],a.map(x=>[st7Fecha(x.fecha_hora),x.trabajador_numero??'',x.trabajador_nombre,x.tipo,x.severidad,x.posible_riesgo_trabajo?'SÍ':'NO',x.calificacion,x.dias_incapacidad,x.folio_st7||'',x.folio_imss||'',x.estado,x.descripcion,x.acciones_inmediatas||'',x.seguimiento||'']),'INCIDENTES_INCAPACIDADES','INCIDENTES');}
 /* ---------- ST-7: recepción, devolución y evidencia privada ---------- */
 const st7Fecha=v=>v?new Date(v).toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'}):'Pendiente';
-const st7InputAhora=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
-const st7ISO=id=>{const v=$(id)?.value;if(!v)return null;const d=new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
+// Los campos de fecha y hora se escriben y se leen en hora del centro de México, sin importar la zona del equipo.
+const st7AInput=v=>new Date(new Date(v).getTime()-6*36e5).toISOString().slice(0,16);
+const st7InputAhora=()=>st7AInput(new Date());
+const st7ISO=id=>{const v=$(id)?.value;if(!v)return null;const d=new Date(v.slice(0,16)+':00-06:00');return Number.isNaN(d.getTime())?null:d.toISOString();};
 function st7Pendientes(s){
   const avisos=[];
   if(!s.devuelto_en)avisos.push(Date.now()>new Date(s.recibido_en).getTime()+86400000?'⚠ Meta interna 24 h vencida':'Meta interna: devolver en 24 h');
@@ -761,7 +763,7 @@ async function openCtrlST7(){
 async function openCtrlNuevoST7(){
   const [ir,cr]=await Promise.all([
     fetchAllRows(()=>sb.from(CTRL_TABLAS.inc).select('id,trabajador_id,fecha_hora,tipo,folio_st7,estado').eq('obra_id',OBRA.id),'fecha_hora'),
-    fetchAllRows(()=>sb.from(CTRL_TABLAS.casosIMSS).select('id,trabajador_id,folio_st7,fecha_evento').eq('obra_id',OBRA.id).is('eliminado_en',null),'created_at')
+    fetchAllRows(()=>sb.from(CTRL_TABLAS.casosIMSS).select('id,trabajador_id,incidente_id,ramo_certificado,probable_riesgo_trabajo,certificado_desde,folio_st7,fecha_evento').eq('obra_id',OBRA.id).is('eliminado_en',null),'created_at')
   ]);
   if(ir.error||cr.error){toast(ctrlFaltaScript(ir.error||cr.error),'err');return;}
   window._ST7VINCULOS={inc:(ir.data||[]).filter(x=>x.estado!=='CANCELADO'),casos:cr.data||[]};
@@ -769,7 +771,7 @@ async function openCtrlNuevoST7(){
     <p class="fhint">Captura la hora <b>real</b> en que recibiste el ST-7. El servidor guarda además la hora de registro, que no podrás modificar. Confirma la identidad y el folio contra el documento original.</p>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
       <div style="grid-column:span 2"><label>Trabajador *</label><select id="st7-w" onchange="ctrlST7Vinculos()">${ctrlOpcionesTrabajador()}</select></div>
-      <div><label>Incidente relacionado</label><select id="st7-inc" onchange="ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
+      <div><label>Incidente relacionado</label><select id="st7-inc" onchange="ctrlST7Caso();ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
       <div><label>Caso IMSS relacionado</label><select id="st7-caso" onchange="ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
       <div><label>Folio ST-7 *</label><input id="st7-folio" maxlength="80"></div>
       <div><label>Fecha y hora de recepción *</label><input id="st7-rec" type="datetime-local" value="${st7InputAhora()}"></div>
@@ -784,17 +786,27 @@ async function openCtrlNuevoST7(){
 function ctrlST7Vinculos(){
   const id=$('st7-w').value,v=window._ST7VINCULOS||{inc:[],casos:[]};
   $('st7-inc').innerHTML='<option value="">Ninguno</option>'+v.inc.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc(x.tipo)} · ${st7Fecha(x.fecha_hora)}</option>`).join('');
-  $('st7-caso').innerHTML='<option value="">Ninguno</option>'+v.casos.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc(x.folio_st7||'Caso IMSS')} · ${esc(fmtD(x.fecha_evento))}</option>`).join('');
-  // Con un solo incidente o caso de la persona no hay duda: queda elegido y trae su folio y su fecha.
-  for(const [sel,lista] of [['st7-inc',v.inc],['st7-caso',v.casos]]){const suyos=lista.filter(x=>x.trabajador_id===id);$(sel).value=suyos.length===1?suyos[0].id:'';}
-  ctrlST7Precargar();
+  $('st7-caso').innerHTML='<option value="">Ninguno</option>'+v.casos.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc([x.folio_st7||'Caso IMSS',(x.ramo_certificado||'').replaceAll('_',' '),fmtD(x.fecha_evento||x.certificado_desde)].filter(Boolean).join(' · '))}</option>`).join('');
+  // El único incidente queda elegido.
+  const suyos=v.inc.filter(x=>x.trabajador_id===id);$('st7-inc').value=suyos.length===1?suyos[0].id:'';$('st7-caso').value=$('st7-caso').dataset.auto='';
+  ctrlST7Caso();ctrlST7Precargar();
+}
+/* Propone el caso IMSS del incidente elegido, también al elegirlo a mano: el único ligado a ese incidente o, sin ligar, de riesgo de trabajo y
+   posterior a él pero no a otro incidente. Con varios incidentes y ninguno elegido no propone. Lo elegido a mano, también «Ninguno», se
+   conserva, salvo un caso ligado a otro incidente. */
+function ctrlST7Caso(){
+  const id=$('st7-w').value,v=window._ST7VINCULOS||{inc:[],casos:[]},suyos=v.inc.filter(x=>x.trabajador_id===id),i=suyos.find(x=>x.id===$('st7-inc').value),dia=i?fechaMexico(i.fecha_hora):'';
+  const el=$('st7-caso'),mano=v.casos.find(x=>x.id===el.value);if(el.value!==(el.dataset.auto||'')&&(!i||!mano?.incidente_id||mano.incidente_id===i.id))return;
+  const dias=suyos.map(x=>fechaMexico(x.fecha_hora)),suyo=f=>f?f>=dia&&!dias.some(d=>d>dia&&d<=f):suyos.length<2;
+  const casos=!i&&suyos.length>1?[]:v.casos.filter(x=>x.trabajador_id===id&&(x.incidente_id?x.incidente_id===i?.id:(x.probable_riesgo_trabajo||x.ramo_certificado==='RIESGO_TRABAJO')&&suyo(x.fecha_evento||x.certificado_desde)));
+  el.value=el.dataset.auto=casos.length===1?casos[0].id:'';
 }
 /* Trae el folio y la fecha ya capturados en el incidente o el caso; lo escrito a mano no se reemplaza. */
 function ctrlST7Precargar(){
   const v=window._ST7VINCULOS||{inc:[],casos:[]},i=v.inc.find(x=>x.id===$('st7-inc').value),c=v.casos.find(x=>x.id===$('st7-caso').value);
   const poner=(id,valor)=>{const el=$(id);if(!el||el.value&&el.value!==el.dataset.auto)return;el.value=valor;el.dataset.auto=valor;};
   poner('st7-folio',i?.folio_st7||c?.folio_st7||'');
-  poner('st7-acc',i?.fecha_hora?new Date(new Date(i.fecha_hora)-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'');
+  poner('st7-acc',i?.fecha_hora?st7AInput(i.fecha_hora):'');
 }
 async function ctrlGuardarRecepcionST7(){
   const w=WORKERS.find(x=>x.id===$('st7-w').value),rec=st7ISO('st7-rec'),folio=$('st7-folio').value.trim(),de=$('st7-de').value.trim(),por=$('st7-por').value.trim();

@@ -285,6 +285,8 @@
    $('cpp-cancela-motivo').focus();c.scrollIntoView?.({block:'nearest'});
   }
   $('cpp-centro').onchange=()=>{estado.centro=$('cpp-centro').value;$('cpp-trabajador').disabled=estado.centro!==estado.obra;consultar(0);};
+  // Otra semana retira de inmediato la lista y lo elegido: nada se registra en una semana distinta de la que se ve.
+  $('cpp-semana').onchange=()=>{++estado.turno;estado.datos=null;estado.seleccion.clear();pedirCancelacion(null);$('cpp-lista').innerHTML='';$('cpp-aviso').textContent='';$('cpp-pagina').hidden=true;actualizarBoton();consultar(0);};
   $('cpp-consultar').onclick=()=>consultar(0);$('cpp-q').onkeydown=e=>{if(e.key==='Enter')consultar(0);};
   async function consultar(pagina){
    if(!valido())return;const semana=Number($('cpp-semana').value);if(!semanaValida(semana)){$('cpp-error').textContent='Escribe el número de semana del centro (por ejemplo, 54).';return;}
@@ -326,7 +328,8 @@
    if(b.dataset.cppCancelarSi){
     if(estado.ocupado)return;const motivo=$('cpp-cancela-motivo').value.trim();if(motivo.length<10){$('cpp-error').textContent='Escribe el motivo (10 caracteres o más) para cancelar el prerregistro.';return;}
     estado.ocupado=true;b.disabled=true;
-    try{await obtener().cancelarPrerregistro({obra_id:estado.centro,semana:estado.semana,prerregistro_id:b.dataset.cppCancelarSi,motivo});if(valido()){toast('Prerregistro cancelado; la obligación sigue pendiente.','ok');estado.ocupado=false;await consultar(estado.pagina);}}
+    try{const r=await obtener().cancelarPrerregistro({obra_id:estado.centro,semana:estado.semana,prerregistro_id:b.dataset.cppCancelarSi,motivo}),no=r?.rechazados?.[0];
+     if(valido()){toast(no?'No se canceló: '+({NO_ENCONTRADO:'el prerregistro ya no está en este periodo.',CHEQUE_CREADO:'ya se creó su cheque.',CUBIERTO_TRANSFERENCIA:'ya quedó cubierto con una transferencia.'}[no.motivo]||textoEstado(no.motivo)+'.'):'Prerregistro cancelado; la obligación sigue pendiente.',no?'err':'ok');estado.ocupado=false;await consultar(estado.pagina);}}
     catch(err){if(valido())$('cpp-error').textContent=err.message;}finally{estado.ocupado=false;if(valido())b.disabled=false;}
     return;
    }

@@ -21,5 +21,10 @@ const c=contexto([['24-actas-nom035.js',['NOM_NIVELES','NOM_GUIAS','nomGuia','no
  // La campana sólo avisa cuando ya se evaluó y toca repetir
  eq(c.nomAlerta().length,0);c.NOM=[{trabajador_id:'w1',guia:III,fecha:'2024-12-30',activo:true}];eq(c.nomAlerta().length,1,'por vencer en 60 días');
  c.NOM=[{trabajador_id:'w1',guia:III,fecha:'2026-06-01',activo:true}];eq(c.nomAlerta().length,0);
+ // Una evaluación suelta no tapa las vencidas de los demás; una muestra vigente aguanta altas y bajas.
+ const ev=(de,a,fecha)=>Array.from({length:a-de},(_,i)=>({trabajador_id:'w'+(de+i),guia:III,fecha,activo:true})),avisa=(k,nom)=>{c.WORKERS=gente(k);c.NOM=nom;return c.nomAlerta().length;};
+ eq([avisa(30,[...ev(0,29,'2024-11-15'),...ev(29,30,'2026-06-01')]),avisa(60,[...ev(0,53,'2024-11-15'),...ev(53,54,'2026-06-01')])],[1,1],'un ingreso evaluado no cubre al centro');
+ eq([avisa(30,ev(0,30,'2026-06-01')),avisa(60,[...ev(0,60,'2024-11-15'),...ev(0,53,'2026-06-01')])],[0,0],'todos o la muestra vigentes');
+ c.WORKERS=[...gente(60).slice(1),{id:'nuevo',obra_id:'o',estatus:'ACTIVO',nombres:'INGRESO'}];eq(c.nomAlerta().length,0,'una baja y un ingreso después no la dan por vencida');
  console.log(`PASS documentos · NOM-035: ${n} comprobaciones.`);
 })().catch(e=>{console.error(e);process.exit(1);});

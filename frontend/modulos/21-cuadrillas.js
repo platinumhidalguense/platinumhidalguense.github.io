@@ -186,9 +186,9 @@ async function guardarEditCuadrilla(id){
 }
 async function reactivarCuadrilla(id){
   const obraId=OBRA.id,c=(CUADS||[]).find(x=>x.id===id);if(!c)return;
-  const {error}=await sb.from('cuadrillas').update({activa:true}).eq('id',id).eq('obra_id',obraId);
+  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update({activa:true}).eq('id',id).eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
-  if(error){toast('No se reactivó: '+error.message,'err');return;}
+  if(fallo){toast('No se reactivó: '+fallo,'err');return;}
   c.activa=true;toast(`${c.contratista} · ${c.nombre} está activa otra vez. Asigna su gente en la ficha o importando el PDF.`,'ok');
   openCuadrillas((CUADS||[]).some(x=>x.activa===false));
 }

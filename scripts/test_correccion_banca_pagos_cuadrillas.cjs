@@ -2,7 +2,7 @@
 // cuadrilla conserva su cabeza al editarla y se reactiva. Ejecuta los módulos reales con un servidor simulado.
 'use strict';const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');const {parseHTML}=require('linkedom');
 const lee=n=>fs.readFileSync(path.join(__dirname,'../frontend/modulos',n),'utf8');
-function app({editor=true,servidor=()=>({data:{},error:null}),confirmar=true}={}){
+function app({editor=true,filas=null,servidor=()=>({data:{},error:null}),confirmar=true}={}){
  const {document,window}=parseHTML('<html><body><div id="modals"></div><div id="modals2"></div><div id="fd-pagos"></div></body></html>'),$=id=>document.getElementById(id),rpc=[],escritos=[],avisos=[];
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this._v??(this.querySelector('option[selected]')||this.querySelector('option'))?.getAttribute('value')??'';},set(v){this._v=v;}});
  const p=(n,no,q={})=>({id:'w'+no,no_trab:no,nombre:n,estatus:'ACTIVO',contratista:'CONTRATISTA',obra_id:'o1',...q});
@@ -10,7 +10,7 @@ function app({editor=true,servidor=()=>({data:{},error:null}),confirmar=true}={}
   esc:x=>String(x??'').replace(/[<>"&]/g,k=>({'<':'&lt;','>':'&gt;','"':'&quot;','&':'&amp;'})[k]),argJs:x=>JSON.stringify(x),money:x=>Number(x).toFixed(2),fmtD:x=>String(x||''),fullName:x=>x.nombre,today:()=>'2026-12-22',semanaValida:n=>Number.isInteger(n)&&n>=1&&n<=520,
   toast:(m,t)=>avisos.push([m,t]),markWrite(){},confirm:()=>confirmar,puedeEditarTrabajador:()=>editor,puedeBorrarRegistros:()=>editor,cuadsDe:k=>c.CUADS.filter(x=>x.contratista===k),fichaPagosHTML:w=>'pagos de '+w.nombre,renderTable(){},loadObraData:async()=>{},
   modal:h=>{$('modals').innerHTML=h;},modal2:h=>{$('modals2').innerHTML=h;},closeModal(){$('modals').innerHTML='';},closeModal2(){$('modals2').innerHTML='';},
-  sb:{rpc:async(n,d)=>{rpc.push([n,JSON.parse(JSON.stringify(d))]);return servidor(n,d);},from:t=>{const reg={t};const r={data:null,error:null};const q={select:()=>q,eq:(k,v)=>(reg[k]=v,q),in:(k,v)=>(reg[k]=v,q),update:f=>(reg.update={...f},escritos.push(reg),q),maybeSingle:()=>q,then:(a,b)=>Promise.resolve(r).then(a,b)};return q;}}};
+  sb:{rpc:async(n,d)=>{rpc.push([n,JSON.parse(JSON.stringify(d))]);return servidor(n,d);},from:t=>{const reg={t};const r={data:filas,error:null};const q={select:()=>q,eq:(k,v)=>(reg[k]=v,q),in:(k,v)=>(reg[k]=v,q),update:f=>(reg.update={...f},escritos.push(reg),q),maybeSingle:()=>q,then:(a,b)=>Promise.resolve(r).then(a,b)};return q;}}};
  c.globalThis=c;vm.createContext(c);return {c,$,rpc,escritos,avisos,carga:(...ns)=>{for(const n of ns)vm.runInContext(n,c);return this;}};
 }
 const bloquePagos=()=>{const s=lee('15-banca-conciliacion.js'),i=s.indexOf('/* ============ CORREGIR A QUIÉN PERTENECE');assert(i>0,'Existe la corrección de pagos');return s.slice(i);};
@@ -30,10 +30,11 @@ const bloquePagos=()=>{const s=lee('15-banca-conciliacion.js'),i=s.indexOf('/* =
  {const a=app({servidor:()=>({data:{pago:{importe:1,semana:39},aplicado:0,bloqueos:['Sólo administración puede.'],avisos:[],antes:{},despues:null},error:null})});a.carga(bloquePagos());await a.c.window.PLATINUM_PAGO_CORREGIR.abrir('p1');
   assert.match(a.$('modals2').textContent,/Sólo administración puede/);assert.equal(a.$('pc-seguir'),null,'Sin permiso no se pide capturar nada');
   const b=app({editor:false});b.carga(bloquePagos());await b.c.window.PLATINUM_PAGO_CORREGIR.abrir('p1');assert.equal(b.rpc.length,0);assert.equal(b.c.window.PLATINUM_PAGO_CORREGIR.botonFicha(b.c.WORKERS[0]),'');n++;}
- {const a=app();a.carga(lee('21-cuadrillas.js'));
+ {const guarda=/async function guardadoSinConfirmar\([\s\S]*?\n\}/.exec(lee('29-bajas-creditos-motor.js'))[0],a=app({filas:[{id:'c3'}]});a.carga(guarda,lee('21-cuadrillas.js'));
   a.c.CUADS=[{id:'c1',contratista:'CONTRATISTA',nombre:'UNO',lider_id:'w3',activa:true},{id:'c2',contratista:'CONTRATISTA',nombre:'DOS',activa:true},{id:'c3',contratista:'CONTRATISTA',nombre:'VIEJA',activa:false}];a.c.WORKERS[0].id_cuadrilla='c1';a.c.WORKERS[2].contratista='OTRO';
   a.c.openCuadrillas();assert.match(a.$('modals').textContent,/Ver inactivas \(1\)/);assert.doesNotMatch(a.$('modals').textContent,/VIEJA/);a.c.openCuadrillas(true);assert.match(a.$('modals').innerHTML,/reactivarCuadrilla\('c3'\)/);
-  await a.c.reactivarCuadrilla('c3');assert.equal(a.c.CUADS[2].activa,true);assert.deepEqual(a.escritos.at(-1).update,{activa:true});
+  await a.c.reactivarCuadrilla('c3');assert.equal(a.c.CUADS[2].activa,true);assert.deepEqual(a.escritos.at(-1).update,{activa:true});assert.equal(a.avisos.at(-1)[1],'ok');
+  const z=app({filas:[]});z.carga(guarda,lee('21-cuadrillas.js'));z.c.CUADS=[{id:'c3',contratista:'CONTRATISTA',nombre:'VIEJA',activa:false}];await z.c.reactivarCuadrilla('c3');assert.equal(z.c.CUADS[0].activa,false,'si el servidor no guardó, no se muestra activa');assert.equal(z.avisos.at(-1)[1],'err');
   a.c.openEditCuadrilla('c1');const html=a.$('modals').innerHTML+a.$('modals2').innerHTML;assert.match(html,/value="w3" selected[^>]*>[^<]*PERSONA TRES \(no está en esta cuadrilla\)/,'La cabeza actual sigue elegida aunque sea de otro contratista');assert.match(html,/¿A dónde pasan sus 1 integrantes\?/);
   const b=app({editor:false});b.carga(lee('21-cuadrillas.js'));b.c.CUADS=[{id:'c1',contratista:'CONTRATISTA',nombre:'UNO',activa:true}];b.c.openCuadrillas();assert.match(b.$('modals').textContent,/es de consulta/);assert.doesNotMatch(b.$('modals').innerHTML,/borrarCuadrilla/);n++;}
  {const s=lee('57-calendario-trabajador.js'),i=s.indexOf(' function prestamosActuales('),j=s.indexOf(' window.PLATINUM_PRESTAMOS=');assert(i>0&&j>i);let ver=3;

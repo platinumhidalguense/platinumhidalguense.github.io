@@ -353,7 +353,7 @@ function acusesPorCambio(cambios,documentos,trabajadores){
   const porT={},con=new Set();cambios.filter(histCambiaSBC).forEach(h=>(porT[h.trabajador_id]=porT[h.trabajador_id]||[]).push({id:h.id,f:fechaMexico(h.fecha)}));
   const anota=(tid,v)=>{
     const f=fechaAcuseISO(v);if(!f||!porT[tid])return;
-    const x=porT[tid].map(c=>({...c,dias:Math.abs(Date.parse(c.f)-Date.parse(f))/864e5})).sort((a,b)=>a.dias-b.dias)[0];if(x.dias<=31)con.add(x.id);
+    const x=porT[tid].map(c=>({...c,dias:Math.abs(Date.parse(c.f)-Date.parse(f))/864e5})).sort((a,b)=>a.dias-b.dias)[0];if(x.dias<=31)porT[tid].filter(c=>c.f===x.f).forEach(c=>con.add(c.id));
   };
   (documentos||[]).forEach(d=>{if(!d.anulado&&String(d.categoria||'').trim().toUpperCase()==='ACUSE_IMSS'&&/^MODIFICACION/.test(String(d.subtipo||'').trim().toUpperCase()))anota(d.trabajador_id,d.fecha_doc);});
   (trabajadores||[]).forEach(w=>{if(w.movimiento_imss==='MODIFICACION CON ACUSE')anota(w.id,w.fecha_mov_imss);});

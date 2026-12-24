@@ -128,11 +128,12 @@ function pintarPrimaVac(id){
 function vacAnioSel(){const e=$('vac-anio');return e&&e.value?parseInt(e.value):new Date().getFullYear();}
 function renderVacViews(){
   if(!$('vac-tbody'))return;
-  // poblar el selector de año una vez (del más nuevo al más viejo)
-  if($('vac-anio')&&!$('vac-anio').options.length){
-    const y=new Date().getFullYear(); let o='';
-    for(let a=y+1;a>=2024;a--)o+=`<option value="${a}" ${a===y?'selected':''}>${a}</option>`;
-    $('vac-anio').innerHTML=o;
+  // Años del selector, del más nuevo al más viejo: hasta 2024 o hasta el primer año con vacaciones registradas. Se rehace sólo si ese límite cambia.
+  const sel=$('vac-anio'),min=VAC.reduce((m,v)=>{const a=Number(String(v.fecha_inicio).slice(0,4));return v.activo&&v.tipo==='VACACIONES'&&a>=1990&&a<m?a:m;},2024);
+  if(sel&&Number(sel.options[sel.options.length-1]?.value)!==min){
+    const y=new Date().getFullYear(),previo=Number(sel.value),elegido=previo>=min?previo:y; let o='';
+    for(let a=y+1;a>=min;a--)o+=`<option value="${a}" ${a===elegido?'selected':''}>${a}</option>`;
+    sel.innerHTML=o;
   }
   const anio=vacAnioSel();
   if($('vac-anio-h'))$('vac-anio-h').textContent=anio;
@@ -425,8 +426,8 @@ function exportVacAnio(){
   const act=WORKERS.filter(w=>w.estatus==='ACTIVO').slice().sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
   if(!act.length){toast('No hay trabajadores activos.','err');return;}
   const rows=[],styles=[];
-  rows.push([`CONTROL DE VACACIONES Y PRIMA ${anio} — ${OBRA.nombre} — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);
-  rows.push(['NO.','TRABAJADOR','ANTIGÜEDAD','DERECHO','GOZADOS '+anio,'SALDO','VIGENCIA','PRIMA CORRESP.','PAGADO','FALTA','LÍMITE PAGO']);styles.push(ST.head);
+  rows.push([`VACACIONES GOZADAS EN ${anio} · SALDO Y PRIMA VIGENTES AL ${new Date().toLocaleDateString('es-MX')} — ${OBRA.nombre}`]);styles.push(ST.title);
+  rows.push(['NO.','TRABAJADOR','ANTIGÜEDAD','DERECHO VIGENTE','GOZADOS EN '+anio,'SALDO VIGENTE','VIGENCIA','PRIMA VIGENTE','PAGADO DE ESA PRIMA','FALTA DE ESA PRIMA','LÍMITE PAGO']);styles.push(ST.head);
   const rs=[ST.cellC,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC];
   act.forEach(w=>{
     const s=saldoVac(w),gz=gozadosEnAnio(w,anio),pr=primaVac(w);
@@ -436,7 +437,7 @@ function exportVacAnio(){
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+act.length,c:10}})};
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'VACACIONES '+anio);
   dl(wb,`VACACIONES_PRIMA_${anio}_${OBRA.nombre.slice(0,14).replace(/\s+/g,'_')}_${today()}.xlsx`);
-  toast('Excel de vacaciones y prima del año generado.','ok');
+  toast(`Excel generado: gozados de ${anio}; saldo y prima del periodo vigente.`,'ok');
 }
 /* ---------- IMPORTAR VACACIONES DESDE EXCEL (control de vacaciones) ----------
    Lee todas las hojas del "CONTROL DE VACACIONES", ubica a cada quien por RFC y compara, por periodo de aniversario, los

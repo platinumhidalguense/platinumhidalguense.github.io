@@ -498,8 +498,11 @@ async function liberarNumeroPapelera(id,num,boton){
 }
 async function restaurarTrabajador(id){
   if(!esAdmin()){toast('Solo el administrador puede restaurar.','err');return;}
-  const {data:w}=await sb.from('trabajadores').select('*').eq('id',id).maybeSingle();
-  const otras=w?await personaFichas(w,id):{fichas:[],otros:0};otras.fichas=otras.fichas.filter(f=>!f.papelera);
+  const {data:w,error:eLee}=await sb.from('trabajadores').select('*').eq('id',id).maybeSingle();
+  if(eLee||!w){toast('No se pudo leer la ficha para comprobar si la persona ya tiene otra. No se restauró; inténtalo de nuevo.','err');return;}
+  const otras=await personaFichas(w,id);
+  if(otras.fallo){toast('No se pudo comprobar si la persona ya tiene otra ficha. No se restauró; inténtalo de nuevo.','err');return;}
+  otras.fichas=otras.fichas.filter(f=>!f.papelera);
   if(!confirm(otras.fichas.length||otras.otros?`Esta persona ya tiene otra ficha vigente:\n\n${personaTexto(otras)}\n\nSi la restauras quedará con dos fichas, y eso detiene su aguinaldo y parte su antigüedad. ¿Restaurar de todos modos?`
     :'¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
   markWrite();

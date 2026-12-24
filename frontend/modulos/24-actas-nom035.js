@@ -95,14 +95,19 @@ const nomVigente=(n,hoy=today())=>!!nomGuia(n.guia)?.cortes&&nomProxima(n.fecha)
 /* Última evaluación de factores de riesgo del centro y fecha en que toca repetirla. */
 function nomSituacion(){
   const act=WORKERS.filter(w=>w.estatus==='ACTIVO'),hoy=today(),riesgo=(NOM||[]).filter(n=>n.activo!==false&&nomGuia(n.guia)?.cortes);
-  const vigentes=riesgo.filter(n=>nomVigente(n,hoy)),ultima=riesgo.map(n=>String(n.fecha)).sort().pop()||'',proxima=ultima?nomProxima(ultima):'';
+  // Una evaluación suelta (un ingreso) no cubre al centro ni una vieja (un reingreso, un traslado) lo da por vencido. Cuenta la última de cada
+  // activo y manda la de la mitad; a quien le falte se ve en el porcentaje de plantilla con evaluación vigente.
+  const ids=new Set(act.map(w=>w.id)),porPersona=new Map();
+  for(const n of riesgo){const f=String(n.fecha);if(ids.has(n.trabajador_id)&&f>(porPersona.get(n.trabajador_id)||''))porPersona.set(n.trabajador_id,f);}
+  const fechas=[...porPersona.values()].sort(),manda=fechas[fechas.length>>1];
+  const vigentes=riesgo.filter(n=>nomVigente(n,hoy)),ultima=manda||riesgo.map(n=>String(n.fecha)).sort().pop()||'',proxima=ultima?nomProxima(ultima):'';
   return {act,riesgo,vigentes,ultima,proxima,guia:nomGuiaDelCentro(act.length),vencida:!!proxima&&proxima<=hoy};
 }
 /* Para la campana: sólo avisa si el centro ya se evaluó y toca repetir (vencida o por vencer en 60 días). */
 function nomAlerta(){
   const s=nomSituacion();if(!s.guia||!s.proxima)return [];
   const limite=new Date(today()+'T12:00');limite.setDate(limite.getDate()+60);
-  return s.proxima<=limite.toISOString().slice(0,10)?[{nombre:`Última evaluación del ${fmtD(s.ultima)}: ${s.vencida?'venció':'vence'} el ${fmtD(s.proxima)}`}]:[];
+  return s.proxima<=limite.toISOString().slice(0,10)?[{nombre:`Evaluación del ${fmtD(s.ultima)}: ${s.vencida?'venció':'vence'} el ${fmtD(s.proxima)}`}]:[];
 }
 function renderNomView(){
   if(!$('nom-tbody'))return;

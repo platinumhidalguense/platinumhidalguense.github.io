@@ -405,10 +405,12 @@
       }
       if(sinPermiso(e)||!vigente(t)){for(const x of tramo)Object.assign(l.filas[x.fila],{estado:'PENDIENTE',motivo:e.message});detener(e.message);break;}
       // Respuesta perdida: consulta lo guardado antes de marcar fallo.
-      let g=null;try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
+      let g=null;const rev=estado.archivo.revision,previas=new Map((estado.archivo.resoluciones||[]).map(x=>[x.fila,x.updated_at]));try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
       if(g)estado.archivo=g;const guardadas=new Map((g?.resoluciones||[]).map(x=>[x.fila||x.resultado?.fila,x.resultado]));
+      // Un pago pendiente de vincular sólo cuenta si se guardó en este intento: subió la revisión y cambió la marca de esa fila.
+      const nueva=f=>g.revision!==rev&&(!previas.has(f)||previas.get(f)!==g.resoluciones.find(x=>x.fila===f)?.updated_at);
       for(const x of tramo){const rr=guardadas.get(x.fila);if(FINALES.has(rr?.estado))Object.assign(l.filas[x.fila],{estado:'CONFIRMADO',motivo:'Respuesta recuperada del servidor'});
-       else if(rr?.pago_id&&rr.estado==='AUTORIZACION_PENDIENTE')Object.assign(l.filas[x.fila],{estado:'POR_AUTORIZAR',motivo:'Pago registrado · pendiente de conciliador autorizado'});else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
+       else if(rr?.pago_id&&(rr.estado==='AUTORIZACION_PENDIENTE'||nueva(x.fila)&&['VINCULACION_PENDIENTE','PREVISION_POR_AUTORIZAR'].includes(rr.estado)))anotar([{...rr,fila:x.fila}]);else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
      }
      l.totales=totalesLote(l);avisar();
     }

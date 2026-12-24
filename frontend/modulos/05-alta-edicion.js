@@ -23,7 +23,7 @@ const WF_DERIVADOS={rfc:['⚙ CURP (parcial)','Los 10 primeros caracteres se tom
   edo_nacimiento:['⚙ CURP','Reemplaza el valor predeterminado con el de la CURP; un valor escrito a mano se conserva.'],
   no_trab:['⚙ Sugerido','Siguiente número libre del centro.'],semana_ingreso:['⚙ Sugerido','Semana de nómina en curso.'],
   sd:['⚙ Tabulador','Se propone con el tabulador del puesto o con SM+10/20/30; un SD escrito a mano se conserva.'],
-  sdi:['⚙ Calculado','Estimación de primer año a partir del SD; el SDI documentado o escrito a mano se conserva.'],
+  sdi:['⚙ Calculado','Estimación de ley a partir del SD y la antigüedad. Se conserva el escrito a mano y, mientras no cambie el SD, el de la ficha.'],
   sal_semanal:['⚙ Calculado','Neto estimado del periodo con el motor de nómina; un importe escrito a mano se conserva.'],
   banco:['⚙ CLABE','Se detecta con la CLABE; un banco escrito a mano se conserva y sólo se avisa la diferencia.']};
 const WF_ETIQUETAS={guardar:['wf-tag-g','Obligatorio'],activar:['wf-tag-a','Para ACTIVO'],opcional:['wf-tag-o','Opcional']};
@@ -278,14 +278,20 @@ function organizarFormularioTrabajador(){
     actualizarResumenFormulario();
   };
   root.addEventListener('input',cambio);root.addEventListener('change',cambio);
-  // SD escrito a mano: el SDI y el salario del periodo que aún son la sugerencia del puesto se calculan con ese SD.
-  $('f-sd')?.addEventListener('change',()=>{
-    const sd=Number($('f-sd').value),sdi=$('f-sdi'),sal=$('f-sal_semanal'),libre=el=>!!el.value&&el.dataset.sugerido===el.value;
+  // Al escribir el SD o cambiar la fecha de ingreso (antigüedad) o el periodo de pago, el SDI y el salario que aún son sugerencia se calculan
+  // de nuevo; al volver al SD de la ficha regresan su SDI y su salario del periodo documentados.
+  const recalcula=ev=>{
+    const sd=Number($('f-sd').value),sdi=$('f-sdi'),sal=$('f-sal_semanal'),libre=el=>!!el.value&&el.dataset.sugerido===el.value,ficha=WORKERS.find(w=>w.id===root.dataset.workerId);
     if(!(sd>0)||!(libre(sdi)||libre(sal)))return;
-    if(libre(sdi))sdi.dataset.sugerido=sdi.value=sdiInicialSugerido(sd);
-    try{const nn=sueldoNetoPeriodo(sd,sdi.value,trabajadorNominaFormulario());if(libre(sal))sal.dataset.sugerido=sal.value=nn.neto.toFixed(2);}
+    // Con el sueldo del tabulador, la nota del puesto se escribe otra vez con la antigüedad o el periodo nuevos.
+    if(ev.target.id!=='f-sd'&&libre(sdi)&&sd===Number(CFGEMP['tabulador']?.[$('f-puesto').value.trim().toUpperCase()]))return tabAssist(false,true);
+    if(libre(sdi)){if(Number(ficha?.sdi)>0&&sd===Number(ficha.sd))sdi.value=String(ficha.sdi);else sdi.dataset.sugerido=sdi.value=sdiInicialSugerido(sd,$('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value);}
+    try{const t=trabajadorNominaFormulario(),nn=sueldoNetoPeriodo(sd,sdi.value,t),doc=Number(ficha?.sal_semanal);
+      if(libre(sal)){if(doc>0&&sd===Number(ficha.sd)&&t.periodo_pago===(ficha.periodo_pago||'SEMANAL'))sal.value=doc.toFixed(2);else sal.dataset.sugerido=sal.value=nn.neto.toFixed(2);
+        if(ev.target.id==='f-periodo_pago')$('h-puesto').textContent=`Salario del periodo calculado para pago ${nn.periodo.toLowerCase()}: $${money(Number(sal.value))}.`;}}
     catch(e){$('h-puesto').textContent=e.message;}
-  });
+  };
+  ['f-sd','f-fecha_alta','f-fecha_reingreso','f-periodo_pago'].forEach(id=>$(id)?.addEventListener('change',recalcula));
   wfSeguirBloque();
 }
 /* Etiqueta cada campo como obligatorio, requerido para ACTIVO u opcional, y marca los derivados. Idempotente: se vuelve
@@ -459,12 +465,17 @@ async function saveIMSSWorker(id){
   }catch(e){toast('No se guardó: '+e.message,'err');}
   finally{if($('imss-save')===btn){btn.disabled=false;btn.textContent='Guardar control IMSS';}}
 }
-function sdiInicialSugerido(sd){
-  // Primer año: aguinaldo 15 días y prima de 25% sobre 12 días de vacaciones.
-  // Es una sugerencia; un SDI de NOI documentado siempre se conserva al editar.
-  return (Number(sd)*(1+(15+12*.25)/365)).toFixed(4);
+function sdiDiasVacaciones(ingreso){
+  // Vacaciones de ley por años cumplidos, como los integra NOI; sin fecha de ingreso o antes del segundo aniversario, 12 días.
+  const f=String(ingreso||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(f))return 12;
+  const h=today(),n=h.slice(0,4)-f.slice(0,4)-(h.slice(5)<f.slice(5)?1:0);return n>1?diasVacaciones(n):12;
 }
-function tabAssist(forzar=false){
+function sdiInicialSugerido(sd,ingreso){
+  // Prestaciones de ley: aguinaldo de 15 días y prima de 25% sobre las vacaciones que tocan por antigüedad.
+  // Es una sugerencia; mientras no cambie el SD, el SDI documentado de NOI se conserva al editar.
+  return (Number(sd)*(1+(15+sdiDiasVacaciones(ingreso)*.25)/365)).toFixed(4);
+}
+function tabAssist(forzar=false,porFecha=false){ // porFecha: sólo cambió la fecha de ingreso o el periodo de pago, no el puesto
   const tab=CFGEMP['tabulador']||{};
   const p=$('f-puesto').value.trim().toUpperCase();
   const sd=tab[p];
@@ -472,7 +483,8 @@ function tabAssist(forzar=false){
   const versionOriginal=$('worker-form-body')?.dataset?.workerId,anterior=WORKERS.find(w=>w.id===versionOriginal);
   const sdEl=$('f-sd'),sdiEl=$('f-sdi'),semEl=$('f-sal_semanal'),actual=Number(sdiEl.value),sdAnterior=Number(anterior?.sd);
   // Un campo «automático» está vacío o conserva la última sugerencia de esta captura; lo escrito a mano no se pisa.
-  const automatico=el=>!el.value||(el.dataset?.sugerido!=null&&el.value===el.dataset.sugerido);
+  // Un importe borrado se propone al elegir puesto, no al corregir una fecha.
+  const automatico=el=>el.value?el.dataset?.sugerido!=null&&el.value===el.dataset.sugerido:!porFecha;
   const sugerir=(el,v)=>{el.value=String(v);(el.dataset||(el.dataset={})).sugerido=el.value;};
   // El SD documentado de la ficha sí cambia con el puesto (cambio de puesto); uno escrito a mano en esta captura se conserva.
   const sdDocumentado=!!versionOriginal&&sdEl.value!==''&&Number(sdEl.value)===sdAnterior;
@@ -480,30 +492,37 @@ function tabAssist(forzar=false){
     $('h-puesto').innerHTML=`<span style="color:var(--amber)">Se conservó el SD capturado ($${money(Number(sdEl.value))}); el tabulador de ${esc(p)} sugiere $${esc(sd)}.</span> <a href="#" onclick="event.preventDefault();tabAssist(true)">Aplicar el tabulador</a>`;
     return;
   }
-  sugerir(sdEl,sd);
+  if(!porFecha)sugerir(sdEl,sd);
+  const ingreso=$('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value||'',sdiLey=sdiInicialSugerido(sd,ingreso);
   const vuelveAlDocumentado=!!versionOriginal&&Number(sd)===sdAnterior;
   // Una sugerencia del tabulador no sustituye el SDI documentado al editar; volver al salario de la ficha lo restaura.
   // SDI: libre si está vacío, conserva la sugerencia anterior o (al editar) el SDI documentado de la ficha; uno escrito a mano se conserva.
   const sdiLibre=automatico(sdiEl)||(!!versionOriginal&&sdiEl.value!==''&&Number(sdiEl.value)===Number(anterior?.sdi));
   let sdiAviso='';
   if(vuelveAlDocumentado&&automatico(sdiEl)&&Number(anterior?.sdi)>0)sdiEl.value=String(anterior.sdi);
-  else if(sdiLibre&&(!versionOriginal||!actual||Number(sd)!==sdAnterior))sugerir(sdiEl,sdiInicialSugerido(sd));
-  else if(!sdiLibre&&Number(sdiEl.value)!==Number(sdiInicialSugerido(sd)))sdiAviso=` <span style="color:var(--amber)">Se conservó el SDI capturado ($${esc(sdiEl.value)}); la estimación de primer año sería $${sdiInicialSugerido(sd)}.</span>`;
+  else if(sdiLibre&&(!versionOriginal||!actual||Number(sd)!==sdAnterior||!(Number(anterior?.sdi)>0)))sugerir(sdiEl,sdiLey);
+  else if(!sdiLibre&&Number(sdiEl.value)!==Number(sdiLey))sdiAviso=` <span style="color:var(--amber)">Se conservó el SDI capturado ($${esc(sdiEl.value)}); la estimación con prestaciones de ley sería $${sdiLey}.</span>`;
   let nn;try{nn=sueldoNetoPeriodo(sd,sdiEl.value,trabajadorNominaFormulario());}catch(e){$('h-puesto').textContent=e.message;return;}
   // Salario del periodo: alta nueva o cambio de puesto con otro SD toman el neto del motor; el importe de la ficha
-  // se conserva si el SD no cambia y un importe escrito a mano nunca se sustituye (se avisa la diferencia).
+  // se conserva si el SD no cambia y un importe escrito a mano nunca se sustituye (se avisa la diferencia). Al corregir sólo la fecha,
+  // un salario igual al de la ficha es el que se volvió a escribir: también se conserva.
   const semDoc=anterior?.sal_semanal!=null&&anterior.sal_semanal!==''?Number(anterior.sal_semanal).toFixed(2):'',semPrevio=semEl.value;
   let semAviso='';
-  if(vuelveAlDocumentado){if(automatico(semEl)&&semDoc)semEl.value=semDoc;}
-  else if(automatico(semEl)||(versionOriginal&&semDoc&&Number(semPrevio)===Number(semDoc)))sugerir(semEl,nn.neto.toFixed(2));
-  else if(Number(semPrevio)!==Number(nn.neto.toFixed(2)))semAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(semPrevio))}); el tabulador sugiere $${money(nn.neto)}.</span>`;
-  if(versionOriginal&&semDoc&&Number(semEl.value)!==Number(semDoc)&&!semAviso)semAviso=` Salario del periodo: $${money(Number(semDoc))} → $${money(Number(semEl.value))}.`;
-  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. ${sdiAviso||' El SDI nuevo es una estimación de primer año (15 días de aguinaldo, 12 de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.'}${semAviso}`;
+  const otroPeriodo=!!versionOriginal&&trabajadorNominaFormulario().periodo_pago!==(anterior?.periodo_pago||'SEMANAL');
+  if(vuelveAlDocumentado){if(automatico(semEl)){if(otroPeriodo)sugerir(semEl,nn.neto.toFixed(2));else if(semDoc)semEl.value=semDoc;}}
+  else if(automatico(semEl)||(!porFecha&&versionOriginal&&semDoc&&Number(semPrevio)===Number(semDoc)))sugerir(semEl,nn.neto.toFixed(2));
+  else if(semPrevio&&Number(semPrevio)!==Number(nn.neto.toFixed(2)))semAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(semPrevio))}); el tabulador sugiere $${money(nn.neto)}.</span>`;
+  if(versionOriginal&&semDoc&&Number(semEl.value)!==Number(semDoc)&&!semAviso)semAviso=` Salario del periodo: $${money(Number(semDoc))} → ${semEl.value?'$'+money(Number(semEl.value)):'vacío'}.`;
+  $('h-puesto').innerHTML=`<b>Tabulador aplicado:</b> SD $${sd} · SDI $${esc($('f-sdi').value)} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> = bruto $${money(nn.bruto)} − ISR $${money(nn.isr)}${nn.sub?` (ya con subsidio $${money(nn.sub)})`:''} − IMSS $${money(nn.imss)}. ${sdiAviso||`${versionOriginal&&Number(anterior?.sdi)>0&&Number(sdiEl.value)!==Number(anterior.sdi)?` <b>SDI: $${esc(anterior.sdi)} → $${esc(sdiEl.value)}.</b>`:''} El SDI nuevo es una estimación con prestaciones de ley (15 días de aguinaldo, ${sdiDiasVacaciones(ingreso)} de vacaciones y prima 25%); valida antigüedad, prestaciones y valor de NOI.`}${semAviso}`;
 }
 function cuentaModo(){
   const crear=$('f-cuenta-modo').value==='CREAR';
-  $('f-cuenta').disabled=crear;
-  if(crear){$('f-cuenta').value='';$('h-cuenta').textContent='Se marcará CUENTA: CREAR y entrará a la próxima requisición de tarjetas.';}
+  const el=$('f-cuenta');
+  // Al volver de CREAR se recupera el número que tenía el campo al salir, aunque fuera vacío.
+  if(crear&&!el.disabled)el.dataset.previa=el.value;
+  else if(!crear&&el.disabled&&!el.value)el.value=el.dataset.previa||'';
+  el.disabled=crear;
+  if(crear){el.value='';$('h-cuenta').textContent='Se marcará CUENTA: CREAR y entrará a la próxima requisición de tarjetas.';}
   else $('h-cuenta').textContent='';
 }
 /* ---------- v32: autorrelleno desde CURP / RFC ----------
@@ -668,9 +687,11 @@ function dirPreview(){
 function aplicarDireccion(){
   const t=dirTexto();
   if(!t){toast('Captura al menos la calle.','err');return;}
-  if($('f-direccion'))$('f-direccion').value=t;
   const cp=(($('da-cp')&&$('da-cp').value)||'').replace(/\D/g,'');
-  if(cp.length===5&&$('f-cp'))$('f-cp').value=cp;
+  if(cp&&cp.length!==5){toast('El C.P. lleva 5 dígitos. Complétalo o déjalo vacío.','err');$('da-cp').focus();return;}
+  if($('f-direccion'))$('f-direccion').value=t;
+  if($('f-cp'))$('f-cp').value=cp;
+  if($('worker-form-body')){$('worker-form-body').dataset.dirty='1';actualizarResumenFormulario();}
   closeModal2();
   toast('Dirección aplicada en formato oficial.','ok');
 }
@@ -925,6 +946,13 @@ function validateWorker(w,editId,{marcar=true}={}){
   const previo=editId?WORKERS.find(x=>x.id===editId):null;
   if(previo?.estatus==='ACTIVO'&&w.forma_pago==='TRANSFERENCIA'&&String(w.cuenta||'').toUpperCase()!=='CREAR'&&!/^\d{8,20}$/.test(String(w.cuenta||''))&&!RX.clabe.test(String(w.clabe||'')))
     warns.push(`${fullName(w)||'El trabajador'} quedará ACTIVO con forma de pago TRANSFERENCIA pero sin número de cuenta, sin CLABE y sin solicitar tarjeta (CREAR): NO podrá dispersarse y sale de la requisición de tarjetas. Su pago se hará con cheque o quedará POR DEFINIR hasta que captures la cuenta o la CLABE.`);
+  if(Number(previo?.sdi)>0&&Number(w.sdi)>0&&Number(w.sd)>0){
+    const el=typeof $==='function'?$('f-sdi'):null,form=typeof $==='function'?$('worker-form-body'):null;
+    // Se compara con la ficha como se abrió: un cambio que hizo otra persona mientras tanto no es de esta captura.
+    const sdAntes=(form?.dataset?.workerId===editId&&form._wfOriginal||previo).sd,ley=sdiInicialSugerido(w.sd,w.fecha_reingreso||w.fecha_alta);
+    if(Number(w.sdi)===Number(previo.sdi)){if(Number(w.sd)!==Number(sdAntes)&&Math.abs(Number(w.sdi)-ley)>=.01)warns.push(`Cambió el salario diario (${sdAntes==null?'sin capturar':'$'+sdAntes} → $${w.sd}) pero el SDI sigue siendo el anterior ($${w.sdi}). Con prestaciones de ley sería $${ley}. Corrígelo o confírmalo con NOI.`);}
+    else if(el?.dataset?.sugerido!=null&&el.dataset.sugerido===el.value)warns.push(`El SDI cambia de $${previo.sdi} a $${w.sdi}: es una estimación con prestaciones de ley, no el dato de NOI. Verifícalo antes de avisar al IMSS.`);
+  }
   if(previo?.no_trab!=null&&w.no_trab==null)
     warns.push(`${fullName(w)||'El trabajador'} se quedará SIN NÚMERO (tenía el #${previo.no_trab}). Sin número no sale en los archivos para NOI.`);
   // CURP y RFC con inicio distinto: NO bloquea. Es un caso real y válido
@@ -1217,8 +1245,8 @@ function pasoSiguiente(accion,id){
 async function personaFichas(w,id){
   const curp=RX.curp.test(String(w.curp||''))?w.curp:'',nss=RX.nss.test(String(w.nss||''))?w.nss:'',nada={fichas:[],otros:0};
   if(!curp&&!nss)return nada;
-  try{const {data,error}=await sb.rpc('control_buscar_persona',{p:{curp,nss,excluir:id||null}});return error||!data?nada:{fichas:data.fichas||[],otros:Number(data.otros)||0};}
-  catch(e){return nada;}
+  try{const {data,error}=await sb.rpc('control_buscar_persona',{p:{curp,nss,excluir:id||null}});return error||!data?{...nada,fallo:!/^(PGRST202|42883)$/.test(error?.code||'')}:{fichas:data.fichas||[],otros:Number(data.otros)||0};}
+  catch(e){return {...nada,fallo:true};}
 }
 const personaTexto=r=>[...r.fichas.map(f=>`• ${f.nombre} · #${f.no_trab??'—'} · ${f.obra} · ${f.papelera?'EN LA PAPELERA':f.estatus}${f.estatus==='BAJA'&&f.fecha_baja?' desde el '+fmtD(f.fecha_baja):''}`),
   ...(r.otros?[`• ${r.otros} ficha(s) activa(s) en centros que no tienes asignados: consúltalo con el administrador.`]:[])].join('\n');

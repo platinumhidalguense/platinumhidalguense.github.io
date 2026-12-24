@@ -1028,9 +1028,10 @@
    const p=i.partes[k];if(!p||!(Number(p.transferir)>0)||i.finiquito)continue;
    const w=WORKERS.find(x=>x.id===i.trabajador_id)||{},enParte=Number(resumen.get(i.trabajador_id)?.pagado_partes?.[k]||0),debe=r2(Number(p.transferir)-enParte);
    if(!(debe>0)){cubiertos++;continue;}
-   const cuenta=dig(w.clabe)||dig(w.cuenta),mask=String(i.cuenta_mask||''),sinCuenta=i.pago==='TRANSFERENCIA'&&!cuenta;
+   // Completar la CLABE de la misma cuenta no es cambiarla: la CLABE lleva dentro su número de cuenta (no el de la tarjeta, de 16 dígitos).
+   const cuenta=dig(w.clabe)||dig(w.cuenta),mask=String(i.cuenta_mask||''),misma=dig(w.cuenta).endsWith(mask)&&(dig(w.clabe).length<10||dig(w.cuenta).length===16||dig(w.clabe).slice(0,17).endsWith(dig(w.cuenta).slice(-10))),sinCuenta=i.pago==='TRANSFERENCIA'&&!cuenta;
    xs.push({i,w,debe,antes:r2(i.partes.slice(0,k).reduce((a,x)=>a+Number(x.transferir),0)),pago:sinCuenta?'POR DEFINIR':i.pago,
-    aviso:(enParte>0?'Ya cobró $'+money(enParte)+' de esta parte. ':'')+(sinCuenta?'La ficha ya no tiene cuenta':i.pago==='TRANSFERENCIA'&&mask&&!cuenta.endsWith(mask)&&!dig(w.cuenta).endsWith(mask)?'La cuenta cambió después de la fotografía (terminaba en '+mask+')':'')});
+    aviso:(enParte>0?'Ya cobró $'+money(enParte)+' de esta parte. ':'')+(sinCuenta?'La ficha ya no tiene cuenta':i.pago==='TRANSFERENCIA'&&mask&&!cuenta.endsWith(mask)&&!misma?'La cuenta cambió después de la fotografía (terminaba en '+mask+')':'')});
   }
   if(!xs.length)throw Error('No hay importes pendientes de pagar'+(dos?' en la parte '+(k+1):'')+'.');
   const cab=['NO.','NOMBRE','FORMA DE PAGO','CUENTA','CLABE','BANCO','AGUINALDO TOTAL','PARTES ANTERIORES','NETO A TRANSFERIR','AVISO'],fin=cab.length-1;

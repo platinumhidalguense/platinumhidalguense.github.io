@@ -30,6 +30,9 @@ const c=contexto([['00-configuracion-utilidades.js',['fechaMexico']],...fechas,
  eq(cambios.map(x=>c.histCambiaSBC(x)),[true,true,false]);
  eq(c.ctrlMovimientosDeSalario([],cambios.filter(x=>c.histCambiaSBC(x)),docs).map(x=>[x.w.id,x.fecha,x.marcar,x.cambio]),[['antigua','2026-12-15',true,'SDI $357.00 → $378.00']]);
  eq(c.ctrlMovimientosDeSalario([],[h('c3','antigua','2026-12-15T18:00:00Z',{sdi:0},{sdi:378})],[]).map(x=>x.marcar),[false],'sin SDI anterior se muestra sin marcar');
+ // 4 bis. Dos correcciones del mismo día se presentan en un solo aviso: su acuse ampara las dos.
+ {const dos=[h('d2','antigua','2026-12-15T18:20:00Z',{sdi:378},{sdi:400}),h('d1','antigua','2026-12-15T18:00:00Z',{sdi:357},{sdi:378})],ac=[{trabajador_id:'antigua',categoria:'ACUSE_IMSS',subtipo:'MODIFICACION SALARIAL',fecha_doc:'2026-12-15'}];
+  eq([[...c.acusesPorCambio(dos,ac,[])].sort(),c.ctrlMovimientosDeSalario([],dos,ac).length],[['d1','d2'],0],'un aviso por persona y día');}
  // 5. Presentar un cambio de salario se refleja en la ficha y nunca quita un acuse ya importado
  tablas.trabajadores=c.WORKERS;await c.ctrlFichaPresentada([{trabajador_id:'antigua',tipo:'MODIFICACION_SALARIO',fecha_efectiva:'2026-12-15'}]);
  eq([c.WORKERS[4].movimiento_imss,c.WORKERS[4].fecha_mov_imss],['MODIFICACION PRESENTADA','2026-12-15']);

@@ -168,7 +168,7 @@ function infAvisoRender(){
   const all=st.resultado||[],rs=all.filter(r=>{const d=infAvisoDiagnostico(r),a=r.aviso,w=r.trabajador;
     return (!q||infAvisoNorm([a.nombre,a.nss,a.credito,w?.nombre,w?.no_trab,w?.centro].join(' ')).includes(q))&&(!f||(f==='diferencias'?!['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(d):a.tipo===f));});
   const pend=infAvisoPendientes(all);
-  $('ia-out').innerHTML=`<p role="status"><b style="color:var(--${pend.total?'amber':'green'})">${pend.texto}</b></p><p><b>${all.length} avisos</b> · Corte ${esc(typeof fechaClara==='function'?fechaClara(st.actual.fecha_corte.replace('T',' ')):st.actual.fecha_corte.replace('T',' '))} · ${st.fresca?'Comparación contra la base actual (no sustituye la fotografía guardada)':'Fotografía de la base al importar'}.</p>
+  $('ia-out').innerHTML=`<p role="status"><b style="color:var(--${pend.total?'amber':'green'})">${pend.texto}</b></p><p><b>${all.length} avisos</b> · Corte ${esc(typeof fechaClara==='function'?fechaClara(st.actual.fecha_corte.replace('T',' ')):st.actual.fecha_corte.replace('T',' '))} · ${st.fresca==='ANTERIOR'?'Comparación anterior: no se pudo actualizar y la base pudo cambiar':st.fresca?'Comparación contra la base actual (no sustituye la fotografía guardada)':'Fotografía de la base al importar'}.</p>
     <p style="font-size:12px;color:var(--mut)">Estimados al ${esc(st.actual.fecha_corte.slice(0,10))}, con seguro de daños y días del bimestre según el motor vigente. No son autorización de retención. ${rs.length} visibles.</p>
     <div style="overflow:auto"><table style="width:100%;font-size:12px"><thead><tr><th>No. / trabajador / centro</th><th>Aviso</th><th>Crédito del aviso / ficha</th><th>Cuota o factor: aviso / ficha</th><th>Estimado del periodo</th><th>Resultado / evidencia</th></tr></thead><tbody>${rs.map(r=>{
       const a=r.aviso,w=r.trabajador,d=(r.creditos||[])[0],status=infAvisoDiagnostico(r),ok=['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(status),quin=w?.periodo==='QUINCENAL';
@@ -178,8 +178,8 @@ function infAvisoRender(){
 async function infAvisoActualizar(){
   const st=INFAVI;if(!st?.actual||st.busy)return;const actual=st.actual;st.busy=true;$('ia-actualizar').disabled=true;
   try{const {data,error}=await sb.rpc('infonavit_comparar_avisos',{p_empresa:st.empresa,p_rp:st.rp,p_avisos:actual.avisos,p_fecha:actual.fecha_corte.slice(0,10)});if(error)throw error;
-    if(INFAVI!==st||st.actual!==actual||!$('ia-out'))return;st.resultado=data;st.fresca=true;infAvisoRender();
-  }catch(e){if(INFAVI===st&&$('ia-msg'))$('ia-msg').textContent='No se pudo comparar: '+textoError(e);}finally{st.busy=false;if(INFAVI===st&&$('ia-actualizar'))$('ia-actualizar').disabled=false;}
+    if(INFAVI!==st||st.actual!==actual||!$('ia-out'))return;st.resultado=data;st.fresca=true;if(/^No se pudo comparar/.test($('ia-msg')?.textContent||''))$('ia-msg').textContent='';infAvisoRender();
+  }catch(e){if(INFAVI===st&&$('ia-msg')){$('ia-msg').textContent='No se pudo comparar: '+textoError(e);if(st.fresca){st.fresca='ANTERIOR';infAvisoRender();}}}finally{st.busy=false;if(INFAVI===st&&$('ia-actualizar'))$('ia-actualizar').disabled=false;}
 }
 async function infAvisoImportar(input){
   const st=INFAVI,file=input.files?.[0];if(!st||st.busy||!file)return;

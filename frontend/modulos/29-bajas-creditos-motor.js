@@ -148,7 +148,7 @@ function smAssist(extra){
   const f=minimoVigente($('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value);
   const sd=Math.round((f.sm+extra)*100)/100;
   $('f-sd').value=sd;
-  $('f-sdi').value=sdiInicialSugerido(sd);
+  const sdiEl=$('f-sdi');sdiEl.value=sdiInicialSugerido(sd,$('f-fecha_reingreso')?.value||$('f-fecha_alta')?.value);(sdiEl.dataset||(sdiEl.dataset={})).sugerido=sdiEl.value;
   let nn;try{nn=sueldoNetoPeriodo(sd,$('f-sdi').value,trabajadorNominaFormulario());}catch(e){$('h-sd').textContent=e.message;return;}
   // Un salario que sigue siendo la sugerencia del puesto cambia con el SD; uno escrito a mano se conserva y se avisa.
   const sal=$('f-sal_semanal'),neto=nn.neto.toFixed(2);let salAviso='';
@@ -284,11 +284,10 @@ function openActaAbandono(id){return bajaFormatoRH(id,'RH-RES-02',{todas:true});
 function openDefuncion(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
   const {cc,e,fmtL,EMP,codigo}=bajaDocBase(w);
-  const monto=Number(w.monto_finiquito)||0;
   docWin(`${avisoPatronHTML(codigo,['razon'],e)}
   <h1>CONSTANCIA DE PRESTACIONES A FAVOR DE BENEFICIARIOS<br>(ARTÍCULO 115 DE LA LEY FEDERAL DEL TRABAJO)</h1>
   <div class="fecha">${esc(cc.lugar)}, a ${fmtL(w.fecha_baja)}</div>
-  <p>${EMP} hace constar el sensible fallecimiento del trabajador <b>${esc(fullName(w))}</b> (${esc(w.puesto||'')}), con fecha ${fmtL(w.fecha_baja)}, y que las prestaciones devengadas y no cobradas ascienden a <b>$${money(monto)} (${numLetras(monto)})</b>.</p>
+  <p>${EMP} hace constar el sensible fallecimiento del trabajador <b>${esc(fullName(w))}</b> (${esc(w.puesto||'')}), con fecha ${fmtL(w.fecha_baja)}, y que las prestaciones devengadas y no cobradas ascienden a <b>${importeDocumento(w.monto_finiquito)}</b>.</p>
   <p>Conforme al artículo 115 de la LFT, dichas cantidades se entregarán a los beneficiarios designados${w.beneficiario?` — designación registrada: <b>${esc(w.beneficiario)}</b> —`:''} previa declaración del Tribunal competente. Documento informativo para el trámite correspondiente.</p>
   <div class="firmas"><div><b>POR LA EMPRESA</b></div><div><b>RECIBÍ (BENEFICIARIO)</b></div></div>`,'Defunción '+fullName(w),w.estatus!=='BAJA');
 }
@@ -357,7 +356,9 @@ async function recalcInfonavit(accion){
   boton.disabled=true;if(accion==='APLICAR'){markWrite();out.textContent='Aplicando…';}
   const {data:r,error}=await sb.rpc('infonavit_recalculo_admin',{p_accion:accion});
   if($('ri-out')!==out)return;
-  if(error||!r){out.innerHTML=`<b style="color:var(--red)">No se completó: ${esc((typeof textoError==='function'?textoError(error):error?.message)||'sin respuesta')}. No se cambió ningún crédito.</b>`;return;}
+  // Un error con código lo contestó el servidor y no guardó nada; sin código no hubo respuesta y pudo haberse aplicado.
+  const fallo=error||(r?.resultado==='ERROR'?{code:'ERROR',message:r.mensaje||'el servidor no indicó el motivo'}:null);
+  if(fallo||!r){const duda=accion==='APLICAR'&&!fallo?.code;out.innerHTML=`<b style="color:var(--red)">${duda?'No se confirmó el recálculo':'No se completó'}: ${esc(((fallo&&(typeof textoError==='function'?textoError(fallo):fallo.message))||'sin respuesta').replace(/\.$/,''))}. ${duda?'Pudo haberse aplicado: cierra esta ventana y vuelve a abrirla para ver cómo quedaron los créditos.':'No se cambió ningún crédito.'}</b>`;return;}
   out.innerHTML=recalcTabla(r);
   if(accion==='SIMULAR'){window._RIAFE=r.afectados;window._RIBIM=r.bimestre;boton.disabled=!r.afectados;return;}
   await cargarRecalcInfonavit();const e=$('cr-recalc');if(e)e.innerHTML=recalcBadge();
