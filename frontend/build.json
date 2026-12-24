@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-23.6",
-  "entry": "assets/platinum-app.cd0e22cde7067bf0.js",
-  "sha256": "cd0e22cde7067bf0c94a78d746255e4ddbc81e0254ec1a45495c48d8c25569dd",
-  "integrity": "sha384-g19nceG6YFV0LOSu3UxCAMTicIUE0wXukZdniVukOGC6qCoYrjebf7wohjKjmtL0",
+  "version": "2026-12-23.7",
+  "entry": "assets/platinum-app.4153ff5d15bc7ebf.js",
+  "sha256": "4153ff5d15bc7ebf18a053280d0ef4588fe99b171e0178c76a1ccd08d4af54dd",
+  "integrity": "sha384-dlA8qH2BNG7h8q0QK7HIU3CsJvUBaCQeEoGKxCpb4jUDW0iY9QTo1F5AzWOGmA8+",
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
@@ -10,7 +10,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "c7551549e36e662cc410bf523e5e9b494bf01e5dca4e8c484af8ff722e8dba67"
+      "sha256": "e132efd4a34e41341671888148f1b7eaad8f894f3d2c0988eebca61c0ab8bdea"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -98,7 +98,7 @@
     },
     {
       "path": "frontend/modulos/23-vacaciones.js",
-      "sha256": "d7ae51db8f1d8f987419d7b30e127cba9670e888732326215e5e67bf01648872"
+      "sha256": "518b08888d4d67c096329f94426337597d26b3737460794ec90521a660bacbe3"
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",
@@ -442,11 +442,11 @@
     },
     {
       "path": "frontend/modulos/109-exportacion-faltas-noi.js",
-      "sha256": "4ea34b9f9da8096fafa30f69db404188d8595fb5f5eba98ce4e1418ad1ff92a5"
+      "sha256": "183c5db97b920773d4f6c5887795a8dfd649e77b4417f4d51f949d49ca289855"
     },
     {
       "path": "frontend/modulos/110-vacaciones-noi.js",
-      "sha256": "219f0141042b73c8e16dc3cde3e56505d7d9656153b620d7024ad1687b6096d3"
+      "sha256": "01568570b3058a833b54296265ec04dbb8675116125e84255edfa04e3c6fa5f5"
     },
     {
       "path": "frontend/modulos/111-dispmag-idse.js",
