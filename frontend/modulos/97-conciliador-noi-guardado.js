@@ -20,12 +20,15 @@
    const comprobarEstado=e=>{exigir();if(!e||e.cierre_id!==c.id||e.obra_id!==c.obra_id)throw Error('El servidor devolvió otro periodo o razón social.');if(e.resumen?.noi?.fotografia_sha256!==c.snapshot_sha256)throw Error('La fotografía cambió desde la lectura. Retoma el original archivado para compararlo con la fotografía actual.');return e;};
    const pruebaEstado=e=>e.resumen?.noi?.reporte_sha256===st.hash&&e.resumen.noi.guardado===true&&Number(e.resumen.noi.filas_guardadas)===st.rows.length&&e.resumen.noi.fotografia_sha256===c.snapshot_sha256;
    const leerEstado=cfg.leerEstado||(async()=>{const x=await cfg.leer();return {obra_id:x.cierre?.obra_id,cierre_id:x.cierre?.id,resumen:{...x.resumen,noi:{...x.resumen?.noi,reporte_sha256:x.resumen?.noi?.reporte_sha256??x.cierre?.archivo_noi_sha256}},archivos:x.archivos};});
-   let d=comprobarContexto(await cfg.leer()),recuperado=prueba(d),respuesta=null;
+   // El mismo reporte con diferencias se vuelve a cruzar: así reconoce a quien entró a la fotografía después de guardarlo. Repetirlo no duplica filas.
+   const recruzar=d=>(!captura.completar||captura.sustituir)&&Number(d.resumen?.noi?.diferencias)>0&&['BORRADOR','REVISADO'].includes(d.cierre.estado);
+   let d=comprobarContexto(await cfg.leer()),recuperado=prueba(d)&&!recruzar(d),respuesta=null;
    const actual=d.archivos?.find(x=>x.id===a.id);
    if(!actual||actual.sha256!==a.sha256||actual.propuesta?.hash!==st.hash||actual.propuesta?.snapshot_sha256!==c.snapshot_sha256||!igual(actual.propuesta.rows,st.rows))throw Error('Otro usuario cambió la propuesta seleccionada. Retoma el original para revisarla.');
    if(!recuperado){
-    // completar: semana pasada; sólo se guarda la conciliación que falta, nunca se sustituye una existente.
-    if(captura.completar&&(d.cierre.archivo_noi_sha256||d.resumen?.noi?.guardado))throw Error('Esta semana ya tiene una conciliación NOI guardada; desde una semana pasada no se sustituye. Pulsa Actualizar para verla.');
+    // completar: semana pasada; sólo se guarda la conciliación que falta. Con sustituir (semana sin autorizar que se corrige) se cambia, si sigue siendo la que la persona vio.
+    if(captura.sustituir&&(d.cierre.archivo_noi_sha256||null)!==(c.archivo_noi_sha256||null))throw Error('Otra persona guardó otro reporte NOI mientras revisabas éste. No se guardó: pulsa Actualizar y revisa cuál es el correcto.');
+    if(captura.completar&&!captura.sustituir&&(d.cierre.archivo_noi_sha256||d.resumen?.noi?.guardado))throw Error('Esta semana ya tiene una conciliación NOI guardada; desde una semana pasada no se sustituye. Pulsa Actualizar para verla.');
     if(captura.completar&&captura.vistos&&d.archivos.some(x=>x.etapa===1&&!captura.vistos.includes(x.id)))throw Error('Se importó otro reporte NOI mientras confirmabas. No se guardó: revisa cuál es el correcto y vuelve a pulsar Guardar.');
     if(!['BORRADOR','REVISADO'].includes(d.cierre.estado))throw Error('El periodo está protegido; solicita reapertura antes de sustituir el reporte.');
     cfg.estado?.('Conciliación guardándose…');

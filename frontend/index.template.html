@@ -256,6 +256,8 @@ thead th:hover{color:var(--brand-txt)}
 tbody td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:var(--hover)}
+.tabla-cambios table{min-width:0}.tabla-cambios td{white-space:normal}.tabla-cambios tr{cursor:default}
+@media(max-width:760px){.tabla-cambios{max-height:none}.tabla-cambios thead{display:none}.tabla-cambios table,.tabla-cambios tbody{display:block}.tabla-cambios tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;padding:12px;border-bottom:1px solid var(--border)}.tabla-cambios td{border:0;padding:0;overflow-wrap:anywhere}.tabla-cambios td:first-child{display:none}.tabla-cambios td:nth-child(2),.tabla-cambios td:nth-child(6){grid-column:1/-1}.tabla-cambios td:nth-child(2){font-weight:600}.tabla-cambios td:nth-child(n+3)::before{content:attr(data-t);display:block;font-size:11px;color:var(--mut)}.tabla-cambios select{width:100%}}
 .altas-cortas-tabla table{min-width:0;table-layout:fixed;font-size:11px}
 .altas-cortas-tabla th,.altas-cortas-tabla td{white-space:normal;overflow-wrap:anywhere;padding:8px}
 .altas-cortas-tabla th:first-child{width:30%}
@@ -701,7 +703,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261224.4">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261226.1">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 <style>
 /* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */

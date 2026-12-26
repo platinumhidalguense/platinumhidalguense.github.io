@@ -18,6 +18,10 @@ function fixture(op={}){
  let f=fixture(),r=await f.service.guardar(f.capture);ok(r.guardado&&!r.vinculo_pendiente,'confirmación completa');ok(f.info().imports===1&&f.remote.archivos[0].propuesta.guardado,'importa y vincula después de comprobar');
  f=fixture({lost:true});r=await f.service.guardar(f.capture);ok(r.guardado&&r.recuperado,'respuesta perdida recupera SQL confirmado');ok(f.info().imports===1,'no repite insert tras respuesta perdida');
  f=fixture({saved:true});r=await f.service.guardar(f.capture);ok(r.guardado&&f.info().imports===0,'reabrir guardado sólo confirma vínculo');
+ // El mismo reporte guardado con diferencias se cruza otra vez: reconoce a quien entró después a la fotografía.
+ f=fixture({saved:true});f.remote.resumen.noi.diferencias=2;f.remote.resumen.noi.cero=false;r=await f.service.guardar(f.capture);ok(r.guardado&&f.info().imports===1&&r.datos.resumen.noi.cero,'con diferencias vuelve a comparar');
+ f=fixture({saved:true});f.remote.resumen.noi.diferencias=2;r=await f.service.guardar({...f.capture,completar:true});ok(r.guardado&&f.info().imports===0,'semana pasada ya guardada: sólo recupera el vínculo');
+ f=fixture({saved:true});f.remote.resumen.noi.diferencias=2;f.capture.cierre.archivo_noi_sha256=f.capture.lectura.hash;r=await f.service.guardar({...f.capture,completar:true,sustituir:true});ok(f.info().imports===1,'semana que se corrige: vuelve a comparar');
  f=fixture({linkError:true});r=await f.service.guardar(f.capture);ok(r.guardado&&r.vinculo_pendiente,'fallo posterior se distingue de fallo de guardado');ok(f.remote.resumen.noi.guardado,'no se deshace una conciliación ya confirmada');
  f=fixture({noPersist:true});await assert.rejects(f.service.guardar(f.capture),/57014/);n++;ok(!f.remote.resumen.noi.guardado&&f.info().links===0,'error SQL no marca bandera');
  f=fixture({readError:true});await assert.rejects(f.service.guardar(f.capture),/El servidor recibió la conciliación.*no se duplica.*RED/);n++;ok(f.info().imports===1&&f.remote.resumen.noi.guardado&&f.info().links===0,'guardado sin poder comprobar: lo dice y no avanza');
