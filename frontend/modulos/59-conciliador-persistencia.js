@@ -7,13 +7,13 @@
   function exigir(s){if(!vigente(s))throw Error('Cambió el centro, el cierre o la sesión. La operación no se aplicará a otra nómina.');}
   async function rpc(accion,datos){const r=await cfg.rpc('control_conciliador_general',{p_accion:accion,p_datos:datos});if(r.error)throw Error(r.error.message||'No se pudo guardar el conciliador');if(!r.data||typeof r.data!=='object')throw Error('Respuesta incompleta del conciliador');return r.data;}
   // Una semana abierta en consulta sigue así aunque ESTADO/ABRIR respondan por el permiso del usuario y no por la semana.
-  // noi_pasado: única excepción, archivar el reporte NOI (etapa 1) de una semana pasada que no tiene conciliación guardada.
+  // Excepciones, sólo para el reporte NOI (etapa 1) de una semana pasada: corregir (sin autorizar todavía) y noi_pasado (sin conciliación guardada).
   // En consulta el paso también es sólo de esta pantalla: releer no lo cambia por el que quedó en el servidor.
   const consulta=(s,d)=>s?.consulta?{solo_lectura:true,estado:{...d.estado,paso_actual:s.estado?.paso_actual??1}}:{};
-  const escribible=(s,etapa)=>!s.solo_lectura||!!(s.noi_pasado&&etapa===1&&!s.resumen?.noi?.guardado);
+  const escribible=(s,etapa)=>!s.solo_lectura||etapa===1&&!!(s.corregir||s.noi_pasado&&!s.resumen?.noi?.guardado);
   function serial(fn){const trabajo=cola.catch(()=>{}).then(fn);cola=trabajo.catch(()=>{});return trabajo;}
   async function abrir(cierre_id){const t=++token,c=contexto(),d=await rpc('ABRIR',{obra_id:c.obra_id,cierre_id});if(t!==token||contexto().obra_id!==c.obra_id||contexto().usuario_id!==c.usuario_id)throw Error('Se descartó una respuesta de otra sesión o centro');if(d.obra_id!==c.obra_id||d.cierre_id!==cierre_id)throw Error('El servidor devolvió otro cierre');actual={...d,usuario_id:c.usuario_id};return actual;}
-  function adoptar(d,{noiPasado=false}={}){const c=contexto();if(d.obra_id!==c.obra_id)throw Error('El expediente pertenece a otro centro');token++;actual={...d,usuario_id:c.usuario_id,consulta:!!d.solo_lectura,noi_pasado:!!(d.solo_lectura&&noiPasado)};return actual;}
+  function adoptar(d,{noiPasado=false,corregir=false}={}){const c=contexto();if(d.obra_id!==c.obra_id)throw Error('El expediente pertenece a otro centro');token++;actual={...d,usuario_id:c.usuario_id,consulta:!!d.solo_lectura,noi_pasado:!!(d.solo_lectura&&noiPasado),corregir:!!(d.solo_lectura&&corregir)};return actual;}
   async function asegurar(s,etapa){exigir(s);if(!escribible(s,etapa))throw Error('Acceso de consulta');if(!s.estado.id){const d=await rpc('ABRIR',{obra_id:s.obra_id,cierre_id:s.cierre_id});exigir(s);Object.assign(s,d,consulta(s,d));}}
   async function refrescar(){const s=actual;exigir(s);const d=await rpc('ESTADO',{obra_id:s.obra_id,cierre_id:s.cierre_id});exigir(s);Object.assign(s,d,consulta(s,d));return s;}
   async function paso(n){const s=actual;return serial(async()=>{exigir(s);if(!s.solo_lectura&&n>1&&!s.resumen?.noi?.cero)throw Error('Guarda NOI con cero diferencias antes de avanzar');if(s.solo_lectura){s.estado={...s.estado,paso_actual:n};return s;}await asegurar(s);const d=await rpc('PASO',{obra_id:s.obra_id,cierre_id:s.cierre_id,revision:s.estado.revision,paso:n});exigir(s);s.estado=d;return s;});}

@@ -21,7 +21,7 @@ vm.runInContext(functions('frontend/modulos/08-retenciones-incidencias.js',['ret
 vm.runInContext(functions('frontend/modulos/10-proyeccion-nomina.js',['proyRetenciones','proyModelo','proyFiniquito','proySueldoPeriodo','proyInicioVigencia','proyExigirIngresos','proyOrdenRetencion','proyRepartirRetenciones','proySumarRetenciones']),b);
 vm.runInContext(functions('frontend/modulos/39-rrhh-adaptadores.js',['rrhhReferenciasModelo']),b);
 const actualRefs=b.rrhhReferenciasModelo;b.rrhhReferenciasModelo=(...args)=>{if(failRefs)throw Error('Fallo de referencias ficticio');return actualRefs(...args);};
-vm.runInContext(functions('frontend/modulos/38-adaptadores-arranque.js',['proySnapshotIntegrado']),b);
+vm.runInContext(functions('frontend/modulos/38-adaptadores-arranque.js',['proyResumenFotografia','proyExigirAplicado','proyMezclarFotografia','proySnapshotIntegrado']),b);
 // Post-proceso de aguinaldo (módulo 73): sin aplicaciones no altera la fotografía.
 vm.runInContext(require('node:fs').readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),b);vm.runInContext(require('node:fs').readFileSync('frontend/modulos/95-jornada-extra-integracion.js','utf8'),b);
 let calls=[],view='',messages=[],capturePayload;
@@ -37,7 +37,7 @@ const sb={rpc:async(name,args)=>{calls.push(args);const a=args.p_accion;
 vm.runInContext(fs.readFileSync('platinum-workflows.js','utf8'),b);
 b.window=b;
 const elements={'cc-sem':{value:'26'},'cc-per':{value:'SEMANAL'},'cc-obs':{value:''},'flow-reason':{value:'Prueba ficticia'}};
-b.PLATINUM_FLOWS.configure({context:()=>({sb,obra:b.OBRA,workers:b.WORKERS,empresaNombre:'PLATINUM'}),$:id=>elements[id],esc:x=>String(x??''),money:b.money,table:(h,r)=>r.join(''),modal:s=>view=s,toast:s=>messages.push(s),reload:async()=>{},capture:b.proySnapshotIntegrado});
+b.PLATINUM_FLOWS.configure({context:()=>({sb,obra:b.OBRA,workers:b.WORKERS,empresaNombre:'PLATINUM'}),$:id=>elements[id],esc:x=>String(x??''),money:b.money,table:(h,r)=>r.join(''),modal:s=>view=s,toast:s=>messages.push(s),reload:async()=>{},capture:b.proySnapshotIntegrado,mezclar:b.proyMezclarFotografia});
 const sources=()=>({workers:b.WORKERS,desc:b.DESC,ciclos:b._PY_BAJAS_HISTORICAS,difs:b.DIFS,transfer:b.FINTRANS});
 let checks=0;
 function restored(before){for(const [key,val]of Object.entries(sources())){assert.strictEqual(val,before[key]);checks++;}}
@@ -65,7 +65,7 @@ function coherent(r){const f=r.snapshot.modelo.filas[0],refs=r.snapshot.trazabil
  historical=true;r=await b.proySnapshotIntegrado(26,'QUINCENAL');assert.equal(r.snapshot.contexto_historico,undefined);assert.equal(r.snapshot.total_neto,700);checks+=2;
  // Recorrer los botones reales: crear tras eliminación y preparar existente.
  calls=[];messages=[];await b.PLATINUM_FLOWS.crearCierre();assert(calls.some(x=>x.p_accion==='CREAR'));coherent(capturePayload);assert(!messages.some(x=>/Cambió|no coinciden/.test(x)));checks+=2;
- calls=[];await b.PLATINUM_FLOWS.abrirCierre('C');await b.PLATINUM_FLOWS.preparar('C');assert(view.includes('regularización histórica'));assert(!calls.some(x=>x.p_accion==='PREPARAR'));checks+=2;
+ calls=[];await b.PLATINUM_FLOWS.abrirCierre('C');await b.PLATINUM_FLOWS.preparar('C');assert(view.includes('Todavía no se guarda nada'));assert(!calls.some(x=>x.p_accion==='PREPARAR'));checks+=2;
  await b.PLATINUM_FLOWS.enviarPropuesta('C');const request=calls.find(x=>x.p_accion==='SOLICITAR');assert(request);coherent(request.p_datos.propuesta);checks++;
  assert(calls.every(x=>!['TRANSICION','VINCULAR_PAGO'].includes(x.p_accion)));checks++;
  console.log('PASS '+checks+' comprobaciones integradas: captura real, modelo, retenciones y referencias; botones crear/preparar/solicitar, restauración, repetibilidad y guardas. Sin navegador ni producción.');

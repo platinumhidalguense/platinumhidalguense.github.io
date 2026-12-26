@@ -80,9 +80,12 @@ async function isrQAplicarModelo(modelo,op={}){
     const [desde]=rangoRetencion(f.w,semF(f.w)),g=fuentes.get(f.w.obra_id+'|'+desde);
     if(!g)return f;
     const matches=g.filter(s=>s.trabajador_id===f.w.id);
-    if(matches.length!==1||matches[0].vigente!==true){pendientes.push({id:f.w.id,quien:`#${f.w.no_trab} ${fullName(f.w)}`,motivo:matches.length?'sus datos cambiaron; hay que revisarlo otra vez':'sin capturar',desde});return f;}
+    const delta=matches.length===1?matches[0].resultado?.delta_isr??null:null;
+    if(matches.length!==1||matches[0].vigente!==true){pendientes.push({id:f.w.id,delta,quien:`#${f.w.no_trab} ${fullName(f.w)}`,motivo:matches.length?'sus datos cambiaron; hay que revisarlo otra vez':'sin capturar',desde});return f;}
+    // Semana terminada: sin permiso para ver la previsión del control interno no se propone un importe sin ella.
+    if(op.reservada&&matches[0].prevision_reservada){pendientes.push({id:f.w.id,delta,quien:`#${f.w.no_trab} ${fullName(f.w)}`,motivo:'incluye previsión que tu cuenta no puede ver',reservada:true,desde});return f;}
     try{return isrQAplicarFila(f,matches[0]);}
-    catch(e){if(!op.reunir)throw e;pendientes.push({id:f.w.id,quien:`#${f.w.no_trab} ${fullName(f.w)}`,motivo:e.message.replace(/^#\S+: /,''),desde});return f;}
+    catch(e){if(!op.reunir)throw e;pendientes.push({id:f.w.id,delta,quien:`#${f.w.no_trab} ${fullName(f.w)}`,motivo:e.message.replace(/^#\S+: /,''),desde});return f;}
   });
   if(pendientes.length&&!op.reunir)throw Error(`${pendientes.length===1?'A 1 persona le':'A '+pendientes.length+' personas les'} falta un ajuste ISR mensual vigente para ${pendientes[0].desde.slice(0,7)}: ${pendientes.map(p=>`${p.quien} (${p.motivo})`).join('; ')}. Complétalo en «ISR mensual quincenal».`);
   return {...modelo,...(pendientes.length?{isr_pendientes:pendientes}:{}),filas,items:filas.flatMap(f=>f.items),costo:redondearCentavos(filas.reduce((n,f)=>n+f.costo,0)),neto:redondearCentavos(filas.reduce((n,f)=>n+f.neto,0))};
