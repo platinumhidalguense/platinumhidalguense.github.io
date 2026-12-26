@@ -6,6 +6,8 @@
    los permisos se verifican en el servidor. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??'');
  const A=()=>window.PLATINUM_AGUINALDO,F=()=>window.PLATINUM_AGUINALDO_UI?.fuentes;
  const FUENTES=[['RESPALDO_PAPEL','Respaldo en papel / lista firmada'],['NOI','Reporte de Aspel NOI'],['LISTA_ASISTENCIA','Lista de asistencia'],['CONTRATISTA','Reporte del contratista'],['OTRO','Otro documento']];
  const iso=/^\d{4}-\d\d-\d\d$/,r2s=v=>redondearCentavos(v);
@@ -26,7 +28,7 @@
  async function resumen(w,ejercicio,corte,inicioCiclo=null){
   if(!A()||!F())throw Error('No cargaron las reglas de aguinaldo. Recarga la plataforma.');
   const {data,error}=await contextoPersona({ejercicio,trabajadores:[w.id]});
-  if(error){if(/control_aguinaldo|could not find the function|PGRST202/i.test(error.message+' '+(error.code||'')))throw Error('El servidor todavía no tiene la migración de faltas históricas.');throw Error(error.message);}
+  if(error){if(/control_aguinaldo|could not find the function|PGRST202/i.test(error.message+' '+(error.code||'')))throw Error('Las faltas de años anteriores todavía no están activadas en el servidor. Avisa a quien administra el sistema.');throw Error(textoError(error));}
   let x=(data.personas||[])[0];if(!x)throw Error('Este trabajador está fuera de tu alcance.');
   const fin=`${ejercicio}-12-31`,c=corte&&corte<fin?corte:fin;
   let {tramos,avisos}=A().tramosServicio(w,F().eventosDe(w,x.movimientos)),cobertura=null,continuidad=x.continuidad||null;
@@ -38,7 +40,7 @@
    if(y?.contrato_version==='AG_CICLO_V1'){
     x=y;tramos=[{desde:y.ciclo.inicio,hasta:null}];avisos=window.PLATINUM_CONTINUIDAD?.avisos(y.ciclo)||[];continuidad=y.ciclo.continuidad;
     cobertura=F().coberturaPersona?F().coberturaPersona(w,y,ciclo.data.coberturas):null;
-   }else avisos=[...avisos,{codigo:'CONTINUIDAD_SIN_CONTEXTO',bloquea:false,texto:'No se pudo leer el ciclo reconocido: el resumen muestra sólo esta ficha. '+(ciclo.error?.message||'')}];
+   }else avisos=[...avisos,{codigo:'CONTINUIDAD_SIN_CONTEXTO',bloquea:false,texto:'No se pudo leer el ciclo reconocido: el resumen muestra sólo esta ficha. '+textoError(ciclo.error)}];
   }
   const aus=F().ausenciasDe(x,w);
   const entrada={ejercicio,salario_base:Number(w.sd)>0?Number(w.sd):1,dias_pactados:15,corte:c,hoy:today(),tramos,
@@ -74,7 +76,7 @@
   const est={w,ej:ejActual,leer:null,res:null,form:null};
   host.innerHTML=`<section aria-label="Faltas históricas y acumulado">
    <p class="fhint">Complemento auditado de faltas anteriores al inicio de la captura digital. Alimenta el aguinaldo y los finiquitos. <b>No crea descuentos, movimientos IMSS ni ajustes de vacaciones.</b></p>
-   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:8px 0"><div><label for="fh-ej">Ejercicio</label><select id="fh-ej">${[ejActual,ejActual-1].map(y=>`<option value="${y}">${y}</option>`).join('')}</select></div>
+   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:8px 0"><div><label for="fh-ej">Ejercicio</label><select id="fh-ej" data-sin-guardar>${[ejActual,ejActual-1].map(y=>`<option value="${y}">${y}</option>`).join('')}</select></div>
     <div id="fh-acciones" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
    <div id="fh-continuidad"></div><div id="fh-resumen" role="status" class="fhint">Consultando…</div><div id="fh-form"></div><div id="fh-registros"></div></section>`;
   const $h=id=>host.querySelector('#'+id);
@@ -87,7 +89,7 @@
     if(!ok()||t!==est.turno)return;
     if(l.error)throw Error(l.error.message);
     est.leer=l.data;est.res=r;pintar();
-   }catch(e){if(ok()&&t===est.turno){$h('fh-resumen').innerHTML=`<p class="fhint" role="alert" style="color:var(--red)">${esc(e.message)}</p>${e.reintentable?'<button type="button" class="btn" data-fh-reintentar>Reintentar</button>':''}`;$h('fh-resumen').querySelector('[data-fh-reintentar]')?.addEventListener('click',()=>{cargar();});$h('fh-acciones').innerHTML='';$h('fh-registros').innerHTML='';}}
+   }catch(e){if(ok()&&t===est.turno){$h('fh-resumen').innerHTML=`<p class="fhint" role="alert" style="color:var(--red)">${esc(textoError(e))}</p>${e.reintentable?'<button type="button" class="btn" data-fh-reintentar>Reintentar</button>':''}`;$h('fh-resumen').querySelector('[data-fh-reintentar]')?.addEventListener('click',()=>{cargar();});$h('fh-acciones').innerHTML='';$h('fh-registros').innerHTML='';}}
   }
   function pintar(){
    const r=est.res,d=r.d,c=r.conc,p=est.leer.permisos||{};
@@ -100,7 +102,7 @@
      ${stat('$'+money(c.acreditado),`Aguinaldo acreditado${c.reservado?` · $${money(c.reservado)} en borrador`:''}`,'g')}</div>
     ${disc.map(x=>`<p role="alert" style="color:var(--red);font-size:12px">⛔ Discrepancia: ${esc(x.texto)} Se conservan visibles las ${x.digitales} capturas del sistema.</p>`).join('')}
     ${pend.map(x=>x.motivo==='AGREGADO_SIN_DESGLOSE'?`<p role="alert" style="color:var(--red);font-size:12px">⛔ ${esc(A().textoPendiente(x,d.tramos))}</p>`
-     :`<p style="color:var(--amber);font-size:12px">⚠ ${esc(x.fuente)} ${esc(x.motivo==='SIN_CLASIFICAR'?'sin clasificar':'sin días exactos dentro del corte')}${x.desde?` (${fmtD(x.desde)} a ${fmtD(x.hasta)})`:''}.</p>`).join('')}
+     :`<p style="color:var(--amber);font-size:12px">⚠ ${esc(textoEstado(x.fuente))} ${esc(x.motivo==='SIN_CLASIFICAR'?'sin clasificar':'sin días exactos dentro del corte')}${x.desde?` (${fmtD(x.desde)} a ${fmtD(x.hasta)})`:''}.</p>`).join('')}
     ${r.avisos.map(a=>`<p style="color:${a.bloquea?'var(--red)':'var(--amber)'};font-size:12px">${a.bloquea?'⛔':'⚠'} ${esc(a.texto)}</p>`).join('')}
     ${huecos.length?`<p class="fhint">Captura digital desde ${fmtD(cob.desde)}. Antes de esa fecha (${huecos.map(t=>fmtD(t.desde)).join(', ')}) las faltas sólo constan si se registran aquí; un total de cero también se puede acreditar.</p>`:''}
     ${c.pendiente.length?`<p style="color:var(--amber);font-size:12px">⚠ ${c.pendiente.length} pago(s) anterior(es) sin desglose del aguinaldo (finiquito global o baja sin papeles).</p>`:''}
@@ -112,7 +114,7 @@
     const contenido=v.modo==='FECHAS'?`${(v.fechas||[]).length} fecha(s): ${(v.fechas||[]).slice(0,8).map(fmtD).join(', ')}${(v.fechas||[]).length>8?'…':''}`:`Total al corte: <b>${Number(v.total_acreditado)}</b> · digitales al registrar ${Number(v.digitales_al_registrar)}`;
     return `<tr><td>${fmtD(v.rango_desde)} a ${fmtD(v.fecha_corte)}</td><td>${contenido}</td><td>${esc(A().NATURALEZAS[v.naturaleza]?.etiqueta||v.naturaleza)}</td>
      <td>${esc(v.motivo)}<div class="fhint">${esc((FUENTES.find(f=>f[0]===v.fuente)||[0,v.fuente])[1])}${v.referencia?' · '+esc(v.referencia):''}${v.soporte_archivo?' · <button type="button" class="btn" style="padding:2px 6px" data-fh="soporte" data-ruta="'+esc(v.soporte_archivo)+'">Soporte</button>':''}</div></td>
-     <td>v${v.version} · ${esc(ESTADOS[v.estado]||v.estado)}<div class="fhint">${esc(v.actor_email||'')} · ${fmtD(String(v.created_at).slice(0,10))}</div>
+     <td>v${v.version} · ${esc(ESTADOS[v.estado]||v.estado)}<div class="fhint">${esc(v.actor_email||'')} · ${fmtD(v.created_at)}</div>
       ${vs.length>1?`<details><summary class="fhint">Versiones anteriores</summary>${vs.slice(1).map(o=>`<div class="fhint">v${o.version} · ${esc(ESTADOS[o.estado]||o.estado)} · ${o.modo==='FECHAS'?(o.fechas||[]).length+' fecha(s)':'total '+Number(o.total_acreditado)} · ${esc(o.motivo_cierre||'')}</div>`).join('')}</details>`:''}</td>
      <td>${v.estado==='VIGENTE'&&p.correccion?`<button type="button" class="btn" data-fh="corregir" data-id="${esc(v.id)}">Corregir</button> <button type="button" class="btn" data-fh="revertir" data-id="${esc(v.id)}">Revertir</button>`:''}</td></tr>`;});
    $h('fh-registros').innerHTML=`<div class="sect" style="margin-top:12px">Registros históricos ${est.ej}</div>${ctrlTabla(['Rango','Faltas','Naturaleza','Motivo y fuente','Versión',''],filas,'Sin registros históricos en este ejercicio.')}`;
@@ -181,7 +183,7 @@
      out.innerHTML=comp>=0?`Respaldo ${j.total_acreditado} − ${dig} digital(es) en el sistema = <b>complemento ${comp}</b>. Las faltas que se capturen después del corte se suman aparte; importar después una falta antigua del rango no duplica.`
       :`<span style="color:var(--red)">Discrepancia: el respaldo reporta ${j.total_acreditado} y el sistema tiene ${dig} en el mismo rango. Se guarda, pero el aguinaldo quedará bloqueado hasta resolver cuál capturar; las ${dig} capturas siguen visibles.</span>`;
     }
-   }catch(e){out.textContent=e.message;}
+   }catch(e){out.textContent=typeof textoError==='function'?textoError(e):e.message;}
   }
   async function subirSoporte(){
    const file=$h('fh-soporte')?.files?.[0];if(!file)return null;

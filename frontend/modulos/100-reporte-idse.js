@@ -36,9 +36,10 @@
  /* Semanas del centro. Mismo criterio que periodo_semana_de_fecha / semRange / isoWeekDe:
     - JIRE (calendario estricto): sólo periodos NOI documentados ORDINARIOS (cualquier periodicidad); nunca aritmética.
     - PLATINUM: periodos SEMANALES documentados y, fuera de ellos, la numeración del centro: semana n = base + 7(n−1),
-      base = semana_base, fecha_inicio o 30/03/2026 (semanaBaseObra). El ejercicio de esa numeración es el año de base+6
-      (recibo_contexto) y llega a la semana 53: el ejercicio siguiente requiere periodos documentados. */
- function semanasCentro({periodos=[],estricto=false,base=null}={}){
+      base = semana_base, fecha_inicio o 30/03/2026 (semanaBaseObra). La numeración sigue corriendo al cambiar de año (53, 54,
+      55…) y el ejercicio de cada semana es el de su jueves (ejercicio_semana en el servidor). `hasta` = última fecha que debe
+      quedar numerada; siempre se numeran por lo menos 53 semanas. */
+ function semanasCentro({periodos=[],estricto=false,base=null,hasta:limite=null}={}){
   const docs=(periodos||[]).filter(p=>p&&(p.clase||'ORDINARIO')==='ORDINARIO'&&p.es_principal!==false&&fechaValida(p.desde)&&fechaValida(p.hasta)&&p.desde<=p.hasta
    &&(estricto||(p.periodicidad||'SEMANAL')==='SEMANAL'));
   const semanas=docs.map(p=>({id:'p:'+p.periodo_id,documentado:true,clave:Number(p.semana),
@@ -46,10 +47,10 @@
    desde:p.desde,hasta:p.hasta,periodicidad:p.periodicidad||'SEMANAL',fuente:estricto?'NOI':'DOCUMENTADO'}));
   if(!estricto){
    if(!fechaValida(base))throw Error('El centro no tiene una semana 1 válida para numerar sus semanas.');
-   const ejercicio=Number(dia(base,6).slice(0,4));
    const claves=new Set(docs.flatMap(p=>[Number(p.semana),...(p.claves_compatibles||[]).map(Number)]));
-   for(let n=1;n<=53;n++){
-    const desde=dia(base,(n-1)*7),hasta=dia(desde,6);
+   const total=Math.max(53,fechaValida(limite)?Math.floor((Date.parse(limite+'T00:00:00Z')-Date.parse(base+'T00:00:00Z'))/604800000)+1:0);
+   for(let n=1;n<=Math.min(total,520);n++){
+    const desde=dia(base,(n-1)*7),hasta=dia(desde,6),ejercicio=Number(dia(desde,3).slice(0,4));
     if(claves.has(n)||docs.some(p=>p.desde<=hasta&&p.hasta>=desde))continue;
     semanas.push({id:'n:'+n,documentado:false,clave:n,numero:n,ejercicio,desde,hasta,periodicidad:'SEMANAL',fuente:'NUMERACION'});
    }
@@ -231,7 +232,7 @@
     la misma persona en una semana son uno (del primer SDI al último). en_ingreso: corrige el SDI de un alta reciente, o se guardó
     junto con ella: el alta ya lo lleva (ver sdiIngreso); no cuenta si el alta se capturó más de 30 días después de su fecha
     (carga de personal que ya trabajaba). Una primera captura (sin SDI antes en ese ciclo) no es modificación. */
- const diaMexico=ts=>{const d=new Date(ts);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(d):null;};
+ const diaMexico=ts=>Number.isFinite(Date.parse(ts))?fechaMexico(new Date(ts)):null;
  function cambiosSDI(hs,eventos,obraId,semanas){
   const recientes=eventos.filter(e=>e.tipo==='ALTA'&&!String(e.id).startsWith('p')&&!(fechaValida(e.fecha)&&Date.parse(e.capturado)-Date.parse(e.fecha)>30*864e5));
   const delIngreso=new Set(recientes.flatMap(e=>[e.historial_id,...correccionesIngreso(e,hs,eventos).map(h=>h.id)]).map(String)),grupos=new Map();
@@ -253,7 +254,7 @@
   BAJA_SIN_FECHA_NUEVA:'Baja registrada sin fecha nueva: conserva la fecha de la baja del ciclo anterior',
   REACTIVACION_SIN_FECHA:'Reactivación sin fecha de reingreso (la ficha no registra cuándo volvió)',
   ANTES_CALENDARIO:'Anterior a la primera semana del calendario del centro',
-  DESPUES_CALENDARIO:'Posterior a la última semana del calendario del centro (el nuevo ejercicio requiere periodos documentados)',
+  DESPUES_CALENDARIO:'Posterior a la última semana del calendario del centro',
   SIN_PERIODO:'Sin periodo NOI documentado del centro para esa fecha',
   AMBIGUA:'La fecha cae en más de un periodo documentado del centro',
   CAMBIO_CENTRO_ENTRADA:'Ingreso por cambio directo de centro con registro patronal distinto: no hay fecha efectiva registrada como dato',
@@ -291,7 +292,7 @@
    const w=fichaDe.get(id);
    if(w?.eliminado){papelera++;continue;}
    const hs=(porTrab.get(id)||[]).slice().sort(ordenHist);
-   if(!hs.some(h=>h.obra_id===obraId)&&w?.obra_id!==obraId)continue;
+   if(!hs.some(h=>h.obra_id===obraId||h.a_obra===obraId)&&w?.obra_id!==obraId)continue;
    const persona=identidadDe(w,hs,obraId,rpCentro),r=reconstruir(id,hs,w);
    const conserva=w&&/REINGRESO POR TRANSFERENCIA/i.test(w.observaciones||'')&&/CONSERVA ANTIG/i.test(w.observaciones||'');
    episodios.set(id,r.eventos.filter(e=>fechaValida(e.fecha)).map(e=>({tipo:e.tipo,fecha:e.fecha})).sort((a,b)=>a.fecha.localeCompare(b.fecha)));
@@ -350,13 +351,15 @@
  async function leerCentro(obra,c,turno,avance){
   const P=root.PLATINUM_PERSONAL,k='idse:'+obra.id+':'+turno,leer=(t,clave,f)=>P.leer(t,k+':'+clave,f).then(r=>r.filas);
   avance?.('Consultando calendario y personas del centro…');
-  const [cal,fichasCentro,conMovimiento]=await Promise.all([
+  const [cal,fichasCentro,conMovimiento,salidas]=await Promise.all([
    root.PLATINUM_PERIODOS.cargar(obra.id),
    leer('trabajadores','fichas',q=>q.select(COLS_FICHA).eq('obra_id',obra.id).eq('eliminado',false)),
-   leer('historial','personas',q=>q.select('id,trabajador_id').eq('obra_id',obra.id).in('accion',ACCIONES))
+   leer('historial','personas',q=>q.select('id,trabajador_id').eq('obra_id',obra.id).in('accion',ACCIONES)),
+   // Un cambio directo de centro se guarda en el destino: aquí se buscan las personas que salieron de este centro.
+   leer('historial','salidas',q=>q.select('id,trabajador_id').eq('datos_antes->>obra_id',obra.id).neq('obra_id',obra.id).eq('accion','MODIFICACION'))
   ]);
   const enCentro=new Set(fichasCentro.map(w=>w.id));
-  const ids=[...new Set([...fichasCentro.map(w=>w.id),...conMovimiento.map(h=>h.trabajador_id)])].filter(Boolean).sort();
+  const ids=[...new Set([...fichasCentro.map(w=>w.id),...conMovimiento.map(h=>h.trabajador_id),...salidas.map(h=>h.trabajador_id)])].filter(Boolean).sort();
   const fuera=ids.filter(id=>!enCentro.has(id));
   const fichasFuera=fuera.length?await enLotes(fuera,(lote,i)=>leer('trabajadores','fuera'+i,q=>q.select(COLS_FICHA).in('id',lote))):[];
   const filas=await enLotes(ids,(lote,i)=>leer('historial_laboral_efectivo','lote'+i,q=>q.select(COLS_HIST).in('trabajador_id',lote).in('accion',ACCIONES)),

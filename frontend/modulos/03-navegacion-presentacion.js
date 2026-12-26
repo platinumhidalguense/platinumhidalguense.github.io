@@ -48,7 +48,7 @@ function toggleSidebar(forzar){
     b.setAttribute('aria-expanded',String(extendido));
     if(!abrir&&(sb.contains?.(document.activeElement)||(antes==='cajon-abierto'&&$('scr-app')?.querySelector('.sb-nav')?.contains(document.activeElement))))b.focus();
   }
-  if(abrir)navActualizarPermisos();
+  navActualizarPermisos();
   if(modo==='cajon-abierto'&&antes!=='cajon-abierto')document.querySelector('[data-nav-tab][aria-selected="true"]')?.focus();
 }
 /* Cierra el cajón (pantallas chicas) o el panel flotante (modo compacto) después de elegir una herramienta. */
@@ -66,9 +66,11 @@ function initSidebar(){
 function cerrarCajonMovil(){if(esPantallaChica())toggleSidebar(false);}
 let NAV_MENU_ACCION=null,NAV_MENU_MODAL=null,NAV_MODAL_OBSERVADO=null;
 function navActualizarPermisos(){
-  for(const boton of document.querySelectorAll('.sb-nav [data-nav-permiso]')){
+  for(const boton of document.querySelectorAll('.sb-nav [data-nav-permiso],.toolbar [data-nav-permiso]')){
     boton.hidden=boton.dataset.navPermiso==='admin'?!esAdmin():!puedeEditarTrabajador();
   }
+  // Las cuentas de consulta lo ven escrito en todas las pantallas, en vez de descubrirlo al intentar guardar.
+  const franja=$('aviso-consulta');if(franja)franja.hidden=puedeEditarTrabajador();
 }
 function navSeleccionarModulo(tab){
   if(NAV_STEP!=='trabajadores'||!tab?.dataset.navTab)return;
@@ -147,7 +149,7 @@ function navObservarModal(){
         const panel=origen.closest('[data-nav-module]');
         const objetivo=sidebarVisible()&&panel&&!panel.hidden&&!origen.hidden&&!origen.classList.contains('hide')
           ?origen:esPantallaChica()&&!sidebarVisible()?$('burger'):document.querySelector('[data-nav-tab][aria-selected="true"]');
-        objetivo?.focus();
+        const a=document.activeElement;if(!a?.isConnected||a===document.body)objetivo?.focus();
       }
     }
     renderCrumbs();
@@ -209,7 +211,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   navTeclasModulo(e);
   if(e.key!=='Escape')return;
-  if($('modals')?.querySelector('.overlay')){closeModal2();return;}
+  if($('modals')?.querySelector('.overlay')){if(typeof cerrarVentana==='function')cerrarVentana(true);else closeModal2();return;}
   const cuenta=$('nav-account');
   if(cuenta?.open){cuenta.open=false;cuenta.querySelector('summary').focus();return;}
   const filtros=document.querySelector('#view-trab .worker-filters[open]');
@@ -226,6 +228,83 @@ document.addEventListener('keydown',e=>{
    Se guarda la preferencia por navegador; si nunca se ha elegido,
    se respeta la del sistema operativo.
    ============================================================ */
+/* Botón del menú con esa etiqueta, sólo si el usuario puede usarlo. */
+function navBoton(etiqueta){
+  const b=[...document.querySelectorAll('.sb-nav [data-nav-label]')].find(x=>x.dataset.navLabel===etiqueta);
+  return b&&!b.hidden&&!b.disabled&&!b.classList.contains('hide')?b:null;
+}
+/* Abre una herramienta del menú desde otra ventana (la ventana de donde se llama se cierra; pregunta si hay captura). */
+async function navIrA(etiqueta){
+  const b=navBoton(etiqueta);
+  if(!b){toast(`«${etiqueta}» no está disponible para tu usuario.`);return;}
+  await cerrarVentana();
+  if($('modals').querySelector('.overlay'))return;
+  b.click();
+}
+/* ---------- IR A… (buscador del menú) ----------
+   Encuentra una herramienta por su nombre o por como se le dice de costumbre, un centro o una persona. Sólo muestra lo que
+   el usuario puede abrir. Ctrl+K desde cualquier pantalla; flechas y Enter para elegir. */
+const NAV_SINONIMOS={
+  'Centro de control':'tablero inicio resumen indicadores','Dashboard ejecutivo':'tablero direccion graficas costos indicadores','Alertas':'pendientes avisos campana falta notificaciones',
+  'Pendientes y aprobaciones':'autorizar aprobar preparacion periodo flujo tareas','Operación RRHH':'recursos humanos corte semanal procesos expediente 360 tareas',
+  'Padrón de trabajadores':'lista empleados personal ficha buscar trabajador directorio','Nueva alta':'agregar trabajador ingreso contratar registrar empleado','Altas por semana':'ingresos nuevos reporte','Personal por semana':'plantilla altas bajas activos semana conteo',
+  'Control de cambios de salario':'sueldo aumento modificacion salarial','Transferir de obra':'traslado mover cambiar centro','Solicitud de empleo':'formato candidato vacante',
+  'Exportar expedientes (filtro actual)':'descargar documentos zip','Reporte de documentación':'papeles faltantes documentos incompletos expediente','Documentos de Drive (sólo lectura)':'google archivos carpeta','Control de papeles':'recepcion entregas documentos firmas',
+  'Actas':'acta administrativa falta sancion disciplina abandono','NOM-035':'cuestionario riesgo psicosocial evaluacion','Listas de asistencia + directorio':'asistencia firmas checar pase de lista telefonos','Movimientos de la semana':'altas bajas faltas incidencias semana',
+  'Vacaciones y permisos':'dias descanso prima vacacional ausencia','Capturar incidencia':'falta retardo descuento incidencias semana','Proyección de nómina':'calcular nomina raya dispersion prenomina pago semana','Dispersión a otros bancos':'transferencia spei interbancaria layout','ISR mensual quincenal':'impuesto retencion ajuste',
+  'Calendario de retenciones':'infonavit fonacot pension descuentos creditos prestamos','Papeles de prestaciones y finiquitos':'finiquito liquidacion renuncia carta','PTU / Aguinaldo':'utilidades reparto aguinaldo corrida gratificacion','Cierres y versiones · Conciliador':'cerrar semana autorizar version','Bitácora de nómina':'historial cambios auditoria',
+  'Movimientos afiliatorios':'imss alta baja modificacion salario idse','DISPMAG para IDSE':'imss presentar archivo altas bajas reingresos modificacion salario txt lote','Faltas y vacaciones para NOI':'importar faltas incapacidades prima vacacional aspel excel plantilla ausencias certificado','Incidentes, incapacidades y ST-7':'accidente trabajo riesgo certificado imss','Altas y bajas sin servicio':'no trabajo cancelar alta','Importar acuses IMSS':'subir pdf acuse idse alta baja',
+  'Avisos INFONAVIT · por RP':'retencion credito vivienda suspension','Expediente de cumplimiento':'siroc repse opinion poliza vigencia','Conciliador General':'conciliar noi banco bbva timbrado cuadre','Verificar números vs NOI':'numero trabajador comparar','Importar recibos PDF y XML':'cfdi timbrado subir recibos nomina','Faltan recibos de nómina':'recibos pendientes faltantes',
+  'Importar pagos bancarios':'bbva comprobante transferencia subir pago','Faltan comprobantes bancarios':'pagos sin comprobante','Gestión de Cheques':'cheque expedir entregar folio chequera','Revisión de pagos del sábado':'raya sabado confirmar','Conciliador de aguinaldo':'aguinaldo extraordinaria noi banco timbrado','Cargar respuesta del banco':'exp excel bbva tarjetas cuentas clabe alta importar',
+  'Requisición de tarjetas':'solicitar tarjeta bancaria cuenta crear','Recepción de tarjetas (firmas)':'entregar tarjeta firma','Cuadrillas por contratista':'equipo grupo cabo','Contratistas / REPSE':'registro repse folio vigencia','Editar contratistas':'cambiar contratista asignar',
+  'Proyección por contratista':'nomina contratista destajo','Resumen por contratista':'cuantos personas contratista','Concentrado por contratista':'percepciones isr imss neto','Plantilla a una fecha':'cuantos activos fecha historico','Personal histórico':'antiguos bajas anteriores','Correos creados':'correo electronico gmail',
+  'Costo real de obra':'gasto presupuesto carga social','Exports contables · IMSS/IDSE':'contador sua altas noi exportar','Nueva obra / centro':'agregar centro obra oficina','Editar centro seleccionado':'registro patronal siroc prima riesgo inicio','Valores fiscales':'uma salario minimo isr tarifa subsidio','Contratos PLATINUM':'contrato renovar vencimiento',
+  'Usuarios y permisos':'cuentas acceso rol quitar acceso desactivar','Historial de cambios':'quien cambio auditoria bitacora','Autorrellenar desde CURP':'fecha nacimiento sexo','Asistente e índice de IA':'inteligencia artificial preguntar','Respaldo en Excel':'copia seguridad descargar fichas nominas pagos cheques completo integral','Descargas':'quien bajo descargo archivo excel registro','Datos de la empresa':'rfc representante domicilio razon social jire platinum','Papelera':'eliminados restaurar borrados'
+};
+function navOpciones(){
+  const ruta=b=>[b.closest('[data-nav-module]')?.dataset.navTitle,b.closest('[data-nav-section]')?.dataset.navSection].filter(Boolean).join(' › ');
+  const lista=[...document.querySelectorAll('.sb-nav [data-nav-label]')].filter(b=>navBoton(b.dataset.navLabel)===b)
+    .map(b=>({texto:b.dataset.navLabel,detalle:ruta(b),buscar:b.dataset.navLabel+' '+(NAV_SINONIMOS[b.dataset.navLabel]||'')+' '+ruta(b),ir:()=>b.click()}));
+  for(const o of OBRAS.filter(o=>o.activa!==false&&o.id!==OBRA?.id))lista.push({texto:o.nombre,detalle:'Cambiar de centro · '+(EMPRESAS[empresaDeObra(o)]?.corto||''),buscar:'centro obra '+o.nombre,centro:true,ir:()=>selectObra(o.id)});
+  return lista;
+}
+/* Todas las palabras deben aparecer (al inicio de alguna palabra). Primero lo que coincide en el nombre. */
+function navFiltrar(lista,q){
+  const t=padronTextoBusqueda(q).split(' ').filter(Boolean);
+  if(!t.length)return lista.filter(x=>!x.centro);
+  const tiene=(texto,p)=>(' '+padronTextoBusqueda(texto)).includes(' '+p);
+  return lista.map(x=>{const todas=t.every(p=>tiene(x.buscar,p));return todas?{x,n:t.filter(p=>tiene(x.texto,p)).length+(padronTextoBusqueda(x.texto).startsWith(t.join(' '))?1:0)}:null;})
+    .filter(Boolean).sort((a,b)=>b.n-a.n).map(r=>r.x);
+}
+function abrirIrA(){
+  if(NAV_STEP!=='trabajadores'||!navPuedeCambiar())return;
+  const opciones=navOpciones();let visibles=[],activa=0;
+  modal(`<div class="m-head"><h2>Ir a…</h2><button class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
+    <div class="m-body" data-sin-guardar><input id="ir-q" type="search" role="combobox" aria-expanded="true" aria-controls="ir-lista" aria-autocomplete="list" autocomplete="off" aria-label="Buscar herramienta, centro o persona" placeholder="Escribe qué necesitas: finiquito, IDSE, cheque, un centro o una persona…">
+      <div id="ir-lista" role="listbox" aria-label="Resultados"></div><p class="fhint">↑ ↓ para moverte · Enter para abrir · Esc para cerrar</p></div>`,'md ir-a');
+  const q=$('ir-q'),caja=$('ir-lista');
+  const marcar=()=>{caja.querySelectorAll('[role=option]').forEach((b,i)=>{b.setAttribute('aria-selected',String(i===activa));if(i===activa){q.setAttribute('aria-activedescendant',b.id);b.scrollIntoView?.({block:'nearest'});}});};
+  const pintar=()=>{
+    const texto=q.value.trim();visibles=navFiltrar(opciones,texto);activa=0;
+    if(texto)visibles.push({texto:`Buscar «${texto}» en la lista de trabajadores`,detalle:OBRA.nombre,ir:()=>navBuscarPersona(texto)});
+    caja.innerHTML=visibles.map((x,i)=>`<button type="button" role="option" tabindex="-1" id="ir-op-${i}" data-i="${i}"><b>${esc(x.texto)}</b><small>${esc(x.detalle)}</small></button>`).join('');marcar();
+  };
+  const abrir=i=>{const x=visibles[i];if(!x)return;closeModal(true);x.ir();};
+  q.oninput=pintar;caja.onclick=e=>{const b=e.target.closest('[data-i]');if(b)abrir(Number(b.dataset.i));};
+  q.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault();abrir(activa);return;}
+    const d={ArrowDown:1,ArrowUp:-1,PageDown:6,PageUp:-6}[e.key];if(!d||!visibles.length)return;
+    e.preventDefault();activa=Math.abs(d)===1?(activa+d+visibles.length)%visibles.length:Math.max(0,Math.min(visibles.length-1,activa+d));marcar();
+  };
+  pintar();q.focus();
+}
+function navBuscarPersona(texto){
+  if(VIEW!=='trab')setView('trab');resetWorkerFilters();
+  if($('q')){$('q').value=texto;$('q').dispatchEvent(new Event('input',{bubbles:true}));$('q').focus();}
+}
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&String(e.key).toLowerCase()==='k'&&NAV_STEP==='trabajadores'){e.preventDefault();if(!$('ir-q'))abrirIrA();}
+});
 function temaGuardado(){try{return localStorage.getItem('platinum_tema')||'';}catch(e){return '';}}
 function temaEfectivo(){
   const t=temaGuardado();

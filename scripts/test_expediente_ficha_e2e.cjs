@@ -330,7 +330,7 @@ async function escenario(srv){
  return {primera,resto};
 }
 
-/* Guardas globales: faltantes del centro sólo de periodos concluidos; alertas y asistente sólo con la carga completa. */
+/* Guardas globales: faltantes del centro sólo de periodos concluidos; el contador no afirma recibos faltantes sin la carga completa, ni el asistente. */
 async function guardas(){
  const fs=require('node:fs'),vm=require('node:vm'),acorn=require('acorn');
  const tomar=(archivo,nombres)=>{const js=fs.readFileSync('frontend/modulos/'+archivo,'utf8');return acorn.parse(js,{ecmaVersion:'latest'}).body
@@ -340,10 +340,10 @@ async function guardas(){
   // CIERRES con el resumen de control_cierres_resumen (sin fotografía) desde 2026-12-05.
   CIERRES:[{semana:35,estado:'AUTORIZADO',resumen:{hasta:'2026-11-29',trabajadores:['w'],numeros:[]}},{semana:36,estado:'BORRADOR',resumen:{hasta:'2026-12-06',trabajadores:['w'],numeros:[]}},
    {semana:34,estado:'CANCELADO',resumen:{hasta:'2026-11-22',trabajadores:['w'],numeros:[]}},{semana:33,estado:'AUTORIZADO',resumen:{hasta:'2026-11-15',trabajadores:['w'],numeros:[]}}],
-  $:id=>id==='alert-badge'||id==='sb-alert-badge'?badge:null,computeAlertas:()=>{llamadas.push('alertas');return [];},fullName:w=>w.id,recSetGlobal:()=>new Set(['w|33']),
+  $:id=>id==='alert-badge'||id==='sb-alert-badge'?badge:null,computeAlertas:()=>{llamadas.push('alertas');return [{k:'RECIB',items:[1,2]},{k:'NUMDUP',items:[1]}];},fullName:w=>w.id,recSetGlobal:()=>new Set(['w|33']),
   conCentroCompleto:async accion=>{llamadas.push('centro');return g.cargaOk?accion():undefined;},cargaOk:false};
  vm.createContext(g);
- vm.runInContext(tomar('32-legajos.js',['faltantesReciboDe','lunesDe','cierresSinRecibo','recibosPeriodoIndice'])+'\n'+tomar('30-contratistas-alertas.js',['updateAlertas'])+'\n'+tomar('02-asistente-extractores.js',['iaConCentroCompleto'])+
+ vm.runInContext(tomar('32-legajos.js',['faltantesReciboDe','lunesDe','cierresSinRecibo','recibosPeriodoIndice'])+'\n'+tomar('30-contratistas-alertas.js',['updateAlertas','ALERTAS_PADRON'])+'\n'+tomar('02-asistente-extractores.js',['iaConCentroCompleto'])+
   '\nvar IA=(function(){'+tomar('02-asistente-extractores.js',['IA_CALCULOS'])+';return IA_CALCULOS;})();',g);
  const f=g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33']));
  ok(JSON.stringify(f)==='[35]','Faltantes del centro: S35 concluida; ni la semana en curso (S36) ni la cancelada (S34): '+JSON.stringify(f));
@@ -360,13 +360,14 @@ async function guardas(){
  ok(JSON.stringify(g.faltantesReciboDe({...g.WORKERS[0],fecha_alta:null},new Set(['w|33'])))==='[35]','Sin fecha de alta pero en cierres: los faltantes no se ocultan');
  g.hoyMexico=()=>'2026-11-29';ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33'])))==='[]','Con fecha del centro 29/11 la S35 (hasta 29/11) aún no concluye');
  g.hoyMexico=()=>'2026-11-30';ok(JSON.stringify(g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33'])))==='[35]','Con fecha del centro 30/11 la S35 ya concluyó');
- delete g.hoyMexico;
- vm.runInContext(tomar('32-legajos.js',['hoyMexico']),g);
+ delete g.hoyMexico;delete g.today;
+ // Con las funciones reales: hoyMexico() es la misma fecha única del módulo 00.
+ vm.runInContext(tomar('00-configuracion-utilidades.js',['fechaMexico','today'])+'\n'+tomar('32-legajos.js',['hoyMexico']),g);
  ok(/^\d{4}-\d{2}-\d{2}$/.test(g.hoyMexico())&&g.hoyMexico()===new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}),'Fecha del centro en horario de la Ciudad de México');
  g.hoyMexico=()=>'2026-12-04';
  g.updateAlertas();
- ok(!llamadas.includes('alertas')&&badge.style.display==='none','Sin carga completa no se calculan alertas y se oculta el contador anterior');
- g.OBRA_CARGA_COMPLETA=true;g.updateAlertas();ok(llamadas.includes('alertas'),'Con carga completa sí se calculan');
+ ok(badge.textContent==='1+'&&badge.style.display==='','Sin carga completa sólo cuenta lo que se ve en la lista (nunca recibos faltantes) y lo marca con «+»: '+badge.textContent);
+ g.OBRA_CARGA_COMPLETA=true;g.updateAlertas();ok(llamadas.includes('alertas')&&badge.textContent==='3','Con carga completa cuenta todo');
  g.OBRA_CARGA_COMPLETA=false;llamadas.length=0;
  const r=await g.IA.recibos_faltantes.fn();
  ok(llamadas.includes('centro')&&r.error&&!r.detalle,'Asistente: sin fuentes completas pide la carga del centro y no inventa faltantes');

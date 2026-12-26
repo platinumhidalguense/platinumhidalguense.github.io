@@ -147,9 +147,10 @@ const b={window,document,$,console,setTimeout,clearTimeout,setImmediate,OBRA:O1,
  modal:h=>{$('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';},closeModal:()=>{$('modals').innerHTML='';},
  modal2:h=>{const d=document.createElement('div');d.className='overlay';d.innerHTML='<div class="modal">'+h+'</div>';$('modals').appendChild(d);},closeModal2:()=>{const o=$('modals').querySelectorAll('.overlay');o[o.length-1]?.remove();},
  fld:(id,label,val='',opts={})=>`<div class="${opts.cls||''}"><label>${label}</label><input id="f-${id}" type="${opts.type||'text'}" value="${String(val??'').replace(/"/g,'&quot;')}" ${opts.extra||''}><div class="fhint" id="h-${id}">${opts.hint||''}</div></div>`,
- chqResolverNeto:async()=>({neto:0,error:'Sin respaldo en la prueba'}),loadObraData:async()=>{b.CHEQUES=local();},openCorregirImporteCheque(){},ctrlAuditar:async()=>{},openReunionEntrega:async()=>{},openChequerasFisicas(){},openControlFolios(){},openReunionesEntrega(){},
+ chqResolverNeto:async()=>({neto:0,error:'Sin respaldo en la prueba'}),loadObraData:async()=>{b.CHEQUES=local();},openCorregirImporteCheque(){},ctrlAuditar:async()=>{},openReunionEntrega:async()=>{},reActualizar:async()=>{},openChequerasFisicas(){},openControlFolios(){},openReunionesEntrega(){},
  exportados:null};
-vm.createContext(b);
+vm.createContext(Object.assign(b,require('./soporte_semana_operativa.cjs')));
+vm.runInContext([/^const fechaMexico=.*$/m,/^const today=.*$/m].map(re=>leer('00-configuracion-utilidades.js').match(re)[0]).join('\n'),b);
 for(const f of ['89-cheques-preregistro.js','63-gestion-cheques.js','86-cancelacion-reposicion-cheques.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
 vm.runInContext(funciones(leer('12-bloques-entregas.js'),['expedirChequeReunion']),b);
 b.exportCheques=rs=>{b.exportados=rs;};
@@ -165,7 +166,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  eq(filasVisibles().length,100,'Pinta sólo la página del servidor');const base=listar({obra_ids:['o1'],pagina:0,por_pagina:100});ok($('gq-resultados').textContent.includes(base.total+' resultados')&&$('gq-resultados').textContent.includes('página 1 de 3'),'Total del servidor, sin tope de 1000 local');
  ok(document.querySelector('[data-conteo="PENDIENTE"] .n').textContent===String(base.conteos.PENDIENTE)&&document.querySelector('[data-conteo="EXPEDIDO"] .n').textContent===String(base.conteos.EXPEDIDO)&&document.querySelector('[data-conteo="TOTAL"] .n').textContent===String(base.total),'Conteos del servidor con los mismos filtros');
  const cab=[...document.querySelectorAll('.gq-tabla th')].map(x=>x.textContent);
- for(const c of ['Trabajador','Contratista','Centro','Semana / periodo','Concepto','Importe','Origen de la obligación','Respaldo bancario','Estado físico'])ok(cab.includes(c),'Columna '+c);
+ for(const c of ['Trabajador','Contratista','Centro','Semana','Concepto','Importe','Origen','Respaldo','Estado físico'])ok(cab.includes(c),'Columna '+c);
  const f1=document.querySelector('[data-cheque="q1"]');ok(f1.textContent.includes('#1')&&f1.textContent.includes('CENTRO NORTE')&&f1.textContent.includes('Nómina')&&f1.textContent.includes('Lote del sábado')&&f1.textContent.includes('Sin pago bancario')&&f1.textContent.includes('Sin folios')&&f1.textContent.includes('02/03/2026 al 08/03/2026'),'Fila con identificador, centro, concepto, origen, respaldo, periodo y estado físico');
  ok(!document.querySelector('#gq-tbody [data-cheque="q5"]')&&!document.querySelector('#gq-tbody [data-cheque="q6"]'),'Sin papelera ni otros centros por defecto');
  // 2. Paginación en el servidor.
@@ -316,19 +317,23 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  sel.checked=true;sel.dispatchEvent(new window.Event('change',{bubbles:true}));$('cpp-motivo').value='Sin cuenta bancaria ficticia';
  S.retener=new Promise(r=>gate=r);$('cpp-prerregistrar').click();$('cpp-prerregistrar').click();gate();S.retener=null;await settle();
  const pre=llamadas('control_pagos_sabado','PRERREGISTRAR');eq(pre.length,1,'Prerregistro una sola vez');eq(pre[0].args.p_datos.ids,['w1']);ok(pre[0].args.p_datos.clave_idempotencia&&pre[0].args.p_datos.concepto==='NOMINA','Clave de idempotencia y concepto');
- ok(document.querySelector('[data-trabajador="w1"]').textContent.includes('provisional'),'Prerregistro provisional visible');await clic('[data-cpp-cancelar="pr-w1"]');eq(ultimo('control_pagos_sabado','CANCELAR_PRERREGISTRO').p_datos.ids,['pr-w1'],'Cancelar prerregistro');
+ ok(document.querySelector('[data-trabajador="w1"]').textContent.includes('provisional'),'Prerregistro provisional visible');await clic('[data-cpp-cancelar="pr-w1"]');ok(!$('cpp-cancela').hidden&&!llamadas('control_pagos_sabado','CANCELAR_PRERREGISTRO').length,'Cancelar pide su propia confirmación');
+ await clic('[data-cpp-cancelar-si="pr-w1"]');ok($('cpp-error').textContent.includes('10 caracteres')&&!llamadas('control_pagos_sabado','CANCELAR_PRERREGISTRO').length,'Cancelar pide su propio motivo');
+ $('cpp-cancela-motivo').value='Ya registró su cuenta ficticia';await clic('[data-cpp-cancelar-si="pr-w1"]');eq(ultimo('control_pagos_sabado','CANCELAR_PRERREGISTRO').p_datos.ids,['pr-w1'],'Cancelar prerregistro');
  ok(llamadas('control_cheque_crear').length===confs.length+4&&!S.calls.some(c=>c.nombre==='control_pagos_sabado'&&c.args.p_accion==='CREAR'),'Prerregistrar no crea cheques');b.closeModal();
  // 13. Reunión de entrega: folios y expedición por RPC, sin update directo.
  S.cheques.get('q7').updated_at=ts();const rq=tabla(S.cheques.get('q7'));b.window._REUNION_ENTREGA={reunion:{id:'r1'},cheques:[rq]};
  b.modal2('<input id="re-num" value="700"><input id="re-con" value="0700"><button id="re-exp-btn"></button>');await b.expedirChequeReunion('r1','q7');
  ok(S.cheques.get('q7').estatus==='EXPEDIDO'&&S.cheques.get('q7').num_cheque==='700'&&llamadas('control_cheque_operar','CAPTURAR_FOLIOS').filter(c=>c.args.p_datos.cheque_id==='q7').length===1
   &&!llamadas('control_cheque_operar','EXPEDIR').some(c=>c.args.p_datos.cheque_id==='q7'),'Reunión: capturar folios expide por RPC, sin «Expedir» aparte');
- // 13b. Historial (06): un cheque no se restaura por actualización directa; un trabajador sí.
- {const src=leer('06-movimientos-historial.js'),h={window:{_HIST:[{id:1,accion:'CHEQUE_MODIFICADO',datos_antes:{id:'q1'},trabajador_nombre:'X',fecha:'2026-12-01'},{id:2,accion:'MODIFICACION',datos_antes:{nombres:'A'},datos_despues:{},trabajador_id:'w1',trabajador_nombre:'Y',fecha:'2026-12-01'}]},IGNORE_H:[],escritas:[],msgs:[],
-  toast:m=>h.msgs.push(m),confirm:()=>true,markWrite(){},closeModal(){},loadObraData:async()=>{},refreshCounts(){},OBRA:{id:'o1'},sb:{from:t=>({update:d=>({eq:async()=>{h.escritas.push(t);return{};}})})}};
+ // 13b. Historial (06): un cheque no se restaura por actualización directa; un trabajador sí, sólo en lo que cambió y con confirmación.
+ {const src=leer('06-movimientos-historial.js'),h={window:{_HIST:[{id:1,accion:'CHEQUE_MODIFICADO',datos_antes:{id:'q1'},trabajador_nombre:'X',fecha:'2026-12-01'},{id:2,accion:'MODIFICACION',datos_antes:{id:'w1',telefono:'1',estatus:'PENDIENTE'},datos_despues:{id:'w1',telefono:'2',estatus:'ACTIVO'},trabajador_id:'w1',trabajador_nombre:'Y',fecha:'2026-12-01'}]},IGNORE_H:[],escritas:[],msgs:[],
+  toast:m=>h.msgs.push(m),confirm:()=>true,markWrite(){},closeModal(){},loadObraData:async()=>{},refreshCounts(){},OBRA:{id:'o1'},OBRAS:[],USER:{email:'prueba@e2e.invalid'},CAMPOS_BANCO:['cuenta'],esc:String,fmtD:String,fullName:()=>'Y',puedeEditarTrabajador:()=>true,modal2:x=>{h.revision=x;},closeModal2(){},$:id=>id==='hist-restaurar'?h.boton:null,boton:{disabled:false},
+  sb:{from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{id:'w1',telefono:'2',estatus:'ACTIVO',cuenta:'99',updated_at:'v1'}})})}),update:d=>{const f=[],q={eq:(k,v)=>{f.push([k,v]);return q;},select:async()=>{h.escritas.push([t,d,f]);return{data:[{id:'w1'}]};}};return q;}})}};
   vm.createContext(h);vm.runInContext(src.slice(src.indexOf("const CHEQUE_SIN_RESTAURAR"),src.indexOf('/* ---------- CONTROL DE CAMBIOS DE SALARIO')),h);
   await h.restoreVersion(1,true);ok(!h.escritas.length&&h.msgs.at(-1).includes('folios, importe, cancelar o reponer'),'Cheque: sin restauración directa, con explicación');
-  await h.restoreVersion(2,false);eq(h.escritas,['trabajadores'],'Trabajador conserva su restauración');
+  await h.restoreVersion(2,false);ok(!h.escritas.length&&h.revision.includes('Quedará')&&h.revision.includes('Teléfono'),'Trabajador: primero muestra lo que va a cambiar');
+  await h.confirmarRestauracion();eq(JSON.parse(JSON.stringify(h.escritas)),[['trabajadores',{telefono:'1',actualizado_por:'prueba@e2e.invalid'},[['id','w1'],['updated_at','v1']]]],'Trabajador conserva su restauración: sólo el dato del movimiento, nunca el estatus');
   ok(/canRestore&&esCheque\?`<button[^`]*disabled/.test(src),'Botón Restaurar inhabilitado en cheques');}
  // 14. Sin escrituras directas a cheques y sin año inventado en chequeras.
  for(const f of ['19-cheques.js','63-gestion-cheques.js','86-cancelacion-reposicion-cheques.js','89-cheques-preregistro.js','12-bloques-entregas.js','06-movimientos-historial.js'])ok(!/from\('cheques'\)\.(insert|update|delete|upsert)|from\(tabla\)\.update/.test(leer(f).replace(/\s+/g,'')),'Sin escrituras directas a cheques en '+f);

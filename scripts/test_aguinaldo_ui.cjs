@@ -10,7 +10,7 @@ const tick=async(k=6)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r)
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
 for(const p of mods){
  const s=fs.readFileSync(p,'utf8');
- for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));
+ for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','ERRORES_CLAROS'].includes(x.id.name)))code.push(s.slice(node.start,node.end));
 }
 const obras=[{id:'O',nombre:'OBRA FICTICIA',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true}];
 const W=(id,no,o)=>({id,obra_id:'O',no_trab:no,nombres:'PERSONA '+no,primer_apellido:'FICTICIA',curp:'CURP'+no,estatus:'ACTIVO',periodo_pago:'SEMANAL',sd:500,sdi:524.65,sal_semanal:3000,fecha_alta:'2026-06-03',fecha_baja:null,fecha_reingreso:null,contratista:'MG',eliminado:false,...o});
@@ -21,8 +21,8 @@ const sb={from(tabla){const cond=[];const q={select(){return q;},eq(k,v){cond.pu
   range(a,b){return Promise.resolve({data:(bdd[tabla]||[]).filter(r=>cond.every(f=>f(r))).slice(a,b+1),error:null});}};return q;},
  rpc:async(fn,args)=>{llamadas.push({fn,args:JSON.parse(JSON.stringify(args))});return rpc(fn,args);},
  storage:{from:()=>({upload:async()=>({error:null}),createSignedUrl:async()=>({data:{signedUrl:'about:blank'}})})}};
-const box={ES_VIP:false,APP_USER:{rol:'CONSULTA'},window:null,document,console,AbortController,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,setImmediate,
- OBRA:obras[0],OBRAS:obras,WORKERS:[w1,w2,w3,w4,w5],EMPRESA_ACTIVA:'PLATINUM',EMPRESAS:{PLATINUM:{nombre:'PLATINUM',corto:'PLATINUM'},JIRE:{nombre:'JIRE',corto:'JIRE'}},
+const box={fechaMexico:require('./soporte_semana_operativa.cjs').fechaMexico,ES_VIP:false,APP_USER:{rol:'CONSULTA'},window:null,document,console,AbortController,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,setImmediate,
+ ES_ADMIN:false,OBRA:obras[0],OBRAS:obras,WORKERS:[w1,w2,w3,w4,w5],EMPRESA_ACTIVA:'PLATINUM',EMPRESAS:{PLATINUM:{nombre:'PLATINUM',corto:'PLATINUM'},JIRE:{nombre:'JIRE',corto:'JIRE'}},
  CFGEMP:{fiscal:{anio:2026,sm:315.04,uma:117.31,umi:100.81}},CUADS:[],CONTRATISTAS:[],DESC:[],DIFS:[],FINTRANS:[],USER:{id:'u',email:'u@x'},sb,
  ST:Object.fromEntries(['title','sub','head','cell','cellC','money','fin','finMoney','total','totalMoney','sect'].map(k=>[k,{}])),
  crypto:{randomUUID:(()=>{let i=0;return()=>'00000000-0000-4000-8000-'+String(++i).padStart(12,'0');})()},

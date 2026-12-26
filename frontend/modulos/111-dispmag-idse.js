@@ -57,12 +57,19 @@
   return b;
  }
  const N=()=>root.PLATINUM_IDSE;
+ const textoError=e=>root.textoError?.(e)??String(e?.message??e??'');
  function nombreTxt(filtro,rp,obra,semana){return ['DISPMAG',filtro,rp,N().limpiar(obra?.nombre),String(semana.ejercicio),N().rotuloArchivo(semana)].filter(Boolean).join('_')+'.txt';}
- /* Límites del SDI con los valores fiscales de la plataforma: tope de 25 UMA y mínimo con prestaciones de ley (factor 1.0493). */
+ /* Límites del SDI con los valores fiscales de la plataforma: tope de 25 UMA y mínimo con prestaciones de ley (factor 1.0493).
+    limitesDe: los de la fecha del movimiento; faltan dice qué valor de ese año todavía no se captura (se usa el último). */
  function limites(f){const c=v=>Math.round(v*100)/100;return {tope:c(Number(f.uma)*25),minimo:c(Number(f.sm)*1.0493)};}
- function diaHabilSiguiente(iso){const d=new Date(iso+'T00:00:00Z');do d.setUTCDate(d.getUTCDate()+1);while([0,6].includes(d.getUTCDay()));return d.toISOString().slice(0,10);}
+ function limitesDe(fecha){
+  const f=FISC(fecha),v=k=>vigenciaFiscal(k,fecha)?.valor;
+  return {...limites({uma:v('UMA')??f.uma,sm:v('SM_GENERAL')??f.sm}),anio:f.anio,faltan:[['SM_GENERAL','salario mínimo'],['UMA','UMA']].filter(([k])=>v(k)==null).map(x=>x[1])};
+ }
+ const festivo=f=>{try{return root.PLATINUM_JORNADA.descansosObligatorios(f.slice(0,4)).some(d=>d.fecha===f);}catch(e){return false;}};
+ function diaHabilSiguiente(iso){const d=new Date(iso+'T00:00:00Z');do d.setUTCDate(d.getUTCDate()+1);while([0,6].includes(d.getUTCDay())||festivo(d.toISOString().slice(0,10)));return d.toISOString().slice(0,10);}
  const pesos=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
- /* Revisa un movimiento con las opciones del archivo y lo editado en su renglón. errores: no entra al TXT. avisos: entra.
+ /* Revisa un movimiento con las opciones del archivo y lo editado en su renglón. lim: límites del SDI, o cómo obtenerlos por fecha. errores: no entra al TXT. avisos: entra.
     fuera: motivo por el que se propone sin marcar. episodios: altas y bajas de la persona, por fecha. */
  function fueraDeEpisodio(fecha,episodios){
   const u=episodios.filter(e=>e.fecha<=fecha).pop(),texto=N().fechaTexto;
@@ -81,6 +88,7 @@
   if(!d.paterno)errores.push('Falta el apellido');if(!d.nombres)errores.push('Falta el nombre');
   if([d.paterno,d.materno,d.nombres].some(x=>x.length>27))avisos.push('Nombre recortado a 27 letras');
   const fechaOk=fechaValida(d.fecha)&&d.fecha>='2000-01-01'&&d.fecha<='2100-12-31';
+  if(typeof lim==='function')lim=lim(fechaOk?d.fecha:hoy);
   if(!fechaOk)errores.push(!fechaValida(d.fecha)?'Falta la fecha':'Revisa el año de la fecha'); // «26» se captura como 0026
   if(tipo==='BAJAS'){if(!CAUSAS.some(c=>c[0]===d.causa))errores.push('Elige la causa');}
   else{
@@ -90,10 +98,12 @@
    if(!TRABAJADOR.some(c=>c[0]===d.trabajador))errores.push('Elige el tipo de trabajador');
    if(d.curp&&!/^[A-Z0-9]{18}$/.test(d.curp))errores.push('CURP sin 18 caracteres');
   }
+  // Los campos aceptan espacios («14 400»): se revisa lo que quedó, no lo que se tecleó.
+  if(d.guia.length>5)errores.push('La guía lleva hasta 5 dígitos');if(tipo==='ALTAS'&&d.umf.length>3)errores.push('La UMF lleva hasta 3 dígitos');
   let fuera='';
   {const suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f));
    // Acuse con otra fecha que puede ser de este movimiento: cercano, o archivado después de capturarlo (el aumento rige desde
-   // otro día; la constancia de un solo movimiento se archiva con la fecha en que se subió).
+   // otro día; hasta el 23/12/2026 la constancia de un solo movimiento se archivaba con la fecha en que se subió).
    const ajenos=!fechaOk?[]:suyos.filter(a=>!otrasFechas.has(a.f)),despues=ajenos.find(a=>m.capturado&&Date.parse(a.archivado)>Date.parse(m.capturado));
    const otro=despues||ajenos.find(a=>Math.abs(Date.parse(a.f)-Date.parse(d.fecha))<=7*864e5),episodio=fechaOk&&tipo==='MODIFICACIONES'?fueraDeEpisodio(d.fecha,episodios):'';
    if(suyos.some(a=>a.f===d.fecha||a.f===m.fecha))fuera=CON_ACUSE; // aunque se le haya cambiado la fecha
@@ -104,10 +114,11 @@
    else if(m.sdi_previo&&Math.abs(d.sdi-Math.min(m.sdi_previo,lim.tope))<0.015)fuera=m.sdi_previo>=lim.tope?'Ya cotizaba con el tope':'Sólo cambia un centavo';
    else if(tipo!=='ALTAS'&&d.fecha>hoy)fuera='Fecha futura: IDSE la acepta a partir de ese día';
    else if(otro)avisos.push('Tiene acuse con otra fecha: '+fechaTexto(otro.f));
+   if(!fuera&&!otro&&acuses.some(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())&&!fechaValida(String(a.fecha_doc||'').slice(0,10))&&m.capturado&&Date.parse(a.created_at)>Date.parse(m.capturado)))avisos.push('Tiene un acuse sin fecha: revisa si es de este movimiento');
    if(fechaOk&&tipo==='ALTAS'&&d.fecha>diaHabilSiguiente(hoy))avisos.push('IDSE acepta altas con un día hábil de anticipación');
   }
   const incluir=ed.incluir??!fuera;
-  return {m,datos:d,errores,avisos,fuera,incluir,entra:incluir&&!errores.length};
+  return {m,datos:d,errores,avisos,fuera,incluir,entra:incluir&&!errores.length,lim};
  }
  /* Dos renglones de la misma persona y fecha en un archivo (p. ej. agregada dos veces): ninguno entra hasta dejar uno. */
  function sinRepetidos(revisados){
@@ -140,7 +151,7 @@
  function guardadas(){try{return JSON.parse(localStorage.getItem(CLAVE)||'{}')||{};}catch{return {};}}
  function guardar(){const {fecha,...o}=st.op;st.sesion.set(rpCentro(),o);try{localStorage.setItem(CLAVE,JSON.stringify({...guardadas(),[rpCentro()]:o}));}catch{/* sin almacenamiento: vale para esta sesión */}}
  function vigente(t,c){const P=root.PLATINUM_PERSONAL;return t===st.turno&&el('idse-root')?.dataset.turno===String(t)&&(!P||P.vigente(c))&&obraActual()?.id===st.abierto;}
- function hoyCentro(){return root.PLATINUM_PERIODOS?.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):new Date().toISOString().slice(0,10);}
+ function hoyCentro(){return root.PLATINUM_PERIODOS?.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):today();}
  /* Centros activos por razón social; el centro abierto siempre está. */
  function centrosHtml(){
   const g=new Map(),abierta=obraActual();
@@ -156,13 +167,13 @@
   st.abierto=obra.id;
   modal(`<div class="m-head"><h2 id="idse-titulo">DISPMAG para IDSE</h2><span class="idse-contexto" id="idse-contexto"></span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="idse-root">
-    <div class="idse-filtros idse-filtros-dispmag">
+    <div class="idse-filtros idse-filtros-dispmag" data-sin-guardar>
      <div class="idse-filtro-semana"><label for="idse-centro">Centro</label><select id="idse-centro">${centrosHtml()}</select></div>
      <div class="idse-filtro-semana"><label for="idse-semana">Semana</label><select id="idse-semana" disabled><option>Consultando calendario…</option></select></div>
      <div class="idse-generar" id="idse-txt"><button type="button" class="btn dark" disabled>Descargar TXT</button></div>
      <fieldset class="idse-filtro-tipo"><legend>Movimiento</legend>${Object.entries(FILTROS).map(([k,x])=>`<label><input type="radio" name="idse-tipo" value="${k}"${st.filtro===k?' checked':''}> ${x.texto} <span class="idse-cuenta" data-idse-cuenta="${k}"></span></label>`).join('')}</fieldset>
     </div>
-    <div class="idse-opciones" id="idse-opciones"></div>
+    <div class="idse-opciones" id="idse-opciones" data-sin-guardar></div>
     <p id="idse-estado" class="idse-estado" role="status" aria-live="polite"></p>
     <div id="idse-avisos" class="idse-avisos"></div>
     <div class="tbl-card idse-tabla" id="idse-tabla" tabindex="0" aria-labelledby="idse-estado"></div>
@@ -211,7 +222,7 @@
    if(!vigente(t,c))return;
    const estricto=!!root.PLATINUM_PERIODOS?.estricto(obra);
    const base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
-   const semanas=I.semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10)});
+   const semanas=I.semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:new Date(Date.parse(hoyCentro())+91*864e5).toISOString().slice(0,10)}); // la numeración sigue corriendo (54, 55…)
    if(!semanas.length)throw Error(estricto?'El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.':'No se pudo construir el calendario del centro.');
    const resultado=I.construir({obraId:obra.id,filas:datos.filas,fichas:datos.fichas,obras:catalogoObras().length?catalogoObras():[obra],semanas,observaciones:datos.observaciones});
    el('idse-estado').textContent='Comprobando qué movimientos ya tienen acuse…';
@@ -229,7 +240,7 @@
    cambiar();
   }catch(e){
    if(!vigente(t,c))return;
-   el('idse-estado').textContent='No se pudo consultar: '+e.message;el('idse-estado').setAttribute('role','alert');el('idse-recargar').disabled=false;
+   el('idse-estado').textContent='No se pudo consultar: '+textoError(e);el('idse-estado').setAttribute('role','alert');el('idse-recargar').disabled=false;
   }
  }
  function cambiar(){
@@ -242,7 +253,7 @@
  const claveDe=m=>[m.tipo,m.trabajador_id,m.evento].join('|');
  const movimientosVisibles=()=>[...N().seleccion(st.resultado,st.semana.id,st.tipo),...st.agregados.filter(m=>m.semana_id===st.semana.id)].filter(m=>delFiltro(m));
  function revisarFilas(){
-  const f=typeof FISC==='function'?FISC():{sm:315.04,uma:117.31},lim=limites(f),hoy=hoyCentro(),fechas=new Map();
+  const porDia=new Map(),lim=f=>{if(!porDia.has(f))porDia.set(f,limitesDe(f));return porDia.get(f);},hoy=hoyCentro(),fechas=new Map();
   // Fechas de otros movimientos del mismo tipo de la persona: su acuse no es de este.
   const suma=(tipo,id,f)=>{const k=tipo+'|'+id;if(!fechas.has(k))fechas.set(k,new Set());fechas.get(k).add(f);};
   for(const m of st.resultado.movimientos)suma(m.tipo,m.trabajador_id,m.fecha);
@@ -251,7 +262,7 @@
  }
  function pintarOpciones(){
   const o=st.op,mod=st.tipo==='MODIFICACIONES',campo=(k,t,html)=>`<div><label for="idse-op-${k}">${t}</label>${html}</div>`;
-  const corto=(k,t,n,ph)=>campo(k,t,`<input id="idse-op-${k}" data-idse-op="${k}" inputmode="numeric" maxlength="${n}" value="${escH(o[k])}" placeholder="${ph}">`);
+  const corto=(k,t,n,ph)=>campo(k,t,`<input id="idse-op-${k}" data-idse-op="${k}" inputmode="numeric" maxlength="${n+3}" value="${escH(o[k])}" placeholder="${ph}">`);
   const lista=(k,t,xs,vacio)=>campo(k,t,`<select id="idse-op-${k}" data-idse-op="${k}">${opciones(xs,o[k],vacio)}</select>`);
   el('idse-opciones').innerHTML=(st.tipo==='BAJAS'?'':lista('trabajador','Tipo de trabajador',TRABAJADOR,'Elige…')+lista('salario','Tipo de salario',SALARIO)+lista('jornada','Jornada',JORNADA))
    +(mod?campo('fecha','Fecha para todas',`<input type="date" id="idse-op-fecha" data-idse-op="fecha" value="${escH(o.fecha)}">`):'')
@@ -298,6 +309,8 @@
   el('idse-estado').textContent=plural(f.length,t.uno,t.varios)+' · '+N().etiquetaSemana(st.semana)+(f.length?' · En el TXT: '+entran+[...fuera].map(([k,v])=>' · '+v+' '+k).join(''):'');
   const av=[];
   if(st.tipo!=='BAJAS'&&!st.op.trabajador&&f.some(r=>r.incluir&&!r.datos.trabajador))av.push('Elige arriba el <strong>tipo de trabajador</strong>: es el que traen tus acuses de IDSE. Se recuerda para este registro patronal.');
+  const sinValor=st.tipo==='BAJAS'?null:f.find(r=>r.lim?.faltan?.length);
+  if(sinValor)av.push('Falta capturar '+(sinValor.lim.faltan.length>1?'el salario mínimo y la UMA':sinValor.lim.faltan[0]==='UMA'?'la UMA':'el salario mínimo')+' de '+sinValor.lim.anio+' en <strong>Sistema → Valores fiscales</strong>: el tope y el mínimo del SDI se revisan con el último registrado.');
   if(st.sinFechas)av.push('Este centro no tiene un periodo con las fechas que elegiste ('+escH(N().fechaTexto(st.fechas))+'): se muestra otro.');
   if(repetidas)av.push(`<strong>${plural(repetidas,'movimiento marcado ya tiene acuse','movimientos marcados ya tienen acuse')}</strong>: se presentaría otra vez.`);
   if(mal)av.push(`<strong>${plural(mal,'movimiento marcado no entra','movimientos marcados no entran')} al TXT</strong>: corrige lo que indica su columna «Revisión».`);
@@ -347,7 +360,7 @@
   det.querySelector('summary').textContent=FILTROS[st.filtro].texto+' sin semana asignada: '+xs.length+' ('+[...grupos].map(([k,n])=>n+' '+(I.MOTIVOS_CORTOS[k]||k)).join(' · ')+')'+(omitidos?' · '+omitidos:'');
   det.querySelector('div').innerHTML='<p class="fhint">Corrige el dato en la ficha o, si el movimiento sí se presenta, agrégalo al archivo e indica su fecha.</p><div class="tbl-card idse-tabla-exc"><table class="idse"><thead><tr><th scope="col">Persona</th><th scope="col">NSS</th><th scope="col">Fecha registrada</th><th scope="col">Motivo</th><th scope="col"><span class="idse-oculto">Agregar</span></th></tr></thead><tbody>'
    +xs.map((x,i)=>'<tr><td>'+escH(nombreDe(x))+'</td><td class="idse-clave">'+escH(x.nss||'—')+'</td><td>'+escH(I.fechaTexto(x.fecha)||x.fecha||(x.fecha_previa?'Conserva '+I.fechaTexto(x.fecha_previa):'—'))+'</td><td>'+escH(I.MOTIVOS[x.motivo]||x.motivo)+(x.centro_relacionado?' ('+escH(x.centro_relacionado)+')':'')+'. '
-    +(x.fecha_indicada?'Fecha en observaciones: '+escH(I.fechaTexto(x.fecha_indicada))+'. ':'')+(x.baja_relacionada?'Baja previa: '+escH(I.fechaTexto(x.baja_relacionada)||x.baja_relacionada)+'. ':'')+(x.capturado?'<small>Captura: '+escH(String(x.capturado).slice(0,10))+'</small>':'')
+    +(x.fecha_indicada?'Fecha en observaciones: '+escH(I.fechaTexto(x.fecha_indicada))+'. ':'')+(x.baja_relacionada?'Baja previa: '+escH(I.fechaTexto(x.baja_relacionada)||x.baja_relacionada)+'. ':'')+(x.capturado?'<small>Captura: '+escH(fechaMexico(String(x.capturado)))+'</small>':'')
     +`</td><td><button type="button" class="btn" data-idse-exc="${i}" aria-label="Agregar a ${escH(nombreDe(x))}">Agregar</button></td></tr>`).join('')+'</tbody></table></div>';
   det.querySelectorAll('[data-idse-exc]').forEach(b=>b.onclick=()=>{const x=xs[Number(b.dataset.idseExc)];agregar([{...x,fecha:x.motivo!=='ALTA_CONSERVA_ANTIGUEDAD'&&I.fechaValida(x.fecha)?x.fecha:x.fecha_indicada||null}]);});
  }
@@ -355,10 +368,16 @@
   revisarFilas();
   const a=archivos(st.filas).find(x=>x.rp===rp);if(!a){resumir();return;}
   try{
-   const nombre=nombreTxt(st.filtro,rp,st.obra,st.semana),url=URL.createObjectURL(new Blob([bytes(contenido(st.tipo,a.datos))],{type:'text/plain;charset=windows-1252'})),x=document.createElement('a');
-   x.href=url;x.download=nombre;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
-   const t=FILTROS[st.filtro];aviso('TXT generado: '+plural(a.datos.length,t.uno,t.varios)+'. Súbelo en IDSE e importa aquí su acuse.','ok');
-  }catch(e){aviso('No se pudo generar el TXT: '+e.message,'err');}
+   const nombre=nombreTxt(st.filtro,rp,st.obra,st.semana),t=FILTROS[st.filtro],archivo=new Blob([bytes(contenido(st.tipo,a.datos))],{type:'text/plain;charset=windows-1252'});
+   const bajar=()=>{
+    const url=URL.createObjectURL(archivo),x=document.createElement('a');
+    x.href=url;x.download=nombre;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+    aviso('TXT generado: '+plural(a.datos.length,t.uno,t.varios)+'. Súbelo en IDSE e importa aquí su acuse.','ok');
+   };
+   if(typeof root.registrarDescarga!=='function')return bajar();
+   // Lleva NSS y salarios: se anota antes de entregarlo. Si no se pudo anotar, el mismo registro avisa y no se descarga.
+   return root.registrarDescarga(nombre,{tipo:'OTRO',centros:[st.obra.id],renglones:a.datos.length,contiene:st.tipo==='BAJAS'?['NSS']:['NSS','CURP','SUELDOS']}).then(bajar,()=>{});
+  }catch(e){aviso('No se pudo generar el TXT: '+textoError(e),'err');}
  }
- root.PLATINUM_DISPMAG=Object.freeze({abrir,TIPOS,FILTROS,CAUSAS,CAUSA_DE_MOTIVO,nombreImss,registro,pie,contenido,bytes,nombreTxt,limites,revisar,sinRepetidos,archivos,_estado:()=>st});
+ root.PLATINUM_DISPMAG=Object.freeze({abrir,TIPOS,FILTROS,CAUSAS,CAUSA_DE_MOTIVO,nombreImss,registro,pie,contenido,bytes,nombreTxt,limites,limitesDe,diaHabilSiguiente,revisar,sinRepetidos,archivos,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

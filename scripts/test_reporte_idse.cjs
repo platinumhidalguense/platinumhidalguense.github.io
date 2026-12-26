@@ -45,7 +45,7 @@ const PERIODOS={
 };
 
 const ctx={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Symbol,parseInt,isFinite};ctx.globalThis=ctx;ctx.window=ctx;
-vm.createContext(ctx);vm.runInContext(fuente,ctx);
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0],ctx);vm.runInContext(fuente,ctx);
 const I=ctx.PLATINUM_IDSE;ok(I&&typeof I.construir==='function','módulo cargado');
 const base=o=>o.semana_base||o.fecha_inicio||'2026-03-30';
 const semanas=o=>I.semanasCentro({periodos:PERIODOS[o.id],estricto:o.empresa_codigo==='JIRE',base:o.empresa_codigo==='JIRE'?null:base(o)});

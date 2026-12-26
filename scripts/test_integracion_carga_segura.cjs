@@ -18,6 +18,7 @@ function mk(){
  ctx.fetchAllRows=async build=>({data:build().table==='trabajadores'?[{id:'worker',no_trab:1,contratista:'MG',estatus:'ACTIVO',puesto:'OFICIAL',semana_ingreso:29}]:[]});
  vm.createContext(ctx);vm.runInContext(html.slice(start,end)+'\n'+select,ctx);return {ctx,out,elements,a,b};
 }
+let termino=false;process.on('exit',()=>{if(!termino&&!process.exitCode){console.error('La prueba terminó sin llegar al final: quedó una lectura sin responder.');process.exitCode=1;}});
 (async()=>{
  for(const table of tables){const {ctx}=mk(),old=arrays.map(k=>ctx[k]),ok=ctx.fetchAllRows;
   ctx.fetchAllRows=async build=>build().table===table?{data:null,error:{message:'fallo de prueba'}}:ok(build);
@@ -41,9 +42,10 @@ function mk(){
   assert.equal(await ctx.loadObraData('a'),false);assert.equal(ctx.PAGOS,old,'no borrar instantánea verificada');
  }
  {
-  const {ctx}=mk();let release;const gate=new Promise(r=>release=r);let n=0;
-  ctx.fetchAllRows=async build=>{const table=build().table,batch=++n<=17?1:2;if(batch===1)await gate;return {data:table==='trabajadores'?[{id:'version-'+batch}]:[]};};
-  const first=ctx.loadObraData('a');assert.equal(await ctx.loadObraData('a'),true);release();assert.equal(await first,false);
+  // Las fuentes se leen de cuatro en cuatro: la primera carga queda detenida en sus primeras lecturas y la segunda termina antes.
+  const {ctx}=mk();let release;const gate=new Promise(r=>release=r);let batch=1;
+  ctx.fetchAllRows=async build=>{const table=build().table,mia=batch;if(mia===1)await gate;return {data:table==='trabajadores'?[{id:'version-'+mia}]:[]};};
+  const first=ctx.loadObraData('a');batch=2;assert.equal(await ctx.loadObraData('a'),true);release();assert.equal(await first,false);
   assert.equal(ctx.WORKERS[0].id,'version-2','respuesta antigua no sobrescribe la nueva');
  }
  {
@@ -56,5 +58,5 @@ function mk(){
   await ctx.selectObra('b');assert.equal(ctx.OBRA,a);assert.equal(ctx.EMPRESA_ACTIVA,'JIRE');assert.equal(ctx.NAV_BUSY,false);
  }
  for(const s of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g))if(!/src=|application\/json/.test(s[1]))new vm.Script(s[2]);
- console.log('OK: 17 errores de fuente y 5 fallos de red/acuses no vacían datos; lecturas concurrentes y cambio de centro no mezclan información; razón social restaurada; sólo lecturas simuladas, sin escrituras en Supabase.');
+ termino=true;console.log('OK: 17 errores de fuente y 5 fallos de red/acuses no vacían datos; lecturas concurrentes y cambio de centro no mezclan información; razón social restaurada; sólo lecturas simuladas, sin escrituras en Supabase.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

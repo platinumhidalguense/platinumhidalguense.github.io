@@ -1,11 +1,9 @@
 // Pruebas visuales de una copia local. Toda la red queda bloqueada; datos ficticios.
-const {chromium}=require('playwright');
-const {pathToFileURL}=require('node:url');
+const {chromiumOmitible,abrirIndex,cerrarLocal}=require('./soporte_librerias.cjs'),chromium=chromiumOmitible('test_interfaz_visual');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const dir=path.resolve('tmp/qa_interfaz_20261007');fs.mkdirSync(dir,{recursive:true});
 async function fixture(page){
-  await page.route(/^https?:/,r=>r.abort());
-  await page.goto(pathToFileURL(path.resolve('index.html')).href,{waitUntil:'domcontentloaded'});
+  await abrirIndex(page);
   await page.evaluate(()=>{
     document.querySelectorAll('.gate').forEach(e=>e.classList.add('hide'));
     $('scr-app').classList.remove('hide');
@@ -33,7 +31,7 @@ async function metrics(page){return page.evaluate(()=>{
   return {viewport:innerWidth,shell:rect('.shell'),company:rect('#empresa-step'),bodyWidth:document.documentElement.scrollWidth,nav:NAV_STEP};
 });}
 (async()=>{
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const browser=await chromium.launch({headless:true});
   const reports=[];
   try{
     for(const [width,height] of [[1366,768],[1920,1080],[3840,2160],[768,1024],[390,844]])for(const theme of ['dark','light']){
@@ -82,5 +80,5 @@ async function metrics(page){return page.evaluate(()=>{
       assert.deepEqual(errors,[],`Errores JS: ${errors.join('; ')}`);await page.close();
     }
     fs.writeFileSync(path.join(dir,'resultados.json'),JSON.stringify(reports,null,2));console.log(JSON.stringify({passed:reports.length,viewports:5,themes:2,screenshots:dir}));
-  }finally{await browser.close();}
+  }finally{await browser.close();cerrarLocal();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -70,6 +70,8 @@
   if(!campos[campo]?.valor.test(v))throw Error('El valor transcrito no tiene el formato de '+campo+'.');
   return {[campo]:campo==='neto'?Number(v.replace(/,/g,'')):v};
  }
+ /* ¿El valor impreso en la región cumple el formato del campo? Si no lo cumple, confirmarlo siempre fallaría. */
+ function utilizable(region,lector){try{return !!region?.valor&&!!resolverLiteral(region,region.valor,lector);}catch(e){return false;}}
  /* Importe de un resumen por posición: la etiqueta y su importe pueden quedar en
     renglones de PDF.js separados por pocos puntos (JIRE: «Total otros pagos:» y
     «0.00» a 3 pt). Sólo se acepta un importe único a la derecha, dentro de media
@@ -238,5 +240,5 @@
   lectura.pendientes=lectura.pendientes.filter(p=>p.campo!==r.campo);
   return lectura;
  }
- root.PLATINUM_CAMPOS_RECIBO=Object.freeze({lineas,paginasPDF,leer,incorporar,regiones,recuperar});
+ root.PLATINUM_CAMPOS_RECIBO=Object.freeze({lineas,paginasPDF,leer,incorporar,regiones,recuperar,utilizable});
 })(typeof window==='undefined'?globalThis:window);

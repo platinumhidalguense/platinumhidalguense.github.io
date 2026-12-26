@@ -27,7 +27,7 @@ function padronIndiceBusqueda(w){
 function baseFiltered(personal=WORKERS){
   const terminos=padronTerminosBusqueda($('q').value), fc=$('flt-contratista').value, fp=$('f-periodo').value, fs=$('f-semana').value, fpu=$('flt-puesto')?$('flt-puesto').value:'',fsi=$('flt-siroc')?.value||'';
   return personal.filter(w=>{
-    if(fc&&w.contratista!==fc)return false;
+    if(fc&&(fc==='__SIN__'?!!w.contratista:w.contratista!==fc))return false;
     if(fsi&&(fsi==='__SIN__'?!!w.siroc:w.siroc!==fsi))return false;
     if(fpu&&puestoNombre(w)!==fpu)return false;
     if(fp&&(w.periodo_pago||'SEMANAL')!==fp)return false;
@@ -38,7 +38,7 @@ function baseFiltered(personal=WORKERS){
 }
 function renderStats(base=baseFiltered()){
   const fc=$('flt-contratista').value, fp=$('f-periodo').value, fs=$('f-semana').value, q=$('q').value.trim(), fpu=$('flt-puesto')?$('flt-puesto').value:'';
-  const filtro=[fc,fpu,fp,fs?'Ingreso '+fs:'',q?`"${q}"`:''].filter(Boolean).join(' · ');
+  const filtro=[fc==='__SIN__'?'Sin contratista':fc,fpu,fp,fs?'Ingreso '+fs:'',q?`"${q}"`:''].filter(Boolean).join(' · ');
   const a=base.filter(w=>w.estatus==='ACTIVO').length, b=base.filter(w=>w.estatus==='BAJA').length,
         p=base.filter(w=>w.estatus==='PENDIENTE').length, c=base.filter(w=>w.estatus==='ACTIVO'&&String(w.cuenta).toUpperCase()==='CREAR').length,
         qn=base.filter(w=>w.estatus==='ACTIVO'&&w.periodo_pago==='QUINCENAL').length;
@@ -97,7 +97,8 @@ function estadoAcuseIMSS(w,tipo='ALTA',indice){
   // Una modificación salarial presentada del episodio actual no equivale al
   // PDF de ALTA, pero tampoco debe rotularse como alta sin presentar.
   const declarada=(baja?['BAJA PRESENTADA','BAJA CON ACUSE']:['ALTA PRESENTADA','ALTA CON ACUSE','MODIFICACION PRESENTADA','MODIFICACION CON ACUSE']).includes(movimiento);
-  const presentada=ok||(declarada&&(corresponde(fechaMov)||(!fechaMov&&!reingreso&&!baja)));
+  // Sin fecha y sin reingreso, lo que declara la ficha sólo puede ser su único movimiento de ese tipo.
+  const presentada=ok||(declarada&&(corresponde(fechaMov)||(!fechaMov&&!reingreso)));
   return {ok,porCotejar,presentada};
 }
 function altaImssPendiente(w,indice){
@@ -146,11 +147,11 @@ function openResumen(){
       <div class="sect">Activos por puesto (catálogo unificado)</div>
       ${resumenPuestosHTML()}
       <div class="sect">Por contratista</div>
-      <table style="min-width:0">
+      <div class="tbl-wrap"><table style="min-width:0">
         <thead><tr><th>Contratista</th><th style="text-align:right">Activos</th><th style="text-align:right">Bajas</th><th style="text-align:right">Pendientes</th><th style="text-align:right">Total</th></tr></thead>
         <tbody>
           ${(window._RES=rows)&&rows.map((r,i)=>`<tr onclick="filtrarContratista(window._RES[${i}].c)">
-            <td><b>${esc(r.c)}</b></td>
+            <td><button type="button" class="fila-nombre">${esc(r.c)}</button></td>
             <td style="text-align:right;color:var(--green);font-weight:700">${r.a}</td>
             <td style="text-align:right;color:var(--red)">${r.b}</td>
             <td style="text-align:right;color:var(--amber)">${r.p}</td>
@@ -161,7 +162,7 @@ function openResumen(){
             <td style="text-align:right;color:var(--amber)">${T.p}</td>
             <td style="text-align:right">${T.t}</td></tr>
         </tbody>
-      </table>
+      </table></div>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
 }
@@ -171,8 +172,8 @@ function resumenPuestosHTML(){
 }
 function filtrarContratista(c){
   closeModal();
-  const sel=$('flt-contratista');
-  sel.value=[...sel.options].some(o=>o.value===c)?c:'';
+  const sel=$('flt-contratista'),valor=c==='(SIN CONTRATISTA)'?'__SIN__':c;
+  sel.value=[...sel.options].some(o=>o.value===valor)?valor:'';
   renderTable();
 }
 function marcadorAcuseIMSS(w,tipo,indice){
@@ -328,11 +329,12 @@ ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
       <button class="btn" onclick="openConstanciaLaboral('${w.id}')">📜 Constancia laboral</button>
       ${w.estatus==='PENDIENTE'?`<button class="btn" style="color:var(--green);border-color:#b7dcc8" onclick="doActivar('${w.id}')">✔ Marcar ACTIVO</button>`:''}
       ${w.estatus==='ACTIVO'?`<button class="btn" style="color:#8a6d1a;border-color:#ecd9a0" onclick="openPendiente('${w.id}')">⏸ Pasar a PENDIENTE</button>
-      <button class="btn" onclick="openTransferencia('${w.id}')">🔁 Transferir de obra</button>`:''}
+      `:''}${w.estatus!=='BAJA'?`<button class="btn" onclick="openTransferencia('${w.id}')">🔁 Transferir de obra</button>`:''}
       ${w.estatus!=='BAJA'
         ?`<button class="btn" onclick="openSeparacionDoc('${w.id}')">📄 Documento de separación</button>`
         :`<button class="btn" onclick="openRenuncia('${w.id}')">📄 Renuncia y finiquito</button>
-           <button class="btn" onclick="doReactivar('${w.id}')">Reactivar (nueva alta)</button>`}
+           <button class="btn" onclick="doReactivar('${w.id}')">Reingresar en este centro</button>
+           <button class="btn" onclick="openTransferencia('${w.id}',{reingreso:true})">Reingresar en otro centro</button>`}
       ${esAdmin()?`<button class="btn danger" style="background:#7a1414;border-color:#7a1414" onclick="openEliminarTrabajador('${w.id}')">🗑 Eliminar (papelera)</button>`:''}</div>`;
   if(seccion==="nomina")return `<div class="sect">Salario <button class="btn" style="padding:2px 10px;font-size:11.5px;float:right" onclick="openHistSalario('${w.id}')">📈 Historial de salario</button></div>
       ${kv('Periodo de pago',w.periodo_pago||'SEMANAL')}${kv('SD','$'+money(w.sd))}${kv('SDI','$'+esc(w.sdi??'—'))}${kv('Salario '+(w.periodo_pago==='QUINCENAL'?'quincenal':'semanal'),'$'+money(w.sal_semanal))}
@@ -355,15 +357,16 @@ ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
         <div class="kv"><b></b><span><button class="btn" style="padding:3px 12px;font-size:12px" onclick="openSueldoInterno('${w.id}')">✎ Editar control interno</button>${si.actualizado_por?` <span style="color:var(--mut);font-size:11px;margin-left:8px">Última edición: ${esc(si.actualizado_por)}</span>`:''}</span></div>`;
       })()}
       <div id="fd-pagos">${fichaPagosHTML(w)}</div>
+      ${window.PLATINUM_PAGO_CORREGIR?.botonFicha(w)||''}
       ${chq.length?`<div class="sect">Cheques de este trabajador (${chq.length})</div>
         ${chq.map(c=>`<div class="kv"><b>${esc(c.semana)} · ${esc(c.tipo_pago)}</b><span>$${money(c.importe)} · ${c.num_cheque?'Cheque '+esc(c.num_cheque):'sin número'} · <span class="badge ${c.estatus}">${c.estatus}</span></span></div>`).join('')}`:''}
-<div class="ficha-section-actions">      ${window.PLATINUM_RRHH?`<button class="btn" onclick="PLATINUM_RRHH.abrir('importe','${w.id}')">🔎 Explicar nómina</button>`:''}      ${window.PLATINUM_RECORRIDO?`<button class="btn" onclick="PLATINUM_RECORRIDO.abrir(null,'${w.id}',null,'${periodoPago(w)}')">Preparación de nómina</button>`:''}</div>`;
+<div class="ficha-section-actions">      ${window.PLATINUM_RRHH?`<button class="btn" onclick="conCentroCompleto(()=>PLATINUM_RRHH.abrir('importe','${w.id}'))">🔎 Explicar nómina</button>`:''}      ${window.PLATINUM_RECORRIDO?`<button class="btn" onclick="PLATINUM_RECORRIDO.abrir(null,'${w.id}',null,'${periodoPago(w)}')">Preparación de nómina</button>`:''}</div>`;
   if(seccion==="incidencias")return `<div class="ficha-section-actions"><button class="btn" onclick="openPapelesFiniquito()">Papeles de prestaciones</button><button class="btn" onclick="fichaPrestaciones('${w.id}')">Simular prestaciones para revisión</button></div>
       ${(function(){
         const fijos=DESC.filter(d=>d.trabajador_id===w.id&&d.recurrente&&d.activo);
         const inc=DESC.filter(d=>d.trabajador_id===w.id&&!d.recurrente&&d.activo).sort((a,b)=>String(b.semana).localeCompare(String(a.semana))).slice(0,8);
         return `<div class="sect">Descuentos <button class="btn" style="float:right;padding:3px 10px;font-size:11.5px;margin-top:-4px" onclick="openDescuento('${w.id}')">＋ Agregar descuento fijo</button></div>
-        ${fijos.length?fijos.map(d=>`<div class="kv"><b>${esc(d.tipo)} (fijo)</b><span>S${isoWeek()}: $${money(retencionAplicadaPeriodo(d,w,'S'+isoWeek(),perDe(w)).monto)} · ${String(d.tipo).toUpperCase()==='INFONAVIT'?`crédito ${numeroCreditoInfonavit(d)?esc(numeroCreditoInfonavit(d)):'<b style="color:var(--amber)">⚠ número sin cotejar</b>'} · `:''}${esc(d.motivo)||'sin nota'}${exResumen(d)} <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openDescuento('${w.id}','${d.id}')">✏️ Editar</button> <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openAjusteRetencion('${d.id}')">＋ Días/importe</button> ${String(d.tipo).toUpperCase()==='INFONAVIT'?`<button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openCreditoNumero('${d.id}')">No. crédito</button>`:''} <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openExcepcion('${d.id}')">⏸/×2 Semana</button> <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:8px" onclick="toggleDescuento('${d.id}',false)">Desactivar</button></span></div>`).join(''):'<div class="kv"><b>Fijos</b><span>Sin descuentos fijos activos</span></div>'}
+        ${fijos.length?fijos.map(d=>`<div class="kv"><b>${esc(d.tipo)} (fijo)</b><span>${esc(retTextoActual(d,w))} · ${String(d.tipo).toUpperCase()==='INFONAVIT'?`crédito ${numeroCreditoInfonavit(d)?esc(numeroCreditoInfonavit(d)):'<b style="color:var(--amber)">⚠ número sin cotejar</b>'} · `:''}${esc(d.motivo)||'sin nota'}${exResumen(d)} <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openDescuento('${w.id}','${d.id}')">✏️ Editar</button> <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openAjusteRetencion('${d.id}')">＋ Días/importe</button> ${String(d.tipo).toUpperCase()==='INFONAVIT'?`<button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openCreditoNumero('${d.id}')">No. crédito</button>`:''} <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openExcepcion('${d.id}')">⏸/×2 Periodo</button> <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:8px" onclick="toggleDescuento('${d.id}',false)">Desactivar</button></span></div>`).join(''):'<div class="kv"><b>Fijos</b><span>Sin descuentos fijos activos</span></div>'}
         ${inc.length?inc.map(d=>`<div class="kv"><b>${esc(d.semana)} · ${esc(d.tipo)}</b><span>$${money(d.monto)} · ${esc(d.motivo)||''} <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:8px" onclick="toggleDescuento('${d.id}',false)">Quitar</button></span></div>`).join(''):''}`;
       })()}
       ${(function(){
@@ -382,13 +385,13 @@ ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
       ${kv('Expediente de salud',`<button class="btn" onclick="openFichaIncidentes('${w.id}')">Ver incidentes, certificados, calendario y ST-7</button>`)}
       ${kv('Avisos INFONAVIT',`<button class="btn" onclick="openAvisosInfonavit('${String(w.nss||'').replace(/\D/g,'')}','${String(rpDe(w)||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}')">Comparar avisos de su registro patronal</button> <small>Consulta sin modificar su crédito.</small>`)}`;
   if(seccion==="expediente")return `<div id="fd-docs">${fichaDocsHTML(w,expediente)}</div>
-      <div class="sect">Documentación (${docsOk(w)}/${DOCS.length} entregados)</div>
+      <div class="sect">Documentación (${docsOk(w)}/${DOCS.length} cumplidos)</div>
       ${DOCS.map(k=>`<div class="kv"><b>${k}</b><span>${d[k]==='ENTREGADO'?'✅ ENTREGADO':(d[k]==='NO APLICA'?'➖ NO APLICA':'⬜ PENDIENTE')}</span></div>`).join('')}
       ${kv('Carpeta en Drive',w.drive_link?`<a href="${esc(w.drive_link)}" target="_blank">${esc(w.drive_link)}</a>`:'')}
 <div class="ficha-section-actions"><button class="btn" onclick="fichaExportar('${w.id}')">Exportar expediente (Excel)</button>${window.PLATINUM_RRHH?`<button class="btn" onclick="PLATINUM_RRHH.abrir('expediente','${w.id}')">Expediente 360</button>`:''}</div>`;
   if(seccion==="historial")return `<div class="sect">Registro</div>
       ${kv('Capturado por',esc(w.creado_por))}${kv('Última modificación',esc(w.actualizado_por)+' · '+fmtD(w.updated_at))}
-<button class="btn" onclick="openHistorial('${w.id}')">Historial detallado y cambios de cuenta</button><div id="ficha-historial"></div>`;
+<div id="ficha-historial"></div>`;
   return fichaResumenHTML(w,true);
 }
 function openDetail(id,mesCalendario,navegacion){
@@ -399,9 +402,18 @@ function fichaExportar(id){return conCentroCompleto(()=>{if(window.PLATINUM_FICH
 /* v20: eliminar = mover a la papelera (eliminado=true). Solo visible/permitido
    para el administrador (esAdmin()). Pide escribir el nombre EXACTO para evitar
    un clic accidental — no hay atajo ni doble-clic que la salte. */
-function openEliminarTrabajador(id){
+function openEliminarTrabajador(id){return conCentroCompleto(()=>dibujarEliminarTrabajador(id));}
+/* Lo que quedaría suelto si se elimina: cheques vivos, créditos y descuentos. */
+function pendientesDeTrabajador(w){
+  const cheques=CHEQUES.filter(c=>c.trabajador_id===w.id&&!c.eliminado&&String(c.estatus||'').toUpperCase()!=='CANCELADO');
+  const creditos=DESC.filter(d=>d.trabajador_id===w.id&&d.activo&&d.recurrente),capturas=DESC.filter(d=>d.trabajador_id===w.id&&d.activo&&!d.recurrente);
+  return [...cheques.map(c=>`Cheque ${c.num_cheque||'sin folio'} de $${money(c.importe)} · ${String(c.estatus||'').toLowerCase().replace(/_/g,' ')}`),
+    ...creditos.map(d=>`${d.tipo}${d.numero_credito?' '+d.numero_credito:''} activo de $${money(d.monto)}`),
+    ...(capturas.length?[`${capturas.length} falta(s), abono(s) o descuento(s) capturados por semana`]:[])];
+}
+function dibujarEliminarTrabajador(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
-  const nombre=fullName(w);
+  const nombre=fullName(w),sueltos=pendientesDeTrabajador(w);
   modal(`
     <div class="m-head"><h2 style="color:var(--red)">🗑 Eliminar trabajador</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -411,6 +423,8 @@ function openEliminarTrabajador(id){
         🗑 Papelera. Esta acción queda protegida en la base de datos: nadie más puede hacerla
         ni deshacerla, ni siquiera editando el código.
       </div>
+      <div style="border:1px solid var(--${sueltos.length?'red':'line'});border-radius:8px;padding:10px 12px;margin-bottom:12px">${sueltos.length?`<b style="color:var(--red)">Tiene ${sueltos.length} pendiente(s) que quedarían sin dueño:</b><ul style="padding-left:20px;margin:4px 0">${sueltos.slice(0,12).map(x=>`<li>${esc(x)}</li>`).join('')}${sueltos.length>12?`<li>y ${sueltos.length-12} más</li>`:''}</ul>`:'<b>No tiene cheques, créditos ni descuentos pendientes.</b>'}
+        <p class="fhint">La papelera es para altas capturadas por error. Si la persona sí trabajó, registra su baja: así se conservan su nómina y su finiquito.</p>${w.estatus!=='BAJA'?`<button class="btn" style="margin-top:6px" onclick="closeModal();openDetail('${id}')">Volver a su ficha para darla de baja</button>`:''}</div>
       <div><label>Motivo (obligatorio, queda en el registro)</label><input id="el-motivo" placeholder="Ej. nunca se presentó, registro duplicado, etc."></div>
       <div style="margin-top:10px"><label>Escribe el nombre completo para confirmar: <b>${esc(nombre)}</b></label>
         <input id="el-confirma" placeholder="Escribe aquí el nombre exacto" autocomplete="off"></div>
@@ -427,19 +441,21 @@ async function eliminarTrabajador(id){
   const confirma=($('el-confirma').value||'').trim().toUpperCase();
   if(!motivo){toast('Escribe el motivo de la eliminación.','err');return;}
   if(confirma!==fullName(w).toUpperCase()){toast('El nombre no coincide exactamente. Revísalo.','err');return;}
+  const sueltos=pendientesDeTrabajador(w);
+  if(sueltos.length&&!confirm(`${fullName(w)} tiene ${sueltos.length} pendiente(s) (cheques, créditos o descuentos) que seguirán en el sistema sin su ficha.\n\n¿Eliminar de todos modos?`))return;
   markWrite();
-  const {error}=await sb.from('trabajadores').update({
+  const {data,error}=await sb.from('trabajadores').update({
     eliminado:true, eliminado_en:new Date().toISOString(), eliminado_por:USER.email,
     motivo_eliminacion:motivo.toUpperCase()
-  }).eq('id',id);
-  if(error){toast('Error: '+error.message,'err');return;}
+  }).eq('id',id).select('id');
+  if(error||data&&!data.length){toast('No se eliminó: '+(error?.message||'la ficha cambió. Actualiza y revisa.'),'err');return;}
   closeModal();toast(`${fullName(w)} se movió a la papelera.`,'ok');
   await loadObraData(OBRA.id);refreshCounts();
 }
 /* v20: papelera — lista TODAS las obras (vista global del administrador).
-   Protegida dos veces: el botón que abre esto ya está oculto para los otros
-   3 usuarios, y aunque alguien forzara la llamada, la política de SELECT en
-   Supabase (Script 27) hace que la consulta les regrese 0 filas siempre. */
+   Protegida dos veces: el botón que abre esto está oculto para las demás
+   cuentas, y la política de lectura de trabajadores en la base sólo entrega
+   los eliminados a la cuenta administradora. */
 async function openPapelera(){
   if(!esAdmin()){toast('Solo el administrador tiene acceso a la papelera.','err');return;}
   const obra=OBRA?.id,uid=USER?.id,turno=typeof NAV_MENU_ACCION==='undefined'?null:NAV_MENU_ACCION;
@@ -450,16 +466,21 @@ async function openPapelera(){
   modal(`
     <div class="m-head"><h2>🗑 Papelera de trabajadores</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Solo tú puedes ver esta lista — no aparecen en conteos, proyecciones ni exportaciones de nadie. Restaurar los regresa exactamente con el estatus que tenían. Su número sigue ocupado en el centro hasta que lo liberes.</p>
+      <p style="color:var(--mut);margin-bottom:14px">Solo tú puedes ver esta lista — no aparecen en conteos, proyecciones ni exportaciones de nadie. Restaurar los regresa con el estatus y el número que tenían; ese número sigue ocupado en su centro hasta que lo liberes. Un alta PENDIENTE con todo completo y fecha cumplida pasa a ACTIVO.</p>
+      ${rows.length?'<input placeholder="Buscar por nombre, número, CURP o centro…" aria-label="Buscar en la papelera" style="margin-bottom:10px" oninput="papeleraFiltra(this.value)">':''}
       ${rows.length?rows.map(w=>{const o=OBRAS.find(x=>x.id===w.obra_id);return `
-        <div class="hist-item">
-          <div class="hist-top"><span class="who">${esc(fullName(w))}</span><span class="badge ${w.estatus}">${w.estatus}</span>
+        <div class="hist-item" data-papelera="${esc([fullName(w),w.no_trab,w.curp,o?.nombre].join(' ').toUpperCase())}">
+          <div class="hist-top"><span class="who">${w.no_trab!=null?'#'+esc(w.no_trab):'Sin número ·'} ${esc(fullName(w))}</span><span class="badge ${w.estatus}">${w.estatus}</span>
             <span style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${w.no_trab!=null?`<button class="btn" onclick="liberarNumeroPapelera('${w.id}',${Number(w.no_trab)},this)">Liberar número</button>`:''}
             <button class="btn" onclick="restaurarTrabajador('${w.id}')">♻ Restaurar</button></span></div>
-          <div style="font-size:12px;color:var(--mut)">${w.no_trab!=null?'<b>#'+esc(w.no_trab)+'</b> ocupado':'Sin número'} · ${esc(o?o.nombre:'—')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
+          <div style="font-size:12px;color:var(--mut)">${esc(o?o.nombre:'—')} · CURP ${esc(w.curp?w.curp.slice(0,10)+'…':'sin capturar')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
         </div>`;}).join(''):'<div class="empty">🗑 Papelera vacía. Nada eliminado.</div>'}
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+}
+function papeleraFiltra(q){
+  const t=String(q||'').toUpperCase().trim();
+  document.querySelectorAll('[data-papelera]').forEach(e=>{e.style.display=!t||e.dataset.papelera.includes(t)?'':'none';});
 }
 /* Quita sólo el número de una ficha que sigue en la papelera, para poder usarlo en el centro. */
 async function liberarNumeroPapelera(id,num,boton){
@@ -477,10 +498,16 @@ async function liberarNumeroPapelera(id,num,boton){
 }
 async function restaurarTrabajador(id){
   if(!esAdmin()){toast('Solo el administrador puede restaurar.','err');return;}
-  if(!confirm('¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
+  const {data:w,error:eLee}=await sb.from('trabajadores').select('*').eq('id',id).maybeSingle();
+  if(eLee||!w){toast('No se pudo leer la ficha para comprobar si la persona ya tiene otra. No se restauró; inténtalo de nuevo.','err');return;}
+  const otras=await personaFichas(w,id);
+  if(otras.fallo){toast('No se pudo comprobar si la persona ya tiene otra ficha. No se restauró; inténtalo de nuevo.','err');return;}
+  otras.fichas=otras.fichas.filter(f=>!f.papelera);
+  if(!confirm(otras.fichas.length||otras.otros?`Esta persona ya tiene otra ficha vigente:\n\n${personaTexto(otras)}\n\nSi la restauras quedará con dos fichas, y eso detiene su aguinaldo y parte su antigüedad. ¿Restaurar de todos modos?`
+    :'¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
   markWrite();
   const {data,error}=await sb.from('trabajadores').update({eliminado:false}).eq('id',id).select('no_trab');
-  if(error){toast('Error: '+error.message,'err');return;}
+  if(error||data&&!data.length){toast('No se restauró: '+(error?.message||'la ficha cambió. Actualiza y revisa.'),'err');return;}
   toast(data?.[0]&&data[0].no_trab==null?'Trabajador restaurado sin número: asígnalo en su ficha.':'Trabajador restaurado.','ok');
   closeModal();
   await loadObraData(OBRA.id);refreshCounts();

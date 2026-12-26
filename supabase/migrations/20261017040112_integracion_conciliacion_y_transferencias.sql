@@ -245,9 +245,10 @@ revoke all on function public.control_marcar_finiquito_transferencia(uuid,intege
 grant execute on function public.control_marcar_finiquito_transferencia(uuid,integer,uuid,date,text,text,text) to authenticated;
 
 -- Permiso específico, no rol de administrador ni privilegio de declarar pagos no comprobados.
+-- La cuenta se indica al aplicar: select set_config('platinum.cuenta_conciliacion','correo@ejemplo.test',false). Sin ella no se otorga.
 insert into public.control_permisos_cheques(user_id,puede_eliminar,puede_conciliar_transferencia,otorgado_por)
 select u.user_id,false,true,'ADMIN: aprobación expresa de conciliación exacta de transferencias'
- from public.app_usuarios u where lower(u.email)='l.cdlfs01@gmail.com' and u.activo and u.puede_escribir
+ from public.app_usuarios u where lower(u.email)=lower(nullif(current_setting('platinum.cuenta_conciliacion',true),'')) and u.activo and u.puede_escribir
 on conflict(user_id) do update set puede_conciliar_transferencia=true;
 
 -- Corrige una comprobación tautológica: un caso nuevo debe pertenecer al centro del trabajador.

@@ -16,32 +16,88 @@ async function init(){
   pintarLogo();
   const cfg=getCfg();
   if(!cfg){$('scr-setup').classList.remove('hide');return;}
-  sb=window.supabase.createClient(cfg.url,cfg.key);
-  const {data:{session}}=await sb.auth.getSession();
-  if(session){USER=session.user;await enterApp();}else{$('scr-login').classList.remove('hide');}
+  try{
+    if(!window.supabase)throw Error('No se descargó una parte del programa.');
+    sb=window.supabase.createClient(cfg.url,cfg.key);
+    const {data,error}=await sb.auth.getSession();
+    if(error&&!data)throw error;
+    vigilarSesion();
+    if(data?.session){USER=data.session.user;await enterApp();}else{$('scr-login').classList.remove('hide');$('lg-email')?.focus();}
+  }catch(e){entradaFallo('No se pudo abrir el sistema. '+(sinConexion(e)?'Revisa tu conexión a internet.':String(e?.message||e)));}
 }
+/* La entrada se detiene aquí si falta algo indispensable: nunca se abre con permisos o valores a medias. */
+function entradaFallo(texto){
+  $('scr-app')?.classList.add('hide');$('scr-login')?.classList.add('hide');
+  const f=$('scr-fallo');if(!f){toast(texto,'err');return;}
+  $('fallo-texto').textContent=typeof textoError==='function'?textoError(texto):texto;f.classList.remove('hide');$('fallo-reintentar')?.focus();
+}
+async function reintentarEntrada(){
+  if(!sb||!USER){location.reload();return;}
+  const b=$('fallo-reintentar');if(b){b.disabled=true;b.textContent='Reintentando…';}
+  $('scr-fallo').classList.add('hide');
+  try{await enterApp();}catch(e){entradaFallo('No se pudo abrir el sistema. '+String(e?.message||e));}
+  finally{if(b){b.disabled=false;b.textContent='Reintentar';}}
+}
+const sinConexion=e=>typeof navigator!=='undefined'&&navigator.onLine===false||/fetch|network|conexi|timeout|load failed/i.test(String(e?.message||e))||e?.name==='AuthRetryableFetchError'||e?.status===0;
 async function doLogin(){
-  const email=$('lg-email').value.trim(), pass=$('lg-pass').value;
-  if(!email||!pass)return;
-  $('lg-btn').innerHTML='<span class="spin"></span> Entrando...';
-  const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
-  $('lg-btn').textContent='Iniciar sesión';
-  if(error){$('login-err').textContent='Correo o contraseña incorrectos.';$('login-err').classList.remove('hide');return;}
-  USER=data.user;$('scr-login').classList.add('hide');await enterApp();
+  const email=$('lg-email').value.trim(), pass=$('lg-pass').value,btn=$('lg-btn');
+  if(btn.disabled)return;
+  const aviso=(texto,campo)=>{$('login-err').textContent=texto;$('login-err').classList.remove('hide');campo?.focus();};
+  if(!email)return aviso('Escribe tu correo electrónico.',$('lg-email'));
+  if(!pass)return aviso('Escribe tu contraseña.',$('lg-pass'));
+  btn.disabled=true;btn.innerHTML='<span class="spin"></span> Entrando...';$('login-err').classList.add('hide');
+  let data,error;
+  try{({data,error}=await sb.auth.signInWithPassword({email,password:pass}));}catch(e){error=e;}
+  btn.disabled=false;btn.textContent='Iniciar sesión';
+  if(error||!data?.user)return aviso(textoErrorAcceso(error),error&&sinConexion(error)?btn:$('lg-pass'));
+  USER=data.user;$('lg-pass').value='';$('scr-login').classList.add('hide');
+  try{await enterApp();}catch(e){entradaFallo('No se pudo abrir el sistema. '+String(e?.message||e));}
 }
-async function doLogout(){await sb.auth.signOut();window._PLATINUM_RT?.stop();window.PLATINUM_DATOS?.reiniciar();location.reload();}
+/* Por qué no se pudo entrar: la contraseña sólo se menciona cuando de verdad es la causa. */
+function textoErrorAcceso(e){
+  const c=String(e?.code||''),m=String(e?.message||'');
+  if(e&&sinConexion(e)||e?.status>=500)return 'No hay conexión con el servidor. Tu contraseña puede estar bien: revisa el internet y vuelve a intentar.';
+  if(e?.status===429||/rate_limit|too many/i.test(c+' '+m))return 'Demasiados intentos seguidos. Espera unos minutos antes de volver a intentar.';
+  if(/banned/i.test(c+' '+m))return 'Tu cuenta está suspendida. Habla con el administrador.';
+  if(/not_confirmed|not confirmed/i.test(c+' '+m))return 'Tu cuenta todavía no está confirmada. Habla con el administrador.';
+  if(!e||c==='invalid_credentials'||/invalid login/i.test(m))return 'Correo o contraseña incorrectos. Revisa mayúsculas y vuelve a intentar.';
+  return 'No se pudo iniciar sesión: '+m;
+}
+/* Salir cierra sólo este equipo. «Todos mis equipos» es otra opción, a propósito. */
+let SESION_SALIENDO=false;
+async function doLogout(todos=false){
+  if(todos&&!confirm('Se cerrará tu sesión en este equipo y en todos los demás donde la tengas abierta. ¿Continuar?'))return;
+  SESION_SALIENDO=true;
+  try{sessionStorage.removeItem('platinum_lugar');}catch(e){}
+  try{await sb.auth.signOut({scope:todos?'global':'local'});}catch(e){}
+  window._PLATINUM_RT?.stop();window.PLATINUM_DATOS?.reiniciar();location.reload();
+}
+/* Si la sesión se cierra mientras se trabaja (venció o se cerró desde otro equipo), se pide la contraseña encima de lo
+   que esté abierto: nada de lo capturado se pierde. */
+function vigilarSesion(){
+  if(vigilarSesion.activo||!sb.auth.onAuthStateChange)return;vigilarSesion.activo=true;
+  sb.auth.onAuthStateChange(evento=>{
+    if(evento!=='SIGNED_OUT'||SESION_SALIENDO||!USER)return;
+    setTimeout(()=>{if(!SESION_SALIENDO&&!$('wf-sesion-pass')&&typeof formPedirSesion==='function')formPedirSesion();},0);
+  });
+}
 
 async function enterApp(){
   $('scr-app').classList.remove('hide');
   $('user-chip').innerHTML=`<b>${esc(String(USER.email||'').split('@')[0])}</b>${esc(USER.email)}`;
-  await cargaPermisos();          // define si es VIP (control interno salarial)
+  // Los permisos se vuelven a pedir si no hubo respuesta: sin ellos no se abre (parecería que la cuenta no puede editar).
+  let permisos=await cargaPermisos(); // define si es VIP (control interno salarial)
+  if(permisos===false){await new Promise(r=>setTimeout(r,800));permisos=await cargaPermisos();}
+  if(permisos===false)return entradaFallo('No se pudieron leer los permisos de tu cuenta. Revisa tu conexión y vuelve a intentar.');
   if(SOLO_CONTRATOS){await window.PLATINUM_CONTRATOS_CONSULTA.abrir();return;}
   pintarLogo();renderCrumbs();initSidebar();iaMostrarFab();
   /* 2026-12-05: centros, configuración y contratistas son lecturas independientes; se piden juntas (antes, en cascada).
      El perfil de sólo contratos no las hace: se decide con los permisos, que van primero. */
-  const [obras]=await Promise.all([(async()=>sb.from('obras').select('*').order('orden'))(),loadConfig(),cargarContratistas()]);
+  const [obras,configuracion]=await Promise.all([(async()=>sb.from('obras').select('*').order('orden'))(),loadConfig(),cargarContratistas()]);
   const {data,error}=obras||{};
-  if(error||!Array.isArray(data)){toast('Error al cargar obras: '+(error?.message||'respuesta incompleta'),'err');return;}
+  if(error||!Array.isArray(data))return entradaFallo('No se pudieron leer los centros de trabajo. Revisa tu conexión y vuelve a intentar.');
+  // Sin la configuración los cálculos y documentos saldrían con datos de respaldo (año, razón social): no se abre a medias.
+  if(configuracion===false)return entradaFallo('No se pudo leer la configuración general (empresas, valores del año y periodos). Revisa tu conexión y vuelve a intentar.');
   OBRAS=data;
   try{const guardada=localStorage.getItem('platinum_empresa_activa');if(EMPRESAS[guardada])EMPRESA_ACTIVA=guardada;}catch(e){}
   if(!obrasEmpresa().length&&OBRAS.length)EMPRESA_ACTIVA=empresaDeObra(OBRAS[0]);
@@ -49,8 +105,38 @@ async function enterApp(){
   chequearVersion();
   if($('btn-papelera'))$('btn-papelera').classList.toggle('hide',!esAdmin());
   if($('btn-edit-centro'))$('btn-edit-centro').classList.toggle('hide',!esAdmin());
+  let lugar=null;try{lugar=JSON.parse(sessionStorage.getItem('platinum_lugar')||'null');}catch(e){}
   showNavStep('empresa');
   startRealtime();
+  if(lugar&&typeof volverAlLugar==='function')await volverAlLugar(lugar);
+}
+/* Al recargar esta misma pestaña (F5 o versión nueva) se vuelve al centro y a la vista donde se estaba. En una entrada
+   nueva se elige: «Continuar en…» queda a un clic, para no capturar por rutina en el centro equivocado. */
+async function volverAlLugar(l){
+  const o=l.u===USER?.id&&OBRAS.find(x=>x.id===l.o&&x.activa!==false);
+  if(!o)return;
+  await selectObra(o.id);
+  if(OBRA?.id!==o.id||NAV_STEP!=='trabajadores')return;
+  toast(`Sigues en ${o.nombre}. Para cambiar de empresa o de centro ${window.matchMedia?.('(max-width:760px)').matches?'toca la lupa y escribe «centro»':'usa la ruta de arriba'}.`);
+  if(l.v&&l.v!=='trab'&&VISTAS[l.v]&&VIEW==='trab')await setView(l.v);
+}
+function guardarLugar(){try{sessionStorage.setItem('platinum_lugar',JSON.stringify({u:USER?.id,o:OBRA?.id,v:VIEW}));}catch(e){}}
+/* Últimos centros usados en este equipo por esta cuenta (sólo sus claves). */
+function centrosRecientes(){
+  let ids=[];
+  try{ids=JSON.parse(localStorage.getItem('platinum_recientes_'+USER?.id)||'[]');}catch(e){}
+  if(!Array.isArray(ids)||!ids.length){ids=[];for(const c of [EMPRESA_ACTIVA,...Object.keys(EMPRESAS)])try{const id=localStorage.getItem('platinum_obra_'+c);if(id&&!ids.includes(id))ids.push(id);}catch(e){}}
+  return ids.map(id=>OBRAS.find(o=>o.id===id&&o.activa!==false)).filter(Boolean).slice(0,4);
+}
+function recordarCentro(id){
+  try{localStorage.setItem('platinum_recientes_'+USER?.id,JSON.stringify([id,...centrosRecientes().map(o=>o.id).filter(x=>x!==id)].slice(0,4)));}catch(e){}
+}
+function renderContinuar(){
+  const caja=$('continuar-centro');if(!caja)return;
+  const [ultimo,...otros]=centrosRecientes();
+  if(!OBRAS.length){caja.innerHTML=`<div class="aviso-cuenta" role="status">Tu cuenta no tiene centros de trabajo asignados o está desactivada. Pide al administrador que revise tus permisos.</div>`;return;}
+  const boton=(o,clase)=>`<button type="button" class="${clase}" ${NAV_BUSY?'disabled':''} onclick="selectObra('${o.id}')">${NAV_BUSY&&OBRA?.id===o.id?'Abriendo '+esc(o.nombre)+'…':(clase==='continuar-btn'?'<small>Continuar en</small><b>'+esc(o.nombre)+'</b><small>'+esc(EMPRESAS[empresaDeObra(o)]?.corto||'')+'</small>':esc(o.nombre))}</button>`;
+  caja.innerHTML=ultimo?`${boton(ultimo,'continuar-btn')}${otros.length?`<div class="continuar-otros"><span>Otros centros recientes:</span>${otros.map(o=>boton(o,'btn')).join('')}</div>`:''}`:'';
 }
 
 /* ---------- tiempo real ---------- */
@@ -104,6 +190,8 @@ async function softRefresh(notify=true,cambio=null){
     const {data:ob,error}=lista?await sb.from('obras').select('*').order('orden'):{data:OBRAS,error:null};
     if(error||!Array.isArray(ob))throw error||Error('Respuesta incompleta de centros');
     if(NAV_BUSY||OBRA?.id!==actualId||NAV_STEP!==step)return false;
+    // Una herramienta empezó a leer el centro mientras llegaba esta lista: releer ahora anularía su lectura y el clic se perdería.
+    if(typeof OBRA_APERTURA_HERRAMIENTAS!=='undefined'&&OBRA_APERTURA_HERRAMIENTAS)return 'pending';
     if(actualId&&!ob.some(o=>o.id===actualId))throw Error('El centro seleccionado ya no está disponible para esta sesión');
     OBRAS=ob;
     if(actualId)OBRA=OBRAS.find(o=>o.id===actualId);
@@ -146,7 +234,7 @@ function showNavStep(step){
   if(NAV_BUSY)return;
   if(!['empresa','obra','trabajadores'].includes(step))return;
   if(step==='trabajadores'&&!OBRA)return;
-  if(step!=='trabajadores')window.PLATINUM_CONCILIADOR_SEMANAL?.salir();
+  if(step!=='trabajadores'){window.PLATINUM_CONCILIADOR_SEMANAL?.salir();try{sessionStorage.removeItem('platinum_lugar');}catch(e){}}
   NAV_STEP=step;
   $('scr-app').setAttribute('data-nav',step);
   const fab=$('ia-fab');if(fab)fab.classList.toggle('nav-hidden',step!=='trabajadores');
@@ -170,15 +258,21 @@ function renderEmpresaSelector(){
       <span class="empresa-mark"><img src="${logoEmpresa(e.codigo)}" alt="Logo ${esc(e.corto)}"></span><span class="empresa-copy"><b>${esc(e.corto)}</b><small>${esc(e.nombre)}</small></span><span class="empresa-count">${centros} centro${centros===1?'':'s'}</span>
     </button>`;
   }).join('');
+  if(typeof renderContinuar==='function')renderContinuar();
   pintarLogo(EMPRESA_ACTIVA);
 }
 function renderCentroMeta(){
   const el=$('centro-meta');if(!el)return;
   if(!OBRA||empresaDeObra(OBRA)!==EMPRESA_ACTIVA){el.innerHTML='';return;}
   const siroc=OBRA.tipo==='OFICINA'?'No aplica':(OBRA.registro_siroc||'Sin capturar');
-  el.innerHTML=`<span class="centro-tipo">${esc(OBRA.tipo||'OBRA')}</span><span><b>${esc(OBRA.nombre)}</b></span>
+  el.innerHTML=`<span class="centro-tipo">${esc(OBRA.tipo||'OBRA')}</span><span><b>${esc(OBRA.nombre)}</b></span>${avisoCalendarioCentro()}
     <span>Registro patronal: <b>${esc(OBRA.registro_patronal||'Sin capturar')}</b></span>
     <span>SIROC: <b>${esc(siroc)}</b></span>${OBRA.ubicacion?`<span class="meta-ubic">Ubicación: <b>${esc(OBRA.ubicacion)}</b></span>`:''}`;
+}
+/* Calendario por terminarse (menos de 8 periodos por delante): se avisa en el encabezado del centro, sin bloquear. */
+function avisoCalendarioCentro(){
+  const a=typeof window!=='undefined'?window.PLATINUM_PERIODOS?.avisoVigencia?.(OBRA):null;
+  return a?`<span role="status" data-aviso-calendario title="${esc(a.texto)}" aria-label="${esc(a.texto)}" style="background:var(--amber-bg);color:var(--amber);border-radius:8px;padding:2px 8px;white-space:nowrap">⚠ ${esc(a.corto)}${puedeEditarTrabajador()?` <button class="btn" style="padding:2px 8px" onclick="PLATINUM_PERIODOS.abrirCalendario('${a.periodicidad}')">Agregar</button>`:''}</span>`:'';
 }
 function renderObraBar(){
   renderEmpresaSelector();
@@ -202,8 +296,8 @@ async function refreshCounts(){
 /* v.3: editar / eliminar obra — SOLO administrador. Editar incluye el TIPO de
    centro de trabajo (OBRA u OFICINA); las OFICINAS no usan SIROC. Eliminar pasa
    por doble filtro: (1) solo admin, (2) confirma su CONTRASEÑA real, y solo si
-   la obra está VACÍA (sin trabajadores ni cheques). En la base, además, el
-   Script 43 restringe el DELETE de obras al correo del administrador (RLS). */
+   la obra está VACÍA (sin trabajadores ni cheques). En la base, además, sólo el
+   administrador puede crear, editar o borrar centros (políticas de obras). */
 function openEditObra(id){
   if(!esAdmin()){toast('Solo el administrador puede editar obras.','err');return;}
   const o=OBRAS.find(x=>x.id===id); if(!o)return;
@@ -217,9 +311,10 @@ function openEditObra(id){
         <div><label>Tipo de centro de trabajo</label><select id="eo-tipo" onchange="eoTipoUI()">
           <option value="OBRA" ${((o.tipo||'OBRA')==='OBRA')?'selected':''}>OBRA</option>
           <option value="OFICINA" ${o.tipo==='OFICINA'?'selected':''}>OFICINA</option></select></div>
-        <div><label>Fecha de inicio (AAAA-MM-DD)</label><input id="eo-fi" value="${esc((o.fecha_inicio||'').slice(0,10))}" placeholder="2026-03-30"></div>
+        <div><label for="eo-fi">Fecha de inicio</label><input id="eo-fi" type="date" value="${esc((o.fecha_inicio||'').slice(0,10))}" onchange="eoInicioUI('${o.id}')"><div class="fhint" id="eo-fi-ayuda">${esc(eoNumeracion(o))}</div></div>
         <div><label>Registro patronal IMSS</label><input id="eo-rp" value="${esc(o.registro_patronal||'')}"></div>
         <div><label>Prima de riesgo (%)</label><input id="eo-prima" type="number" step="0.00001" value="${o.prima_rt??''}" placeholder="7.58875"></div>
+        <div class="c2" style="grid-column:span 2" id="eo-efecto" role="status"></div>
         <div class="c2" style="grid-column:span 2" id="eo-siroc-wrap"><label>Registro SIROC</label><input id="eo-siroc" value="${esc(o.registro_siroc||'')}"><div class="fhint" id="eo-siroc-hint"></div></div>
       </div>
     </div>
@@ -228,7 +323,57 @@ function openEditObra(id){
       <button class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn dark" onclick="saveEditObra('${o.id}')">💾 Guardar cambios</button>
     </div>`,'md');
-  eoTipoUI();
+  EO_EFECTO=null;eoTipoUI();
+}
+/* La fecha de inicio es el origen de los números de semana (salvo en centros con calendario de NOI). Antes de guardar otra
+   fecha, el servidor dice qué pasaría y aquí se elige: conservar los números o volver a numerar. */
+let EO_EFECTO=null;
+function eoNumeracion(o){
+  if(empresaDeObra(o)==='JIRE')return 'Este centro usa el calendario de NOI: la fecha de inicio no mueve sus periodos.';
+  const base=semanaBaseObra(o),n=Math.floor((Date.parse(today()+'T12:00:00Z')-Date.parse(base+'T12:00:00Z'))/604800000)+1;
+  return `Las semanas se cuentan desde el ${fmtD(base)}; hoy es la semana ${n}.`;
+}
+async function eoInicioUI(id){
+  const o=OBRAS.find(x=>x.id===id),caja=$('eo-efecto'),fi=$('eo-fi').value;EO_EFECTO=null;
+  if(!o||!caja)return false;
+  if(fi===(o.fecha_inicio||'').slice(0,10)){caja.innerHTML='';return true;}
+  caja.innerHTML='<p class="fhint">Revisando qué pasaría con los números de semana…</p>';
+  const {data:e,error}=await sb.rpc('control_inicio_centro',{p_accion:'EFECTO',p_datos:{obra_id:id,fecha:fi||null}});
+  if($('eo-efecto')!==caja||$('eo-fi').value!==fi)return false;
+  if(error){caja.innerHTML=`<p class="fhint" style="color:var(--red)">No se pudo revisar el efecto del cambio: ${esc(typeof textoError==='function'?textoError(error):error.message)}</p>`;return false;}
+  EO_EFECTO={...e,fecha:fi};
+  if(!e.mueve_semanas){caja.innerHTML='<p class="fhint">Este cambio no mueve los números de semana.</p>';return true;}
+  if(e.base_fija&&e.con_historial){caja.innerHTML=`<p class="fhint">Las semanas se siguen contando desde el lunes ${fmtD(e.semana_1_actual)}. Este cambio no mueve sus números.</p>`;return true;}
+  const h=e.historial||{},n=[[h.cierres,'cierre(s)'],[h.cheques,'cheque(s)'],[h.pagos,'pago(s)'],[h.recibos,'recibo(s) y documento(s)']].filter(x=>Number(x[0])>0).map(x=>`${x[0]} ${x[1]}`).join(', ');
+  caja.innerHTML=`<div role="group" aria-labelledby="eo-efecto-t" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--amber-bg)">
+    <p id="eo-efecto-t" style="margin:0 0 8px"><b>Este cambio puede mover los números de semana</b></p>
+    <p style="margin:0 0 8px">Hoy es la semana <b>${esc(e.semana_hoy_actual)}</b>. Si se vuelve a numerar, hoy sería la semana <b>${esc(e.semana_hoy_nueva)}</b>.</p>
+    ${e.con_historial?`<p style="margin:0 0 8px">Este centro ya tiene <b>${esc(n)}</b> con los números actuales. Si se vuelve a numerar, conservan su número pero dejarán de corresponder a las mismas fechas.</p>`:''}
+    <label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0;text-transform:none;letter-spacing:normal;font-size:14px;font-weight:400;color:var(--txt)"><input type="radio" style="width:auto;flex:none;margin:3px 0 0" name="eo-modo" value="CONSERVAR" ${e.con_historial?'checked':''} onchange="eoModoUI()"><span>Sólo corregir la fecha. Los números de semana se quedan igual${e.con_historial?' (recomendado)':''}.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0;text-transform:none;letter-spacing:normal;font-size:14px;font-weight:400;color:var(--txt)"><input type="radio" style="width:auto;flex:none;margin:3px 0 0" name="eo-modo" value="RENUMERAR" onchange="eoModoUI()"><span>Volver a numerar: la semana 1 será la del lunes ${fmtD(e.semana_1_nueva)}.</span></label>
+    <div id="eo-refuerzo" class="hide"><label for="eo-frase">Para confirmar escribe RENUMERAR SEMANAS</label><input id="eo-frase" autocomplete="off">
+      <label for="eo-motivo">Motivo (queda en la bitácora)</label><input id="eo-motivo" maxlength="500"></div>
+  </div>`;
+  return true;
+}
+function eoModo(){return document.querySelector('input[name="eo-modo"]:checked')?.value||'';}
+function eoModoUI(){$('eo-refuerzo')?.classList.toggle('hide',!(eoModo()==='RENUMERAR'&&EO_EFECTO?.con_historial));}
+/* Devuelve los datos para guardar la fecha, null si falta elegir o confirmar algo, o false si la fecha no cambió. */
+async function eoInicioDatos(id,o){
+  const fi=$('eo-fi').value,leida=(o.fecha_inicio||'').slice(0,10);
+  if(fi===leida)return false;
+  if(!EO_EFECTO||EO_EFECTO.fecha!==fi){if(!await eoInicioUI(id)){toast('Revisa la fecha de inicio antes de guardar.','err');return null;}
+    if(EO_EFECTO.mueve_semanas&&!(EO_EFECTO.base_fija&&EO_EFECTO.con_historial)){toast('Revisa el efecto en los números de semana y vuelve a guardar.','err');$('eo-efecto').scrollIntoView?.({block:'center'});return null;}}
+  const d={obra_id:id,fecha:fi||null,fecha_leida:leida||null};
+  if(!EO_EFECTO.mueve_semanas)return d;
+  d.modo=EO_EFECTO.base_fija&&EO_EFECTO.con_historial?'CONSERVAR':eoModo();
+  if(!d.modo){toast('Elige si los números de semana se quedan igual o se vuelven a numerar.','err');return null;}
+  if(d.modo==='RENUMERAR'&&EO_EFECTO.con_historial){
+    d.confirmacion=$('eo-frase').value.trim().toUpperCase();d.motivo=$('eo-motivo').value.trim();
+    if(d.confirmacion!=='RENUMERAR SEMANAS'){toast('Para volver a numerar escribe RENUMERAR SEMANAS.','err');$('eo-frase').focus();return null;}
+    if(d.motivo.length<10){toast('Escribe el motivo del cambio (al menos 10 letras).','err');$('eo-motivo').focus();return null;}
+  }
+  return d;
 }
 function eoTipoUI(){
   const ofi=$('eo-tipo').value==='OFICINA';
@@ -241,40 +386,55 @@ async function saveEditObra(id){
   if(!esAdmin()){toast('Solo el administrador puede editar obras.','err');return;}
   const o=OBRAS.find(x=>x.id===id); if(!o)return;
   const n=$('eo-nombre').value.trim(); if(!n){toast('Ponle nombre a la obra.','err');return;}
-  const fi=$('eo-fi').value.trim();
-  if(fi&&!/^\d{4}-\d{2}-\d{2}$/.test(fi)){toast('Fecha de inicio inválida: usa AAAA-MM-DD.','err');return;}
+  const inicio=await eoInicioDatos(id,o);if(inicio===null)return;
   const tipo=$('eo-tipo').value;
   const upd={
     nombre:n.toUpperCase(), ubicacion:$('eo-ubic').value.trim().toUpperCase(),
-    empresa_codigo:$('eo-empresa').value, tipo, fecha_inicio:fi||null,
+    empresa_codigo:$('eo-empresa').value, tipo,
     registro_patronal:$('eo-rp').value.trim().toUpperCase(),
     prima_rt:$('eo-prima').value!==''?parseFloat($('eo-prima').value):null,
     // las oficinas no usan SIROC: se guarda vacío
     registro_siroc:tipo==='OFICINA'?null:$('eo-siroc').value.trim().toUpperCase()
   };
   markWrite();
-  const {error}=await sb.from('obras').update(upd).eq('id',id);
-  if(error){toast('No se pudo actualizar la obra: '+error.message,'err');return;}
+  let renumerada=false;
+  if(inicio){
+    // La fecha va primero y por separado: si se rechaza, no se guarda nada más.
+    const {data,error}=await sb.rpc('control_inicio_centro',{p_accion:'APLICAR',p_datos:inicio});
+    if(error){toast('No se guardó ningún cambio: '+error.message,'err');return;}
+    renumerada=inicio.modo==='RENUMERAR';
+    Object.assign(o,{fecha_inicio:data.fecha_inicio,semana_base:data.semana_base});if(OBRA&&OBRA.id===id)Object.assign(OBRA,{fecha_inicio:data.fecha_inicio,semana_base:data.semana_base});
+  }
+  const {data:filas,error}=await sb.from('obras').update(upd).eq('id',id).select('id');
+  if(error||filas?.length!==1){
+    toast((inicio?'La fecha de inicio se guardó, pero los demás datos no: ':'No se pudo actualizar el centro: ')+(error?error.message:'ya no existe o tu cuenta no puede editarlo. Actualiza la página.'),'err');return;
+  }
   Object.assign(o,upd); if(OBRA&&OBRA.id===id)Object.assign(OBRA,upd);
   if(OBRA&&OBRA.id===id){
     EMPRESA_ACTIVA=upd.empresa_codigo;
     try{localStorage.setItem('platinum_empresa_activa',EMPRESA_ACTIVA);localStorage.setItem('platinum_obra_'+EMPRESA_ACTIVA,id);}catch(e){}
   }
-  closeModal(); renderObraBar(); toast('Centro de trabajo actualizado.','ok');
+  closeModal(); renderObraBar();
+  if(renumerada&&OBRA&&OBRA.id===id&&NAV_STEP==='trabajadores')await selectObra(id);
+  toast('Centro de trabajo actualizado.','ok');
 }
 async function askDeleteObra(id){
   if(!esAdmin()){toast('Solo el administrador puede eliminar obras.','err');return;}
   const o=OBRAS.find(x=>x.id===id); if(!o)return;
-  // filtro 1: la obra debe estar VACÍA (sin trabajadores ni cheques)
-  const [{count:nt},{count:nc}]=await Promise.all([
-    sb.from('trabajadores').select('id',{count:'exact',head:true}).eq('obra_id',id),
-    sb.from('cheques').select('id',{count:'exact',head:true}).eq('obra_id',id)
-  ]);
-  if((nt||0)>0||(nc||0)>0){
+  // filtro 1: la obra debe estar VACÍA. Si algún conteo falla no se supone cero: se detiene.
+  const que=[['trabajadores','trabajador(es)'],['cheques','cheque(s)'],['pagos','pago(s)'],['control_cierres_nomina','cierre(s) de nómina'],['documentos','documento(s)']];
+  let cuentas;
+  try{cuentas=await Promise.all(que.map(async([tabla,nombre])=>{
+    const {count,error}=await sb.from(tabla).select('id',{count:'exact',head:true}).eq('obra_id',id);
+    if(error||count==null)throw Error(error?.message||'sin respuesta de '+nombre);return [count,nombre];
+  }));}
+  catch(e){toast('No se pudo comprobar si el centro está vacío, así que no se puede eliminar: '+e.message,'err');return;}
+  const tiene=cuentas.filter(x=>x[0]>0);
+  if(tiene.length){
     modal(`<div class="m-head"><h2>🗑 No se puede eliminar</h2><button class="x" onclick="closeModal()">×</button></div>
       <div class="m-body"><div style="background:var(--amber-bg);border-radius:8px;padding:12px 14px;line-height:1.6">
-      La obra <b>${esc(o.nombre)}</b> tiene <b>${nt||0} trabajador(es)</b> y <b>${nc||0} cheque(s)</b> asociados.<br>
-      Por seguridad, solo se puede eliminar una obra <b>vacía</b>. Primero <b>transfiere</b> a su gente a otra obra (⚙ Más → Transferir) y luego intenta de nuevo.</div></div>
+      La obra <b>${esc(o.nombre)}</b> tiene ${tiene.map(x=>`<b>${x[0]} ${esc(x[1])}</b>`).join(', ')} asociados.<br>
+      Por seguridad, solo se puede eliminar una obra <b>vacía</b>. Primero <b>transfiere</b> a su gente a otra obra (Empleados → Transferir de obra) y luego intenta de nuevo.</div></div>
       <div class="m-foot"><button class="btn" onclick="closeModal()">Entendido</button></div>`,'md');
     return;
   }
@@ -303,12 +463,14 @@ async function execDeleteObra(id){
   const {error:ae}=await sb.auth.signInWithPassword({email:USER.email,password:pass});
   if(ae){$('del-obra-btn').innerHTML='🗑 Eliminar definitivamente';$('del-obra-msg').textContent='Contraseña incorrecta. No se eliminó nada.';return;}
   markWrite();
-  const {error}=await sb.from('obras').delete().eq('id',id);
-  if(error){
+  const {data:borradas,error}=await sb.from('obras').delete().eq('id',id).select('id');
+  if(error||!borradas?.length){
     $('del-obra-btn').innerHTML='🗑 Eliminar definitivamente';
-    $('del-obra-msg').textContent=/permission|policy|row-level|denied/i.test(error.message)
-      ?'La base rechazó el borrado. ¿Corriste el Script 43 (permiso de eliminar obras solo para el admin)?'
-      :'No se pudo eliminar: '+error.message;
+    // Sin permiso la base no marca error: simplemente no borra ningún renglón.
+    $('del-obra-msg').textContent=!error||/permission|policy|row-level|denied/i.test(error.message)
+      ?'No se eliminó: sólo la cuenta administradora puede eliminar centros de trabajo.'
+      :/foreign key|violates/i.test(error.message)?'No se eliminó: el centro todavía tiene registros (documentos, pagos o historial). Se conserva para no perderlos.'
+      :'No se pudo eliminar: '+(typeof textoError==='function'?textoError(error):error.message);
     return;
   }
   closeModal();
@@ -341,6 +503,7 @@ async function selectObra(id){
     if(loaded===false){revertir();return;}
     if(!anterior||anterior.id!==id)resetWorkerFilters();
     try{localStorage.setItem('platinum_empresa_activa',EMPRESA_ACTIVA);localStorage.setItem('platinum_obra_'+EMPRESA_ACTIVA,id);}catch(e){}
+    if(typeof recordarCentro==='function')recordarCentro(id);
     NAV_BUSY=false;
     setView('trab');
     activarPadronProgramado(id).catch(e=>{if(OBRA?.id===id)toast(e.message,'err');});
@@ -398,7 +561,8 @@ function actualizarFiltrosPadron(){
   for(const [id,clave,etiqueta] of [['flt-contratista','contratista','Contratista: todos'],['f-semana','semana_ingreso','Ingreso: todas'],['flt-puesto','puesto','Puesto: todos']]){
     const sel=$(id);if(!sel)continue;const previo=sel.value;
     const opciones=[...new Set(WORKERS.map(w=>w[clave]).filter(Boolean))].sort(clave==='semana_ingreso'?(a,b)=>(parseInt(String(a).replace(/\D/g,''))||0)-(parseInt(String(b).replace(/\D/g,''))||0):undefined);
-    const html='<option value="">'+etiqueta+'</option>'+opciones.map(x=>'<option '+(x===previo?'selected':'')+'>'+esc(x)+'</option>').join('');
+    const sin=clave==='contratista'&&WORKERS.some(w=>!w.contratista);if(sin)opciones.unshift('__SIN__');
+    const html='<option value="">'+etiqueta+'</option>'+opciones.map(x=>x==='__SIN__'?'<option value="__SIN__" '+(x===previo?'selected':'')+'>(Sin contratista)</option>':x).map(x=>x.startsWith('<option')?x:'<option '+(x===previo?'selected':'')+'>'+esc(x)+'</option>').join('');
     if(sel._opcionesPadron!==opciones.join('\u0000')){sel.innerHTML=html;sel._opcionesPadron=opciones.join('\u0000');if(opciones.includes(previo))sel.value=previo;}
   }
 }
@@ -419,9 +583,10 @@ async function loadPadronRapido(id,opciones={}){
     if(OBRA_DATOS_ID!==id){
       CHEQUES=[];DESC=[];VAC=[];ACTAS=[];NOM=[];PAGOS=[];PRIMAS=[];CUADS=[];DIFS=[];BLOQUES=[];SUELDOSINT=[];CIERRES=[];CTRLNOI=[];FINTRANS=[];OBRA_CHEQUES_VERIFICADOS=null;OBRA_LECTURA_CHEQUES=null;
       OBRA_LECTURA_VERIFICADA=null;
-      for(const id of ['alert-badge','sb-alert-badge']){const badge=$(id);if(badge)badge.style.display='none';}
     }
     OBRA_DATOS_ID=id;OBRA_CARGA_COMPLETA=false;actualizarFiltrosPadron();
+    // El contador de pendientes se calcula con esta misma lista, después de pintarla y sin otra consulta.
+    setTimeout(()=>{if(vigente())updateAlertas();},0);
     if(!NAV_BUSY&&VIEW==='trab')replica?.mostrar('trabajadores');
     return true;
   }catch(e){return vigente()?falloLecturaObra(id,'No se pudo verificar el padrón: '+e.message):false;}
@@ -442,7 +607,10 @@ function conCentroCompleto(accion,medicion){
   if(token?.id!==id||token.uid!==uid){
     token={id,uid,turno:0};OBRA_APERTURA_HERRAMIENTAS=token;
     const label=$('rt-status');if(label)label.textContent='Verificando fuentes del centro…';
+    // La primera herramienta de cada centro espera esta lectura: se avisa a la vista, no sólo en el rincón de arriba.
+    const caja=$('carga-centro'),aviso=caja&&setTimeout(()=>{$('carga-centro-texto').textContent=`Leyendo pagos, recibos y documentos de ${OBRA?.nombre||'este centro'}… La primera herramienta tarda un poco más; las siguientes abren al momento.`;caja.hidden=false;},350);
     token.lectura=loadObraData(id,{vista:'trab',medicion}).finally(()=>{
+      if(caja){clearTimeout(aviso);caja.hidden=true;}
       if(OBRA_APERTURA_HERRAMIENTAS!==token)return;
       OBRA_APERTURA_HERRAMIENTAS=null;
       if(label?.textContent==='Verificando fuentes del centro…')label.textContent='';
@@ -538,7 +706,11 @@ async function fuentesConDesfase(id){
   if(OBRA?.id!==id||USER?.id!==uid)return null;
   return claves.filter((k,i)=>res[i]).concat(FUENTES_SIN_SONDA);
 }
+/* opciones.trasGuardar=['tabla',…]: después de guardar un dato se releen sólo esas tablas (con el centro ya completo);
+   si todavía no hay una lectura completa verificada, se relee todo como siempre. */
 async function loadObraData(id,opciones={}){
+  if(opciones.trasGuardar){const {trasGuardar,...resto}=opciones;
+    opciones=typeof OBRA_CARGA_COMPLETA!=='undefined'&&OBRA_CARGA_COMPLETA&&OBRA_DATOS_ID===id&&OBRA_LECTURA_VERIFICADA?.obra===id?{...resto,segundoPlano:true,conVentana:true,fuentes:trasGuardar}:resto;}
   const secuencia=++OBRA_CARGA_SECUENCIA;
   const sesionActual=()=>(typeof USER==='undefined'?'':USER?.id||'')+':'+(typeof esVip==='function'?esVip():false);
   const sesion=sesionActual();
@@ -573,6 +745,9 @@ async function loadObraData(id,opciones={}){
   const trabajadoresP=leer('trabajadores',()=>medirFilas(()=>sb.from('trabajadores').select('*').eq('obra_id',id).eq('eliminado',false)));
   const otrosAcusesP=reutilizarAcuses?Promise.resolve({data:[],error:null}):trabajadoresP.then(r=>r?.error||!Array.isArray(r?.data)?{data:null,error:r?.error||{message:'respuesta incompleta'}}:cargarAcusesTrabajadores(r.data,{excluirObra:id,concurrencia:2})).catch(e=>({data:null,error:{message:e.message}}));
   // El estado del recálculo INFONAVIT no depende del centro: se consulta a la vez que las fuentes.
+  // Vacaciones, primas, actas y NOM-035 capturadas en otro centro o en la ficha anterior de quien fue transferido (29).
+  const PREST=['vacaciones','actas','nom035','prima_pagos'];
+  const trasladoP=typeof leerPrestacionesTraslado==='function'&&(!fuentes||PREST.some(t=>fuentes.has(t)))?leerPrestacionesTraslado(id).catch(e=>({error:e})):Promise.resolve(null);
   const recalcP=typeof cargarRecalcInfonavit==='function'?Promise.resolve().then(cargarRecalcInfonavit).catch(()=>null):Promise.resolve(null);
   let lecturas;
   try{lecturas=await cargarFuentesObra([
@@ -602,6 +777,10 @@ async function loadObraData(id,opciones={}){
   const etiquetas=['trabajadores','cheques','incidencias y retenciones','documentos','vacaciones','actas','NOM-035','pagos','primas','cuadrillas','diferenciales','bloques de cheques','control interno autorizado','cierres de nómina','conciliación NOI','altas y bajas sin servicio','finiquitos por transferencia'];
   const fallo=lecturas.findIndex(r=>r?.error||!Array.isArray(r?.data));
   if(fallo>=0){OBRA_LECTURA_VERIFICADA=null;return falloLecturaObra(id,`No se pudieron verificar ${etiquetas[fallo]}: ${lecturas[fallo]?.error?.message||'respuesta incompleta'}. No se sustituyeron los datos por listas vacías.`);}
+  const traslado=await trasladoP;
+  if(!vigente())return false;
+  if(traslado?.error)return falloLecturaObra(id,'No se pudieron verificar las vacaciones y primas de personas transferidas: '+traslado.error.message);
+  if(traslado)for(const t of PREST)if((!fuentes||fuentes.has(t))&&traslado[t].length){const i=tablas.indexOf(t),propios=new Set(lecturas[i].data.map(x=>x.id));lecturas[i]={...lecturas[i],data:lecturas[i].data.concat(traslado[t].filter(x=>!propios.has(x.id)))};}
   let [{data:tw},{data:ch},{data:ds},{data:dx},{data:vc},{data:ac},{data:nm},{data:pg},{data:pr},{data:cd},{data:df},{data:bq},{data:si},{data:cc},{data:cn},{data:ab},{data:ft}]=lecturas;
   // El expediente pertenece al trabajador, incluso si el acuse se archivó
   // antes de un cambio de centro. Consulta dirigida y paginada; respeta RLS.
@@ -628,7 +807,7 @@ async function loadObraData(id,opciones={}){
     if(precarga)await precarga;
   }catch(e){return vigente()?falloLecturaObra(id,'No se pudieron verificar las fotografías de cierre: '+e.message):false;}
   if(!vigente())return false;
-  if(opciones.segundoPlano&&typeof window!=='undefined'&&$('modals')?.innerHTML){window._pendingRT=true;opciones.diferida=true;return false;}
+  if(opciones.segundoPlano&&!opciones.conVentana&&typeof window!=='undefined'&&$('modals')?.innerHTML){window._pendingRT=true;opciones.diferida=true;return false;}
   const padronAnterior=conservarVista?JSON.stringify([WORKERS,DOCSX.filter(d=>String(d.categoria||'').trim().toUpperCase()==='ACUSE_IMSS'),ALTAS_CORTAS]):null;
   const aplicar=(rows,tabla)=>replica?.publicar(t,rows,tabla)??rows;
   WORKERS=aplicar(tw,'trabajadores');CHEQUES=aplicar(ch.filter(c=>!c.eliminado),'cheques');DESC=aplicar(ds,'descuentos');DOCSX=aplicar(dx.filter(d=>String(d.categoria||'').trim().toUpperCase()!=='ACUSE_IMSS').concat(acuses.data),'documentos');
@@ -637,10 +816,10 @@ async function loadObraData(id,opciones={}){
   OBRA_CARGA_COMPLETA=true;replica?.cerrar(t);
   await activarProgramados();
   if(!vigente())return false;
-  const padronCambio=!conservarVista||!opciones.segundoPlano||padronAnterior!==JSON.stringify([WORKERS,acuses.data,ALTAS_CORTAS]);
+  const padronCambio=!conservarVista||!opciones.segundoPlano||opciones.conVentana||padronAnterior!==JSON.stringify([WORKERS,acuses.data,ALTAS_CORTAS]);
   const cs=[...new Set(WORKERS.map(w=>w.contratista).filter(Boolean))].sort();
   const cur=$('flt-contratista').value;
-  $('flt-contratista').innerHTML='<option value="">Contratista: todos</option>'+cs.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('');
+  $('flt-contratista').innerHTML='<option value="">Contratista: todos</option>'+(WORKERS.some(w=>!w.contratista)?`<option value="__SIN__" ${cur==='__SIN__'?'selected':''}>(Sin contratista)</option>`:'')+cs.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('');
   if($('flt-siroc')&&typeof sirocsObra==='function'){const cat=sirocsObra(OBRA),curSi=$('flt-siroc').value;$('flt-siroc').hidden=!cat.length;
     $('flt-siroc').innerHTML='<option value="">SIROC: todos</option>'+cat.map(s=>`<option value="${esc(s.clave)}" ${s.clave===curSi?'selected':''}>${esc(s.nombre)}${s.registro?' · '+esc(s.registro):''}</option>`).join('')+(cat.length?`<option value="__SIN__" ${curSi==='__SIN__'?'selected':''}>Sin SIROC</option>`:'');}
   const sems=[...new Set(WORKERS.map(w=>w.semana_ingreso).filter(Boolean))]
@@ -757,7 +936,12 @@ async function loadObraData(id,opciones={}){
 })(typeof window!=='undefined'?window:typeof globalThis!=='undefined'?globalThis:null);
 let CFGEMP={};
 async function loadConfig(){
-  try{const {data}=await sb.from('config').select('*');(data||[]).forEach(c=>CFGEMP[c.clave]=c.valor);}catch(e){}
+  // Devuelve false si después de tres intentos no se pudo leer: quien llama no debe seguir con valores de respaldo.
+  const leer=async()=>{try{const {data,error}=await sb.from('config').select('*');if(error||!Array.isArray(data))return false;data.forEach(c=>CFGEMP[c.clave]=c.valor);return true;}catch(e){return false;}};
+  let ok=await leer();
+  for(const ms of [600,1500]){if(ok)break;await new Promise(r=>setTimeout(r,ms));ok=await leer();}
+  await cargarValoresFiscales();
+  return ok;
 }
 
 /* ---------- v28: aviso de nueva versión disponible ----------
@@ -768,16 +952,41 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-23.6';
+const APP_VERSION='2026-12-24.4';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
+/* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */
+function versionPosterior(a,b){
+  const p=v=>{const m=/^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?$/.exec(String(v||'').trim());return m?[m[1],Number(m[2]||0)]:null;},x=p(a),y=p(b);
+  return !!x&&!!y&&(x[0]>y[0]||x[0]===y[0]&&x[1]>y[1]);
+}
 function chequearVersion(){
   const remota=(CFGEMP['app_version']||{}).v;
-  // solo avisa si la versión anunciada es MÁS NUEVA que la de este archivo
-  // (el formato AAAA-MM-DD.N permite compararlas como texto). Antes se
+  // solo avisa si la versión anunciada es MÁS NUEVA que la de este archivo. Antes se
   // comparaba "diferente", y si config y archivo quedaban desfasados el
   // aviso salía en bucle aunque ya tuvieras la última versión.
-  if(remota && remota>APP_VERSION && remota!==_verIgnorada) mostrarBannerActualizacion(remota);
+  if(versionPosterior(remota,APP_VERSION) && remota!==_verIgnorada) mostrarBannerActualizacion(remota);
+  vigilarVersion();
+}
+/* Además del anuncio en la configuración (que se captura a mano y se puede olvidar) se compara el paquete que esta
+   pestaña tiene cargado con el publicado: frontend/build.json viaja en la misma publicación que la página. */
+let _verPublicadaEn=0;
+async function chequearVersionPublicada(){
+  const cargado=[...document.scripts].map(s=>/platinum-app\.[0-9a-f]+\.js/.exec(s.getAttribute('src')||'')?.[0]).find(Boolean);
+  if(!cargado||Date.now()-_verPublicadaEn<600000)return;
+  _verPublicadaEn=Date.now();
+  try{
+    const r=await fetch('frontend/build.json?t='+Date.now(),{cache:'no-store'}); if(!r.ok)return;
+    const b=await r.json(),entrada=String(b.entry||'').split('/').pop();
+    // una copia intermedia de la red puede devolver por unos minutos la publicación anterior: ésa no se anuncia
+    if(/^platinum-app\.[0-9a-f]+\.js$/.test(entrada)&&entrada!==cargado&&!versionPosterior(APP_VERSION,b.version)&&entrada!==_verIgnorada)mostrarBannerActualizacion(entrada);
+  }catch(e){/* sin red o sin archivo: no interrumpe */}
+}
+function vigilarVersion(){
+  if(vigilarVersion.activo)return;vigilarVersion.activo=true;
+  setInterval(chequearVersionPublicada,900000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)chequearVersionPublicada();});
+  chequearVersionPublicada();
 }
 function mostrarBannerActualizacion(remota){
   if($('banner-update'))return;
@@ -788,7 +997,11 @@ function mostrarBannerActualizacion(remota){
     <button style="background:#c9a227;color:#14213D;border:none;border-radius:6px;padding:6px 16px;font-weight:800;cursor:pointer;font-size:13px">Actualizar ahora</button>
     <button style="background:transparent;color:#cbd5e1;border:1px solid #3a4a6b;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px">Después</button>`;
   const btns=b.querySelectorAll('button');
-  btns[0].onclick=()=>{location.href=location.pathname+'?v='+Date.now();};
+  btns[0].onclick=()=>{
+    if((typeof CAPTURA==='undefined'?$('modals')?.innerHTML:CAPTURA.hay())&&!confirm('Hay información capturada sin guardar. Si la página se actualiza ahora se pierde. ¿Actualizar de todos modos?'))return;
+    if(typeof CAPTURA!=='undefined')CAPTURA.permitirSalida();
+    location.href=location.pathname+'?v='+Date.now();
+  };
   btns[1].onclick=()=>{_verIgnorada=remota;b.remove();};
   document.body.prepend(b);
 }
@@ -796,7 +1009,7 @@ async function chequearVersionEnVivo(){
   try{
     const {data}=await sb.from('config').select('valor').eq('clave','app_version').maybeSingle();
     if(data)CFGEMP['app_version']=data.valor;
-    chequearVersion();
+    chequearVersion();chequearVersionPublicada();
   }catch(e){/* silencioso: si falla la verificación, nunca interrumpe el trabajo normal */}
 }
 /* ============================================================
@@ -825,6 +1038,7 @@ function setView(v){
     if(b)b.classList.toggle('on',v===k);
     if(d)d.classList.toggle('hide',v!==k);
   });
+  if(typeof guardarLugar==='function')guardarLugar();
   pintarVistaObra(v);
   if(v==='papeles')cpCargar();
   renderCrumbs();

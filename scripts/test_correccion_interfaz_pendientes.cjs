@@ -1,0 +1,32 @@
+// El contador de pendientes se ve al entrar al centro y cada pendiente lleva a donde se resuelve.
+'use strict';
+const assert=require('node:assert/strict'),{pagina,modulo,partes,leer}=require('./soporte_interfaz.cjs');
+let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),b,m);n++;},ok=(v,m)=>{assert(v,m);n++;};
+const html=leer('frontend/index.template.html');
+const W=(id,no,x={})=>({id,obra_id:'o1',no_trab:no,nombres:'NOMBRE '+no,primer_apellido:'PRUEBA',estatus:'ACTIVO',docs:{},...x});
+const abiertos=[];
+const p=pagina('<button id="alert-badge"><span data-num></span></button><button id="sb-alert-badge"></button>',{NAV_STEP:'trabajadores',NAV_BUSY:false,NAV_MENU_ACCION:null,VIEW:'trab',OBRA_CARGA_COMPLETA:false,OBRA_DATOS_ID:'o1'});
+const personas=[W('w1',1),W('w2',2,{fecha_fin_contrato:'2026-12-01'}),W('w3',3)];
+p.openDetail=(id,m,x)=>abiertos.push([id,x.seccion,[...x.ids]]);
+p.usar(modulo('00')+partes('04',['padronTextoBusqueda'])+modulo('30')+';Object.assign(globalThis,{updateAlertas,openAlertas,alertaFicha,alertaBuscar,ALERTA_DEF,semanasTexto});');
+p.fijar({OBRA:{id:'o1',nombre:'CENTRO DE PRUEBA'},USER:{id:'u'},WORKERS:personas});
+const menu=[];p.navBoton=l=>['Contratos PLATINUM','Faltan recibos de nómina'].includes(l)?{l}:null;p.navIrA=l=>menu.push(l);
+let lista=[{k:'CONTRV',icon:'',txt:'Contratos vencidos',items:[personas[1]]},{k:'NUMDUP',icon:'',txt:'Números repetidos',items:personas.slice(0,2)},
+ {k:'RECIB',icon:'',txt:'Recibos por importar',items:[{persona:'PRUEBA NOMBRE 3',trabajador_id:'w3',semanas:['3','4','5','8']}]},{k:'PROG',icon:'',txt:'Programadas',items:[personas[2]]}];
+p.LISTA=lista;p.correr('computeAlertas=()=>LISTA');
+const campana=()=>{const b=p.document.getElementById('alert-badge');return [b.style.display!=='none',b.textContent.trim()];};
+p.updateAlertas();eq(campana(),[true,'2+'],'con sólo la lista leída cuenta lo que ya se sabe y avisa que falta revisar');
+p.LISTA=[];p.updateAlertas();eq(campana(),[true,''],'sin nada a la vista la campana sigue disponible hasta revisar todo');
+p.OBRA_CARGA_COMPLETA=true;p.updateAlertas();eq(campana()[0],false,'sin pendientes verificados se oculta');
+p.LISTA=lista;p.updateAlertas();eq(campana(),[true,'4'],'con todo leído cuenta todo menos lo programado');
+p.OBRA_DATOS_ID='otro';p.updateAlertas();eq(campana()[0],false,'nunca muestra el número de otro centro');p.OBRA_DATOS_ID='o1';
+p.openAlertas();const cuerpo=p.document.getElementById('modals');
+eq([...cuerpo.querySelectorAll('h3.sect')].map(x=>x.textContent),['Urgente','Por atender','Informativo'],'primero lo urgente');
+for(const s of cuerpo.querySelectorAll('.al-item'))ok(s.querySelector('button'),'cada pendiente tiene a dónde ir: '+s.dataset.alerta);
+ok(/navIrA\('Contratos PLATINUM'\)/.test(cuerpo.querySelector('[data-alerta=CONTRV]').innerHTML),'abre la herramienta que lo resuelve');
+p.alertaFicha('RECIB','w3');eq(abiertos,[['w3','expediente',['w3']]],'abre la ficha en la parte que falta');
+ok(cuerpo.textContent.includes('Falta S3 a S5, S8'),'dice qué semanas faltan');
+p.alertaBuscar('nombre 3');eq([...cuerpo.querySelectorAll('.al-item')].filter(x=>!x.hidden).map(x=>x.dataset.alerta),['RECIB','PROG'],'busca por persona');
+for(const [k,d] of Object.entries(p.ALERTA_DEF))if(d.menu)ok(html.includes('data-nav-label="'+d.menu+'"'),k+' apunta a una opción que existe: '+d.menu);
+eq(p.semanasTexto(['1','2','2','7']),'S1, S2, S7','semanas agrupadas');
+console.log('PASS pendientes: '+n+' comprobaciones.');process.exit(0);

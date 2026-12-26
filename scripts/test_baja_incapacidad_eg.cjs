@@ -15,7 +15,7 @@ const ctx=fx.antes||fx,w=ctx.trabajador,fecha=ctx.fecha,F=ctx.prestaciones_fuent
 const obra=fx.obra||{id:ctx.obra_id,nombre:'OBRA',fecha_inicio:'2026-03-30',empresa_codigo:ctx.empresa,activa:true};
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
 const m81=process.env.BAJA_MODULO_81||'frontend/modulos/81-prestaciones-fuentes.js',completos=[m81,'frontend/modulos/76-baja-finiquito.js'];
-const constantes=['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','MOTIVOS_BAJA','PPF_TARIFA_2026'];
+const constantes=['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','MOTIVOS_BAJA','PPF_TARIFA_2026'];
 for(const p of mods){if(p==='frontend/modulos/81-prestaciones-fuentes.js'||completos.includes(p))continue;const s=fs.readFileSync(p,'utf8');
  for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.id.type==='Identifier'&&x.init&&
   (constantes.includes(x.id.name)||['ArrowFunctionExpression','FunctionExpression'].includes(x.init.type)&&!['$','today'].includes(x.id.name))))code.push(s.slice(node.start,node.end));}
@@ -67,6 +67,8 @@ const aviso=()=>$('bf-aviso')?.textContent||'',plano=x=>String(x||'').replace(/\
  const aguinaldo=Math.round(Number(w.sd)*15*dag/365*100)/100;
  ok(out.includes('15 días × '+dag+'/365'),'aguinaldo proporcional con '+dag+' días');
  // Revisar y confirmar: el payload lleva los días de la fuente común (el servidor exige que coincidan).
+ ok($('f-pr-dias').value==='0'&&/primer día de la semana/.test(document.querySelector('.bf-panel,#bf-panel').textContent),'baja en lunes: propone cero días y explica por qué');
+ $('pr-dias-ok').checked=true;
  await clic('[data-bf="revisar"]',60);
  ok($('baja-btn'),'paso 3: revisión con «Confirmar baja» · aviso: '+aviso());
  const destino=$('bf-destino');destino.value=[...destino.querySelectorAll('option')].map(o=>o.value)[0];

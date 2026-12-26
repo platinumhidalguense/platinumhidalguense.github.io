@@ -1,3 +1,4 @@
+-- YA APLICADO. Se conserva como antecedente; no volver a ejecutar.
 -- Vigencia explícita para no recalcular proyecciones anteriores ya conciliadas.
 alter table public.descuentos
   add column if not exists fonacot_prorrateo_desde date;

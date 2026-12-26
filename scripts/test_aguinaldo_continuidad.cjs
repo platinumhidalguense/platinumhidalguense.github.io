@@ -7,7 +7,7 @@ const {document}=parseHTML('<html><body><div id="modals"></div></body></html>');
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{const j=x=>x===undefined?x:JSON.parse(JSON.stringify(x));assert.deepStrictEqual(j(a),j(b),m);n++;};
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
 for(const p of mods){const s=fs.readFileSync(p,'utf8');
- for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
+ for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
 const obras=[{id:'O-PLAT',nombre:'OBRA FICTICIA PLATINUM',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true},{id:'O-JIRE',nombre:'OBRA FICTICIA JIRE',fecha_inicio:'2026-07-27',empresa_codigo:'JIRE',activa:true},
  {id:'O-Q',nombre:'QUINCENAL FICTICIA',fecha_inicio:'2026-03-30',empresa_codigo:'PLATINUM',activa:true}];
 const box={ES_VIP:false,APP_USER:{rol:'CONSULTA'},window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,

@@ -39,7 +39,7 @@ function cpRevisarCheque(id){
   const c=(CHEQUES||[]).find(x=>x.id===id);if(!c){toast('Cheque no encontrado.','err');return;}
   if(!window.PLATINUM_IMPORTACION_BANCARIA){toast('Recarga la plataforma para conciliar la transferencia.','err');return;}
   const n=Number(normSem(c.semana))||0,inicio=n&&typeof semRange==='function'?semRange(n)?.[0]:null;
-  return window.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:c.obra_id,semana:n,anio:Number(String(inicio||c.created_at||today()).slice(0,4)),
+  return window.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:c.obra_id,semana:n,anio:Number(String(inicio||(c.created_at?fechaMexico(c.created_at):today())).slice(0,4)),
     concepto:c.tipo_pago==='FINIQUITO'?'FINIQUITO':'NOMINA',trabajador_id:c.trabajador_id});
 }
 function cpRender(){
@@ -56,7 +56,7 @@ function cpRender(){
     :(o.rech?'<b style="color:var(--red)">✗ rechazado</b>':'<span style="color:var(--green)">✔</span>');
   const body=filt.map(o=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr 1.3fr 1.3fr 1.2fr${o.dup?';background:var(--amber-bg)':''}">
     <span><b>${esc(o.nombre||'—')}</b>${o.no!=null?`<br><span style="color:var(--mut);font-size:11px">#${esc(o.no)}</span>`:''}</span>
-    <span style="font-size:12px">S${esc(o.sem)}<br><span style="color:var(--mut);font-size:10.5px">${o.concepto==='FINIQUITO'?'Finiquito':'Nómina'}</span></span>
+    <span style="font-size:12px">${esc(typeof periodoBreve==='function'?periodoBreve(o.sem):'S'+o.sem)}<br><span style="color:var(--mut);font-size:10.5px">${o.concepto==='FINIQUITO'?'Finiquito':'Nómina'}</span></span>
     <span style="font-size:11.5px">${o.chq.length?o.chq.map(c=>`${c.tipo_pago==='FINIQUITO'?'🏁':'🧾'} ${money2(c.importe)} <span style="color:var(--mut)">${esc(c.estatus||'')}</span>`).join('<br>'):'<span style="color:var(--mut)">—</span>'}</span>
     <span style="font-size:11.5px">${o.pag.length?o.pag.map(p=>`💸 ${money2(p.importe)} <span style="color:${String(p.estado).toUpperCase()==='RECHAZADO'?'var(--red)':'var(--mut)'}">${esc(p.estado||'')}</span>`).join('<br>'):'<span style="color:var(--mut)">—</span>'}</span>
     <span style="font-size:11px">${estado(o)}</span>
@@ -66,7 +66,7 @@ function cpRender(){
       ${nDup?`<span class="imp-tag imp-CONFLICTO" style="background:var(--red);color:#fff">⚠ ${nDup} posible(s) pago(s) doble(s)</span>`:'<span class="imp-tag imp-COINCIDE">Sin pagos dobles</span>'}
       ${nPend?`<span class="imp-tag imp-CONFLICTO">${nPend} cheque(s) pendiente(s) con transferencia</span>`:''}
       ${nRech?`<span class="imp-tag imp-CONFLICTO">${nRech} rechazado(s)</span>`:''}
-      ${puedeEditarTrabajador()?'<button class="btn dark" onclick="openFiniquitoTransferenciaAdmin()">🏁 Finiquito por transferencia autorizada</button>':''}
+      ${puedeEditarTrabajador()?'<button class="btn dark" onclick="openFiniquitoTransferenciaAdmin()">🏁 Importar comprobante de finiquito</button>':''}
       <span style="margin-left:auto;font-size:12px">Semana <input id="cp-sem" style="width:70px;padding:4px 6px" placeholder="todas" value="${$('cp-sem')?esc($('cp-sem').value):''}" oninput="cpRender()"> · <label style="font-size:12px"><input type="checkbox" id="cp-dup" style="width:auto" ${soloDup?'checked':''} onchange="cpRender()"> solo dobles o por sustituir</label></span>
     </div>
     <div class="imp-row head" style="grid-template-columns:1.6fr .7fr 1.3fr 1.3fr 1.2fr"><span>Trabajador</span><span>Sem / concepto</span><span>Cheque</span><span>Transferencia</span><span>Estado</span></div>
@@ -74,40 +74,7 @@ function cpRender(){
 }
 function openControlPagos(){return window.PLATINUM_CONCILIADOR_SEMANAL?.abrir();}
 
-async function openFiniquitoTransferenciaAdmin(trabajadorId=''){return openImportPago({obra_id:OBRA?.id,concepto:'FINIQUITO',trabajador_id:trabajadorId});}
-function finTransActualizarFormulario(){
-  const w=WORKERS.find(x=>x.id===$('ft-trab')?.value);if(!w)return;
-  const sem=isoWeekDe(OBRA,new Date(w.fecha_baja+'T12:00'));
-  const reg=finTransDe(w,sem);
-  $('ft-resumen').innerHTML=`<div style="padding:9px;border:1px solid var(--border);border-radius:8px;font-size:12px"><b>S${sem} · Finiquito $${money(w.monto_finiquito)}</b><br>${reg?`Estado: ${reg.estado==='CONCILIADO_BANCO'?'conciliado con BBVA':'declarado; falta vincular BBVA'}`:'Método actual: cheque por defecto'}</div>`;
-  const pagos=PAGOS.filter(p=>p.trabajador_id===w.id&&normSem(p.semana)===String(sem)
-    &&String(p.estado).toUpperCase()==='EXITOSO'&&String(p.medio).toUpperCase()==='TRANSFERENCIA'
-    &&Math.abs(Number(p.importe)-Number(w.monto_finiquito))<=0.01);
-  $('ft-pago').innerHTML='<option value="">Aún no importada — quedará por conciliar</option>'+pagos.map(p=>`<option value="${p.id}">$${money(p.importe)} · ${esc(p.fecha_pago||'sin fecha')} · ${esc(p.folio_lote||p.nombre_archivo||'sin folio')}</option>`).join('');
-  $('ft-guardar').disabled=!!reg&&reg.estado==='CONCILIADO_BANCO';
-}
-async function finTransGuardar(){
-  if(!esAdmin()){toast('Permiso de administrador requerido.','err');return;}
-  const w=WORKERS.find(x=>x.id===$('ft-trab')?.value),pago=$('ft-pago')?.value||null;
-  if(!w)return;
-  const sem=isoWeekDe(OBRA,new Date(w.fecha_baja+'T12:00')),reg=finTransDe(w,sem);
-  const motivo=$('ft-motivo').value.trim();
-  if(motivo.length<10){toast('Describe el motivo en al menos 10 caracteres.','err');return;}
-  if(reg&&!pago){toast('El caso ya está declarado. Selecciona el pago BBVA importado para conciliarlo.','err');return;}
-  if(!confirm(`¿Autorizar el finiquito de ${fullName(w)} por TRANSFERENCIA, S${sem}, $${money(w.monto_finiquito)}?\n\nEl cheque pendiente sin número se anulará. ${pago?'El pago BBVA quedará vinculado.':'NO existe pago BBVA vinculado: quedará por conciliar.'}`))return;
-  if(prompt('Segunda confirmación del administrador: escribe CONFIRMAR TRANSFERENCIA')!=='CONFIRMAR TRANSFERENCIA'){
-    toast('Confirmación cancelada.','err');return;
-  }
-  $('ft-guardar').disabled=true;markWrite();
-  const {data,error}=await sb.rpc('control_marcar_finiquito_transferencia',{
-    p_trabajador:w.id,p_semana:sem,p_pago_id:pago,p_fecha:$('ft-fecha').value||null,
-    p_referencia:$('ft-ref').value.trim()||null,p_motivo:motivo,p_confirmacion:'CONFIRMAR TRANSFERENCIA'
-  });
-  if(error){$('ft-guardar').disabled=false;toast('No se aplicó el cambio: '+error.message,'err');return;}
-  await loadObraData(OBRA.id);
-  toast(data?.estado==='CONCILIADO_BANCO'?'Finiquito conciliado con pago BBVA.':'Finiquito por transferencia registrado; comprobante BBVA pendiente.','ok');
-  openControlPagos();
-}
+async function openFiniquitoTransferenciaAdmin(trabajadorId='',semana=null){return openImportPago({obra_id:OBRA?.id,concepto:'FINIQUITO',trabajador_id:trabajadorId,...(semana?{semana:Number(semana)}:{})});}
 function exportControlPagos(){
   const rows=window._CP||[]; if(!rows.length){toast('No hay datos para exportar.','err');return;}
   const aoa=[],styles=[];
@@ -127,111 +94,138 @@ function exportControlPagos(){
 }
 
 /* ============================================================
-   CONTROL DE FOLIOS DE CHEQUE (Script 46, tabla folios_cheque)
-   Numeración GLOBAL: detecta huecos en el consecutivo de los cheques capturados
-   (ej. del 0000365 al 0000367 falta el 0000366) y permite capturar el MOTIVO del
-   salto (a veces el jefe/contadoras toman cheques sueltos). Los folios con motivo
-   dejan de contar como pendientes.
+   CONTROL DE FOLIOS DE CHEQUE (tabla folios_cheque)
+   La numeración es única POR CENTRO: cada centro tiene sus chequeras. Se comparan los consecutivos ya usados (cheques
+   vigentes, cancelados, en papelera, repuestos y de aguinaldo) y se listan los saltos por rango para anotar su motivo.
+   Si la lectura falla se dice «No se pudo verificar»: nunca se da por bueno un control que no se leyó.
    ============================================================ */
 const _cfNum=c=>{const d=String(c==null?'':c).replace(/\D/g,'');return d===''?null:parseInt(d,10);};
-async function cfCargar(){
-  const [{data:ch},{data:fj}]=await Promise.all([
-    fetchAllRows(()=>sb.from('cheques').select('consecutivo,num_cheque,nombre,semana,estatus,eliminado')),
-    fetchAllRows(()=>sb.from('folios_cheque').select('*'))
-  ]);
-  const chAll=(ch||[]).filter(c=>!c.eliminado);
-  // folios presentes (consecutivo numérico) → mapa numero→cheque
-  const presentes=new Map(); let ancho=7;
-  chAll.forEach(c=>{const n=_cfNum(c.consecutivo);if(n!=null){presentes.set(n,c);ancho=Math.max(ancho,String(c.consecutivo).replace(/\D/g,'').length);}});
-  const just=new Map(); (fj||[]).forEach(f=>{const k=String(f.numero).replace(/\D/g,'');if(k)just.set(String(parseInt(k,10)),f);});
-  const nums=[...presentes.keys()].sort((a,b)=>a-b);
-  const huecos=[]; let overflow=false;
-  if(nums.length>=2){
-    for(let k=0;k<nums.length-1;k++){
-      const a=nums[k], b=nums[k+1];
-      for(let x=a+1;x<b;x++){
-        huecos.push(x);
-        if(huecos.length>400){overflow=true;break;}
-      }
-      if(overflow)break;
-    }
-  }
-  return {presentes,just,huecos,ancho,overflow,total:presentes.size,min:nums[0],max:nums[nums.length-1]};
+const CF_MOTIVOS=['Folio dañado o mal impreso','Lo tomó dirección','Se usó en otro pago','La chequera empieza después','Extraviado, avisado al banco'];
+const CF_LEJANO=1000; // un salto así casi siempre es un consecutivo mal capturado
+function cfAnalizar(folios,justificados){
+  const presentes=new Map(),just=new Map();let ancho=0;
+  (folios||[]).forEach(f=>{const n=_cfNum(f.consecutivo);if(n==null)return;presentes.has(n)?presentes.get(n).push(f):presentes.set(n,[f]);ancho=Math.max(ancho,String(f.consecutivo).replace(/\D/g,'').length);});
+  (justificados||[]).forEach(j=>{const n=_cfNum(j.numero);if(n!=null&&(!just.has(n)||j.obra_id))just.set(n,j);});
+  const nums=[...presentes.keys()].sort((a,b)=>a-b),jn=[...just.keys()].sort((a,b)=>a-b),rangos=[];
+  const agregar=(desde,hasta,j=null)=>{if(hasta<desde)return;const u=rangos[rangos.length-1];
+    if(j&&u?.j&&u.hasta===desde-1&&u.j.motivo===j.motivo&&u.j.capturado_por===j.capturado_por){u.hasta=hasta;u.n+=hasta-desde+1;u.ids.push(j.id);return;}
+    rangos.push({desde,hasta,n:hasta-desde+1,j,ids:j?[j.id]:[],lejano:!j&&hasta-desde+1>CF_LEJANO});};
+  for(let k=0;k<nums.length-1;k++){let x=nums[k]+1;const b=nums[k+1];if(x>=b)continue;
+    for(const n of jn){if(n<x)continue;if(n>=b)break;agregar(x,n-1);agregar(n,n,just.get(n));x=n+1;}
+    agregar(x,b-1);}
+  const total=l=>l.reduce((a,r)=>a+r.n,0),sin=rangos.filter(r=>!r.j),con=rangos.filter(r=>r.j);
+  return {folios:folios||[],justificados:justificados||[],presentes,ancho,rangos,sin:total(sin),con:total(con),total:presentes.size,min:nums[0],max:nums[nums.length-1],
+    repetidos:[...presentes].filter(([,v])=>v.length>1).map(([n,v])=>({n,v}))};
 }
-async function openControlFolios(){
+async function cfCargar(obra=OBRA?.id){
+  const {data,error}=await sb.rpc('cheques_folios_centro',{p_obra:obra});
+  if(error||!Array.isArray(data?.folios))throw Error(error?.message||'la respuesta llegó incompleta');
+  return {...cfAnalizar(data.folios,data.justificados),obra};
+}
+async function openControlFolios(obra=OBRA?.id){
+  if(!obra){toast('Selecciona un centro de trabajo.','err');return;}
+  const centros=typeof obrasEmpresa==='function'?obrasEmpresa():[OBRA];
   modal(`<div class="m-head"><h2>📋 Control de folios de cheque</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body"><div id="cf-out">${skeletonRows(6,'1fr 2fr .7fr','Analizando el consecutivo de los cheques...')}</div></div>
+    <div class="m-body"><label style="display:block;max-width:420px;margin-bottom:10px">Centro<select id="cf-obra" onchange="openControlFolios(this.value)">${centros.map(o=>`<option value="${esc(o.id)}" ${o.id===obra?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select></label><div id="cf-out">${skeletonRows(6,'1fr 2fr .7fr','Revisando los consecutivos del centro...')}</div></div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn dark" id="cf-xls" onclick="exportFolios()" style="display:none">⬇ Exportar Excel</button></div>`,'lg');
-  const r=await cfCargar(); window._CF=r; cfRender();
+  const out=$('cf-out');window._CF=null;
+  try{const r=await cfCargar(obra);if($('cf-out')!==out)return;window._CF=r;cfRender();cfMarcarContador(obra,r);}
+  catch(e){if($('cf-out')===out)out.innerHTML=`<div class="empty" role="alert"><b style="color:var(--red)">No se pudo verificar</b><br>${esc(typeof textoError==='function'?textoError(e):e.message||e)}<br>Los saltos de folio de este centro siguen sin revisarse.<br><button class="btn dark" style="margin-top:10px" onclick="openControlFolios('${esc(obra)}')">Reintentar</button></div>`;}
 }
-function _cfPad(n){const a=(window._CF&&window._CF.ancho)||7;return String(n).padStart(a,'0');}
+function _cfPad(n,r=window._CF){return n==null||Number.isNaN(n)?'—':String(n).padStart(r?.ancho||1,'0');}
+const cfRango=(x,r=window._CF)=>x.n===1?_cfPad(x.desde,r):`${_cfPad(x.desde,r)} – ${_cfPad(x.hasta,r)}`;
 function cfRender(){
-  const r=window._CF; if(!r){return;}
-  const norm=n=>String(n);
-  const sinJust=r.huecos.filter(n=>!r.just.has(norm(n)));
-  const conJust=r.huecos.filter(n=>r.just.has(norm(n)));
-  const row=n=>{
-    const j=r.just.get(norm(n));
-    return j
-      ? `<div class="imp-row" style="grid-template-columns:1fr 2fr .7fr">
-          <span><b>${_cfPad(n)}</b></span>
-          <span style="font-size:12px">${esc(j.motivo||'—')}<br><span style="color:var(--mut);font-size:10.5px">${esc(j.capturado_por||'')} · ${fmtD(j.created_at)}</span></span>
-          <span><button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="quitarFolioJust('${norm(n)}')">Quitar</button></span>
-        </div>`
-      : `<div class="imp-row" style="grid-template-columns:1fr 2fr .7fr;background:var(--amber-bg)">
-          <span><b>${_cfPad(n)}</b></span>
-          <span><input id="cf-mot-${norm(n)}" placeholder="Motivo del salto (ej. lo tomó el jefe)" style="width:100%;padding:5px 7px"></span>
-          <span><button class="btn dark" style="padding:2px 8px;font-size:11px" onclick="justificarFolio('${norm(n)}')">Guardar</button></span>
-        </div>`;
-  };
-  $('cf-out').innerHTML=`
-    <p style="color:var(--mut);font-size:12.5px;margin-bottom:8px">Numeración global. Del folio <b>${_cfPad(r.min)}</b> al <b>${_cfPad(r.max)}</b> hay <b>${r.total}</b> cheques capturados. Un hueco = un folio físico que no se registró; captura el motivo y deja de aparecer como pendiente.</p>
+  const r=window._CF,out=$('cf-out');if(!r||!out)return;
+  // Lo escrito en otros renglones se conserva al guardar uno.
+  const escrito=new Map([...out.querySelectorAll('[data-cf]')].map(x=>[x.id,x.value]));
+  const escribe=puedeEditarTrabajador(),quita=puedeBorrarRegistros(),col='style="grid-template-columns:1.1fr 2fr .6fr"';
+  const fila=x=>x.j?`<div class="imp-row" ${col}>
+      <span><b>${cfRango(x)}</b>${x.n>1?`<br><small style="color:var(--mut)">${x.n} folios</small>`:''}</span>
+      <span style="font-size:12px">${esc(x.j.motivo||'—')}<br><span style="color:var(--mut);font-size:10.5px">${esc(x.j.capturado_por||'')} · ${fmtD(x.j.created_at)}${x.j.obra_id?'':' · anterior, sin centro'}</span></span>
+      <span>${quita?`<button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="quitarFolioJust(${x.desde})">Quitar</button>`:''}</span></div>`
+    :`<div class="imp-row" style="grid-template-columns:1.1fr 2fr .6fr;background:var(--amber-bg)">
+      <span><b>${cfRango(x)}</b><br><small style="color:var(--mut)">${x.n===1?'1 folio':x.n+' folios'}${x.lejano?` · revisa si el ${_cfPad(x.desde-1)} o el ${_cfPad(x.hasta+1)} se capturó mal`:''}</small></span>
+      <span>${!escribe?'Sin motivo capturado':`${x.n>1?`<span style="display:flex;gap:6px;align-items:center;font-size:11.5px;margin-bottom:4px">del <input id="cf-de-${x.desde}" data-cf inputmode="numeric" value="${_cfPad(x.desde)}" aria-label="Primer folio" style="width:90px;padding:4px 6px"> al <input id="cf-a-${x.desde}" data-cf inputmode="numeric" value="${_cfPad(x.hasta)}" aria-label="Último folio" style="width:90px;padding:4px 6px"></span>`:''}<input id="cf-mot-${x.desde}" data-cf list="cf-motivos" maxlength="200" placeholder="Motivo (elige o escribe)" aria-label="Motivo del salto ${cfRango(x)}" style="width:100%;padding:5px 7px">`}</span>
+      <span>${escribe?`<button class="btn dark" style="padding:2px 8px;font-size:11px" onclick="justificarFolio(${x.desde},this)">Guardar</button>`:''}</span></div>`;
+  const sin=r.rangos.filter(x=>!x.j),con=r.rangos.filter(x=>x.j),motivos=[...new Set([...CF_MOTIVOS,...con.map(x=>String(x.j.motivo||''))])].filter(Boolean);
+  out.innerHTML=`<datalist id="cf-motivos">${motivos.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>
+    <p style="color:var(--mut);font-size:12.5px;margin-bottom:8px">${r.total?`Del consecutivo <b>${_cfPad(r.min)}</b> al <b>${_cfPad(r.max)}</b> hay <b>${r.total}</b> folios usados en este centro, contando cancelados, papelera y aguinaldo. Un salto es un folio físico que no se registró: anota por qué y deja de contar como pendiente.`:'Este centro todavía no tiene cheques con consecutivo.'}</p>
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-      ${sinJust.length?`<span class="imp-tag imp-CONFLICTO" style="background:var(--red);color:#fff">⚠ ${sinJust.length} salto(s) sin justificar</span>`:'<span class="imp-tag imp-COINCIDE">✔ Sin saltos pendientes</span>'}
-      ${conJust.length?`<span class="imp-tag imp-COINCIDE">${conJust.length} justificado(s)</span>`:''}
-      ${r.overflow?'<span class="imp-tag imp-SINREGISTRO">Hay muchísimos huecos: revisa si algún consecutivo se capturó mal</span>':''}
+      ${r.sin?`<span class="imp-tag imp-CONFLICTO" style="background:var(--red);color:#fff">⚠ ${r.sin} folio(s) sin justificar</span>`:r.total?'<span class="imp-tag imp-COINCIDE">✔ Sin saltos pendientes</span>':''}
+      ${r.con?`<span class="imp-tag imp-COINCIDE">${r.con} justificado(s)</span>`:''}
+      ${r.repetidos.length?`<span class="imp-tag imp-CONFLICTO">${r.repetidos.length} repetido(s)</span>`:''}
     </div>
-    ${(sinJust.length||conJust.length)?`<div class="imp-row head" style="grid-template-columns:1fr 2fr .7fr"><span>Folio saltado</span><span>Motivo</span><span></span></div>`:''}
-    ${sinJust.map(row).join('')}${conJust.map(row).join('')}
-    ${(!sinJust.length&&!conJust.length)?'<div class="empty">No se detectaron folios saltados en el consecutivo.</div>':''}`;
-  if($('cf-xls'))$('cf-xls').style.display=(sinJust.length||conJust.length)?'':'none';
+    ${r.repetidos.length?`<div class="sect">Consecutivos repetidos</div>${r.repetidos.slice(0,100).map(x=>`<div class="kv"><b>${_cfPad(x.n)}</b><span>${x.v.map(f=>`${esc(f.nombre||'—')} · ${esc(f.semana||f.origen||'')} · ${esc(f.estatus||'')}`).join('<br>')}</span></div>`).join('')}`:''}
+    ${r.rangos.length?`<div class="imp-row head" ${col}><span>Folio saltado</span><span>Motivo</span><span></span></div>`:''}
+    ${sin.map(fila).join('')}${con.map(fila).join('')}`;
+  for(const [id,v] of escrito)if($(id))$(id).value=v;
+  if($('cf-xls'))$('cf-xls').style.display=r.rangos.length||r.repetidos.length?'':'none';
 }
-async function justificarFolio(numero){
-  const inp=$('cf-mot-'+numero); const motivo=inp?inp.value.trim():'';
-  if(!motivo){toast('Escribe el motivo del salto.','err');return;}
+/* Un solo motivo para todo el rango o para la parte que se indique. */
+async function justificarFolio(desde,boton){
+  const r=window._CF,x=r?.rangos.find(z=>!z.j&&z.desde===desde);if(!x||boton?.disabled)return;
+  const motivo=String($('cf-mot-'+desde)?.value||'').trim(),de=x.n>1?_cfNum($('cf-de-'+desde).value):desde,a=x.n>1?_cfNum($('cf-a-'+desde).value):desde;
+  if(motivo.length<3){toast('Escribe el motivo del salto.','err');return;}
+  if(de==null||a==null||de<x.desde||a>x.hasta||de>a){toast(`Indica un rango entre ${_cfPad(x.desde)} y ${_cfPad(x.hasta)}.`,'err');return;}
+  if(a-de+1>CF_LEJANO){toast(`Son ${a-de+1} folios. Revisa primero si algún consecutivo se capturó mal, o justifica en partes de ${CF_LEJANO}.`,'err');return;}
+  if(boton){boton.disabled=true;boton.innerHTML='<span class="spin"></span>';}
   markWrite();
-  const {error}=await sb.from('folios_cheque').insert({numero:String(numero),motivo:motivo.toUpperCase(),capturado_por:USER.email});
-  if(error){if(/folios_cheque.*does not exist|relation .*folios_cheque/i.test(error.message||'')){toast('Falta correr el Script 46 (tabla folios_cheque) en Supabase.','err');return;}toast('Error: '+error.message,'err');return;}
-  toast('Folio '+_cfPad(numero)+' justificado.','ok');
-  const r=await cfCargar(); window._CF=r; cfRender();
+  const filas=Array.from({length:a-de+1},(_,i)=>({numero:String(de+i),motivo:motivo.toUpperCase(),capturado_por:USER.email,obra_id:r.obra}));
+  const {data,error}=await sb.from('folios_cheque').insert(filas).select('*');
+  if(error||data?.length!==filas.length){if(boton){boton.disabled=false;boton.textContent='Guardar';}toast(/duplicate|unique/i.test(error?.message||'')?'Otra persona ya justificó parte de ese rango. Vuelve a abrir el control de folios.':'No se guardó el motivo: '+(error?.message||'sin confirmación de la base'),'err');return;}
+  if($('cf-mot-'+desde))$('cf-mot-'+desde).value='';
+  toast(filas.length===1?`Folio ${_cfPad(de)} justificado.`:`${filas.length} folios justificados (${_cfPad(de)} – ${_cfPad(a)}).`,'ok');
+  if(window._CF!==r)return;window._CF={...cfAnalizar(r.folios,[...r.justificados,...data]),obra:r.obra};cfRender();cfMarcarContador(r.obra,window._CF);
 }
-async function quitarFolioJust(numero){
-  if(!confirm('¿Quitar la justificación del folio '+_cfPad(numero)+'? Volverá a aparecer como salto pendiente.'))return;
+async function quitarFolioJust(desde){
+  const r=window._CF,x=r?.rangos.find(z=>z.j&&z.desde===desde);if(!x)return;
+  if(!confirm(`¿Quitar la justificación de ${cfRango(x)}? Volverá a aparecer como salto pendiente.`))return;
   markWrite();
-  const {error}=await sb.from('folios_cheque').delete().eq('numero',String(numero));
-  if(error){toast('Error: '+error.message,'err');return;}
-  const r=await cfCargar(); window._CF=r; cfRender();
+  const {data,error}=await sb.from('folios_cheque').delete().in('id',x.ids).select('id');
+  if(error||!data?.length){toast('No se quitó la justificación: '+(error?.message||'tu usuario no tiene permiso para eliminar'),'err');return;}
+  const ids=new Set(data.map(z=>z.id));toast(`Justificación retirada de ${ids.size} folio(s).`,'ok');
+  if(window._CF!==r)return;window._CF={...cfAnalizar(r.folios,r.justificados.filter(j=>!ids.has(j.id))),obra:r.obra};cfRender();cfMarcarContador(r.obra,window._CF);
 }
 function exportFolios(){
   const r=window._CF; if(!r)return;
-  const rows=[],styles=[];
-  rows.push([`CONTROL DE FOLIOS DE CHEQUE — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);
-  rows.push(['FOLIO SALTADO','ESTADO','MOTIVO','CAPTURADO POR']);styles.push(ST.head);
-  const rs=[ST.cellC,ST.cellC,ST.cell,ST.cell];
-  r.huecos.forEach(n=>{const j=r.just.get(String(n));rows.push([_cfPad(n),j?'JUSTIFICADO':'SIN JUSTIFICAR',j?j.motivo:'',j?j.capturado_por:'']);styles.push(rs);});
-  const ws=buildSheet(rows,styles,[16,16,44,26],[{s:{r:0,c:0},e:{r:0,c:3}}],[{hpt:24},{hpt:26}]);
-  ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+r.huecos.length,c:3}})};
+  const rows=[],styles=[],centro=(OBRAS.find(o=>o.id===r.obra)||{}).nombre||'';
+  rows.push([`CONTROL DE FOLIOS DE CHEQUE — ${centro} — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);
+  rows.push(['DEL FOLIO','AL FOLIO','CANTIDAD','ESTADO','MOTIVO','CAPTURADO POR']);styles.push(ST.head);
+  const rs=[ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cell,ST.cell];
+  r.rangos.forEach(x=>{rows.push([_cfPad(x.desde),_cfPad(x.hasta),x.n,x.j?'JUSTIFICADO':'SIN JUSTIFICAR',x.j?x.j.motivo:'',x.j?x.j.capturado_por:'']);styles.push(rs);});
+  r.repetidos.forEach(x=>{rows.push([_cfPad(x.n),_cfPad(x.n),x.v.length,'REPETIDO',x.v.map(f=>`${f.nombre||''} ${f.semana||f.origen||''} ${f.estatus||''}`).join(' | '),'']);styles.push(rs);});
+  const ws=buildSheet(rows,styles,[14,14,11,18,44,26],[{s:{r:0,c:0},e:{r:0,c:5}}],[{hpt:24},{hpt:26}]);
+  ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:rows.length-1,c:5}})};
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'FOLIOS');
-  dl(wb,`CONTROL_FOLIOS_CHEQUE_${today()}.xlsx`);
+  dl(wb,`CONTROL_FOLIOS_${centro.slice(0,20).replace(/\s+/g,'_')}_${today()}.xlsx`);
   toast('Excel de folios generado.','ok');
 }
-/* Aviso automático al entrar a Cheques: si hay saltos sin justificar, avisa una vez. */
-async function chequeFolioAviso(){
+/* Contador fijo en Gestión de Cheques (elemento #gq-folios): saltos sin justificar del centro abierto. */
+function cfMarcarContador(obra,r,error=null){
+  const b=$('gq-folios');if(!b||obra!==OBRA?.id)return;
+  b.hidden=false;b.style.color=error||r?.sin||r?.repetidos?.length?'var(--red)':'var(--green)';
+  b.textContent=error?'Folios sin verificar':r.sin?`⚠ ${r.sin} folio${r.sin===1?'':'s'} sin justificar`:r.repetidos.length?`⚠ ${r.repetidos.length} folio(s) repetido(s)`:r.total?'✔ Folios sin saltos':'Control de folios';
+  b.title=error?'No se pudo leer el control de folios: '+(typeof textoError==='function'?textoError(error):error.message||error)+'. Ábrelo para reintentar.':'Abrir el control de folios del centro';
+}
+async function cfContador(){
+  const obra=OBRA?.id;if(!obra||!$('gq-folios'))return;
+  try{cfMarcarContador(obra,await cfCargar(obra));}catch(e){cfMarcarContador(obra,null,e);}
+}
+/* Siguiente folio libre del centro: el más alto usado más uno, con los mismos ceros a la izquierda. Es una propuesta; el
+   servidor sigue rechazando un folio ocupado. Un folio aislado y muy lejano se ignora (suele ser una captura equivocada). */
+function cfSiguiente(r){
+  const sig=campo=>{const v=(r?.folios||[]).map(f=>String(f[campo]??'').trim()).filter(x=>/^\d{1,15}$/.test(x)).map(x=>({n:Number(x),a:x.length})).sort((a,b)=>b.n-a.n);
+    let i=0;while(i<5&&i+1<v.length&&v[i].n-v[i+1].n>CF_LEJANO)i++;return v[i]?String(v[i].n+1).padStart(v[i].a,'0'):'';};
+  return {numero:sig('num_cheque'),consecutivo:sig('consecutivo')};
+}
+async function cfSugerirEn(obra,idNumero,idConsecutivo,idTexto){
+  const t=$(idTexto);if(!t)return;
   try{
-    const r=await cfCargar();
-    const sinJust=r.huecos.filter(n=>!r.just.has(String(n))).length;
-    if(sinJust>0)toast(`⚠ Hay ${sinJust} folio(s) de cheque saltado(s) sin justificar. Revisa "Control de folios".`,'err');
-  }catch(e){/* si falta el Script 46 u otra cosa, no molesta */}
+    const s=cfSiguiente(await cfCargar(obra));if($(idTexto)!==t||!s.numero||!s.consecutivo)return;
+    t.innerHTML=`Siguiente libre en el centro: cheque <b>${esc(s.numero)}</b> · consecutivo <b>${esc(s.consecutivo)}</b> `;
+    const b=document.createElement('button');b.type='button';b.className='btn';b.style.cssText='padding:2px 10px;font-size:11.5px';b.textContent='Usar';
+    b.onclick=()=>{for(const [id,v] of [[idNumero,s.numero],[idConsecutivo,s.consecutivo]]){const e=$(id);if(e&&!e.disabled){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}}};t.append(b);
+  }catch(e){if($(idTexto)===t)t.textContent='';}
 }
 /* CONCILIACIÓN TOTAL por una semana cerrada. El esperado sale del snapshot
    inmutable del cierre/NOI; no se recalcula hoy con datos que pudieron cambiar. */
@@ -323,7 +317,7 @@ async function concBuild(){
     });
     rows.sort((a,b)=>((b.flags.length>0)-(a.flags.length>0))||((a.no||9e9)-(b.no||9e9)));
     window._CONC=rows;window._CONCSEM=ns;concRender();
-  }catch(e){if(out)out.innerHTML=`<div class="empty" style="color:var(--red)">No se pudo conciliar: ${esc(e.message||e)}</div>`;}
+  }catch(e){if(out)out.innerHTML=`<div class="empty" style="color:var(--red)">No se pudo conciliar: ${esc(typeof textoError==='function'?textoError(e):e.message||e)}</div>`;}
   finally{if(btn)btn.disabled=false;}
 }
 function concRender(){
@@ -370,7 +364,7 @@ async function verDoc(docId){
   // También los metadatos confirmados por la ficha: la caché global puede no tenerlos en el padrón ligero.
   const d=(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId)||DOCSX.find(x=>x.id===docId);
   if(!d?.archivo){toast('No encontré el archivo de ese documento. Actualiza la ficha e inténtalo de nuevo.','err');return;}
-  const {data,error}=await sb.storage.from('expedientes').createSignedUrl(d.archivo,3600);
+  const {data,error}=await sb.storage.from('expedientes').createSignedUrl(d.archivo,120);
   if(error||!data){toast('No se pudo abrir el documento: '+(error?error.message:''),'err');return;}
   window.open(data.signedUrl,'_blank');
 }

@@ -31,7 +31,8 @@
     cfg.estado?.('Conciliación guardándose…');
     try{respuesta=await cfg.importar(st,c);exigir();if(!respuesta||Number(respuesta.filas)!==st.rows.length||!respuesta.diagnostico)throw Error('El servidor no confirmó las filas y el diagnóstico del guardado.');}
     catch(error){exigir();try{d=comprobarContexto(await cfg.leer());}catch(verificacion){error.message+=' No fue posible comprobar si se guardó. Conserva el original y reintenta de forma segura.';throw error;}if(!prueba(d))throw error;recuperado=true;}
-    d=comprobarContexto(await cfg.leer());if(!prueba(d))throw Error('El guardado no coincide con el reporte, las filas o la fotografía vigente. No se habilitó el avance.');
+    let leida;try{leida=await cfg.leer();}catch(error){exigir();error.message='El servidor recibió la conciliación, pero no se pudo comprobar. Pulsa otra vez «Guardar conciliación»: no se duplica. '+(error.message||'');throw error;}
+    d=comprobarContexto(leida);if(!prueba(d))throw Error('El guardado no coincide con el reporte, las filas o la fotografía vigente. No se habilitó el avance.');
    }
    cfg.estado?.('Conciliación guardada; comprobando vínculo del original…');
    try{

@@ -140,16 +140,16 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  click(document.querySelector('[data-cag="vista"][data-paso="2"]'));await tick(30);S=P.estado();eq(S.vista,2,'paso 2');
  // Finiquitos de bajas con aguinaldo pagado en esta nómina (la función de servidor vive en otra migración privada: aquí se simula su respuesta).
  {const fila={trabajador_id:A.id,numero:1,nombre:'PEREZ JUAN CARLOS',fecha_baja:'2026-12-07',pagado_extraordinaria:238.03,aguinaldo_antes:104.14,aguinaldo_despues:0,excedente_no_descontado:133.89,monto_actual:221.32,monto_nuevo:117.18,estado:'ACTUALIZAR'};
-  finq.respuestas=[{filas:[fila,{...fila,trabajador_id:B.id,numero:2,nombre:'LOPEZ ANA',estado:'BLOQUEADO',motivo:'El cheque del finiquito ya fue expedido o entregado: usa cancelación y reposición'}],huella:'h1',puede_confirmar:true,por_actualizar:1},
-   {actualizados:1},{filas:[{...fila,monto_actual:117.18,estado:'AL_CORRIENTE'}],huella:'h2',puede_confirmar:true,por_actualizar:0}];
+  finq.respuestas=[{trabajadores:[A.id,B.id],puede_confirmar:true},{filas:[{...fila,huella:'h1'},{...fila,huella:'h2',trabajador_id:B.id,numero:2,nombre:'LOPEZ ANA',estado:'BLOQUEADO',motivo:'El cheque del finiquito ya fue expedido o entregado: usa cancelación y reposición'}],huella:'g1',puede_confirmar:true,por_actualizar:1},
+   {actualizados:1,trabajadores:[A.id]}];
   click(document.querySelector('[data-cag="finiquitos-revisar"]'));await tick(20);
   ok(panel().includes('117.18')&&panel().includes('133.89')&&panel().includes('Por actualizar')&&panel().includes('usa cancelación y reposición'),'finiquitos: antes/después, pagado de más sin descontar y bloqueo explicado');
   ok(document.querySelector('[data-cag="finiquitos-actualizar"]').textContent.includes('Actualizar 1 finiquito'),'botón con el número por actualizar');
   click(document.querySelector('[data-cag="finiquitos-actualizar"]'));await tick(30);
-  eq(finq.llamadas.map(c=>c.accion),['PREVISUALIZAR','CONFIRMAR','PREVISUALIZAR'],'revisar → confirmar → volver a revisar');
-  eq(finq.llamadas[1].datos,{obra_id:OBRA.id,ejercicio:2026,huella:'h1',trabajadores:[A.id]},'confirma sólo los finiquitos por actualizar, con la huella revisada');
+  eq(finq.llamadas.map(c=>c.accion),['CANDIDATOS','PREVISUALIZAR','CONFIRMAR'],'lista → revisión por tandas → confirmar, sin volver a recalcular todo');
+  eq(finq.llamadas[2].datos,{obra_id:OBRA.id,ejercicio:2026,trabajadores:[A.id],huellas:{[A.id]:'h1'}},'confirma sólo los finiquitos por actualizar, con la huella revisada de cada persona');
   ok(panel().includes('Al corriente')&&!document.querySelector('[data-cag="finiquitos-actualizar"]')&&toasts.at(-1).s.includes('1 finiquito(s) actualizados'),'tras actualizar: al corriente y sin botón');
-  finq.respuestas=[{filas:[fila],huella:'h3',puede_confirmar:false,por_actualizar:1}];click(document.querySelector('[data-cag="finiquitos-revisar"]'));await tick(20);
+  finq.respuestas=[{trabajadores:[A.id],puede_confirmar:false},{filas:[{...fila,huella:'h3'}],huella:'g3',puede_confirmar:false,por_actualizar:1}];click(document.querySelector('[data-cag="finiquitos-revisar"]'));await tick(20);
   ok(!document.querySelector('[data-cag="finiquitos-actualizar"]')&&panel().includes('administración o la contadora autorizada'),'sin permiso: se ve la propuesta pero no se actualiza');}
  await subirA('cag-banco',[archivo('bbva_aguinaldo.pdf',banco,'application/pdf')]);
  ok(panel().includes('2 operación(es)')&&document.querySelectorAll('[data-cag-rec]:checked').length===2,'operaciones asociadas y seleccionadas');
@@ -172,6 +172,10 @@ const cfdi=(w,t,uuid,o={})=>{const f=v=>Number(v).toFixed(2);return `<?xml versi
  ok(toasts.at(-1).s.includes('2 cheque(s) pendientes'),'cheques creados');
  respuestas=['7001','N-9'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
  ok(toasts.at(-1).t==='err'&&toasts.at(-1).s.includes('Folio ocupado'),'folio de nómina ocupado: se rechaza');
+ // Antes de registrar el pago se ve de quién es el cheque; decir que no, no registra nada.
+ {const si=box.confirm,pide=box.prompt,vistos=[];box.prompt=m=>{vistos.push(m);return pide(m);};box.confirm=m=>{vistos.push(m);return false;};const antes=toasts.length;
+  respuestas=['8001','A-1'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
+  ok(vistos.length===3&&vistos.every(v=>/#2 .+ · \$[\d,.]+/.test(v))&&/8001 \/ A-1/.test(vistos[2])&&toasts.length===antes,'dice persona, importe y folio, y se puede cancelar');box.confirm=si;box.prompt=pide;}
  respuestas=['8001','A-1'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
  respuestas=['8002','A-2'];click(document.querySelector('[data-cag="expedir"]'));await tick(30);
  click(document.querySelector('[data-cag="entregar"]'));await tick(30);

@@ -21,7 +21,7 @@ const box={window:null,document,console,Date,Number,String,Array,Object,Map,Set,
  sha256Hex:async b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'),
  sb:{rpc,storage:{from:()=>({upload:async()=>({})})}},
  pdfjsLib:{getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[{str:'Beneficiario: PERSONA PRUEBA Banco: BBVA Cuenta destino: 1234567890 Fecha de operación: 01/11/2026 Importe: 500.00 MXN Operación exitosa Folio: REFERENCIA123456'}]})}),destroy:async()=>{}})})}};
-box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
+box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
 const q=s=>document.querySelector(s),click=async s=>{q(s).click();await tick();};
 (async()=>{
  await box.PLATINUM_IMPORTACION_BANCARIA.abrir({semana:26,concepto:'FINIQUITO'});

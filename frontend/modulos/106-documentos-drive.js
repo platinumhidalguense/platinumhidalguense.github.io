@@ -10,6 +10,8 @@
      registros de PLATINUM y requieren permiso de escritura; pausar, reanudar, verificar y sincronizar, administrador. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??'');
  const e=v=>esc(v);
  const ESTADO={SIN_AUTORIZACION:['Falta autorización de lectura','PENDIENTE'],SIN_ACCESO:['Sin acceso a la carpeta','BAJA'],LISTA:['Lista para inventariar','ENTREGADO'],
   INVENTARIANDO:['Inventariando','ENTREGADO'],SINCRONIZADA:['Sincronizada','ACTIVO'],ERROR:['Con error','BAJA']};
@@ -41,7 +43,7 @@
  const aviso=(m,t)=>{if(typeof toast==='function')toast(m,t);};
  async function rpc(fn,args){
   const {data,error}=await sb.rpc(fn,args);
-  if(error){const x=Error(/permiso|42501/i.test(String(error.message||'')+error.code)?'No tienes permiso para esta consulta.':(error.message||'Sin respuesta del servidor.'));x.code=error.code;throw x;}
+  if(error){const x=Error(/permiso|42501/i.test(String(error.message||'')+error.code)?'No tienes permiso para esta consulta.':(textoError(error)||'Sin respuesta del servidor.'));x.code=error.code;throw x;}
   return data;
  }
  // La tabla global de PLATINUM tiene min-width de 1100px: aquí se ajusta para tablas de resumen dentro del modal,
@@ -119,7 +121,7 @@
  }
 
  function matriz(P){
-  const filas=(P.taxonomia||[]).map(t=>`<tr><td>${e(AREA[t.area]||t.area)}</td><td><b>${e(t.nombre)}</b><div style="color:var(--mut);font-size:11px">${e(t.categoria)}</div></td>
+  const filas=(P.taxonomia||[]).map(t=>`<tr><td>${e(AREA[t.area]||t.area)}</td><td><b>${e(t.nombre)}</b><div style="color:var(--mut);font-size:11px">${e(textoEstado(t.categoria))}</div></td>
    <td>${(t.niveles||[]).map(n=>e(NIVEL[n]||n)).join(', ')}</td><td>${e(t.modulo)} ${insignia(t.modulo_estado==='NUEVO'?'Nuevo':'Existente',t.modulo_estado==='NUEVO'?'PENDIENTE':'ACTIVO')}</td>
    <td style="font-size:11.5px">${e(t.reglas)}</td><td style="font-size:11.5px">${(t.extraibles||[]).map(e).join(', ')}</td><td style="font-size:11.5px">${(t.validaciones||[]).map(e).join(' · ')}</td></tr>`);
   return `<p style="color:var(--mut);font-size:12px">La categoría se decide por el contenido; el nombre o la ruta sólo sugieren. Los documentos patronales se vinculan al registro patronal o la razón social, no a una persona.</p>`
@@ -150,7 +152,7 @@
  function filaHtml(x){
   const marcas=Object.entries(x.estados||{}).filter(([,v])=>v).map(([k])=>k).join(' · ');
   return `<tr data-dd-file="${e(x.file_id)}" style="cursor:pointer"><td>${e(x.ruta)}<div style="color:var(--mut);font-size:11px">${e(TIPO[x.tipo]||x.tipo)} · v${e(x.version)}${x.tamano!=null?' · '+bytes(x.tamano):''}</div></td>
-   <td>${e(x.categoria||'—')}</td><td>${insignia(LECTURA[x.lectura]||x.lectura,x.lectura==='LEIDO'?'ACTIVO':/ERROR|NO_LEIBLE/.test(x.lectura)?'BAJA':'PENDIENTE')}
+   <td>${e(textoEstado(x.categoria||'—'))}</td><td>${insignia(LECTURA[x.lectura]||x.lectura,x.lectura==='LEIDO'?'ACTIVO':/ERROR|NO_LEIBLE/.test(x.lectura)?'BAJA':'PENDIENTE')}
    ${x.situacion!=='VIGENTE'?insignia(SITUACION[x.situacion]||x.situacion,'BAJA'):''}</td>
    <td style="font-size:11px">${e(marcas||'—')}</td><td style="text-align:right">${num(x.vinculos)}</td><td style="text-align:right">${x.propuestas?'<b>'+num(x.propuestas)+'</b>':'0'}</td></tr>`;
  }
@@ -211,9 +213,9 @@
    <td style="font-size:11.5px;max-width:320px;overflow-wrap:anywhere">PLATINUM: ${valorPropuesta(p.valor_platinum)}<br>Drive: ${valorPropuesta(p.valor_drive)}</td>
    <td style="font-size:11.5px;min-width:150px;max-width:210px">${e(p.detalle||'')}</td><td>${insignia(p.estado,p.estado==='PENDIENTE'?'PENDIENTE':'SEMANAL')}</td>
    <td style="max-width:170px">${p.estado==='PENDIENTE'&&esc2?`<button class="btn" type="button" data-dd-revisar="${e(p.id)}" style="margin:2px 0">Marcar revisada</button> <button class="btn" type="button" style="margin:2px 0" data-dd-descartar="${e(p.id)}">Descartar</button>`:''}</td></tr>`);
-  const rep=(D.reparaciones||[]).map(r=>`<tr><td>${fecha(r.fecha)}</td><td>${e(r.fuente)}</td><td style="font-size:11px">${e(r.motivo||'')}</td>
+  const rep=(D.reparaciones||[]).map(r=>`<tr><td>${fecha(r.fecha)}</td><td>${e(textoEstado(r.fuente))}</td><td style="font-size:11px">${e(r.motivo||'')}</td>
    <td style="font-size:11px">${e(r.anterior?JSON.stringify(r.anterior).slice(0,160):'—')}</td><td style="font-size:11px">${e(r.nuevo?JSON.stringify(r.nuevo).slice(0,160):'—')}</td></tr>`);
-  const cola=(D.cola||[]).slice(0,5).map(q=>`<tr><td>v${e(q.version)}</td><td>${e(q.estado)}</td><td style="text-align:right">${e(q.intentos)}</td><td style="font-size:11px">${e(q.error||'')}</td><td>${fecha(q.proximo)}</td></tr>`);
+  const cola=(D.cola||[]).slice(0,5).map(q=>`<tr><td>v${e(q.version)}</td><td>${e(textoEstado(q.estado))}</td><td style="text-align:right">${e(q.intentos)}</td><td style="font-size:11px">${e(q.error||'')}</td><td>${fecha(q.proximo)}</td></tr>`);
   const puedeReintentar=esc2&&el.situacion==='VIGENTE'&&['ARCHIVO','WORKSPACE'].includes(el.tipo)&&!['FUERA_DE_ALCANCE','NO_LEIBLE'].includes(el.lectura);
   const enlace=/^https:\/\/(drive|docs)\.google\.com\//.test(el.enlace||'')?`<a href="${e(el.enlace)}" target="_blank" rel="noopener noreferrer">Abrir en Drive (requiere tu acceso a la carpeta)</a>`:'';
   return `<div class="m-head"><h2>${e(el.nombre)}</h2><button class="x" type="button" data-dd-cerrar>×</button></div><div class="m-body" data-dd-detalle>

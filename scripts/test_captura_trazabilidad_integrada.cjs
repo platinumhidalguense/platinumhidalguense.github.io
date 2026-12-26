@@ -5,19 +5,20 @@ const adapter=fs.readFileSync('frontend/modulos/38-adaptadores-arranque.js','utf
 function functions(file,names){const src=fs.readFileSync(file,'utf8');return acorn.parse(src,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>src.slice(n.start,n.end)).join('\n');}
 const w={id:'W',obra_id:'O',no_trab:1,nombres:'FICTICIA',estatus:'ACTIVO',fecha_alta:'2026-06-01',periodo_pago:'SEMANAL',sal_semanal:1000,cuenta:'1234567890'};
 let historical=true,failModel=false,failRefs=false,changed=false;
-let historic=[{id:'D',obra_id:'O',trabajador_id:'W',tipo:'INFONAVIT',activo:true,recurrente:true,monto:100}],live=[{...historic[0],activo:false,monto:200}];
+// Alta el domingo 27 por la noche en México (lunes en UTC): sigue siendo del periodo 21–27 de septiembre.
+let historic=[{id:'D',obra_id:'O',trabajador_id:'W',tipo:'INFONAVIT',activo:true,recurrente:true,monto:100,created_at:'2026-09-28T05:30:00Z'}],live=[{...historic[0],activo:false,monto:200}];
 const b={Date,Intl,WORKERS:[w],DESC:live,DIFS:[],FINTRANS:[],OBRA:{id:'O',nombre:'OBRA FICTICIA'},_PY_BAJAS_HISTORICAS:[],
  semRange:()=>['2026-09-21','2026-09-27'],today:()=>historical?'2026-10-24':'2026-09-20',pyDatosFrescos:async()=>true,
  proyLeerContextoHistorico:async()=>({personal:b.WORKERS,descuentos:historic,trazabilidad:{version:1}}),
  pyCandidatos:()=>({act:b.WORKERS,fins:[]}),proyLeerFiniquitos:async()=>{if(changed)b.DESC=[];return[];},
- perDe:()=>({dias:7,cve:'SEMANAL'}),adaptarRetencionPeriodo:d=>d,descuentoVigenteSemana:()=>true,
+ perDe:()=>({dias:7,cve:'SEMANAL'}),adaptarRetencionPeriodo:d=>d,
  montoDescuento:d=>d.monto,retencionEvaluada:d=>({monto:d.monto,estado:'NORMAL',extra:0}),retencionAplicadaPeriodo:d=>{if(failModel)throw Error('Fallo de modelo ficticio');return{monto:d.monto,estado:'NORMAL',extra:0};},
  difDe:()=>0,finTransDe:()=>null,fullName:x=>x.nombres,empresaDeObra:()=> 'PLATINUM',MOTOR_NOMINA_VERSION:'PRUEBA',
  redondearCentavos:x=>Math.round(x*100)/100,money:x=>Number(x).toFixed(2)};
-vm.createContext(b);
+vm.createContext(Object.assign(b,require('./soporte_semana_operativa.cjs')));
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),b);b.periodoPago=w=>w.periodo_pago||'SEMANAL';
-vm.runInContext(functions('frontend/modulos/08-retenciones-incidencias.js',['retencionesDePeriodo','descuentosDe','retFecha','retISO','retSumarDias']),b);
-vm.runInContext(functions('frontend/modulos/10-proyeccion-nomina.js',['proyRetenciones','proyModelo','proyFiniquito','proySueldoPeriodo','proyInicioVigencia']),b);
+vm.runInContext(functions('frontend/modulos/08-retenciones-incidencias.js',['retencionesDePeriodo','descuentosDe','descuentoVigenteSemana','rangoRetencion','retFecha','retISO','retSumarDias']),b);
+vm.runInContext(functions('frontend/modulos/10-proyeccion-nomina.js',['proyRetenciones','proyModelo','proyFiniquito','proySueldoPeriodo','proyInicioVigencia','proyExigirIngresos','proyOrdenRetencion','proyRepartirRetenciones','proySumarRetenciones']),b);
 vm.runInContext(functions('frontend/modulos/39-rrhh-adaptadores.js',['rrhhReferenciasModelo']),b);
 const actualRefs=b.rrhhReferenciasModelo;b.rrhhReferenciasModelo=(...args)=>{if(failRefs)throw Error('Fallo de referencias ficticio');return actualRefs(...args);};
 vm.runInContext(functions('frontend/modulos/38-adaptadores-arranque.js',['proySnapshotIntegrado']),b);

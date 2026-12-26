@@ -1,3 +1,4 @@
+-- YA APLICADO. Se conserva como antecedente; no volver a ejecutar.
 -- Retenciones por periodo: conserva los importes capturados y permite optar
 -- expresamente por el prorrateo calendario de la cédula mensual FONACOT.
 -- Los ajustes se guardan por semana en el mismo crédito y el trigger existente

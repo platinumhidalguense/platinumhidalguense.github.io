@@ -19,6 +19,7 @@ async function proySnapshotIntegrado(sem,periodo){
       globalThis._PY_BAJAS_HISTORICAS=(ciclos||[]).filter(h=>!WORKERS.some(w=>w.id===h.id&&w.fecha_baja===h.fecha_baja));
     }
     ({act,fins}=pyCandidatos(desde,hasta,periodo));
+    if(periodo==='TODOS')act=proyQuincenasDeLaSemana(act,'S'+sem,desde,hasta).act; // misma regla que la proyección
   }finally{WORKERS=padron;globalThis._PY_BAJAS_HISTORICAS=ciclos;}
   const sources={DESC,DIFS,FINTRANS},audits=await proyLeerFiniquitos(fins);
   if(OBRA?.id!==obra.id||DESC!==sources.DESC||DIFS!==sources.DIFS||FINTRANS!==sources.FINTRANS)throw Error('Cambió el contexto durante el cálculo. Intenta nuevamente.');
@@ -27,7 +28,7 @@ async function proySnapshotIntegrado(sem,periodo){
   // Restaurar DESC antes de documentar mezcla créditos actuales e históricos.
   try{
     if(historico)DESC=historico.descuentos;
-    live=proyModelo(act,fins,'S'+sem,audits);
+    live=proyExigirIngresos(proyModelo(act,fins,'S'+sem,audits));
     trazabilidad=rrhhReferenciasModelo(live.filas,audits,'S'+sem,source.fuente);
   }
   finally{DESC=sources.DESC;}
@@ -58,8 +59,15 @@ async function leerReciboArchivado(doc,bytesCapturados=null){
   if(bytesCapturados)bytes=new Uint8Array(bytesCapturados);
   else{const r=await sb.storage.from('expedientes').download(doc.archivo);if(r.error||!r.data)throw Error('No se pudo descargar el recibo privado. '+(r.error?.message||''));bytes=new Uint8Array(await r.data.arrayBuffer());}
   if(doc.hash&&await sha256Hex(bytes)!==doc.hash)throw Error('El PDF almacenado no coincide con la huella registrada. Debe cotejarse el archivo original; usar Gemini no resuelve una huella distinta.');
-  const info=window.PLATINUM_RESPALDO_RECIBO?.parsear(await pdfBytesToText(bytes));
-  if(!info)throw Error('No está disponible el lector tradicional de recibos. Actualiza la plataforma.');
+  const lector=window.PLATINUM_RESPALDO_RECIBO;if(!lector)throw Error('No está disponible el lector tradicional de recibos. Actualiza la plataforma.');
+  const copia=bytes.slice();let info=lector.parsear(await pdfBytesToText(bytes));
+  // Si el texto corrido no alcanza, se lee por posición, igual que al importar: el mismo recibo da el mismo resultado.
+  if(info.errores?.length&&window.PLATINUM_CAMPOS_RECIBO?.paginasPDF){
+    const doc2=await pdfjsLib.getDocument({data:copia}).promise;
+    try{const l=window.PLATINUM_CAMPOS_RECIBO.leer(await window.PLATINUM_CAMPOS_RECIBO.paginasPDF(doc2),lector);
+      if(!l.errores.length&&!l.pendientes.length&&l.datos.recibos===1&&Number.isFinite(l.datos.neto))info={...info,neto:l.datos.neto,errores:[],datos:{...info.datos,...l.datos}};}
+    finally{await doc2.destroy?.();}
+  }
   if(info.errores?.length)throw Error(info.errores.join('; '));
   const faltan=[!Number.isFinite(info.neto)&&'neto',info.datos.recibos!==1&&'un único recibo',(!info.datos.periodo_inicio||!info.datos.periodo_fin)&&'fechas del periodo',!info.datos.identificadores.length&&'identificadores',info.datos.percepciones==null&&'percepciones',info.datos.deducciones==null&&'deducciones'].filter(Boolean);
   if(faltan.length)throw Error('Lectura tradicional incompleta: '+faltan.join(', ')+'. Revisa el original o usa Gemini y confirma la propuesta.');

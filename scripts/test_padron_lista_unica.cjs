@@ -75,11 +75,12 @@ return (async()=>{
  const botones=[...$('worker-pagina').querySelectorAll('button')];assert(botones.length>=2);botones.at(-1).onclick();assert.equal(ids().length,80);assert.equal(ids()[0],'p80');
  assert.equal(escrituras.length,0,'Lista, filtros, acciones de consulta e historial no guardan datos');
  assert.equal(JSON.stringify(fuente),antes,'No modifica los objetos originales del padrón');
- // El historial habitual conserva su consulta y su componente operativo.
- const contratos=[];c.sb={from:tabla=>{const pasos=[['tabla',tabla]],q={select:v=>{pasos.push(['select',v]);return q;},eq:(k,v)=>{pasos.push(['eq',k,v]);return q;},order:(k,v)=>{pasos.push(['order',k,v]);return q;},limit:v=>{pasos.push(['limit',v]);return q;},then:resolve=>{contratos.push(pasos);return Promise.resolve(resolve({data:[],error:null}));}};return q;}};
- let pintados=0;c.renderHist=()=>pintados++;c.modal=()=>{};cargar('06-movimientos-historial.js',['openHistorial']);
- await c.openHistorial('multi');assert(contratos.at(-1).some(x=>x[0]==='select'&&x[1]==='*'));assert(contratos.at(-1).some(x=>x[0]==='eq'&&x[1]==='trabajador_id'&&x[2]==='multi'));assert(contratos.at(-1).some(x=>x[0]==='order'&&x[1]==='fecha'&&x[2].ascending===false));assert(contratos.at(-1).some(x=>x[0]==='limit'&&x[1]===400));
- await c.openHistorial(null);assert(!contratos.at(-1).some(x=>x[0]==='eq'));assert(contratos.at(-1).some(x=>x[0]==='limit'&&x[1]===1200));assert.equal(pintados,2);assert.equal(escrituras.length,0);
+ // El historial habitual pide a la base sus filtros y páginas: por persona, y general con el centro abierto por omisión.
+ const contratos=[];c.sb={rpc:async(nombre,args)=>{contratos.push([nombre,args.p_datos]);return {data:{filas:[],hay_mas:false},error:null};}};
+ let pintados=0;c.renderHist=()=>pintados++;c.toast=m=>{throw Error(m);};c.modal=h=>{$('modals')?null:0;let d=document.getElementById('prueba-hist');if(!d){d=document.createElement('div');d.id='prueba-hist';document.body.appendChild(d);}d.innerHTML=h;};
+ c.USER=c.USER||{id:'u'};cargar('06-movimientos-historial.js',['HIST_PAGINA','HIST_DATOS','HIST_CLASES','filtroCampos','filtroCentros','openHistorial','histFiltro','histBuscar','renderHistCuenta']);
+ await c.openHistorial('multi');assert.equal(contratos.at(-1)[0],'historial_consultar');assert.equal(contratos.at(-1)[1].trabajador_id,'multi');assert.equal(contratos.at(-1)[1].limite,50);
+ await c.openHistorial(null);assert(!('trabajador_id' in contratos.at(-1)[1]));assert.equal(pintados,2);assert.equal(escrituras.length,0);
 
  console.log('PASS lista única: contexto e IDs, nueve columnas, estados/fechas/IMSS separados, historial cronológico a demanda, permisos/acciones, filtros/orden/paginación, error/reintento/tardíos y cero escrituras. DOM sintético, sin navegador.');
  console.log('RENDER SINTÉTICO: 700 personas, 80 filas visibles, '+ms.toFixed(1)+' ms; no es latencia real de Supabase.');

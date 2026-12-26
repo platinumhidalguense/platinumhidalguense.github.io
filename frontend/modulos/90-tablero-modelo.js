@@ -51,6 +51,8 @@
  // semana_base (lunes de la semana 1 NOI) prevalece sobre fecha_inicio; el servidor ya la envía resuelta como fecha_inicio.
  const inicioObra=o=>fechaOK(o&&o.semana_base)?String(o.semana_base).slice(0,10):fechaOK(o&&o.fecha_inicio)?String(o.fecha_inicio).slice(0,10):INICIO_CALENDARIO;
  const normSemana=s=>{if(s===null||s===undefined)return null;const t=String(s).replace(/\D/g,'');return t?parseInt(t,10):null;};
+ // Quincenas documentadas con clave propia (2701…): se agregan a la numeración corrida del centro.
+ const clavesQuincenales=(o,per)=>[...new Set((o?.periodos_noi||[]).filter(p=>p.clase==='ORDINARIO'&&p.periodicidad===per&&Number(p.semana)>520).map(p=>Number(p.semana)))];
  /* platinum_internal.calendario_motor_quincenal(inicio) */
  function quincenaMotor(inicio){
   let ref=sumar(inicio,6);
@@ -443,7 +445,7 @@
    const hEf=a.hasta<b.hoy?a.hasta:b.hoy;
    for(const per of persSel){
     const vistos=new Map();
-    for(const n of (obra.empresa_codigo==='JIRE'?[...new Set((obra.periodos_noi||[]).filter(p=>p.periodicidad===per&&p.clase==='ORDINARIO').flatMap(p=>p.claves_compatibles||[p.semana]))]:Array.from({length:53},(_,i)=>i+1))){
+    for(const n of (obra.empresa_codigo==='JIRE'?[...new Set((obra.periodos_noi||[]).filter(p=>p.periodicidad===per&&p.clase==='ORDINARIO').flatMap(p=>p.claves_compatibles||[p.semana]))]:Array.from({length:Math.max(53,Math.floor(difDias(inicioObra(obra),hEf)/7)+4)},(_,i)=>i+1).concat(clavesQuincenales(obra,per)))){
      if(a.periodos.length&&!a.periodos.includes(n))continue;
      const p=periodo(obra,n,per);if(p.fecha_pago<a.desde||p.fecha_pago>hEf)continue;
      const k=per+'|'+p.desde;if(!vistos.has(k))vistos.set(k,{periodicidad:per,desde:p.desde,hasta:p.hasta,fecha_pago:p.fecha_pago,semanas:[]});vistos.get(k).semanas.push(n);
@@ -584,7 +586,10 @@
   let reposiciones=0;
   for(const {c} of cheques){const e=porEst[c.estatus]||(porEst[c.estatus]={cantidad:0,importe:0n});e.cantidad++;e.importe+=mic(c.q.importe);if(c.q.reemplaza_cheque_id)reposiciones++;}
   // NOI
+  // Con contratista, cuadrilla o periodicidad elegidos, sólo cuenta el NOI de esas personas.
+  const acotado=a.contratistas.length||a.cuadrillas.length||a.periodicidades.length,claveOb=o=>[o.obra_id,o.trabajador_id,Number(o.semana)].join('|'),deEllos=new Set(acotado?obligs.map(claveOb):[]);
   const desg=(b.f.desglose_noi||[]).filter(r=>{
+   if(acotado&&!deEllos.has(claveOb(r)))return false;
    if(!a.obras.includes(r.obra_id))return false;const w=r.trabajador_id?b.trab.get(r.trabajador_id):null;const per=normPeriodicidad(w&&w.periodo_pago);
    const p=periodo(b.obras.get(r.obra_id),Number(r.semana),per);
    if(Number(p.fecha_pago.slice(0,4))!==Number(r.anio)&&Number(p.desde.slice(0,4))!==Number(r.anio))return false;

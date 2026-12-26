@@ -6,7 +6,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const fuente=fs.readFileSync('frontend/modulos/24-actas-nom035.js','utf8'),util=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8');
 let comprobaciones=0;const ok=(c,m)=>{assert(c,m);comprobaciones++;};const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)),m);comprobaciones++;};
 const linea=re=>{const m=util.match(re);assert(m,'no se encontró '+re);return m[0];};
-const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const fmtD=.*$/m,/^const today=.*$/m,/^const MES=.*$/m].map(linea).join('\n');
+const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const fmtD=.*$/m,/^const fechaMexico=.*$/m,/^const today=.*$/m,/^const MES=.*$/m].map(linea).join('\n');
 
 const OBRA={id:'OBRA-1',nombre:'CENTRO DE PRUEBA'};
 const persona=(id,ap,nom,datos={})=>({id,obra_id:OBRA.id,primer_apellido:ap,segundo_apellido:'',nombres:nom,estatus:'ACTIVO',eliminado:false,puesto:'AYUDANTE',nss:'00000000000',...datos});
@@ -21,7 +21,7 @@ function contexto({cfg=CFG,escribe=true,ACTAS=[]}={}){
  ctx.PLATINUM_FORMATOS_RH={es:a=>/^RH-/.test(a?.detalle?.formato||''),documento:a=>{ctx.docs.push(a.id);return true;}};
  ctx.sb={from(t){throw Error('sin consultas: '+t);}};
  ctx.open=()=>{const w={html:'',document:{write(h){w.html+=h;},close(){}}};ctx.ventanas.push(w);return w;};
- vm.createContext(ctx);vm.runInContext(ayudas,ctx);vm.runInContext(fuente,ctx);
+ vm.createContext(ctx);vm.runInContext(ayudas,ctx);require('./soporte_datos_patron.cjs').instalar(ctx,{carta:false});vm.runInContext(fuente,ctx);
  return ctx;
 }
 const general=(id,mas={})=>({id,trabajador_id:'w1',tipo:'AMONESTACION ESCRITA',fecha:'2026-11-02',motivo:'RETARDOS',descripcion:'Llegó tarde el lunes.',sancion:'',testigo1:'FIJO ACTUAL TESTIGO',testigo2:'OPCION GAMA',activo:true,detalle:{},...mas});
@@ -52,7 +52,7 @@ const general=(id,mas={})=>({id,trabajador_id:'w1',tipo:'AMONESTACION ESCRITA',f
  const l=contexto({ACTAS}),filas=x=>[...x.document.querySelectorAll('#actas-tbody tr')];
  l.renderActasView();
  eq(filas(l).map(t=>t.getAttribute('onclick')),["PLATINUM_FORMATOS_RH.corregir('r4')","PLATINUM_FORMATOS_RH.corregir('r2')","generarActaDoc('g')"],'los documentos RH se abren para corregir; los anteriores se imprimen');
- eq(filas(l).map(t=>t.querySelectorAll('button').length),[3,3,1],'imprimir, Word y abrir en los documentos RH');
+ eq(filas(l).map(t=>t.querySelectorAll('button').length),[4,4,2],'imprimir, Word, abrir y anular en los documentos RH; imprimir y anular en los anteriores');
  eq([...l.document.querySelectorAll('#actas-stats .n')].slice(0,3).map(x=>x.textContent),['1','1','1'],'actas, amonestaciones y documentos de rescisión se cuentan aparte');
  l.document.getElementById('actas-q').value='rh-res-04';l.renderActasView();eq(filas(l).length,1,'se busca por formato');
  const lectura=contexto({ACTAS,escribe:false});lectura.renderActasView();

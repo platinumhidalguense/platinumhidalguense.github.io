@@ -27,7 +27,7 @@ const OBRAS=[{id:O,nombre:'INFONAVIT PRUEBA',empresa_codigo:'PLATINUM',fecha_ini
  {id:J,nombre:'JARDINES PRUEBA',empresa_codigo:'PLATINUM',fecha_inicio:'2026-06-15',semana_base:null}];
 
 const ctx={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Symbol,parseInt,isFinite};ctx.globalThis=ctx;ctx.window=ctx;
-vm.createContext(ctx);vm.runInContext(idse,ctx);vm.runInContext(fuente,ctx);
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0],ctx);vm.runInContext(idse,ctx);vm.runInContext(fuente,ctx);
 const I=ctx.PLATINUM_IDSE,S=ctx.PLATINUM_PERSONAL_SEMANA;
 ok(S&&typeof S.plantilla==='function'&&typeof S.abrir==='function','módulo cargado');
 const SEM=I.semanasCentro({periodos:[],estricto:false,base:'2026-03-30'});
@@ -145,7 +145,7 @@ ok(!/\.(insert|update|upsert|delete)\(|\.rpc\(/.test(fuente),'el módulo no escr
  const v={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Symbol,parseInt,isFinite,document,XLSX};v.globalThis=v;v.window=v;
  vm.createContext(v);
  vm.runInContext('var OBRA=null;function modal(h,w){document.getElementById("modals").innerHTML=\'<div class="overlay"><div class="modal \'+w+\'">\'+h+\'</div></div>\';}function closeModal(){document.getElementById("modals").innerHTML="";}function toast(m,c){(globalThis.TOASTS=globalThis.TOASTS||[]).push([m,c]);}function semanaBaseObra(o){return o.semana_base||o.fecha_inicio||"2026-03-30";}',v);
- vm.runInContext(idse,v);vm.runInContext(fuente,v);
+ vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0],v);vm.runInContext(idse,v);vm.runInContext(fuente,v);
  // Consulta simulada: select/eq/in sobre tablas en memoria; cada lectura queda pendiente hasta drenar.
  const consulta=filas=>{let xs=filas.slice();const q={select:()=>q,eq:(c,x)=>{xs=xs.filter(r=>r[c]===x);return q;},in:(c,l)=>{xs=xs.filter(r=>l.includes(r[c]));return q;},get filas(){return xs;}};return q;};
  const tablas=()=>({trabajadores:fichas(),historial:todasFilas().map(h=>({id:h.id,trabajador_id:h.trabajador_id,obra_id:h.obra_id,accion:h.accion,despues:h.despues,antes:h.antes})),historial_laboral_efectivo:todasFilas()});

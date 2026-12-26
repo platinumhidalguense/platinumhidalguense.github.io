@@ -1,0 +1,2 @@
+# Las librerías llevan sello de integridad: se guardan byte por byte, sin convertir saltos de línea.
+assets/vendor/** -text

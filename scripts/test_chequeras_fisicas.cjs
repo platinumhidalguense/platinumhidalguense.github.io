@@ -10,7 +10,7 @@ const cheque=(id,n,extra={})=>({id,obra_id:obra.id,trabajador_id:'w'+id,no_trab:
 let rows=[cheque('b',552,{semana:'S31',importe:200.02}),cheque('a',452),cheque('c',553,{semana:'S31',tipo_pago:'NOMINA',importe:300.03}),
  cheque('x',453,{estatus:'CANCELADO'}),cheque('z',454,{estatus:'CANCELADO',eliminado:true}),cheque('d',455,{eliminado:true}),
  cheque('e',456,{estatus:'ENTREGADO'}),cheque('p',457,{estatus:'PENDIENTE'}),cheque('o',458,{obra_id:'otra'}),cheque('sin',459,{consecutivo:'',num_cheque:''})];
-let workers=[],docs=[];const canonicos={};
+let workers=[],docs=[];const canonicos={},motivosBaja={}; // motivo de la baja ligada a cada cheque de finiquito
 const money=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const box={window:{PDFLib:lib,JSZip},OBRA:obra,OBRAS:[obra],SEMANA1:'2026-03-30',Date,Number,Math,String,Map,Set,Error,Promise,Uint8Array,Blob,File,DOMParser,console,XLSX,JSZip,
  CFGEMP:{empresa_PLATINUM:{razon:'EMPRESA FICTICIA PLATINUM'},empresa_JIRE:{razon:'EMPRESA FICTICIA JIRE'}},
@@ -23,13 +23,15 @@ const box={window:{PDFLib:lib,JSZip},OBRA:obra,OBRAS:[obra],SEMANA1:'2026-03-30'
  sha256Hex:async bytes=>crypto.createHash('sha256').update(bytes).digest('hex'),pdfBytesToText:async bytes=>textos.get(await box.sha256Hex(bytes)),
  fetchAllRows:async make=>{const q=make();queries.push(q);if(failTable===q.table)return {error:Error('Lectura denegada'),data:[]};
   const src=q.table==='cheques'?rows:q.table==='trabajadores'?workers:docs;return {data:src.filter(x=>q.tests.every(t=>t(x))).map(x=>({...x}))};},
- sb:{rpc:async(name,{p_accion,p_datos})=>{equal(name,'control_revision_recibo','RPC sólo documental');equal(p_accion,'LEGAJOS','Acción sólo lectura');return{data:p_datos.documentos.map(id=>canonicos[id]).filter(Boolean)};},from:table=>{const q={table,tests:[],select(){return this;},eq(k,v){this.tests.push(x=>x[k]===v);return this;},in(k,vs){this.tests.push(x=>vs.includes(x[k]));return this;},or(){return this;}};return q;},
+ sb:{rpc:async(name,{p_accion,p_datos,p_obra,p_cheques})=>{if(name==='control_finiquito_motivos'){equal(p_obra,obra.id,'Motivos sólo del centro');return{data:p_cheques.map(id=>({cheque_id:id,trabajador_id:'w'+id,motivo:motivosBaja[id]===undefined?'RENUNCIA VOLUNTARIA':motivosBaja[id],fecha_baja:'2026-07-05',indemnizacion:false}))};}
+  equal(name,'control_revision_recibo','RPC sólo documental');equal(p_accion,'LEGAJOS','Acción sólo lectura');return{data:p_datos.documentos.map(id=>canonicos[id]).filter(Boolean)};},from:table=>{const q={table,tests:[],select(){return this;},eq(k,v){this.tests.push(x=>x[k]===v);return this;},in(k,vs){this.tests.push(x=>vs.includes(x[k]));return this;},or(){return this;}};return q;},
  storage:{from:bucket=>({download:async archivo=>{equal(bucket,'expedientes','Bucket privado');return failDownload?{error:Error('503 simulado')}:{data:new Blob([receipts.get(archivo)])};}})}},
  registrarExportacion:async()=>{},pfCargarPDF:async()=>lib};
 require('./soporte_puestos_vistas.cjs').instalar(box);
 function load(file,names){const text=fs.readFileSync(file,'utf8'),ast=acorn.parse(text,{ecmaVersion:'latest'});
  for(const f of ast.body.filter(n=>n.type==='FunctionDeclaration'&&(!names||names.includes(n.id.name))))box[f.id.name]=new Function('box','with(box){return ('+text.slice(f.start,f.end)+');}')(box);}
-load(modulePath);load('frontend/modulos/31-documentos-laborales.js',['numLetras','cartaCfg','renunciaPagesHTML','renunciaOpts']);
+load(modulePath);load('frontend/modulos/32-legajos.js',['separacionDeCheque','leerMotivosFiniquito']);load('frontend/modulos/29-bajas-creditos-motor.js',['bajaDocBase','importeDocumento','convenioHTML']);load('frontend/modulos/31-documentos-laborales.js',['numLetras','datosPatron','avisoPatron','avisoPatronHTML','cartaCfg','renunciaPagesHTML','renunciaOpts']);
+{const t=fs.readFileSync('frontend/modulos/31-documentos-laborales.js','utf8');for(const v of ['PATRON_DATOS','RAZON_CON_TIPO'])box[v]=new Function(t.slice(t.indexOf('const '+v+'='),t.indexOf(';\n',t.indexOf('const '+v+'='))+1)+'return '+v)();}
 load('frontend/modulos/28-personal-historico-plantilla.js',['pfPDFAncho','pfPDFLineas']);
 const excelSource=fs.readFileSync('frontend/modulos/07-exportacion-corporativa.js','utf8');
 box.ST=new Function('XLSX',excelSource.slice(0,excelSource.indexOf('function buildSheet'))+';return ST;')(XLSX);
@@ -92,6 +94,16 @@ box.window.PLATINUM_ARCHIVO_RECIBOS={leerArchivo:async f=>{const r=box.window.PL
  const largo={...p.filas[0],w:{...p.filas[0].w,nombres:'MARÍA ÁNGELA FICTICIA DE PRUEBA',primer_apellido:'HERNÁNDEZ DE LA CRUZ',segundo_apellido:'MUÑOZ DEL RÍO'},cheque:{...p.filas[0].cheque,puesto:'OFICIAL CARPINTERO Y PERSONAL DE APOYO'}};
  const longDoc=await lib.PDFDocument.create(),longFonts={normal:await longDoc.embedFont(lib.StandardFonts.TimesRoman),bold:await longDoc.embedFont(lib.StandardFonts.TimesRomanBold)};
  await box.cqSeparacionPDF(longDoc,lib,largo,jire,longFonts);equal(longDoc.getPageCount(),2,'JIRE y nombres largos conservan dos hojas');fs.writeFileSync(path.join(output,'separacion_jire_ficticia.pdf'),await longDoc.save());box.OBRAS=oldObras;
+ // El documento de separación sale del motivo de la baja ligada al cheque: término de obra lleva convenio (una hoja) y
+ // un motivo sin plantilla deja pendiente sólo ese legajo; nunca se imprime una renuncia que no corresponde.
+ motivosBaja.a='TERMINO DE CONTRATO U OBRA';motivosBaja.b='DEFUNCION';await box.cqLeerExpedientes(p);const conv=p.filas.find(f=>f.cheque.id==='a'),defun=p.filas.find(f=>f.cheque.id==='b');
+ equal([conv.separacion.tipo,defun.separacion.tipo],['CONVENIO',undefined],'Documento según el motivo');const trazos=[],convDoc=await lib.PDFDocument.create(),convFonts={normal:await convDoc.embedFont(lib.StandardFonts.TimesRoman),bold:await convDoc.embedFont(lib.StandardFonts.TimesRomanBold)};
+ const agregar=convDoc.addPage.bind(convDoc);convDoc.addPage=(...x)=>{const g=agregar(...x),escribir=g.drawText.bind(g);g.drawText=(t,o)=>{trazos.push([t,o]);return escribir(t,o);};return g;};
+ await box.cqSeparacionPDF(convDoc,lib,conv,obra,convFonts);equal(convDoc.getPageCount(),1,'Convenio en una hoja');const escrito=trazos.map(t=>t[0]).join(' ').replace(/\s+/g,' ');
+ ok(/CONVENIO DE TERMINACI/.test(escrito)&&!/RENUNCIA/i.test(escrito)&&escrito.includes('100.01')&&/a partir del 5 de julio de 2026/.test(escrito)&&(escrito.match(/TESTIGO/g)||[]).length===2,'Convenio con el importe del cheque, dos partes y dos testigos');ok(trazos.every(([t,o])=>o.y>=40),'Nada queda fuera de la hoja');
+ fs.writeFileSync(path.join(output,'convenio_ficticio.pdf'),await convDoc.save());
+ const porMotivo=await box.cqConstruirLegajos(lib,p);equal(porMotivo.paginas,3,'Convenio con su recibo y nómina; sin renuncia de más');equal(porMotivo.omitidos.map(x=>x.cheque_id),['b'],'Defunción queda pendiente');ok(/DEFUNCION/.test(porMotivo.omitidos[0].motivo),'El motivo del pendiente se explica');
+ delete motivosBaja.a;delete motivosBaja.b;await box.cqLeerExpedientes(p);
  const oldHash=p.filas[0].recs[0].hash;p.filas[0].recs[0].hash='0'.repeat(64);let parcial=await box.cqConstruirLegajos(lib,p);equal(parcial.indice.length,2,'Huella errónea omite sólo su legajo');ok(parcial.omitidos[0].motivo.includes('huella'),'Motivo visible');p.filas[0].recs[0].hash=oldHash;
  p.filas.forEach(f=>f.preparado=null);failDownload=true;const ninguno=await box.cqConstruirLegajos(lib,p);equal(ninguno.bytes,null,'Sin completos no crea PDF vacío');equal(ninguno.omitidos.length,3,'Fallo de red identificado por persona');failDownload=false;
  const saved=p.filas[0].reciboId;p.filas[0].reciboId='';parcial=await box.cqConstruirLegajos(lib,p);equal(parcial.indice.length,2,'Recibo faltante no bloquea los demás');p.filas[0].reciboId=saved;

@@ -10,6 +10,8 @@ El contrato explícito CICLO_VIGENTE_V1 devuelve AG_CICLO_V1 con ciclo, fuentes 
 
 La interfaz lee lotes de hasta48 personas con concurrencia máxima2. Un timeout divide únicamente el lote afectado. Una lectura fallida queda identificada, conserva respuestas confirmadas para el reintento y no permite firmar ni aplicar una corrida incompleta. Cambiar parámetros invalida el alcance anterior y salir cancela las lecturas; respuestas tardías se descartan. El Excel de análisis incluye ciclo, ejercicio, corte, faltas, días proyectados y huella de fuentes.
 
+La provisión que se muestra en PTU / Aguinaldo y la estimación simple usan el mismo ciclo vigente: quien reingresó en el año sólo suma desde su reingreso, porque lo anterior se pagó en el finiquito de su baja. La estimación simple es de consulta: no genera recibo ni archivo de pago.
+
 ## Validación realizada
 
 - 91 suites de regresión, incluyendo133 comprobaciones de interfaz de aguinaldo y pruebas de ambos motores.

@@ -46,6 +46,8 @@
    }
    return null;
   }
+  // Un PDF con varios recibos no se archiva como uno solo: se dice cuántos trae, de quién es cada página y qué hacer.
+  const textoCombinado=bs=>'Este PDF trae '+bs.length+' recibos ('+bs.slice(0,6).map(x=>'página '+x.pagina+': '+(x.datos.rfc||'sin RFC')+', $'+Number(x.datos.neto).toLocaleString('es-MX',{minimumFractionDigits:2})).join('; ')+(bs.length>6?'…':'')+'). Guarda cada recibo en su propio archivo y súbelos juntos, o sube sus XML';
   async function lecturaGuardar(f,g){
     if(!valido(g))return;
     // 08/12/2026: NSS y CURP son identificadores de apoyo. Con el RFC leído del propio original (capa de texto del PDF, XML
@@ -56,14 +58,14 @@
      return !e||['XML_RESPALDO','TRANSCRIPCION_CONFIRMADA'].includes(e.metodo)||e.confirmado===true||e.resultado==='CONFIRMADO_POR_USUARIO';};
     const rfcValido=/^[A-ZÑ&]{4}\d{6}[A-Z0-9]{3}$/.test(String(ld.rfc||'').toUpperCase()),rfcLeido=rfcValido&&confiable('rfc');
     const secundario=x=>rfcLeido&&['nss','curp'].includes(x.campo),pend=(f.lectura?.pendientes||[]).filter(x=>x.campo!=='cfdi_uuid');
-    const errores=[...(f.lectura?.errores||[]),...pend.filter(x=>!secundario(x)).map(x=>x.campo+': '+x.causa)];
+    const combinado=(f.lectura?.errores||[]).includes('PDF_COMBINADO'),errores=[...(f.lectura?.errores||[]).map(e=>e==='PDF_COMBINADO'?textoCombinado(f.lectura.bloques||[]):e),...pend.filter(x=>!secundario(x)).map(x=>x.campo+': '+x.causa)];
     // Un RFC sin confirmar de la lectura visual/OCR sólo identifica si lo respalda una CURP o un NSS de 11 dígitos que el
     // servidor coteja contra la misma ficha; solo, podría asignar el recibo a otra persona.
     if(rfcValido&&!rfcLeido&&!/^[A-ZÑ]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/.test(String(ld.curp||''))&&!/^\d{11}$/.test(String(ld.nss||'')))
      errores.push('rfc: propuesto sólo por la lectura visual, sin CURP ni NSS que lo respalden; confírmalo con el original');
     const cotejo=['RFC',ld.curp&&!pend.some(x=>x.campo==='curp')?'CURP':null,/^\d{11}$/.test(String(ld.nss||''))&&!pend.some(x=>x.campo==='nss')?'NSS':null].filter(Boolean).join(' y ');
     const avisosLectura=pend.filter(secundario).map(x=>x.campo.toUpperCase()+' ilegible en el original ('+x.causa+'); no bloquea: la identidad se coteja por '+cotejo+'.');
-    if(f.lectura?.datos?.recibos!==1)errores.push('No se identificó un recibo individual');
+    if(!combinado&&f.lectura?.datos?.recibos!==1)errores.push('No se identificó un recibo individual');
     const d=f.lectura?.datos;
     if(d?.percepciones!=null&&d?.deducciones!=null&&Math.round((d.percepciones+(d.otros_pagos||0)-d.deducciones)*100)!==Math.round(d.neto*100))errores.push('La suma de conceptos no coincide con el neto');
     const respaldo=conceptoContexto(f);if(respaldo)f.datos={...f.datos,...respaldo};
@@ -79,33 +81,59 @@
     if(root.PLATINUM_LECTURA_HIBRIDA&&dep.vision){await root.PLATINUM_LECTURA_HIBRIDA.recuperar(f,{archivos:estado.archivos,vigente:()=>valido(g),vision:dep.vision,progreso:texto=>{f.asistencia={texto};emitir();}});dep.actualizar?.(f);}
     return await conReintento(()=>lecturaGuardar(f,g));}
    catch(e){if(!valido(g))return f;
-    if(transitorio(e)){f.estado='PENDIENTE';f.lectura_interrumpida=true;f.motivo='Lectura interrumpida por el servidor ('+e.message+'). El original y su lectura se conservan; se reintenta automáticamente al recuperar el periodo.';emitir();return f;}
+    if(transitorio(e)){f.estado='PENDIENTE';f.lectura_interrumpida=true;f.motivo='Lectura interrumpida por el servidor. El original y su lectura se conservan; se reintenta automáticamente al recuperar el periodo.';emitir();return f;}
     f.estado='REVISAR';f.motivo=e.message;
     try{const v=await rpc('LECTURA',{archivo_id:f.id,lectura:{error:e.message},...(f.contexto?{contexto:f.contexto}:{})});if(v?.lectura_conservada){Object.assign(f,v);f.motivo=v.aviso;}}catch(e2){f.motivo=e.message+' · '+e2.message;}
     emitir();return f;}
   }
+  // 22/12/2026: tres originales a la vez (como la verificación y el registro), con avance total y posibilidad de detener. Todos
+  // los XML van antes que los PDF: cada PDF puede apoyarse en su XML. «Detener» termina los que ya empezaron; el resto no se sube.
+  let detener=false;
+  function detenerCarga(){if(!ocupado||detener)return;detener=true;for(const x of [estado?.carga,estado?.recuperacion])if(x?.en_curso)x.deteniendo=true;emitir();}
+  async function enParalelo(lista,g,tarea){
+   const cola=[...lista];
+   await Promise.all(Array.from({length:Math.min(CONCURRENCIA,cola.length)},async()=>{while(cola.length&&!detener&&valido(g))await tarea(cola.shift());}));
+  }
+  const cuenta=f=>f.estado==='FALLO'?'fallidos':['VALIDO','ARCHIVADO','VERIFICADO'].includes(f.estado)?'listos':'revisar';
+  async function recibir(file,g,huellas){
+   const f={file,estado:'RECIBIENDO',datos:{}};estado.archivos.push(f);emitir();
+   try{
+    const formato=file.name.split('.').pop().toUpperCase();
+    if(!['PDF','XML'].includes(formato)||file.size<1||file.size>25*1024*1024)throw Error('Selecciona PDF/XML individuales de hasta 25 MB.');
+    const huella=await dep.hash(new Uint8Array(await file.arrayBuffer()));if(!valido(g))return f;
+    // El mismo archivo elegido dos veces en la selección se procesa una sola vez.
+    if(huellas.has(huella)){estado.archivos.splice(estado.archivos.indexOf(f),1);f.repetido=true;return f;}huellas.add(huella);
+    const a=await conReintento(()=>rpc('INICIAR',{archivo:{nombre:file.name,tamano:file.size,formato,huella}}),g).catch(e=>{if(transitorio(e))e.message='El servidor no respondió al iniciar. Vuelve a seleccionar este archivo; no se duplicará.';throw e;});Object.assign(f,a);
+    {const i=estado.archivos.findIndex(x=>x!==f&&x.id&&x.id===a.id);if(i>=0)estado.archivos.splice(i,1);}f.transcripciones=a.datos?.transcripciones||[];
+    if(!valido(g))return f;
+    if(!a.ya_subido){
+     const r=await dep.storage.from('expedientes').upload(a.ruta,file,{upsert:false,contentType:formato==='XML'?'application/xml':'application/pdf'});
+     if(r.error){const check=await rpc('ABRIR',{archivo_id:a.id});if(!check.ya_subido)throw Error(r.error.message);}
+    }
+    await conReintento(()=>rpc('RECIBIDO',{archivo_id:a.id}),g);if(!valido(g))return f;
+    if(a.documento_id){f.estado='ARCHIVADO';f.motivo='Original registrado; puedes comprobar su evidencia fiscal.';}else await leer(f,g);
+   }catch(e){f.estado='FALLO';f.motivo=e.message;}
+   return f;
+  }
   async function subir(files){return ejecutar(async()=>{
-   const g=generacion;
-   for(const file of [...files].sort((a,b)=>(/\.xml$/i.test(a.name)?0:1)-(/\.xml$/i.test(b.name)?0:1))){
-    if(!valido(g))break;
-    const f={file,estado:'RECIBIENDO',datos:{}};estado.archivos.push(f);emitir();
-    try{
-     const formato=file.name.split('.').pop().toUpperCase();
-     if(!['PDF','XML'].includes(formato)||file.size<1||file.size>25*1024*1024)throw Error('Selecciona PDF/XML individuales de hasta 25 MB.');
-     const huella=await dep.hash(new Uint8Array(await file.arrayBuffer()));if(!valido(g))break;
-     const a=await conReintento(()=>rpc('INICIAR',{archivo:{nombre:file.name,tamano:file.size,formato,huella}}),g).catch(e=>{if(transitorio(e))e.message='El servidor no respondió al iniciar ('+e.message+'). Vuelve a seleccionar este archivo; no se duplicará.';throw e;});Object.assign(f,a);
-     {const i=estado.archivos.findIndex(x=>x!==f&&x.id&&x.id===a.id);if(i>=0)estado.archivos.splice(i,1);}f.transcripciones=a.datos?.transcripciones||[];
-     if(!valido(g))break;
-     if(!a.ya_subido){
-      const r=await dep.storage.from('expedientes').upload(a.ruta,file,{upsert:false,contentType:formato==='XML'?'application/xml':'application/pdf'});
-      if(r.error){const check=await rpc('ABRIR',{archivo_id:a.id});if(!check.ya_subido)throw Error(r.error.message);}
-     }
-     await conReintento(()=>rpc('RECIBIDO',{archivo_id:a.id}),g);if(!valido(g))break;
-     if(a.documento_id){f.estado='ARCHIVADO';f.motivo='Original registrado; puedes comprobar su evidencia fiscal.';}else await leer(f,g);
-    }catch(e){f.estado='FALLO';f.motivo=e.message;}
-    emitir();
-   }
-   await resolverDependientes(g);
+   const g=generacion,todos=[...files],esXml=f=>/\.xml$/i.test(f.name),huellas=new Set(),hechos=[];detener=false;
+   const c=estado.carga={total:todos.length,procesados:0,listos:0,revisar:0,fallidos:0,repetidos:0,en_curso:true};emitir();
+   const contar=()=>{Object.assign(c,{listos:0,revisar:0,fallidos:0});for(const f of hechos)c[cuenta(f)]++;};
+   try{
+    for(const grupo of [todos.filter(esXml),todos.filter(f=>!esXml(f))])
+     await enParalelo(grupo,g,async file=>{const f=await recibir(file,g,huellas);c.procesados++;if(f.repetido)c.repetidos++;else hechos.push(f);contar();emitir();});
+    // Los que coincidieron con una pausa del lector visual se vuelven a leer al terminar la pausa (hasta dos veces).
+    for(let vuelta=0;vuelta<2&&!detener&&valido(g);vuelta++){
+     const pausados=hechos.filter(f=>f.vision_pausada&&f.file&&!f.documento_id&&f.estado!=='VALIDO');if(!pausados.length)break;
+     c.esperando=pausados.length;emitir();
+     const hasta=Date.now()+(root.PLATINUM_LECTURA_HIBRIDA?.pausaRestante?.()||0);
+     while(Date.now()<hasta&&!detener&&valido(g))await new Promise(r=>setTimeout(r,Math.min(1000,Math.max(1,hasta-Date.now()))));
+     await enParalelo(pausados,g,async f=>{await leer(f,g);c.esperando=Math.max(0,c.esperando-1);contar();emitir();});
+     c.esperando=0;
+    }
+    if(valido(g))await resolverDependientes(g);
+   }finally{contar();c.en_curso=false;c.sin_subir=c.total-c.procesados;c.detenida=detener&&c.sin_subir>0;c.deteniendo=false;detener=false;emitir();}
+   return c;
   });}
   async function reanudar(id){return ejecutar(async()=>{const g=generacion;await releer(id,g);await resolverDependientes(g);});}
   async function releer(id,g){
@@ -159,11 +187,14 @@
   const sinRespaldo=d=>{const {concepto_fuente,concepto_fundamento,...x}=d;return {...x,concepto:'POR_CLASIFICAR'};};
   // El servidor sólo acepta el concepto tomado del XML mientras un XML del mismo UUID lo sostiene; si no, guarda sin concepto.
   const sinRespaldoRechazado=(d,v)=>d?.concepto_fuente?.metodo==='XML_RESPALDO'&&/^Concepto pendiente de lectura/.test(v?.motivo||'')?sinRespaldo(d):d;
+  // Originales cuya lectura visual coincidió con una pausa del servicio: se releen al recuperar el periodo.
+  const visionPausada=f=>!f.documento_id&&!!f.id&&f.estado!=='VALIDO'&&f.datos?.resultado?.estado!=='VALIDO'
+   &&(f.vision_pausada===true||(f.datos?.avisos_hibridos||[]).some(x=>/^Gemini está temporalmente en pausa/.test(String(x))));
   const ordenLectura=f=>formatoDe(f)==='XML'?(f.datos?.uuid?0:1):2;
   function pendientesRecuperacion(){
    const a=estado?.archivos||[];
    return{fiscal:a.filter(f=>f.fiscal_pendiente&&f.documento_id&&!f.recuperado),
-    relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f)||soloApoyo(f)||conceptoPrevio(f))&&!f.recuperado).sort((x,y)=>ordenLectura(x)-ordenLectura(y)),
+    relectura:a.filter(f=>(sinTimbrePrevio(f)||lecturaInterrumpida(f)||soloApoyo(f)||conceptoPrevio(f)||visionPausada(f))&&!f.recuperado).sort((x,y)=>ordenLectura(x)-ordenLectura(y)),
     revalidar:a.filter(f=>!f.documento_id&&f.id&&(evidenciaPendiente(f.datos?.resultado)||nssIncompleto(f)||conceptoRespaldado(f)||conceptoPorPago(f)||respaldoVencido(f))&&!f.recuperado)
      .sort((x,y)=>ordenLectura(x)-ordenLectura(y))};
   }
@@ -188,27 +219,27 @@
   async function recuperar(g){
    const p=pendientesRecuperacion(),total=p.fiscal.length+p.relectura.length+p.revalidar.length;
    if(!total||!estado.escritura)return estado.recuperacion||null;
-   const r=estado.recuperacion={total,procesados:0,verificados:0,releidos:0,revalidados:0,pendientes:[],en_curso:true};emitir();
+   detener=false;const r=estado.recuperacion={total,procesados:0,verificados:0,releidos:0,revalidados:0,pendientes:[],en_curso:true};emitir();
    const anotar=(f,m)=>{r.pendientes.push({id:f.id,nombre:nombreDe(f),motivo:m});};
    try{
     const cola=[...p.fiscal];
     const trabajador=async()=>{for(let f;(f=cola.shift());){
-     if(!valido(g))return;f.recuperado=true;
+     if(!valido(g)||detener)return;f.recuperado=true;
      try{await verificar(f);if(f.estado==='VERIFICADO'){f.fiscal_pendiente=false;r.verificados++;}else anotar(f,f.motivo||'Evidencia fiscal sin verificar ('+(f.estado||'sin estado')+')');}
      catch(e){anotar(f,e.message);}
      r.procesados++;emitir();
     }};
     await Promise.all(Array.from({length:Math.min(CONCURRENCIA,cola.length)},trabajador));
-    for(const f of p.relectura){if(!valido(g))break;f.recuperado=true;try{await conReintento(()=>releer(f.id,g),g);if(f.estado==='VALIDO')r.releidos++;else anotar(f,f.motivo||'Relectura pendiente de revisión');}catch(e){anotar(f,e.message);}r.procesados++;emitir();}
+    for(const f of p.relectura){if(!valido(g)||detener)break;f.recuperado=true;try{await conReintento(()=>releer(f.id,g),g);if(f.estado==='VALIDO')r.releidos++;else anotar(f,f.motivo||'Relectura pendiente de revisión');}catch(e){anotar(f,e.message);}r.procesados++;emitir();}
     // Originales que quedaron respaldados por lo que se acaba de releer (p. ej. el PDF tras su XML).
     const extra=(estado.archivos||[]).filter(f=>conceptoRespaldado(f)&&!f.recuperado&&!p.revalidar.includes(f));r.total+=extra.length;
     // Hasta punto fijo: lo revalidado puede respaldar a otros originales (el PDF tras su XML resuelto por el pago de su semana,
     // la constancia en cero tras su finiquito), también los que se releyeron antes en esta recuperación. Cada original se
     // revalida una sola vez por recuperación.
     const hechos=new Set();
-    for(let cola=[...p.revalidar,...extra];cola.length&&valido(g);){
+    for(let cola=[...p.revalidar,...extra];cola.length&&valido(g)&&!detener;){
      for(const f of cola){
-      if(!valido(g))break;f.recuperado=true;hechos.add(f);
+      if(!valido(g)||detener)break;f.recuperado=true;hechos.add(f);
       // Lo anotado al releerlo en esta misma recuperación queda sustituido por esta revalidación.
       r.pendientes=r.pendientes.filter(x=>x.id!==f.id);
       try{
@@ -219,7 +250,7 @@
      }
      cola=(estado.archivos||[]).filter(f=>(conceptoRespaldado(f)||respaldoVencido(f))&&!hechos.has(f));r.total+=cola.length;
     }
-   }finally{r.en_curso=false;emitir();}
+   }finally{r.en_curso=false;r.detenida=detener&&r.procesados<r.total;r.deteniendo=false;detener=false;emitir();}
    return r;
   }
   // Registro documental de un original: misma llamada y validaciones de servidor para la confirmación individual y la global.
@@ -369,7 +400,7 @@
    const r=root.PLATINUM_LECTURA_HIBRIDA.aplicarVisual(f.lectura,data.datos,{metodo:data.metodo,region_id:data.id,original_huella:f.huella,imagen_huella:data.imagen_sha,pagina:data.pagina,region:data.region,confirmado:true,resultado:'CONFIRMADO_POR_USUARIO'},root.PLATINUM_RESPALDO_RECIBO);
    if(r.conflicto)throw Error(r.conflicto);dep.actualizar?.(f);return lecturaGuardar(f,generacion);
   });}
-  return Object.freeze({abrir,subir,reanudar,recuperar:()=>ejecutar(()=>recuperar(generacion)),pendientesRecuperacion:()=>{const p=pendientesRecuperacion();return p.fiscal.length+p.relectura.length+p.revalidar.length;},reubicar,confirmar,resumen,confirmarLote,reintentarFallidos,vincular,completar,resolverVisual,verificar:id=>ejecutar(()=>verificar(estado.archivos.find(f=>f.id===id))),estado:()=>estado,ocupado:()=>ocupado,cerrar:()=>{cerrado=true;generacion++;for(const f of estado?.archivos||[])if(f.imagen_url)URL.revokeObjectURL(f.imagen_url);}});
+  return Object.freeze({abrir,subir,detener:detenerCarga,reanudar,recuperar:()=>ejecutar(()=>recuperar(generacion)),pendientesRecuperacion:()=>{const p=pendientesRecuperacion();return p.fiscal.length+p.relectura.length+p.revalidar.length;},reubicar,confirmar,resumen,confirmarLote,reintentarFallidos,vincular,completar,resolverVisual,verificar:id=>ejecutar(()=>verificar(estado.archivos.find(f=>f.id===id))),estado:()=>estado,ocupado:()=>ocupado,cerrar:()=>{cerrado=true;generacion++;for(const f of estado?.archivos||[])if(f.imagen_url)URL.revokeObjectURL(f.imagen_url);}});
  }
  root.PLATINUM_RECIBOS_CONTEXTO=Object.freeze({crear});
 })(window);

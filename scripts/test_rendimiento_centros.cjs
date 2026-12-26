@@ -4,11 +4,11 @@ const manifest=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8'));
 const source=manifest.modules.map(p=>fs.readFileSync(p,'utf8')).join('');
 const ast=acorn.parse(source,{ecmaVersion:'latest'}),functions=new Map(ast.body.filter(n=>n.type==='FunctionDeclaration').map(n=>[n.id.name,source.slice(n.start,n.end)]));
 const fn=n=>{assert(functions.has(n),n);return functions.get(n);};
-const c={console,Map,Set,Date,Number,String,Array,parseInt,WORKERS:[],DOCSX:[],PAGOS:[],CHEQUES:[],DESC:[],CONTRATISTAS:[],OBRA:{},DOCS:[],RECALCINF:undefined,
- today:()=> '2026-10-20',fullName:w=>w.nombres,recSetGlobal:()=>new Set(),faltantesReciboDe:()=>[],isoWeekDe:()=>30,normSem:v=>String(v).replace(/\D/g,''),esRecibo:d=>d.categoria==='RECIBO_NOMINA',conciliaSemanaDatos:()=>[],datosFaltantes:()=>[],docsOk:()=>0,catalogoPuestos:()=>['OFICIAL'],FISC:()=>({sm:300}),
+const c={console,Map,Set,Date,Number,String,Array,parseInt,WORKERS:[],DOCSX:[],PAGOS:[],CHEQUES:[],DESC:[],CONTRATISTAS:[],OBRA:{},DOCS:[],RECALCINF:undefined,CTRL_DIAS_MOV:60,nomAlerta:()=>[],
+ today:()=> '2026-10-20',fullName:w=>w.nombres,recSetGlobal:()=>new Set(),faltantesReciboDe:()=>[],isoWeekDe:()=>30,normSem:v=>String(v).replace(/\D/g,''),esRecibo:d=>d.categoria==='RECIBO_NOMINA',conciliaSemanaDatos:()=>[],datosFaltantes:()=>[],docsOk:()=>0,catalogoPuestos:()=>['OFICIAL'],retSumarDias:(f,n)=>new Date(Date.parse(f)+n*864e5).toISOString().slice(0,10),
  $:()=>({value:''}),money:v=>String(v),esc:v=>String(v),fmtD:v=>String(v)};
-vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(c)||c);
-for(const n of ['fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS','altaImssPendiente','acuseAltaPendiente','alertasSemanasPagoGlobal','computeAlertas','pintarVistaObra','pagosIndexados','pagosFiltered','renderPagosView','cargarAcusesTrabajadores'])vm.runInContext(fn(n),c);
+vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(c)||c);require('./soporte_contratos_campos.cjs').instalarMinimo(c);
+for(const n of ['fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS','altaImssPendiente','bajaImssPendiente','acuseAltaPendiente','alertasSemanasPagoGlobal','computeAlertas','pintarVistaObra','pagosIndexados','pagosFiltered','renderPagosView','cargarAcusesTrabajadores'])vm.runInContext(fn(n),c);
 const plain=s=>JSON.parse(JSON.stringify(s));
 (async()=>{
  const draws=[];c.window={};c.window.PLATINUM_CONCILIADOR_SEMANAL={montar:()=>draws.push('conciliador')};for(const name of ['renderTable','renderChqStats','renderCheques','renderPagosView','renderVacViews','renderActasView','renderNomView','renderAnualView'])c[name]=()=>draws.push(name);
@@ -38,7 +38,7 @@ const plain=s=>JSON.parse(JSON.stringify(s));
  c.fetchAllRows=async()=>({data:null,error:{message:'sin acceso'}});assert.equal((await c.cargarAcusesTrabajadores([{id:'p'}])).error.message,'sin acceso');
  // Vista de pagos: todos los registros e importes; un solo índice por dibujo.
  vm.runInContext('const pagoSemNum=p=>parseInt(String(p.semana||"").replace(/\\D/g,""))||0;',c);
- vm.runInContext(fn('renderPagosView'),c);c.WORKERS=Array.from({length:700},(_,i)=>({id:'w'+i,nombres:'PERSONA '+i,no_trab:i,contratista:'MG'}));
+ vm.runInContext(`globalThis.argJs=v=>esc(JSON.stringify(String(v??'')));`,c);vm.runInContext(fn('renderPagosView'),c);c.WORKERS=Array.from({length:700},(_,i)=>({id:'w'+i,nombres:'PERSONA '+i,no_trab:i,contratista:'MG'}));
  c.PAGOS=Array.from({length:3507},(_,i)=>({id:'p'+i,trabajador_id:'w'+i%700,folio_lote:'L'+Math.floor(i/400),importe:i/100,estado:i%9?'EXITOSO':'RECHAZADO',semana:'S'+(17+i%13)}));
  const legacyIndex=fn('pagosIndexados').replace('const trabajadores=new Map(WORKERS.map(w=>[w.id,w]));','').replace('trabajadores.get(p.trabajador_id)','WORKERS.find(x=>x.id===p.trabajador_id)').replace('function pagosIndexados(','function legacyIndex(');vm.runInContext(legacyIndex,c);
  assert.deepEqual(plain(c.pagosIndexados()),plain(c.legacyIndex()));

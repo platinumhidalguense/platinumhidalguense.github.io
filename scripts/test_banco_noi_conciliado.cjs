@@ -35,7 +35,7 @@ const preguntas=[],box={document,console,Date,Number,String,Array,Object,Map,Set
  empresaDeObra:o=>o.empresa_codigo,semObra:()=>39,$:id=>document.getElementById(id),esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money:x=>Number(x).toFixed(2),
  modal:h=>{document.getElementById('modals').innerHTML=h;},modal2:h=>{document.getElementById('modal2').innerHTML=h;},closeModal:()=>{document.getElementById('modals').innerHTML='';},closeModal2:()=>{document.getElementById('modal2').innerHTML='';},
  ctrlTabla:(h,r)=>'<table><tbody>'+r.join('')+'</tbody></table>',toast:()=>{},markWrite:()=>{},confirm:t=>{preguntas.push(t);return true;},PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:api,parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{extract:'IA'},iaLlamar:async()=>{throw Error('sin IA');},sha256Hex:async()=>'',sb:{rpc,storage:{from:()=>({})}},pdfjsLib:{}};
-box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync(path.join(root,'frontend/modulos/79-importacion-bancaria-interfaz.js'),'utf8'),box);
+box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync(path.join(root,'frontend/modulos/79-importacion-bancaria-interfaz.js'),'utf8'),box);
 const q=s=>document.querySelector(s),cambia=(s,v)=>{q(s).value=v;q(s).dispatchEvent(new window.Event('change',{bubbles:true}));};
 (async()=>{
  // ---------- 1) Servicio ----------

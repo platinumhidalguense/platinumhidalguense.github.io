@@ -53,7 +53,7 @@ const todasFilas=()=>personas.flatMap(p=>p.hist);
 /* ---------- Contexto con globales mínimos de la aplicación ---------- */
 const {document}=parseHTML('<!doctype html><html><body><div id="modals"></div></body></html>');
 const v={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Symbol,parseInt,isFinite,document};v.globalThis=v;v.window=v;
-vm.createContext(v);
+vm.createContext(Object.assign(v,require('./soporte_semana_operativa.cjs')));
 vm.runInContext(`var OBRA={id:${JSON.stringify(O)},nombre:'OBRA DE PRUEBA',empresa_codigo:'PLATINUM',fecha_inicio:'2026-03-30'};var WORKERS=[],DESC=[],CFGEMP={},CUADS=[];
  function semBase(){return OBRA.fecha_inicio;}function isoWeek(){return 33;}function $(id){return document.getElementById(id);}
  function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}

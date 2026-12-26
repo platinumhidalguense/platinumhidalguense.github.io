@@ -119,7 +119,7 @@ const individual=(benef,cuenta,importe,estado='Operado')=>`Fecha y hora de consu
   ctrlTabla:(h,rows)=>'<table><tbody>'+rows.join('')+'</tbody></table>',toast:()=>{},markWrite:()=>{},confirm:()=>true,
   PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:{crear:c=>api.crear({...c,paginas:cfg.paginas,storage:cfg.storage})},parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{extract:'IA'},iaLlamar:async()=>({ok:false}),
   sha256Hex:cfg.hash,sb:{rpc:cfg.rpc,storage:cfg.storage},pdfjsLib:{}};
- box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
+ box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
  const q=s=>document.querySelector(s);
  await box.PLATINUM_IMPORTACION_BANCARIA.abrir({semana:33});await tick();
  srv.previaFija=true; // la propuesta automática y el primer intento de Resolver fallan
@@ -136,7 +136,7 @@ const individual=(benef,cuenta,importe,estado='Operado')=>`Fecha y hora de consu
  eq(dlg().dataset.brEstado,'LISTO','diálogo operativo con datos y alternativas');
  ok(q('[data-br-trabajador]')&&q('[data-br-trabajador]').querySelectorAll('option').length===personas.length+1,'selector de trabajador con todas las personas del centro');
  q('[data-br-trabajador]').value='W3';srv.previaFija=true;q('[data-br-guardar]').click();await tick();srv.previaFija=false;
- ok(/No se guardó/.test(q('[data-br-mensaje]').textContent)&&!q('[data-br-guardar]').disabled,'fallo al guardar: error en el diálogo y botón disponible');
+ ok(/quedó guardada, pero no se recalculó/.test(q('[data-br-mensaje]').textContent)&&!q('[data-br-guardar]').disabled,'fallo al recalcular: se dice que la corrección sí quedó y el botón sigue disponible');
  q('[data-br-guardar]').click();await tick();eq(q('#modal2').innerHTML,'','guardado: diálogo cerrado');
  ok(srv.archivos.get('A1').propuesta.records[0].trabajador_id==='W3'&&srv.archivos.get('A1').propuesta.records[0].asociacion.metodo==='RESOLVER_OPERACION','corrección persistida en la propuesta');
  eq(q('[data-bh-etapa="0"]').textContent,'Trabajador identificado · sin registrar','fila actualizada tras recalcular');

@@ -3,40 +3,42 @@
    guardar y atribuye usuario, revisión y confirmación; nunca acepta un neto
    enviado por el navegador. El histórico conserva sus fórmulas originales. */
 let PPF={obra:null,semana:0,ejercicio:2026,filas:[],archivo:null,editor:null,token:0};
-const PPF_TARIFA_2026=[
- [.01,844.59,0,1.92],[844.60,7168.51,16.22,6.40],[7168.52,12598.02,420.95,10.88],
- [12598.03,14644.64,1011.68,16],[14644.65,17533.64,1339.14,17.92],
- [17533.65,35362.83,1856.84,21.36],[35362.84,55736.68,5665.16,23.52],
- [55736.69,106410.50,10457.09,30],[106410.51,141880.66,25659.23,32],
- [141880.67,425641.99,37009.69,34],[425642,999999999999,133488.54,35]
-];
-function ppfTablasHTML(){
- return `<details style="margin-top:14px"><summary>Tablas y reglas del papel · 2026</summary>
+function ppfTablasHTML(fecha=today()){
+ const v=FISC(fecha),isr=vigenciaFiscal('ISR_MENSUAL',fecha),uma=vigenciaFiscal('UMA',fecha),falta=[isr?'':'la tarifa de ISR',uma?'':'la UMA'].filter(Boolean).join(' y ');
+ return `<details style="margin-top:14px"><summary>Tablas y reglas del papel · vigentes al ${fmtD(fecha)}</summary>
+ ${falta?`<p class="fhint" style="color:var(--amber)"><b>Falta capturar ${falta} de esta fecha.</b> Lo captura el administrador en Sistema → Valores fiscales; mientras tanto no se guardan papeles. Abajo, los últimos valores registrados.</p>`:''}
  <p class="fhint">Finiquito ordinario: aguinaldo mínimo 15 días; vacaciones 12, 14, 16, 18, 20 días en años 1–5; 22 en años 6–10, después +2 por cada 5 años; prima mínima 25%. Revisa prestaciones superiores, vacaciones devengadas no disfrutadas y exenciones usadas antes de aplicar. Incapacidad IMSS no se convierte en falta injustificada.</p>
  <p class="fhint">Se conserva el criterio de días del motor conciliado (aguinaldo sin día de baja, vacaciones inclusivas / 365); no es una regla legal universal. El método mensual de este papel no incluye subsidio, ajuste anual, otros ingresos del mes, ni el procedimiento opcional del art. 174 RLISR. Indemnizaciones se calculan en el apartado jurídico individual.</p>
- ${ctrlTabla(['Límite inferior','Límite superior','Cuota fija','Tasa'],PPF_TARIFA_2026.map(t=>`<tr><td>$${money(t[0])}</td><td>${t[1]>1e11?'En adelante':'$'+money(t[1])}</td><td>$${money(t[2])}</td><td>${t[3]}%</td></tr>`))}
- <p class="fhint">Anexo 8 RMF 2026, tarifa mensual. Aguinaldo exento hasta 30 UMA y prima vacacional hasta 15 UMA, descontando exención ya usada en el año. UMA: $113.14 hasta enero; $117.31 desde febrero 2026. No se recalcula el archivo histórico con tablas nuevas.</p>
- <p class="fhint"><a href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf" target="_blank" rel="noopener">LFT arts. 76, 79, 80 y 87</a> · <a href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LISR.pdf" target="_blank" rel="noopener">LISR arts. 93 y 96</a> · <a href="https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/anexos/Anexo-8-RMF-2026_DOF-28122025.pdf" target="_blank" rel="noopener">Anexo 8 oficial</a></p></details>`;
+ ${ctrlTabla(['Límite inferior','Límite superior','Cuota fija','Tasa'],v.tarifa.map(t=>`<tr><td>$${money(t[0])}</td><td>${t[1]>1e11?'En adelante':'$'+money(t[1])}</td><td>$${money(t[2])}</td><td>${t[3]}%</td></tr>`))}
+ <p class="fhint">${isr?esc(isr.fuente)+', tarifa mensual.':''} Aguinaldo exento hasta 30 UMA y prima vacacional hasta 15 UMA, descontando exención ya usada en el año. UMA: $${money(uma?uma.valor:v.uma)}. No se recalcula el archivo histórico con tablas nuevas.</p>
+ <p class="fhint"><a href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf" target="_blank" rel="noopener">LFT arts. 76, 79, 80 y 87</a> · <a href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LISR.pdf" target="_blank" rel="noopener">LISR arts. 93 y 96</a>${isr?.desde.startsWith('2026')?' · <a href="https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/anexos/Anexo-8-RMF-2026_DOF-28122025.pdf" target="_blank" rel="noopener">Anexo 8 oficial</a>':''}</p></details>`;
 }
 function ppfDia(fecha){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha)))throw Error('Fecha inválida');
  const d=new Date(fecha+'T12:00:00Z');if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==fecha)throw Error('Fecha inválida');return d;
 }
-function ppfRed(n){return Math.round((Number(n)+Number.EPSILON)*100)/100;}
+// Redondea como el servidor (numeric): quita el ruido binario antes de decidir el medio centavo.
+function ppfRed(n){return Math.round(Number(((Number(n)||0)*100).toPrecision(15)))/100;}
 function ppfNumero(v,nombre,max=1e7){
  if(!/^\d+(?:\.\d{1,12})?$/.test(String(v))||!Number.isFinite(Number(v))||Number(v)>max)throw Error(nombre+': usa un número no negativo, hasta 12 decimales');
  return Number(v);
 }
 function ppfModelo(e){
- const alta=ppfDia(e.fecha_alta),baja=ppfDia(e.fecha_baja),pago=ppfDia(e.fecha_pago);
- if(baja<alta||pago.getUTCFullYear()!==2026)throw Error('Revisa fechas. Tarifa disponible: 2026');
+ const alta=ppfDia(e.fecha_alta),baja=ppfDia(e.fecha_baja);ppfDia(e.fecha_pago);
+ if(baja<alta)throw Error('Revisa fechas: la baja no puede ser anterior al ingreso');
+ const v=FISC(e.fecha_pago,true),tarifa=v.tarifa; // sin tarifa o UMA de esa fecha se detiene y dice cuál falta
  const sd=ppfNumero(e.sd,'SD',1e6),da=ppfNumero(e.dias_aguinaldo,'Días aguinaldo',366),dv=ppfNumero(e.dias_vacaciones,'Días vacaciones',366),tv=ppfNumero(e.tabla_vacaciones,'Tabla vacaciones',100),dp=ppfNumero(e.dias_pendientes,'Días pendientes',366);
  if(sd<=0||tv<12)throw Error('SD o tabla de vacaciones inválidos');
  const acreditado=ppfNumero(e.aguinaldo_acreditado??'0','Aguinaldo acreditado'),causado=sd*15*da/365;
  if(acreditado>ppfRed(causado))throw Error('El aguinaldo acreditado supera al causado del ciclo');
- const ag=Math.max(0,causado-acreditado),vac=sd*tv*dv/365,pv=vac*.25,sp=sd*dp,uma=e.fecha_pago<'2026-02-01'?113.14:117.31;
+ // Opcionales: los papeles anteriores no las traen y conservan su resultado.
+ const extra={vacaciones_pendientes:ppfNumero(e.vacaciones_pendientes??'0','Vacaciones pendientes',366),prima_pendiente:ppfNumero(e.prima_pendiente??'0','Prima vacacional pendiente'),
+  vacaciones_anteriores:ppfNumero(e.vacaciones_anteriores??'0','Vacaciones de años anteriores',2000),vacaciones_anticipadas:ppfNumero(e.vacaciones_anticipadas??'0','Vacaciones ya disfrutadas del año en curso',366),prima_anticipada:ppfNumero(e.prima_anticipada??'0','Prima ya pagada del año en curso')};
+ if(Math.abs(ppfRed(extra.prima_pendiente)-extra.prima_pendiente)>1e-8)throw Error('Prima vacacional pendiente: máximo dos decimales');
+ const {vacaciones:vac,prima:pv}=prVacacionesImportes(sd,tv,dv,extra);
+ const ag=Math.max(0,causado-acreditado),sp=sd*dp,uma=v.uma;
  const exag=Math.min(ag,Math.max(0,30*uma-ppfNumero(e.exento_ag_usado,'Exención aguinaldo usada'))),expv=Math.min(pv,Math.max(0,15*uma-ppfNumero(e.exento_pv_usado,'Exención prima usada'))),grav=sp+vac+ag-exag+pv-expv;
- const t=[...PPF_TARIFA_2026].reverse().find(t=>ppfRed(grav)>=t[0])||[0,0,0,0];
+ const t=[...tarifa].reverse().find(t=>ppfRed(grav)>=t[0])||[0,0,0,0];
  const isr=Math.max(0,(grav-t[0])*t[3]/100+t[2]),aplicado=e.isr_precision===''?isr:ppfNumero(e.isr_precision,'ISR');
  const bruto=ag+vac+pv+sp,brutoNOI=ppfRed(ag)+ppfRed(vac)+ppfRed(pv)+ppfRed(sp),neto=ppfRed(bruto-aplicado),d001=e.d001===''?ppfRed(aplicado):ppfNumero(e.d001,'D001'),credito=ppfNumero(e.credito,'Créditos');
  if(aplicado>bruto||d001>brutoNOI||Math.abs(ppfRed(d001)-d001)>1e-8)throw Error('ISR mayor al bruto o D001 con más de dos decimales');
@@ -61,10 +63,23 @@ function ppfEntradas(w,fecha,audit=null,validacion=null){
  dias_aguinaldo:String(a.dias_aguinaldo??val?.dias_aguinaldo??Math.max(0,diasAgBase-faltas)),
  dias_vacaciones:String(a.dias_anio??Math.round(dias-anios*365.25)),tabla_vacaciones:String(a.dias_vacaciones_tabla??diasVacaciones(anios+1)),
  dias_pendientes:String(a.dias_salario_pendiente??0),faltas_aguinaldo:faltas,
+ // Lo confirmado en el cálculo individual; sin él, lo que propone el registro (los años anteriores nunca se suman solos).
+ ...ppfVacaciones(fuente.vacaciones,a),
  credito:String(r.infonavit??(val?.credito_infonavit_id===credito?.id&&Number(val?.dias_infonavit)===infoDias&&Number(val?.factor_infonavit)===Number(credito?.factor)?val?.infonavit:null)??ppfRed(info)),dias_infonavit:a.dias_infonavit_no_retenidos??infoDias,numero_credito:numeroCreditoInfonavit(credito),
- exento_ag_usado:String(fuente.exento_ag_usado||0),exento_pv_usado:'0',isr_precision:'',d001:a.isr_noi_manual!=null?String(a.isr_noi_manual):val?.isr!=null?String(val.isr):'',
+ exento_ag_usado:String(fuente.exento_ag_usado||0),exento_pv_usado:String(fuente.vacaciones?.prima_pagada_anio||0),isr_precision:'',d001:a.isr_noi_manual!=null?String(a.isr_noi_manual):val?.isr!=null?String(val.isr):'',
  origen_dias:audit?'Cálculo individual':val?'Días confirmados con NOI':'Motor vigente · revisar antes de aplicar',
- aviso_antiguedad:anios>=1?'Revisa vacaciones acumuladas/disfrutadas y continuidad; este papel sólo calcula el proporcional del año en curso.':''};
+ aviso_antiguedad:ppfAvisoVacaciones(fuente.vacaciones,anios)};
+}
+function ppfVacaciones(v,a={}){
+ const s=(k,d)=>String(a[k]??d??0);
+ return {vacaciones_pendientes:s('vacaciones_pendientes',v?.pendientes),prima_pendiente:s('prima_pendiente',v?.prima_pendiente),vacaciones_anteriores:s('vacaciones_anteriores',0),
+  vacaciones_anticipadas:s('vacaciones_anticipadas',v?.anticipadas),prima_anticipada:s('prima_anticipada',v?.prima_anticipada),vacaciones_motivo:String(a.vacaciones_motivo||'')};
+}
+function ppfAvisoVacaciones(v,anios){
+ if(!v)return anios>=1?'Revisa vacaciones acumuladas/disfrutadas y continuidad antes de guardar.':'';
+ const n=Number(v.anteriores_dias)||0;
+ return (v.anios?'Según el registro quedan '+Number(v.pendientes)+' día(s) del último aniversario y $'+money(v.prima_pendiente)+' de prima sin pagar.':'')+
+  (n?' Pendientes de años anteriores según el registro: '+n+' día(s); no se suman solos, decide si se pagan.':'');
 }
 async function openPapelesFiniquito(semana=null){
  if(!OBRA)return toast('Selecciona un centro.','err');
@@ -72,7 +87,8 @@ async function openPapelesFiniquito(semana=null){
  modal(`${ctrlNav('🧮 Papeles de prestaciones')}<div class="m-body"><p class="fhint">Papeles versionados por baja. Guardar no cambia salarios, finiquitos aplicados, cheques ni cierres. Histórico: consulta de la fuente original.</p>
  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div><label>Semana del centro</label><input id="ppf-sem" type="number" min="1" max="999" value="${n}"></div>
  <button class="btn" onclick="ppfCargarSemana()">Consultar</button><button class="btn" id="ppf-preparar" onclick="ppfPrepararSemana()" ${puedeEditarTrabajador()?'':'disabled'}>Preparar bajas de la semana</button>
- <button class="btn dark" id="ppf-export" onclick="ppfExportar()" disabled>↓ Excel de cálculos nuevos</button><button class="btn" id="ppf-historico" onclick="ppfExportarHistorico()" disabled>↓ Histórico original S15–S30</button></div>
+ <button class="btn dark" id="ppf-export" onclick="ppfExportar()" disabled>↓ Excel de cálculos nuevos</button><button class="btn" id="ppf-historico" onclick="ppfExportarHistorico()" disabled>↓ Histórico original S15–S30</button>
+ <button class="btn" onclick="openFiniquitosDistintos()">Ficha distinta del cheque</button></div>
  <div style="margin-top:12px"><label>Buscar por número o nombre</label><input id="ppf-buscar" oninput="ppfPintar()" placeholder="Buscar en esta semana"></div><div id="ppf-lista" aria-live="polite">Consultando…</div>${ppfTablasHTML()}</div>`,'lg');
  await ppfCargarSemana();
 }
@@ -89,7 +105,7 @@ async function ppfCargarSemana(){
   if(token!==PPF.token||OBRA.id!==obra||!$('ppf-lista'))return;
   if(a.error||b.error)throw Error((a.error||b.error).message);
   PPF={...PPF,obra,semana:n,ejercicio:ej,filas:a.data||[],archivo:b.data};ppfPintar();
- }catch(e){if(token===PPF.token&&$('ppf-lista'))$('ppf-lista').textContent='No se pudo consultar: '+e.message;}
+ }catch(e){if(token===PPF.token&&$('ppf-lista'))$('ppf-lista').textContent='No se pudo consultar: '+(typeof textoError==='function'?textoError(e):e.message);}
 }
 function ppfActuales(){
  const mapa=new Map();for(const r of PPF.filas.filter(x=>x.origen!=='HISTORICO'&&!x.reversion_id)){const k=r.trabajador_id+'|'+r.fecha_baja;if(!mapa.has(k)||mapa.get(k).revision<r.revision)mapa.set(k,r);}
@@ -102,7 +118,7 @@ function ppfHistoricosActuales(){
 function ppfPintar(){
  if(!$('ppf-lista'))return;const filtro=String($('ppf-buscar')?.value||'').toUpperCase(),actuales=ppfActuales();
  const filas=[...actuales,...PPF.filas.filter(x=>x.reversion_id),...ppfHistoricosActuales()].filter(r=>(r.numero+' '+r.nombre).toUpperCase().includes(filtro));
- $('ppf-lista').innerHTML=ctrlTabla(['No.','Trabajador','Origen / revisión','Baja','ISR preciso','D001','Neto papel','Neto con créditos','Acciones'],filas.map(r=>`<tr><td>${esc(r.numero??'—')}</td><td>${esc(r.nombre||'Bloque sin nombre')} ${r.trabajador_id?'':'<small>· sin vínculo automático</small>'}</td><td>${esc(r.origen)} · ${r.revision}${r.reversion_id?' · BAJA REVERTIDA · '+esc(r.reversion_id):''}</td><td>${esc(r.fecha_baja||'—')}</td><td>${esc(r.resultado.isr_precision??r.resultado.isr_aplicado??'—')}</td><td>${r.resultado.d001==null?'Fuente original':'$'+money(r.resultado.d001)}</td><td>$${money(r.resultado.neto_papel??r.resultado.neto??0)}</td><td>${r.origen==='HISTORICO'?'No recalculado':'$'+money(r.resultado.neto_con_credito)}</td><td><button class="btn" onclick="ppfVer('${r.id}')">${r.origen==='HISTORICO'?'Ver fuente':'Ver / nueva revisión'}</button></td></tr>`));
+ $('ppf-lista').innerHTML=ctrlTabla(['No.','Trabajador','Origen / revisión','Baja','ISR preciso','D001','Neto papel','Neto con créditos','Acciones'],filas.map(r=>`<tr><td>${esc(r.numero??'—')}</td><td>${esc(r.nombre||'Bloque sin nombre')} ${r.trabajador_id?'':'<small>· sin vínculo automático</small>'}</td><td>${esc(r.origen)} · ${r.revision}${r.reversion_id?' · BAJA REVERTIDA · '+esc(r.reversion_id):''}</td><td>${esc(typeof fechaClara==='function'?fechaClara(r.fecha_baja||'—'):r.fecha_baja||'—')}</td><td>${esc(r.resultado.isr_precision??r.resultado.isr_aplicado??'—')}</td><td>${r.resultado.d001==null?'Fuente original':'$'+money(r.resultado.d001)}</td><td>$${money(r.resultado.neto_papel??r.resultado.neto??0)}</td><td>${r.origen==='HISTORICO'?'No recalculado':'$'+money(r.resultado.neto_con_credito)}</td><td><button class="btn" onclick="ppfVer('${r.id}')">${r.origen==='HISTORICO'?'Ver fuente':'Ver / nueva revisión'}</button></td></tr>`));
  $('ppf-export').disabled=!actuales.length;$('ppf-historico').disabled=!PPF.archivo;
 }
 async function ppfVer(id){
@@ -132,7 +148,7 @@ async function ppfAbrirEditor(id,fecha,papel=null,audit=null){
   ]);
   if(OBRA.id!==obra)return;if(wr.error||prev.error||aj.error)throw Error((wr.error||prev.error||aj.error).message);
   const w=wr.data;
-  if(prev.data?.entradas?.sin_servicio_confirmado){modal2(`<div class="m-head"><h2>Papel justificativo sin servicio</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p>${esc(fullName(w))} · ciclo ${esc(prev.data.entradas.fecha_alta)} a ${esc(fecha)}.</p><p>Total $0.00 · Sin pago. Caso ${esc(prev.data.entradas.caso_servicio_id)}.</p><p>Para corregir este caso, abre la baja y usa su reversión específica. Se conservan el papel y las evidencias.</p></div>`,'lg');return;}
+  if(prev.data?.entradas?.sin_servicio_confirmado){modal2(`<div class="m-head"><h2>Papel justificativo sin servicio</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><p>${esc(fullName(w))} · ciclo ${esc(typeof fechaClara==='function'?fechaClara(prev.data.entradas.fecha_alta):prev.data.entradas.fecha_alta)} a ${esc(typeof fechaClara==='function'?fechaClara(fecha):fecha)}.</p><p>Total $0.00 · Sin pago. Caso ${esc(prev.data.entradas.caso_servicio_id)}.</p><p>Para corregir este caso, abre la baja y usa su reversión específica. Se conservan el papel y las evidencias.</p></div>`,'lg');return;}
 
   await window.PLATINUM_PRESTACIONES_FUENTES.cargar(w,fecha,{actualizar:true});
   if(OBRA.id!==obra)return;
@@ -145,23 +161,26 @@ async function ppfAbrirEditor(id,fecha,papel=null,audit=null){
  }catch(e){toast('No se abrió el papel: '+e.message,'err');}
 }
 function ppfEditorHTML(){
- const d=PPF.editor,e=d.e,w=d.w,edit=puedeEditarTrabajador();
+ const d=PPF.editor,e=d.e,w=d.w,edit=puedeEditarTrabajador(),saldoVacHoy=window.PLATINUM_PRESTACIONES_FUENTES?.obtener(w,e.fecha_baja)?.vacaciones;
+ const avisoVac=saldoVacHoy?ppfAvisoVacaciones(saldoVacHoy,saldoVacHoy.anios):e.aviso_antiguedad;
  const campo=(id,label,tipo='number')=>`<div><label>${label}</label><input id="ppfe-${id}" type="${tipo}" ${tipo==='number'?'min="0" step="any"':''} value="${esc(e[id]??'')}" oninput="ppfPrevisualizar()" ${edit?'':'disabled'}></div>`;
- modal(`${ctrlNav('🧮 Papel de prestaciones · '+esc(fullName(w)),'openPapelesFiniquito')}<div class="m-body"><p class="fhint">#${w.no_trab} · SD $${money(w.sd)} · alta/reingreso ${esc(e.fecha_alta)} · ${esc(e.origen_dias||'')} · ${d.prev?'Nueva revisión de '+d.prev.revision:'Papel nuevo'}. No cambia el finiquito aplicado.</p>
+ modal(`${ctrlNav('🧮 Papel de prestaciones · '+esc(fullName(w)),'openPapelesFiniquito')}<div class="m-body"><p class="fhint">#${w.no_trab} · SD $${money(w.sd)} · alta/reingreso ${esc(typeof fechaClara==='function'?fechaClara(e.fecha_alta):e.fecha_alta)} · ${esc(e.origen_dias||'')} · ${d.prev?'Nueva revisión de '+d.prev.revision:'Papel nuevo'}. No cambia el finiquito aplicado.</p>
  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
  ${campo('fecha_baja','Fecha de baja / cálculo','date')}${campo('fecha_pago','Fecha prevista de pago','date')}${campo('dias_aguinaldo','Días que devengan aguinaldo')}${campo('dias_vacaciones','Días proporcionales de vacaciones')}${campo('tabla_vacaciones','Días de vacaciones por año')}${campo('dias_pendientes','Días de salario pendientes')}
+ ${campo('vacaciones_pendientes','Vacaciones ganadas y no gozadas (días)')}${campo('prima_pendiente','Prima vacacional pendiente ($)')}${campo('vacaciones_anteriores','Días de años anteriores que se pagan')}
  ${campo('credito','Retención de créditos ($)')}${campo('exento_ag_usado','Exención aguinaldo ya usada ($)')}${campo('exento_pv_usado','Exención prima ya usada ($)')}
  ${campo('isr_precision','ISR del papel · precisión completa (opcional)')}${campo('d001','ISR D001 a centavos (opcional)')}</div>
  <p class="fhint">El campo vacío conserva el cálculo automático. Retención precargada: ${esc(e.numero_credito||'sin crédito identificado')} · ${e.dias_infonavit||0} día(s) INFONAVIT. Revisa retenciones pendientes de otras semanas y FONACOT; el monto no altera la ficha ni el crédito.</p>
  ${e.fuente_prestaciones?window.PLATINUM_PRESTACIONES_FUENTES.panel(e.fuente_prestaciones):''}
- ${e.aviso_antiguedad?'<p class="fhint" style="color:var(--amber)">'+esc(e.aviso_antiguedad)+'</p>':''}
+ ${avisoVac?'<p class="fhint" style="color:var(--amber)">'+esc(avisoVac)+'</p>':''}
  <div id="ppfe-out" aria-live="polite"></div>
  <button class="btn" id="ppfe-proponer" onclick="ppfAceptarD001()" ${edit?'':'disabled'}>Usar propuesta D001 (requiere confirmar al guardar)</button>
  <div id="ppfe-estado" class="fhint" style="margin-top:8px"></div><button class="btn" style="margin-top:8px" onclick="ppfVersiones()">Ver trazabilidad y revisiones</button>${ppfTablasHTML()}</div>
  <div class="m-foot"><button class="btn" onclick="openPapelesFiniquito()">Volver</button><button class="btn dark" id="ppfe-guardar" onclick="ppfGuardar()" ${edit?'':'disabled'}>Guardar revisión</button><button class="btn" id="ppfe-ficha" onclick="ppfLlevarFicha()" ${d.prev&&(edit||w.estatus==='BAJA')?'':'disabled'}>${w.estatus==='BAJA'?'Ver baja y finiquito':'Retomar baja y finiquito'}</button></div>`,'lg');ppfPrevisualizar();
 }
 function ppfLeerEditor(){
- const e={...PPF.editor.e};for(const k of ['fecha_baja','fecha_pago','dias_aguinaldo','dias_vacaciones','tabla_vacaciones','dias_pendientes','credito','exento_ag_usado','exento_pv_usado','isr_precision','d001'])e[k]=$('ppfe-'+k).value;
+ const e={...PPF.editor.e};for(const k of ['fecha_baja','fecha_pago','dias_aguinaldo','dias_vacaciones','tabla_vacaciones','dias_pendientes','vacaciones_pendientes','prima_pendiente','vacaciones_anteriores','credito','exento_ag_usado','exento_pv_usado','isr_precision','d001'])e[k]=$('ppfe-'+k).value;
+ for(const k of ['vacaciones_pendientes','prima_pendiente','vacaciones_anteriores'])if(e[k]==='')e[k]='0';
  return e;
 }
 function ppfPrevisualizar(){
@@ -174,10 +193,10 @@ function ppfPrevisualizar(){
     const fecha=e.fecha_baja;
     window.PLATINUM_PRESTACIONES_FUENTES.cargar(d.w,fecha,{actualizar:true}).then(f=>{
       if(PPF.editor!==d||!$('ppfe-fecha_baja')||$('ppfe-fecha_baja').value!==fecha)return;
-      const nuevas=ppfEntradas(d.w,fecha);d.e={...e,fuente_prestaciones:f,aguinaldo_acreditado:String(f.aguinaldo_acreditado),exento_ag_usado:String(f.exento_ag_usado)};
-      for(const k of ['dias_aguinaldo','dias_vacaciones','tabla_vacaciones'])$('ppfe-'+k).value=nuevas[k];
+      const nuevas=ppfEntradas(d.w,fecha);d.e={...e,fuente_prestaciones:f,aguinaldo_acreditado:String(f.aguinaldo_acreditado),exento_ag_usado:String(f.exento_ag_usado),vacaciones_anticipadas:nuevas.vacaciones_anticipadas,prima_anticipada:nuevas.prima_anticipada,vacaciones_motivo:''};
+      for(const k of ['dias_aguinaldo','dias_vacaciones','tabla_vacaciones','vacaciones_pendientes','prima_pendiente','vacaciones_anteriores'])$('ppfe-'+k).value=nuevas[k];
       ppfPrevisualizar();
-    }).catch(err=>{if(PPF.editor===d&&$('ppfe-fecha_baja')?.value===fecha)$('ppfe-out').textContent=err.message;});return;
+    }).catch(err=>{if(PPF.editor===d&&$('ppfe-fecha_baja')?.value===fecha)$('ppfe-out').textContent=(typeof textoError==='function'?textoError(err):err.message);});return;
   }
   const r=ppfModelo(e);d.e=e;d.r=r;
   $('ppfe-out').innerHTML=ctrlTabla(['Concepto','Precisión interna','NOI a centavos'],[
@@ -237,7 +256,7 @@ async function ppfPrepararSemana(){
     if(e.d001!=='')throw Error('ISR validado con NOI: abre el cálculo individual y confirma el papel');
     const q=await sb.rpc('prestaciones_guardar',{p:{operacion_id:_uuid(),trabajador_id:w.id,origen:'SEMANAL',version_trabajador:w.updated_at,anterior_id:null,entradas:e},confirmar_isr:false});
     if(q.error)throw Error(q.error.message);ok++;
-   }catch(e){errores.push('#'+w.no_trab+' '+fullName(w)+': '+e.message);}
+   }catch(e){errores.push('#'+w.no_trab+' '+fullName(w)+': '+(typeof textoError==='function'?textoError(e):e.message));}
   }
   await ppfCargarSemana();if($('ppf-lista'))$('ppf-lista').insertAdjacentHTML('afterbegin',`<p class="fhint">${ok} papeles preparados. ${errores.length} por revisar.</p>${errores.length?'<details open><summary>Casos por revisar</summary><p>'+errores.map(esc).join('<br>')+'</p></details>':''}`);
  }catch(e){toast(e.message,'err');}finally{if($('ppf-preparar'))$('ppf-preparar').disabled=!puedeEditarTrabajador();}
@@ -268,7 +287,7 @@ async function ppfVersiones(){
  try{
   const q=await fetchAllRows(()=>sb.from('prestaciones_papeles').select('*').eq('obra_id',d.w.obra_id).eq('trabajador_id',d.w.id).eq('fecha_baja',d.e.fecha_baja).neq('origen','HISTORICO'),'created_at');
   if(q.error)throw Error(q.error.message);if(PPF.editor!==d||OBRA.id!==d.w.obra_id)return;
-  const html=ctrlTabla(['Rev.','Autor / fecha','ISR matemático','ISR capturado','D001 anterior → nuevo','Confirmación'],(q.data||[]).sort((a,b)=>b.revision-a.revision).map(p=>`<tr><td>${p.revision}</td><td>${esc(p.actor_email)}<br>${esc(p.created_at)}</td><td>${esc(p.resultado.isr_calculado)}</td><td>${esc(p.entradas.isr_precision||'Automático')}</td><td>${esc(p.fuente.d001_anterior??'—')} → ${esc(p.resultado.d001)}</td><td>${p.fuente.manual_isr_confirmado?'ISR confirmado mediante botón':'Sin modificación manual de ISR'}</td></tr>`));
+  const html=ctrlTabla(['Rev.','Autor / fecha','ISR matemático','ISR capturado','D001 anterior → nuevo','Confirmación'],(q.data||[]).sort((a,b)=>b.revision-a.revision).map(p=>`<tr><td>${p.revision}</td><td>${esc(p.actor_email)}<br>${esc(typeof fechaClara==='function'?fechaClara(p.created_at):p.created_at)}</td><td>${esc(p.resultado.isr_calculado)}</td><td>${esc(p.entradas.isr_precision||'Automático')}</td><td>${esc(p.fuente.d001_anterior??'—')} → ${esc(p.resultado.d001)}</td><td>${p.fuente.manual_isr_confirmado?'ISR confirmado mediante botón':'Sin modificación manual de ISR'}</td></tr>`));
   $('ppfe-estado').innerHTML=html;
  }catch(e){toast('No se consultó la trazabilidad: '+e.message,'err');}
 }
@@ -290,8 +309,12 @@ function ppfConstruirLibro(papeles){
   put(raw('B',8),'DÍAS LABORADOS');formula(raw('C',8),`C${n(5)}-C${n(4)}+1`,Math.round((ppfDia(e.fecha_baja)-ppfDia(e.fecha_alta))/86400000)+1);
   ['DÍAS POR LEY','DÍAS LABORADOS','DÍAS DEL AÑO','SUELDO DIARIO','PARTE PROPORCIONAL'].forEach((h,i)=>put(raw(String.fromCharCode(67+i),10),h,{...bold,alignment:{wrapText:true,vertical:'center'}}));
   put(raw('B',11),'AGUINALDO');put(raw('C',11),15);put(raw('D',11),Number(e.dias_aguinaldo));put(raw('E',11),365);formula(raw('F',11),`C${n(6)}`,Number(e.sd));formula(raw('G',11),`MAX(0,C${n(11)}*D${n(11)}/E${n(11)}*F${n(11)}-${Number(e.aguinaldo_acreditado)||0})`,Number(r.aguinaldo_raw));
-  put(raw('B',12),'VACACIONES');put(raw('C',12),Number(e.tabla_vacaciones));put(raw('D',12),Number(e.dias_vacaciones));put(raw('E',12),365);formula(raw('F',12),`C${n(6)}`,Number(e.sd));formula(raw('G',12),`C${n(12)}*D${n(12)}/E${n(12)}*F${n(12)}`,Number(r.vacaciones_raw));
-  put(raw('B',13),'PRIMA VACACIONAL');put(raw('C',13),.25,{numFmt:'0%'});formula(raw('G',13),`G${n(12)}*C${n(13)}`,Number(r.prima_raw));
+  put(raw('B',12),'VACACIONES');put(raw('C',12),Number(e.tabla_vacaciones));put(raw('D',12),Number(e.dias_vacaciones));put(raw('E',12),365);formula(raw('F',12),`C${n(6)}`,Number(e.sd));const x=k=>Number(e[k])||0,ganadas=x('vacaciones_pendientes')+x('vacaciones_anteriores'),propVac=`C${n(12)}*D${n(12)}/E${n(12)}*F${n(12)}`;
+  formula(raw('G',12),(x('vacaciones_anticipadas')?`MAX(0,${propVac}-${x('vacaciones_anticipadas')}*F${n(12)})`:propVac)+(ganadas?`+${ganadas}*F${n(12)}`:''),Number(r.vacaciones_raw));
+  if(ganadas)put(raw('H',12),ganadas+' DÍAS GANADOS Y NO GOZADOS INCLUIDOS');
+  put(raw('B',13),'PRIMA VACACIONAL');put(raw('C',13),.25,{numFmt:'0%'});const primaVac=x('prima_pendiente')||x('prima_anticipada')||x('vacaciones_anticipadas')||ganadas
+   ?`MAX(0,${propVac}*C${n(13)}-${x('prima_anticipada')})+${x('prima_pendiente')}`+(x('vacaciones_anteriores')?`+${x('vacaciones_anteriores')}*F${n(12)}*C${n(13)}`:''):`G${n(12)}*C${n(13)}`;
+  formula(raw('G',13),primaVac,Number(r.prima_raw));
   put(raw('B',14),'RETENCIÓN DE ISR');merge(raw('B',14),raw('F',14));
   if(e.isr_precision==='')formula(raw('G',14),`D${n(28)}`,Number(r.isr_precision),{fill:{fgColor:{rgb:'F8CBAD'}}});
   else put(raw('G',14),Number(e.isr_precision),{...num,numFmt:'0.############',fill:{fgColor:{rgb:'F8CBAD'}}});
@@ -315,7 +338,7 @@ function ppfConstruirLibro(papeles){
   formula(raw('D',27),`IF(D${n(23)}=0,0,LOOKUP(D${n(23)},G${n(18)}:G${n(28)},I${n(18)}:I${n(28)}))`,Number(r.cuota_fija));
   formula(raw('D',28),`D${n(26)}+D${n(27)}`,Number(r.isr_calculado));
   ['Límite inferior','Límite superior','Cuota fija','% excedente'].forEach((h,i)=>put(raw(String.fromCharCode(71+i),17),h,{...bold,alignment:{wrapText:true}}));
-  PPF_TARIFA_2026.forEach((t,i)=>t.forEach((v,j)=>put(raw(String.fromCharCode(71+j),18+i),i===10&&j===1?'En adelante':j===3?v/100:v,{numFmt:j===3?'0.00%':'#,##0.00'})));
+  FISC(e.fecha_pago).tarifa.forEach((t,i)=>t.forEach((v,j)=>put(raw(String.fromCharCode(71+j),18+i),j===1&&v>1e11?'En adelante':j===3?v/100:v,{numFmt:j===3?'0.00%':'#,##0.00'})));
   put(raw('B',30),'SALARIOS PENDIENTES',bold);put(raw('D',30),Number(r.salarios),num);put(raw('E',30),'CRÉDITOS',bold);put(raw('F',30),Number(r.credito),num);
   put(raw('G',30),r.confirmado?'D001 · REVISADO':'D001 · AUTOMÁTICO',bold);put(raw('H',30),Number(r.d001),num);
   put(raw('B',31),'NETO NOI CON CRÉDITOS',bold);merge(raw('B',31),raw('C',31));
@@ -349,8 +372,8 @@ async function ppfDescargarLibro(wb,nombre,bloques=0){
   await aplicarMarcaCorporativaXlsx(zip,wb);
  }
  const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
- const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=nombre;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
  await registrarExportacion(wb,nombre);
+ const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=nombre;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 async function ppfExportar(){
  if(PPF.obra!==OBRA.id)return;if(Number($('ppf-sem')?.value)!==PPF.semana)return toast('Consulta primero la semana seleccionada.','err');const filas=ppfActuales();if(!filas.length)return;
@@ -367,6 +390,7 @@ async function ppfExportarHistorico(){
   const bytes=Uint8Array.from(atob(data.contenido_base64),c=>c.charCodeAt(0));
   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   if(hash!==data.sha256)throw Error('No coincide la huella del archivo histórico');
+  await registrarDescarga(data.archivo,{centros:[obra],contiene:['SUELDOS']});if(OBRA.id!==obra)return;
   const a=document.createElement('a'),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   a.href=url;a.download=data.archivo;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
  }catch(e){toast('No se exportó el histórico: '+e.message,'err');}

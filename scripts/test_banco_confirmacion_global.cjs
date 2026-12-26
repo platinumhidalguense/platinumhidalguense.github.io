@@ -30,7 +30,7 @@ function servidor(total,estados={}){
    for(const c of [...cs].sort((x,y)=>x.fila-y.fila)){if(!s.archivo.propuesta.records[c.fila-1].seleccionado)continue;let rr;
     if(s.fallos[c.fila]>0){s.fallos[c.fila]--;rr={fila:c.fila,estado:'ERROR_RECUPERABLE',explicacion:'deadlock detected'};}
     else{const e=prev(c.fila).estado;rr=e==='LISTO'?{fila:c.fila,estado:'CONCILIADO'}:e==='VINCULACION_PENDIENTE'?{fila:c.fila,estado:'VINCULACION_PENDIENTE',pago_id:'P'+c.fila,explicacion:'Original y pago registrados. Falta una obligación histórica verificable.'}:e==='YA_CONCILIADO'?{fila:c.fila,estado:'CONCILIADO_REUTILIZADO'}:{fila:c.fila,estado:e,explicacion:'Pendiente '+e};
-     if(c.decision)s.cheques[c.fila]=c.decision;s.archivo.resoluciones=s.archivo.resoluciones.filter(x=>x.fila!==c.fila).concat({fila:c.fila,estado:rr.estado,resultado:rr});}
+     if(c.decision)s.cheques[c.fila]=c.decision;s.archivo.resoluciones=s.archivo.resoluciones.filter(x=>x.fila!==c.fila).concat({fila:c.fila,estado:rr.estado,resultado:rr,updated_at:'T'+s.archivo.revision});}
     out.push(rr);}
    s.archivo.revision++;
    if(s.perdida!=null&&s.llamadas.filter(x=>x.a==='CONFIRMAR').length===s.perdida)return{error:{message:'Failed to fetch'}};
@@ -100,6 +100,15 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  const s10=servidor(4,{3:'VINCULACION_PENDIENTE',4:'IDENTIDAD_POR_REVISAR'}),t10=await abrir(s10);await t10.svc.marcarTodas(true);await t10.svc.revisar();
  const r10=t10.svc.resumenListas();eq([r10.listas.length,r10.vinculo_pendiente,r10.excluidas.REVISION.map(x=>x.fila)],[3,1,[4]],'vinculación pendiente incluida y contada aparte; identidad por revisar excluida');
  const l10=await t10.svc.confirmarListas();eq([l10.filas[3].estado,l10.filas[3].motivo],['CONFIRMADO','Pago registrado · vinculación pendiente'],'registrada con vinculación pendiente');eq(s10.archivo.resoluciones.find(x=>x.fila===3).estado,'VINCULACION_PENDIENTE','resolución guardada en servidor');
+ // 9c bis. Respuesta perdida con vinculación pendiente: si el servidor sí guardó se recupera; si rechazó el reenvío de lo ya registrado, se ve la falla.
+ {const s=servidor(3,{2:'VINCULACION_PENDIENTE'}),t=await abrir(s);await t.svc.marcarTodas(true);await t.svc.revisar();s.perdida=1;const l=await t.svc.confirmarListas();
+  eq([l.totales.CONFIRMADO,l.totales.FALLIDO,l.filas[2].motivo],[3,0,'Pago registrado · vinculación pendiente'],'guardada aunque se perdió la respuesta');
+  const s2=servidor(2,{1:'VINCULACION_PENDIENTE',2:'VINCULACION_PENDIENTE'}),t2=await abrir(s2);await t2.svc.marcarTodas(true);await t2.svc.revisar();await t2.svc.confirmarListas();const o=s2.rpc;s2.rpc=async(f,p)=>p.p_accion==='CONFIRMAR'?{error:{code:'P0001',message:'Persona sin relación acreditada'}}:o(f,p);
+  const r=await t2.svc.confirmarListas();if(r?.totales?.total)eq([r.totales.FALLIDO,r.filas[1].motivo],[2,'Persona sin relación acreditada'],'el rechazo no se cuenta como confirmado');
+  // El servidor falla sólo esa fila, conserva su resolución anterior, sube la revisión y se pierde la respuesta: sigue como fallida.
+  const s3=servidor(1,{1:'VINCULACION_PENDIENTE'}),t3=await abrir(s3);await t3.svc.marcarTodas(true);await t3.svc.revisar();await t3.svc.confirmarListas();
+  s3.estados[1]='LISTO';s3.version[1]=1;s3.fallos[1]=1;s3.perdida=2;await t3.svc.seleccionar('F');await t3.svc.revisar();const f=await t3.svc.confirmarListas();
+  eq([f.totales.CONFIRMADO,f.totales.FALLIDO,s3.llamadas.filter(x=>x.a==='CONFIRMAR').length],[0,1,2],'la resolución vieja no cuenta como guardada en este intento');}
  // 9d. Vinculación pendiente sin identidad fuerte o con obligación cercana del mismo trabajador: no entra al lote.
  const s11=servidor(3,{1:'VINCULACION_PENDIENTE',2:'VINCULACION_PENDIENTE',3:'VINCULACION_PENDIENTE'});s11.archivo.propuesta.records[0].asociacion={metodo:'NOMBRE_UNICO',estado:'ASOCIADO'};
  s11.opciones={2:[{id:'OB2',trabajador_id:'W2',hasta:'2026-07-17'}],3:[{id:'OB3',trabajador_id:'W3',hasta:'2026-03-01'}]};
@@ -135,7 +144,7 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
   ctrlTabla:(heads,rows)=>'<table><tbody>'+rows.join('')+'</tbody></table>',toast:()=>{},markWrite:()=>{},confirm:t=>{preguntas.push(t);return true;},
   PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:api,parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{extract:'IA'},iaLlamar:async()=>{throw Error('sin IA');},
   sha256Hex:async x=>crypto.createHash('sha256').update(Buffer.from(x)).digest('hex'),sb:{rpc:(...a)=>sv.rpc(...a),storage:{from:()=>({})}}};
- box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
+ box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync('frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
  const q=x=>document.querySelector(x),cambio=async el=>{el.dispatchEvent(new window.Event('change',{bubbles:true}));await tick();};
  await box.PLATINUM_IMPORTACION_BANCARIA.abrir({semana:30,archivo_id:'F'});await tick();
  ok(q('[data-bh-todas]')&&!q('[data-bh-todas]').hasAttribute('checked'),'casilla marcar/desmarcar todas visible');ok(/0 de 25/.test(q('[data-bh-global]').textContent),'conteo de marcadas');

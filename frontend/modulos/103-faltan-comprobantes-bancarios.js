@@ -6,6 +6,9 @@
    «Leído» no es pagado: el pago aparece en la ficha cuando su operación se registra. Sin escrituras. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  fechaClara=v=>globalThis.fechaClara?.(v)??String(v??''),
+  periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
  const st={sem:null,res:null,turno:0};
  const num=x=>{const n=String(x??'').replace(/\D/g,'');return n?parseInt(n,10):null;};
  const up=x=>String(x||'').toUpperCase();
@@ -31,8 +34,8 @@
   for(const p of pagos||[]){if(!p?.trabajador_id||num(p.semana)!==sem||up(p.medio||'TRANSFERENCIA')==='CHEQUE')continue;
    const e=up(p.estado);evidencia(p.trabajador_id,e==='EXITOSO'?'REGISTRADO':e==='RECHAZADO'?'RECHAZADO':'BANCO_PENDIENTE',{tipo:'PAGO',id:p.id,fecha:p.fecha_pago||null});}
   const sinTrabajador=[];
-  for(const r of ops){const e=up(r.estado);if(!r.trabajador_id){if(e!=='RECHAZADO')sinTrabajador.push({titular:r.titular||'Beneficiario sin leer',cuenta:ult4(r.cuenta||r.mask),importe:r.importe??null,fecha:r.fecha||null,archivo:r.archivo,fila:r.fila});continue;}
-   evidencia(r.trabajador_id,e==='EXITOSO'?'LEIDO':e==='RECHAZADO'?'RECHAZADO':'BANCO_PENDIENTE',{tipo:'ORIGINAL',archivo:r.archivo,fila:r.fila,fecha:r.fecha||null});}
+  for(const r of ops){const e=up(r.estado);if(!r.trabajador_id){if(e!=='RECHAZADO')sinTrabajador.push({titular:r.titular||'Beneficiario sin leer',cuenta:ult4(r.cuenta||r.mask),importe:r.importe??null,fecha:r.fecha||null,archivo:r.archivo,archivo_id:r.archivo_id,fila:r.fila});continue;}
+   evidencia(r.trabajador_id,e==='EXITOSO'?'LEIDO':e==='RECHAZADO'?'RECHAZADO':'BANCO_PENDIENTE',{tipo:'ORIGINAL',archivo:r.archivo,archivo_id:r.archivo_id,fila:r.fila,fecha:r.fecha||null});}
   const filas=[],otrosMedios=[];
   for(const x of porW.values()){const m=mejor.get(x.w.id);
    // Sin transferencia esperada (cheque, efectivo o sin cuenta) no se exige comprobante bancario, salvo que ya exista uno.
@@ -55,17 +58,18 @@
    const originales=await leerOriginales(obra,rango[0]);
    if(turno!==st.turno||OBRA?.id!==obra)return;
    const res=clasificar({esperados,pagos:PAGOS||[],originales,sem,anio,rango});st.sem=sem;st.res=res;pintar(res,sem,rango);
-  }catch(e){if(turno===st.turno&&out)out.innerHTML=`<div class="empty" role="alert" style="color:var(--red)">No se pudo revisar: ${esc(e.message||e)}</div>`;}
+  }catch(e){if(turno===st.turno&&out)out.innerHTML=`<div class="empty" role="alert" style="color:var(--red)">No se pudo revisar: ${esc(textoError(e))}</div>`;}
   finally{if(turno===st.turno&&btn)btn.disabled=false;}}
  function pintar(res,sem,rango){
   const out=$('fc-out');if(!out)return;const t=res.totales,ex=$('fc-export');if(ex)ex.classList.toggle('hide',!res.faltan.length&&!res.sinTrabajador.length);
   const fila=f=>`<div class="imp-row" style="grid-template-columns:1.6fr .7fr .9fr" data-fc-estado="${f.estado}"><span><b>${esc(nombreDe(f.w))}</b><br><small>#${esc(f.w.no_trab??'—')} · ${esc(f.w.estatus||'')}${f.w.contratista?' · '+esc(f.w.contratista):''}</small></span><span>${f.cuenta?'…'+esc(f.cuenta):'—'}</span><span style="color:${f.estado==='FALTA'?'var(--red)':'var(--amber)'};font-weight:600">${esc(ETIQUETA[f.estado])}${f.origen?.archivo?'<br><small style="font-weight:400;color:var(--mut)">'+esc(f.origen.archivo)+'</small>':''}</span></div>`;
   const leidos=res.filas.filter(f=>f.estado==='LEIDO');
+  const abrirOp=(o,quien)=>o?.archivo_id&&typeof puedeEditarTrabajador==='function'&&puedeEditarTrabajador()?` <button type="button" class="btn" style="padding:2px 10px;font-size:12px" data-fc-abrir="${esc(o.archivo_id)}" aria-label="Abrir la operación ${esc(o.fila)} de ${esc(quien)}">Abrir operación</button>`:'';
   out.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap" data-fc-totales><span class="imp-tag imp-ASIGNAR">${t.esperados} por transferencia</span><span class="imp-tag imp-COINCIDE">${t.REGISTRADO} con pago registrado</span><span class="imp-tag imp-ASIGNAR">${t.LEIDO} leído(s) sin registrar</span><span class="imp-tag ${t.FALTA?'imp-CONFLICTO':'imp-COINCIDE'}">${t.FALTA} faltante(s)</span>${t.RECHAZADO+t.BANCO_PENDIENTE?`<span class="imp-tag imp-CONFLICTO">${t.RECHAZADO+t.BANCO_PENDIENTE} rechazada(s) o pendiente(s) en el banco</span>`:''}${res.sinTrabajador.length?`<span class="imp-tag imp-CONFLICTO">${res.sinTrabajador.length} operación(es) leída(s) sin trabajador</span>`:''}</div>
-   <p class="fhint" style="margin:0 0 8px">S${sem} · ${esc(rango[0]||'')} al ${esc(rango[1]||'')} · ${res.operaciones} operación(es) bancaria(s) leída(s) del periodo.</p>
-   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante S${sem}</span></div>${res.faltan.map(fila).join('')}`:`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de S${sem} tienen su comprobante bancario importado y leído.</div>`}
-   ${res.sinTrabajador.length?`<details data-fc-sin-trabajador style="margin-top:10px" open><summary><b>Operaciones leídas sin trabajador asociado (${res.sinTrabajador.length})</b> · pueden ser de las personas faltantes: asígnalas en «Resolver operación».</summary><ul>${res.sinTrabajador.map(x=>`<li>${esc(x.titular)} · cuenta …${esc(x.cuenta||'—')} · ${x.importe!=null&&typeof money==='function'?'$'+money(x.importe):esc(x.importe??'')} · ${esc(x.fecha||'')} · ${esc(x.archivo)} (operación ${x.fila})</li>`).join('')}</ul></details>`:''}
-   ${leidos.length?`<details data-fc-leidos style="margin-top:8px"><summary>Leídos sin registrar (${leidos.length}) · el pago aparece en la ficha al registrarse con «Registrar lo listo»</summary><ul>${leidos.map(f=>`<li>${esc(nombreDe(f.w))} · ${esc(f.origen?.archivo||'')}</li>`).join('')}</ul></details>`:''}
+   <p class="fhint" style="margin:0 0 8px">${periodoBreve(sem)} · ${esc(fechaClara(rango[0]||''))} al ${esc(fechaClara(rango[1]||''))} · ${res.operaciones} operación(es) bancaria(s) leída(s) del periodo.</p>
+   ${res.sinTrabajador.length?`<details data-fc-sin-trabajador style="margin:0 0 10px" open><summary><b>Operaciones leídas sin trabajador asociado (${res.sinTrabajador.length})</b> · pueden ser de las personas faltantes: asígnalas en «Resolver operación».</summary><ul>${res.sinTrabajador.map(x=>`<li>${esc(x.titular)} · cuenta …${esc(x.cuenta||'—')} · ${x.importe!=null&&typeof money==='function'?'$'+money(x.importe):esc(x.importe??'')} · ${esc(fechaClara(x.fecha||''))} · ${esc(x.archivo)} (operación ${x.fila})${abrirOp(x,x.titular)}</li>`).join('')}</ul></details>`:''}
+   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`}
+   ${leidos.length?`<details data-fc-leidos style="margin-top:8px"><summary>Leídos sin registrar (${leidos.length}) · el pago aparece en la ficha al registrarse con «Registrar lo listo»</summary><ul>${leidos.map(f=>`<li>${esc(nombreDe(f.w))} · ${esc(f.origen?.archivo||'')}${abrirOp(f.origen,nombreDe(f.w))}</li>`).join('')}</ul></details>`:''}
    ${res.otrosMedios.length?`<p class="fhint" data-fc-otros style="margin-top:8px">${res.otrosMedios.length} persona(s) del periodo no cobran por transferencia (cheque, efectivo o sin cuenta): no requieren comprobante bancario.</p>`:''}`;}
  function exportar(){
   const r=st.res;if(!r||!(r.faltan.length||r.sinTrabajador.length))return;const sem=st.sem,rows=[],styles=[];
@@ -83,13 +87,17 @@
   modal(`<div class="m-head"><h2>Faltan comprobantes bancarios · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
    <div class="m-body">
     <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Revisa una semana: toma a quienes cobran por <b>transferencia</b> en el cierre/NOI (sin cierre, el personal vigente) y confirma si su <b>comprobante bancario</b> ya se importó y leyó. «Leído» no es pagado: el pago aparece en la ficha cuando su operación se registra.</p>
-    <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div><label for="fc-sem">Semana</label><input id="fc-sem" style="width:90px" value="${sem?'S'+sem:''}"></div><button class="btn" type="button" id="fc-btn">↻ Revisar</button><button class="btn dark" type="button" id="fc-importar">Importar comprobantes bancarios</button></div>
+    <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div><label for="fc-sem">Semana</label><input id="fc-sem" style="width:90px" value="${sem?'S'+sem:''}"></div><button class="btn" type="button" id="fc-btn">↻ Revisar</button>${typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':'<button class="btn dark" type="button" id="fc-importar">Importar comprobantes bancarios</button>'}</div>
     <div id="fc-out" aria-live="polite"></div>
    </div>
    <div class="m-foot"><button class="btn" type="button" onclick="closeModal()">Cerrar</button><button class="btn dark hide" type="button" id="fc-export">⬇ Exportar Excel</button></div>`,'lg');
   $('fc-btn').onclick=()=>revisar();$('fc-export').onclick=()=>exportar();
   $('fc-sem').onkeydown=e=>{if(e.key==='Enter')revisar();};
-  $('fc-importar').onclick=()=>{const s=num($('fc-sem').value);closeModal();openImportPago(s?{semana:s}:{});};
+  // Al cerrar el importador se vuelve a esta lista, con la misma semana y ya actualizada.
+  const importar=archivo=>{const s=num($('fc-sem').value),obra=OBRA?.id;closeModal();
+   return openImportPago({...(s?{semana:s}:{}),...(archivo?{archivo_id:archivo}:{}),volver:async()=>{if(OBRA?.id!==obra)return;if(typeof loadObraData==='function')await loadObraData(obra);if(OBRA?.id===obra)return typeof conCentroCompleto==='function'?conCentroCompleto(()=>abrir(s)):abrir(s);}});};
+  if($('fc-importar'))$('fc-importar').onclick=()=>importar();
+  $('fc-out').onclick=e=>{const b=e.target.closest?.('[data-fc-abrir]');if(b)importar(b.dataset.fcAbrir);};
   return revisar();}
  window.PLATINUM_FALTAN_COMPROBANTES=Object.freeze({abrir,clasificar,operacionesDeSemana,_estado:st});
 })();

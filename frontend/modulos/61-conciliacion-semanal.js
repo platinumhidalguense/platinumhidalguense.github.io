@@ -19,7 +19,7 @@
   function invalidar(){token++;generacion++;controller?.abort();controller=null;state={loading:false,data:null,error:null,seleccion:null};cache.clear();}
   async function cargar(semana=null,cierre=null,opt={}){
    const c={...cfg.context()};if(!c.obra_id||!c.usuario_id)throw Error('Selecciona un centro con sesión válida');
-   if(semana!=null&&(!Number.isInteger(Number(semana))||Number(semana)<1||Number(semana)>53))throw Error('Semana no válida');
+   if(semana!=null&&!semanaValida(semana))throw Error('Semana no válida');
    const sem=semana==null?null:Number(semana),k=clave(c,sem,cierre),firmaDe=typeof opt.firma==='function'?opt.firma:null;
    const hit=opt.cache?cache.get(k):null,inicio=ahora();
    if(hit&&hit.data.obra_id===c.obra_id&&inicio-hit.desde>=0&&inicio-hit.desde<MAX_EDAD_MS&&(!firmaDe||firmaDe(hit.data.semana)===hit.firma)){

@@ -284,6 +284,8 @@ const docx=async texto=>{const z=new JSZip();z.file('[Content_Types].xml','<Type
  const cl=(nombre,contenido,mime='application/pdf')=>clasificador.clasificar({meta:{nombre,ruta:nombre,extension:nombre.split('.').pop(),mime},bytes:Buffer.from(contenido),mime});
  let k=await cl('RECIBO NOMINA S5.pdf',pdf(['Documento sin relación con nómina','solo texto suficiente para tener capa de texto en la página']));
  ok(k.categoria==='PENDIENTE_CLASIFICACION'&&k.clasificacion.sugerencia==='RECIBO_NOMINA_PDF','el nombre sólo sugiere');
+ {const s=async n=>(await cl(n,pdf(['Documento sin relación','solo texto suficiente para tener capa de texto en la página']))).clasificacion.sugerencia||null;
+  ok(await s('SEMANA 30 IMG_001.pdf')===null&&await s('SISTEMAS foto.pdf')===null&&await s('EMA_2026.pdf')==='CEDULA_CUOTAS_IMSS'&&await s('EBA 03 2026.pdf')==='CEDULA_CUOTAS_IMSS'&&await s('CEDULAS.pdf')==='CEDULA_CUOTAS_IMSS','«SEMANA» no se confunde con la cédula EMA');}
  k=await cl('x.xml','<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x/>','text/xml');ok(k.lectura==='NO_LEIBLE','XML con entidades rechazado');
  k=await cl('f.xml',xmlNomina(UA,'1000.00','PUAA800101AB1','PUAA800101MDFXXX01','12345678903').replace('Total="1000.00"','Total="1500.00"'),'text/xml');
  ok(k.lectura==='NO_LEIBLE'&&/no cuadra/.test(k.motivo),'XML que no cuadra: no se lee como válido (lector de PLATINUM)');

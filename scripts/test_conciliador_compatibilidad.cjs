@@ -1,7 +1,7 @@
 const fs=require('fs'),assert=require('node:assert/strict'),crypto=require('crypto'),acorn=require('acorn');
 const manifest=JSON.parse(fs.readFileSync('frontend/modulos.json')),src=manifest.modules.map(p=>fs.readFileSync(p,'utf8')).join(''),sha=s=>crypto.createHash('sha256').update(s).digest('hex'),ast=acorn.parse(src,{ecmaVersion:'latest'}),functions=new Map(ast.body.filter(x=>x.type==='FunctionDeclaration').map(x=>[x.id.name,src.slice(x.start,x.end)]));
 for(const[name,hash]of Object.entries(JSON.parse(fs.readFileSync('scripts/fixtures/conciliador/lectores.sha256.json'))))assert.equal(sha(functions.get(name)),hash,'Lector original alterado '+name);
-for(const[p,hash]of [['52-motor-nomina-semanal','e0254db5c1864ba6795614f09938456870983a14ee3ac160eab635f56a8ad460'],['53-motor-nomina-quincenal','5e347da372e402b3c080f9d016502ad503a415414ee4519c06dddd23f31d1f27']])assert.equal(sha(fs.readFileSync('frontend/modulos/'+p+'.js')),hash,'Motor alterado');
+for(const[p,hash]of [['52-motor-nomina-semanal','81184798e61f6898cb99a6ff196ec4d437d321c5c24e1ce40118a44de09e329e'],['53-motor-nomina-quincenal','9e0dac04b8a0bcd4b8a96a83f1b3012999b163aadf3209aa01611d5989684122']])assert.equal(sha(fs.readFileSync('frontend/modulos/'+p+'.js')),hash,'Motor alterado');
 for(const name of ['openCtrlCierres','openCtrlNuevoCierre','ctrlOpenConciliacion','openCtrlConciliacionSelector']){assert(functions.get(name).includes('PLATINUM_CONCILIADOR'),name);assert(!functions.get(name).includes('modal('),'Vista duplicada '+name);}
 assert(functions.get('openImportPago').includes('PLATINUM_IMPORTACION_BANCARIA.abrir'));
 assert(!functions.get('openImportPago').includes('modal('),'No hay importador duplicado');

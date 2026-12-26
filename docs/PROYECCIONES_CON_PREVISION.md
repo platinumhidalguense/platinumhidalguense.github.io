@@ -7,3 +7,14 @@ Ejemplo: registrado 5,000, real 8,000, retenciones 500: 4,500 + 3,000 = 7,500. L
 No cambia el formato de los modelos sin previsión. Se conservan personas, cuentas como texto, medios de pago, grupos, orden, estilos y reglas de pago. Esta capa no modifica motores ni fotografías.
 
 Validación: 307 comprobaciones adicionales con archivos XLSX serializados y releídos, ambos destinos y razones sociales, importes sin retención, con incidencia y crédito, y compensación de ISR ya incluida en el modelo. Pruebas sintéticas sin navegador.
+
+# Reglas de la proyección que piden revisión de una persona
+
+- **Ingreso a media quincena.** Quien entró dentro de la quincena no sale en el archivo hasta confirmar su importe. Se propone el sueldo de la quincena entre los días naturales del periodo por los días trabajados; también se puede pagar completa o escribir otra cantidad, nunca mayor al sueldo registrado. La decisión queda guardada con usuario y fecha y se vuelve a pedir si cambian el sueldo o la fecha de alta. Decisión a confirmar: que la propuesta coincida con el recibo de NOI.
+- **Sueldo que no alcanza.** El neto no baja de cero y sólo se retiene lo disponible, en este orden: tiempo no trabajado, pensión alimenticia, INFONAVIT, FONACOT, otros descuentos y préstamos de la empresa. La pantalla y la hoja RETENCIONES muestran lo solicitado, lo retenido y lo que faltó. No se arrastra solo al periodo siguiente. Decisión a confirmar con contador y abogado: el orden y cómo se recupera la diferencia.
+- **Todos los periodos.** Con «Todos», una quincena aparece únicamente en la semana en que termina, desde la segunda de octubre de 2026.
+- **Fechas y número.** El personal sale de las fechas y los descuentos del número de semana; si no corresponden, se avisa y un botón las iguala.
+- **ISR mensual.** Se listan todas las personas pendientes a la vez y se regresa al mismo periodo después de capturarlas.
+- **Diferenciales.** Se guardan sólo los renglones que cambiaron. Si otra persona movió el mismo renglón, se muestran los dos importes y se elige. Los sugeridos sin guardar se avisan únicamente a quien puede ver el control interno.
+
+Pruebas: `test_correccion_nomina_proyeccion.cjs`, `test_correccion_nomina_diferenciales.cjs` y `test_correccion_nomina_isr_tramos.cjs`.

@@ -22,14 +22,14 @@
   const avisar=()=>cfg.onChange?.(estado,ocupado||enLote),scope=()=>cfg.context();
   const vigente=t=>estado&&t===secuencia&&scope().usuario_id===estado.usuario_id&&scope().obra_id===estado.obra_id&&scope().firma===estado.firma;
   function exigir(t){if(!vigente(t))throw Error('Cambió el centro o la sesión. Vuelve a abrir el archivo en su contexto.');}
-  async function rpc(accion,j,t=secuencia){exigir(t);const r=await cfg.rpc('control_importacion_bancaria',{p_accion:accion,p_datos:j});exigir(t);if(r.error){const e=Error(r.error.message||'No se confirmó la operación bancaria');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta bancaria incompleta');return r.data;}
+  async function rpc(accion,j,t=secuencia){exigir(t);const r=await cfg.rpc('control_importacion_bancaria',{p_accion:accion,p_datos:j});exigir(t);if(r.error){const e=Error((typeof textoError==='function'?textoError(r.error):r.error.message)||'No se confirmó la operación bancaria');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta bancaria incompleta');return r.data;}
   async function tarea(fn){if(ocupado)throw Error('Espera a que termine la operación actual');const t=secuencia;ocupado=true;avisar();try{return await fn(t);}finally{ocupado=false;avisar();}}
   // Contexto por secciones: permisos mínimos primero; personas, archivos, originales anteriores y fuentes
  // se consultan por separado, paginados, con estado propio y sin bloquear el archivo de comprobantes.
  const CTX='control_importacion_contexto';
  const faltaRpc=e=>/PGRST202|42883/.test(String(e?.code||''))||/could not find the function|does not exist/i.test(String(e?.message||''));
  async function rpcCtx(accion,j,t){exigir(t);const c=estado.contexto;const r=await cfg.rpc(CTX,{p_accion:accion,p_datos:{obra_id:estado.obra_id,anio:c.anio,periodicidad:c.periodicidad,...j}});exigir(t);
-  if(r.error){const e=Error(r.error.message||'No se consultó el contexto bancario');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta de contexto incompleta');return r.data;}
+  if(r.error){const e=Error((typeof textoError==='function'?textoError(r.error):r.error.message)||'No se consultó el contexto bancario');e.code=r.error.code;throw e;}if(!r.data)throw Error('Respuesta de contexto incompleta');return r.data;}
  function marcar(sec,cambios,t){if(!vigente(t))return;estado.secciones[sec]={...estado.secciones[sec],...cambios};avisar();}
  async function seccion(sec,t,fn){if(!vigente(t))return false;marcar(sec,{estado:'CARGANDO',error:null},t);
   try{await fn();marcar(sec,{estado:'LISTO'},t);return true;}catch(e){if(vigente(t))marcar(sec,{estado:'ERROR',error:e.message},t);return false;}}
@@ -45,7 +45,7 @@
   async resumen(t){exigir(t);const c=estado.contexto;
    const r=await cfg.rpc('control_importacion_pendientes',{p_datos:{obra_id:estado.obra_id,anio:c.anio,periodicidad:c.periodicidad,limite:300}});exigir(t);
    if(r.error){if(faltaRpc(r.error)){estado.resumen={disponible:false,filas:[],totales:null};marcar('resumen',{total:null,aviso:'Servidor sin resumen de avance; se muestra el estado del archivo.'},t);return;}
-    const e=Error(r.error.message||'No se consultó el avance de los originales');e.code=r.error.code;throw e;}
+    const e=Error((typeof textoError==='function'?textoError(r.error):r.error.message)||'No se consultó el avance de los originales');e.code=r.error.code;throw e;}
    estado.resumen={disponible:true,filas:r.data?.filas||[],totales:r.data?.totales||null};
    marcar('resumen',{total:estado.resumen.totales?.pendientes??null},t);}
  };
@@ -215,7 +215,7 @@
      const b=await file.arrayBuffer();
      a=await archivar(b,file.name,estado.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);
      resultados.push({...detalleArchivo(estado.archivo,file.name),repetido:yaLeido});
-    }catch(e){if(!vigente(t))throw e;if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
+    }catch(e){if(!vigente(t))throw e;if(typeof textoError==='function')e=Error(textoError(e));if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
     avisar();
    }
    }finally{if(estado?.subidos)estado.subidos.en_curso=false;}
@@ -278,7 +278,7 @@
   // de ese periodo. 23/12/2026: el orden real es conciliar NOI → dispersar → subir comprobantes → timbrar; con la conciliación
   // guardada el servidor ya da la obligación (NOI_CONCILIADO), sin esperar cierre ni timbrado. Es la causa de «Vinculación pendiente» cuando la nómina de la semana aún no se autoriza; no es error de lectura.
   const diaISO=x=>String(x||'').slice(0,10),esDia=x=>/^\d{4}-\d{2}-\d{2}$/.test(x);
-  const semanaArchivo=()=>Number(estado?.archivo?.contexto?.semana)||null;
+  const semanaArchivo=()=>Number(estado?.archivo?.contexto?.semana)||null,etqSem=n=>globalThis.periodoBreve?.(n,estado?.obra_id)??'S'+n;
   const cubrePeriodo=(o,r,sem)=>!!o&&(sem?Number(o.semana)===sem:esDia(r.fecha||'')&&esDia(diaISO(o.desde))&&esDia(diaISO(o.hasta))&&diaISO(o.desde)<=r.fecha&&r.fecha<=diaISO(o.hasta));
   const sinFuentePeriodo=(p,r)=>p.estado==='VINCULACION_PENDIENTE'&&!!p.trabajador_id&&!(Array.isArray(p.opciones)?p.opciones:[]).some(o=>cubrePeriodo(o,r,semanaArchivo()));
   const fechaMx=x=>esDia(x)?x.slice(8,10)+'/'+x.slice(5,7)+'/'+x.slice(0,4):String(x||'');
@@ -291,14 +291,14 @@
    const recs=a.propuesta?.records||[],sem=semanaArchivo(),fechas=new Set();let sin=0,res=null;
    const alguna=pv.filas.some(p=>{const r=recs[p.fila-1]||{};return cubrePeriodo(p.fuente,r,sem)||(Array.isArray(p.opciones)?p.opciones:[]).some(o=>cubrePeriodo(o,r,sem));});
    if(!alguna){for(const p of pv.filas){const r=recs[p.fila-1]||{};if(sinFuentePeriodo(p,r)){sin++;if(esDia(r.fecha||''))fechas.add(r.fecha);}}}
-   if(sin){const fs=[...fechas].sort(),periodo=sem?'S'+sem:'el periodo del '+(fs.length?fs.map(fechaMx).join(', '):'pago');
+   if(sin){const fs=[...fechas].sort(),periodo=sem?etqSem(sem):'el periodo del '+(fs.length?fs.map(fechaMx).join(', '):'pago');
     // La previsión social no está en NOI: lo único que falta es autorizar el cierre.
     if(a.contexto?.concepto==='PREVISION_SOCIAL')res={operaciones:sin,semana:sem,fechas:fs,periodo,motivo:'La previsión social no está en NOI: se concilia al autorizar el cierre de '+periodo+'.',
      texto:'La previsión social no está en NOI: estas '+sin+' operación(es) quedan con «Vinculación pendiente» hasta que se autorice el cierre de '+periodo+'. Después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF.'};
     else res={operaciones:sin,semana:sem,fechas:fs,periodo,
      motivo:'Sin conciliación NOI guardada ni recibo timbrado de '+periodo+' para esta persona: se concilia al guardar la conciliación NOI de ese periodo; si ya la guardaste, revisa la diferencia de su renglón.',
      texto:'Ninguna operación de este original tiene obligación de '+periodo+': no hay conciliación NOI guardada, nómina autorizada ni recibos timbrados de ese periodo para estas personas. '
-      +'Por eso '+sin+' operación(es) quedan con «Vinculación pendiente»; no es un error de lectura. Guarda la conciliación NOI de '+(sem?'S'+sem:'ese periodo')
+      +'Por eso '+sin+' operación(es) quedan con «Vinculación pendiente»; no es un error de lectura. Guarda la conciliación NOI '+(sem?('de '+etqSem(sem)).replace('de NOI ','del periodo '):'de ese periodo')
       +' en el Conciliador (no hace falta autorizar ni timbrar) y después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF. Si ya la guardaste, revisa ahí la diferencia de su renglón.'};}
    memoSinNomina={pv,rev:a.revision,res};return res;}
   // 23/12/2026: PREVISION_POR_AUTORIZAR: el depósito incluye la previsión social de la fotografía (no está en NOI). La persona y su
@@ -315,7 +315,7 @@
   function motivoVinculo(p,r){
    const fuerte=IDENTIDAD_FUERTE.has(r.asociacion?.metodo)||IDENTIDAD_FUERTE.has(r.asociacion?.estado),cercanas=obligacionesCercanas(p,r);
    const sem=Number(estado?.archivo?.contexto?.semana)||null,propias=cercanas.filter(o=>sem&&Number(o.semana)===sem),otras=cercanas.filter(o=>!(sem&&Number(o.semana)===sem));
-   const lista=xs=>[...new Set(xs.map(o=>'S'+o.semana))].join(', ');
+   const lista=xs=>[...new Set(xs.map(o=>etqSem(o.semana)))].join(', ');
    if(!fuerte)return{categoria:'REVISION',motivo:'Persona identificada sólo por nombre o sin cuenta documentada'+(cercanas.length?' (tiene obligación en '+lista(cercanas)+')':'')+': confirma la identidad en «Resolver operación».'};
    if(otras.length)return{categoria:'PERIODO',motivo:'Hay una obligación de esta persona en otro periodo ('+lista(otras)+'): resuélvela en «Resolver operación».'};
    if(propias.length)return{categoria:'REVISION',motivo:'Su obligación de '+lista(propias)+' no se vinculó sola (importe, concepto o cuenta): elígela en «Resolver operación».'};
@@ -405,10 +405,12 @@
       }
       if(sinPermiso(e)||!vigente(t)){for(const x of tramo)Object.assign(l.filas[x.fila],{estado:'PENDIENTE',motivo:e.message});detener(e.message);break;}
       // Respuesta perdida: consulta lo guardado antes de marcar fallo.
-      let g=null;try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
+      let g=null;const rev=estado.archivo.revision,previas=new Map((estado.archivo.resoluciones||[]).map(x=>[x.fila,x.updated_at]));try{g=await rpc('ABRIR',{archivo_id:id},t);}catch{}
       if(g)estado.archivo=g;const guardadas=new Map((g?.resoluciones||[]).map(x=>[x.fila||x.resultado?.fila,x.resultado]));
+      // Un pago pendiente de vincular sólo cuenta si se guardó en este intento: subió la revisión y cambió la marca de esa fila.
+      const nueva=f=>g.revision!==rev&&(!previas.has(f)||previas.get(f)!==g.resoluciones.find(x=>x.fila===f)?.updated_at);
       for(const x of tramo){const rr=guardadas.get(x.fila);if(FINALES.has(rr?.estado))Object.assign(l.filas[x.fila],{estado:'CONFIRMADO',motivo:'Respuesta recuperada del servidor'});
-       else if(rr?.pago_id&&rr.estado==='AUTORIZACION_PENDIENTE')Object.assign(l.filas[x.fila],{estado:'POR_AUTORIZAR',motivo:'Pago registrado · pendiente de conciliador autorizado'});else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
+       else if(rr?.pago_id&&(rr.estado==='AUTORIZACION_PENDIENTE'||nueva(x.fila)&&['VINCULACION_PENDIENTE','PREVISION_POR_AUTORIZAR'].includes(rr.estado)))anotar([{...rr,fila:x.fila}]);else Object.assign(l.filas[x.fila],{estado:'FALLIDO',motivo:e.message});}
      }
      l.totales=totalesLote(l);avisar();
     }

@@ -544,7 +544,7 @@
   const alcance=p.etiqueta_alcance||medida(r.estado,'plantilla_actual').alcance;
   return grafSimple(r,'plantilla_centro',{fuente:'plantilla',titulo:'Plantilla por centro',descripcion:`Trabajadores activos en el padrón por centro${alcance?' ('+alcance+')':''}, con los movimientos del rango.`,filas:lista,medida:'plantilla_actual',dimension:'obra',
    vacioTitulo:'Sin plantilla por centro',vacioTexto:'La fuente no entregó la plantilla por centro para este alcance.',
-   textoAria:f=>`${F.entero(f.plantilla)} personas, ${F.entero(f.altas)} altas, ${F.entero(f.bajas)} bajas`,textoValor:f=>`<span class="tb-cifra">${E(F.entero(f.plantilla))} personas</span><span class="tb-sub">+${E(F.entero(f.altas))} altas · −${E(F.entero(f.bajas))} bajas</span>`,
+   textoAria:f=>`${f.plantilla===null?'':F.entero(f.plantilla)+' personas, '}${F.entero(f.altas)} altas, ${F.entero(f.bajas)} bajas`,textoValor:f=>`${f.plantilla===null?'':`<span class="tb-cifra">${E(F.entero(f.plantilla))} personas</span>`}<span class="tb-sub">+${E(F.entero(f.altas))} altas · −${E(F.entero(f.bajas))} bajas</span>`,
    columnasTabla:[{etiqueta:'Centro',valor:f=>f.etiqueta},{etiqueta:'Plantilla actual',tipo:'PERSONAS',valor:f=>f.plantilla},{etiqueta:'Altas',tipo:'EVENTOS',valor:f=>f.altas},{etiqueta:'Bajas',tipo:'EVENTOS',valor:f=>f.bajas},{etiqueta:'Reingresos',tipo:'EVENTOS',valor:f=>f.reingresos}]});
  }
  function graficaDe(r,clave){

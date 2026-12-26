@@ -2,7 +2,7 @@
 function openValidar(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
   const row=(l,v,url,nota)=>`<div class="kv"><b>${l}</b><span><b>${esc(v)||'—'}</b>
-    ${v?`<button class="btn" style="padding:2px 9px;font-size:11px;margin-left:8px" onclick="copyTxt('${esc(v)}')">Copiar</button>
+    ${v?`<button class="btn" style="padding:2px 9px;font-size:11px;margin-left:8px" onclick="copyTxt(${argJs(v)})">Copiar</button>
     <button class="btn" style="padding:2px 9px;font-size:11px" onclick="window.open('${url}','_blank')">Abrir consulta</button>`:''}
     <br><span style="font-size:11px;color:var(--mut)">${nota}</span></span></div>`;
   modal(`
@@ -22,9 +22,10 @@ function openValidar(id){
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'md');
 }
+/* El motivo real viene en el cuerpo de la respuesta; el texto genérico de la librería («non-2xx status code») no ayuda. */
 async function ckInvoke(body){
-  let r=await sb.functions.invoke('checkid',{body});
-  if(r.error){const r2=await sb.functions.invoke('check-id',{body});if(!r2.error)return r2;}
+  const r=await sb.functions.invoke('check-id',{body});
+  if(r.error?.context?.json)try{const j=await(r.error.context.clone?.()||r.error.context).json(),m=j?.error||j?.mensaje;if(m)return{data:null,error:Error(String(m))};}catch(e){/* respuesta sin detalle */}
   return r;
 }
 async function checkidConsulta(id,tipo){
@@ -48,7 +49,7 @@ async function checkidConsulta(id,tipo){
       const oficial=String(r.nss.nss||'').trim(),coincide=w.nss&&oficial===String(w.nss).trim();
       li.push(`<b>NSS oficial:</b> ${esc(oficial)} ${w.nss?(coincide?'<b style="color:var(--green)">✔ coincide con la base</b>':`<b style="color:var(--red)">⚠ difiere (base: ${esc(w.nss)})</b>`):'<span style="color:var(--mut)">(sin NSS en la base para comparar)</span>'}`);
       // El NSS oficial se obtuvo con la CURP de la ficha: se puede aplicar a la ficha con confirmación.
-      if(oficial&&!coincide&&tipo!=='rfc'){
+      if(oficial&&!coincide&&tipo!=='rfc'&&puedeEditarTrabajador()){
         window._CKNSS={id:w.id,nss:oficial,anterior:String(w.nss||'').trim(),curp:w.curp};
         li.push(`<button class="btn dark" style="margin-top:4px" onclick="actualizarNssCheckid()">✔ Usar el NSS oficial ${esc(oficial)} en la ficha</button>`);
       }
@@ -67,12 +68,14 @@ async function checkidConsulta(id,tipo){
       // coincide si los conjuntos de palabras son iguales (tolera distinto orden apellidos/nombres)
       const setEq=(a,b)=>{const A=a.split(' ').filter(Boolean).sort().join(' '),B=b.split(' ').filter(Boolean).sort().join(' ');return A===B;};
       if(baseNom&&ofFull&&!setEq(baseNom,ofFull)){
-        window._CKNOM={id:w.id,nombres:norm(ofNombres),ap1:norm(ofAp1),ap2:norm(ofAp2)};
+        // Se guarda tal como lo publica RENAPO (con Ñ y guiones); «norm» sólo sirve para comparar.
+        const oficial=s=>String(s||'').toUpperCase().replace(/\s+/g,' ').trim();
+        window._CKNOM={id:w.id,version:w.updated_at,nombres:oficial(ofNombres),ap1:oficial(ofAp1),ap2:oficial(ofAp2)};
         alerta=`<div style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:11px 13px;margin-bottom:10px;line-height:1.5">
           <b style="color:var(--amber)">⚠ El nombre en la base NO coincide con ${fuente}.</b><br>
           <span style="font-size:12px">En la base: <b>${esc(fullName(w))}</b></span><br>
           <span style="font-size:12px">En ${fuente}: <b>${esc([ofAp1,ofAp2,ofNombres].filter(Boolean).join(' '))}</b></span><br>
-          <button class="btn dark" style="margin-top:8px" onclick="actualizarNombreRenapo()">✔ Actualizar el nombre conforme a ${fuente}</button>
+          ${puedeEditarTrabajador()?`<button class="btn dark" style="margin-top:8px" onclick="actualizarNombreRenapo()">✔ Actualizar el nombre conforme a ${fuente}</button>`:''}
         </div>`;
       } else if(baseNom&&ofFull){
         alerta=`<div style="background:var(--green-bg,#e8f5ee);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px"><b style="color:var(--green)">✔ El nombre coincide con ${fuente}.</b></div>`;
@@ -80,7 +83,7 @@ async function checkidConsulta(id,tipo){
     }
     $('ck-out').innerHTML=alerta+`<div style="background:var(--blue-bg);border-radius:8px;padding:12px 14px;line-height:2">${li.join('<br>')||'La consulta no devolvió datos.'}</div>`;
   }catch(e){
-    $('ck-out').innerHTML=`<div style="background:var(--amber-bg);border-radius:8px;padding:10px 14px"><b>No se pudo consultar CheckID.</b> ${esc(String(e.message||e)).slice(0,160)}<br><span style="color:var(--mut);font-size:11px">Si aún no despliegas la función, sigue EDGE_FUNCTION_CHECKID.md. Cada consulta gasta 1 solicitud de tu plan.</span></div>`;
+    $('ck-out').innerHTML=`<div style="background:var(--amber-bg);border-radius:8px;padding:10px 14px"><b>No se pudo consultar CheckID.</b> ${esc(typeof textoError==='function'?textoError(e):e.message||e).slice(0,160)}<br><span style="color:var(--mut);font-size:11px">Cada consulta gasta 1 solicitud de tu plan.</span></div>`;
   }
 }
 async function checkidSaldo(){
@@ -94,14 +97,15 @@ async function checkidSaldo(){
 /* v.9: actualiza el nombre del trabajador conforme a RENAPO (tras CheckID).
    Solo escribe apellidos/nombres; no toca CURP, RFC ni nada más. */
 async function actualizarNombreRenapo(){
+  if(!exigeEdicion())return;
   const n=window._CKNOM; if(!n||!n.id){toast('No hay datos de RENAPO para aplicar.','err');return;}
   const w=WORKERS.find(x=>x.id===n.id);
   if(!confirm(`¿Actualizar el nombre a:\n\n${[n.ap1,n.ap2,n.nombres].filter(Boolean).join(' ')}\n\n(Antes: ${w?fullName(w):''})`))return;
   markWrite();
-  const {error}=await sb.from('trabajadores').update({
-    primer_apellido:n.ap1||'', segundo_apellido:n.ap2||'', nombres:n.nombres||''
-  }).eq('id',n.id);
-  if(error){toast('Error al actualizar: '+error.message,'err');return;}
+  const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({
+    primer_apellido:n.ap1||'', segundo_apellido:n.ap2||'', nombres:n.nombres||'', actualizado_por:USER.email
+  }).eq('id',n.id).eq('updated_at',n.version));
+  if(fallo){toast('El nombre no cambió: '+fallo,'err');return;}
   toast('Nombre actualizado conforme a RENAPO.','ok');
   const {data}=await sb.from('trabajadores').select('*').eq('id',n.id).single();
   if(data){const i=WORKERS.findIndex(x=>x.id===n.id);if(i>=0)WORKERS[i]=data;}
@@ -114,6 +118,7 @@ async function actualizarNombreRenapo(){
    número es válido (11 dígitos y dígito verificador) y no pertenece a otra persona del centro. Concurrencia: sólo
    actualiza si el NSS de la ficha sigue siendo el que se mostró. */
 async function actualizarNssCheckid(){
+  if(!exigeEdicion())return;
   const n=window._CKNSS;if(!n||!n.id){toast('No hay un NSS oficial para aplicar.','err');return;}
   const w=WORKERS.find(x=>x.id===n.id);
   if(!w||String(w.nss||'').trim()!==n.anterior||String(w.curp||'')!==String(n.curp||'')){toast('La ficha cambió; vuelve a consultar CheckID.','err');return;}
@@ -181,6 +186,7 @@ async function parseCfdi(inp){
       CFDIIMP.push({name:file.name,txt,rfc,curp,nombre,uuid,fecha,total,fechaPago,periodoInicio,periodoFin,semSugerida,concepto,w,sel:!!(w&&uuid)});
     }catch(e){CFDIIMP.push({name:file.name,error:String(e).slice(0,60),sel:false});}
   }
+  let sinComprobar=false;
   // v31: duplicados — por folio fiscal (UUID) dentro del lote y contra lo ya archivado
   try{
     const vistos={};
@@ -190,16 +196,17 @@ async function parseCfdi(inp){
     });
     const uuids=[...new Set(CFDIIMP.filter(x=>!x.error&&!x.dup&&x.w&&x.uuid).map(x=>x.uuid))];
     if(uuids.length){
-      const {data}=await fetchAllRows(()=>sb.from('documentos').select('cfdi_uuid,archivo,created_at')
+      const {data,error}=await fetchAllRows(()=>sb.from('documentos').select('cfdi_uuid,archivo,created_at')
         .eq('obra_id',OBRA.id).eq('anulado',false).in('cfdi_uuid',uuids));
+      if(error)throw error;
       (data||[]).forEach(d=>{
         const x=CFDIIMP.find(z=>z.w&&z.uuid&&(z.uuid===d.cfdi_uuid||`${z.w.id}/CFDI_NOMINA/${z.uuid}.xml`===d.archivo));
         if(x&&!x.dup){x.dup=`YA ARCHIVADO (${fmtD(d.created_at)})`;x.sel=false;}
       });
     }
-  }catch(e){/* la detección nunca bloquea la importación */}
+  }catch(e){sinComprobar=true;CFDIIMP.forEach(x=>{x.sel=false;});} // se pueden marcar a mano después de revisar el expediente
   if(!CFDIIMP.length){$('cf-prev').innerHTML='<div class="empty">No se leyeron XML.</div>';return;}
-  $('cf-prev').innerHTML=`
+  $('cf-prev').innerHTML=`${sinComprobar?'<div role="alert" style="color:var(--red);margin-bottom:8px">No se pudo comprobar si estos CFDI ya estaban archivados y quedaron desmarcados. Vuelve a elegir los archivos.</div>':''}
     <div class="imp-row head" style="grid-template-columns:26px 1.4fr 1.2fr 1fr .8fr"><span></span><span>Archivo / UUID</span><span>Receptor</span><span>Trabajador</span><span>Total</span></div>
     ${CFDIIMP.map((x,i)=>x.error
       ?`<div class="imp-row" style="grid-template-columns:26px 3fr 1fr"><span></span><span>${esc(x.name)} — <span style="color:var(--red)">${esc(x.error)}</span></span><span class="imp-tag imp-SINREGISTRO">ERROR</span></div>`

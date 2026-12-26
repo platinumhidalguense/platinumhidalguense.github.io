@@ -23,7 +23,15 @@ function perDe(w,dias){
 function retFecha(iso){return new Date(String(iso).slice(0,10)+'T12:00:00Z');}
 function retISO(fecha){return fecha.toISOString().slice(0,10);}
 function retSumarDias(iso,dias){const f=retFecha(iso);f.setUTCDate(f.getUTCDate()+dias);return retISO(f);}
+/* El número de semana es el del centro DEL TRABAJADOR aunque esté abierto otro («Por contratista» de toda la empresa):
+   una semanal sin periodo documentado se cuenta desde el inicio de su propio centro, no desde el centro abierto. */
 function rangoRetencion(w,semStr){
+  const n=parseInt(String(semStr||'').replace(/\D/g,''))||0,P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
+  const otro=n>0&&w.obra_id&&typeof OBRA!=='undefined'&&OBRA&&OBRA.id!==w.obra_id&&periodoPago(w)==='SEMANAL'&&typeof OBRAS!=='undefined'?OBRAS.find(o=>o.id===w.obra_id):null;
+  if(otro&&!P?.estricto(otro)&&!P?.resolver(otro.id,{semana:n,periodicidad:'SEMANAL'})){
+    const desde=retSumarDias(semanaBaseObra(otro),(n-1)*7);
+    return [desde,retSumarDias(desde,6)];
+  }
   const p=calendarioNominaDe(w,semStr);
   return [p.desde,p.hasta];
 }
@@ -97,12 +105,22 @@ function retencionDiasExtra(d,w,desde,dias){
   const base=PERIODOS[String(d.periodicidad||'SEMANAL').toUpperCase()]||PERIODOS.SEMANAL;
   return redondearCentavos((Number(d.monto)||0)/base.dias*dias);
 }
+/* Suspensión/doble y ajuste capturados para ese periodo. Los nuevos llevan las FECHAS del periodo elegido y se aplican por
+   fechas aunque la misma quincena se nombre con otro número de semana; los anteriores se siguen leyendo por su número. */
+function retencionCapturada(d,w,semStr){
+  const ex=d.excepciones||{},aj=d.ajustes_semana||{},fechas=ex._fechas||{};
+  if(!Object.keys(fechas).length&&!Object.values(aj).some(a=>a?.periodo?.desde))return {claveEx:semStr,ex:ex[semStr],claveAj:semStr,aj:aj[semStr]};
+  const [desde,hasta]=rangoRetencion(w,semStr),mismo=p=>p?.desde===desde&&p?.hasta===hasta;
+  const claveEx=Object.keys(fechas).find(k=>ex[k]&&mismo(fechas[k]))||(fechas[semStr]?'':semStr);
+  const claveAj=Object.keys(aj).find(k=>mismo(aj[k]?.periodo))||(aj[semStr]?.periodo?'':semStr);
+  return {claveEx,ex:ex[claveEx],claveAj,aj:aj[claveAj]};
+}
 function retencionEvaluada(d,w,semStr,P){
   let base=montoDescuento(d,P,semStr,w),estado='NORMAL';
-  const ex=(d.excepciones||{})[semStr];
+  const {ex,aj:ajuste}=retencionCapturada(d,w,semStr);
   if(ex==='SUSPENDER'){base=0;estado='PAUSADO';}
   else if(ex==='DOBLE'){base=montoDobleDescuento(d,w,P,semStr);estado='DOBLE';}
-  const aj=(d.ajustes_semana||{})[semStr]||{};
+  const aj=ajuste||{};
   if(estado==='PAUSADO')return {monto:0,base:0,extra:0,estado,aj};
   if(aj.importe_base!=null&&aj.importe_base!==''){
     base=redondearCentavos(Number(aj.importe_base)||0);estado='AJUSTADO';
@@ -116,17 +134,96 @@ function limiteFonacotPeriodo(w,semStr){
   const dias=Math.round((retFecha(fin)-retFecha(inicio))/86400000)+1;
   const sd=Number(w.sd)||0;
   if(!(sd>0))return null;
-  const tope=sd<=(Number(FISC().sm)||0)+.005?.10:.20;
+  const tope=sd<=(Number(FISC(fin).sm)||0)+.005?.10:.20;
   return {monto:redondearCentavos(sd*dias*tope),porcentaje:tope*100,salario:sd*dias};
 }
 function otrosFonacotPeriodo(w,semStr,excluirId){
-  return DESC.filter(x=>x.activo&&x.recurrente&&x.tipo==='FONACOT'&&x.trabajador_id===w.id&&x.id!==excluirId&&descuentoVigenteSemana(x,semStr))
+  return DESC.filter(x=>x.activo&&x.recurrente&&x.tipo==='FONACOT'&&x.trabajador_id===w.id&&x.id!==excluirId&&descuentoVigenteSemana(x,semStr,w))
     .reduce((s,x)=>s+retencionAplicadaPeriodo(x,w,semStr,perDe(w)).monto,0);
 }
-function descuentoVigenteSemana(d,semStr){
+/* El fijo cuenta desde el periodo en que se dio de alta. Se comparan FECHAS (alta en hora de México contra el último día
+   del periodo del trabajador), nunca números de periodo: una quincena, una clave de JIRE o la semana 1 del año siguiente
+   llevan números menores que la semana de captura y dejaban la retención en $0. */
+function descuentoVigenteSemana(d,semStr,w){
   if(!d.recurrente||!d.created_at)return true;
-  const num=parseInt(String(semStr||'').replace(/\D/g,''))||0;
-  return num>=isoWeek(new Date(d.created_at));
+  const alta=new Date(d.created_at);
+  if(Number.isNaN(alta.getTime()))return true;
+  return fechaMexico(alta)<=rangoRetencion(w,semStr)[1];
+}
+
+/* ---------- PERIODO DE UNA RETENCIÓN, CON SUS FECHAS ----------
+   Una sola forma de elegir el periodo en la ficha, «Suspender/Doble», «Días/importe» y el calendario de retenciones: los
+   periodos documentados del centro y de la periodicidad de pago y, donde faltan, los números de semana del centro alrededor
+   de la fecha (una misma quincena aparece una sola vez). Un centro JIRE sólo ofrece los documentados. */
+function retPeriodos(o,periodicidad,fecha=today(),antes=11,despues=8){
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,w={obra_id:o?.id,periodo_pago:periodicidad},out=new Map(),quincena=periodicidad==='QUINCENAL';
+  const agregar=(semana,desde,hasta,noi)=>{const k=desde+'|'+hasta;
+    if(!out.has(k))out.set(k,{semana:Number(semana),desde,hasta,rotulo:noi?'NOI '+noi:quincena?'Quincena':'Semana '+semana});};
+  for(const p of P?P.opciones(o,{periodicidad}):[])agregar(p.semana,p.desde,p.hasta,p.numero_noi);
+  if(!P?.estricto(o)){
+    const n0=isoWeekDe(o,new Date(fecha+'T12:00'));
+    for(let n=Math.max(1,n0-antes);n<=n0+despues;n++){const [desde,hasta]=rangoRetencion(w,'S'+n);agregar(n,desde,hasta);}
+  }
+  return [...out.values()].sort((a,b)=>a.desde.localeCompare(b.desde));
+}
+function retPeriodosDe(w,fecha){return retPeriodos((typeof OBRAS!=='undefined'?OBRAS:[]).find(o=>o.id===w.obra_id)||OBRA,periodoPago(w),fecha);}
+/* Periodo de pago del trabajador que contiene la fecha; si no hay, el último anterior. */
+function retPeriodoActual(lista,fecha=today()){
+  return lista.find(p=>p.desde<=fecha&&p.hasta>=fecha)||lista.filter(p=>p.hasta<fecha).at(-1)||lista[0]||null;
+}
+/* Nómina ya autorizada, timbrada o pagada de ese periodo (mismo número o mismas fechas). */
+function retCierreDe(w,p){
+  return (typeof CIERRES!=='undefined'?CIERRES||[]:[]).find(c=>{
+    if(c.obra_id!==w.obra_id||!['AUTORIZADO','TIMBRADO','PAGADO'].includes(c.estado)||![periodoPago(w),'TODOS'].includes(c.periodo))return false;
+    if(periodoPago(w)!=='QUINCENAL')return Number(c.semana)===p.semana;
+    try{const [d,h]=rangoRetencion(w,'S'+c.semana);return d===p.desde&&h===p.hasta;}catch(e){return Number(c.semana)===p.semana;}
+  })||null;
+}
+function retFechas(p){return `${fmtD(p.desde)} al ${fmtD(p.hasta)}`;}
+/* Selector de periodo con fechas a la vista. Propone el de hoy y, si su nómina ya está autorizada, el siguiente abierto. */
+function retSelector(id,w,semN,onchange){
+  const lista=retPeriodosDe(w),hoy=retPeriodoActual(lista),desde=hoy?lista.indexOf(hoy):0;
+  let pedido=semN?lista.find(p=>p.semana===Number(semN)):null;
+  if(semN&&!pedido){try{
+    const [d,h]=rangoRetencion(w,'S'+semN);pedido=lista.find(p=>p.desde===d&&p.hasta===h);
+    if(!pedido){pedido={semana:Number(semN),desde:d,hasta:h,rotulo:periodoPago(w)==='QUINCENAL'?'Quincena':'Semana '+semN};lista.unshift(pedido);}
+  }catch(e){pedido=null;}}
+  const sel=pedido||lista.slice(desde).find(p=>!retCierreDe(w,p))||hoy;
+  window._RETPER={trabajador:w.id,lista};
+  return `<select id="${id}" onchange="${onchange}">${lista.length?'':'<option value="">Sin periodos documentados</option>'}${lista.map(p=>`<option value="${p.semana}" ${p===sel?'selected':''}>${esc(p.rotulo)} · ${retFechas(p)}${p===hoy?' · periodo de hoy':''}${retCierreDe(w,p)?' · nómina autorizada':''}</option>`).join('')}</select>`;
+}
+function retSeleccion(id,w){
+  const p=window._RETPER?.trabajador===w.id?window._RETPER.lista.find(x=>String(x.semana)===String($(id)?.value)):null;
+  if(!p)throw Error('Elige el periodo de pago. Si no aparece, incorpóralo primero en el calendario NOI del centro.');
+  return p;
+}
+/* Lo que retiene ese descuento en el periodo de hoy del trabajador, con sus fechas (línea de la ficha). */
+function retTextoActual(d,w){
+  const p=retPeriodoActual(retPeriodosDe(w));if(!p)return 'Sin periodo documentado para hoy';
+  const sem='S'+p.semana,titulo=`${p.rotulo} (${retFechas(p)})`;
+  if(!descuentoVigenteSemana(d,sem,w))return `${titulo}: $0.00, empieza en un periodo posterior`;
+  const ev=retencionAplicadaPeriodo(d,w,sem,perDe(w));
+  return `${titulo}: $${money(ev.monto)}${ev.estado==='NORMAL'?'':' · '+(ev.estado==='PAUSADO'?'suspendida':ev.estado==='DOBLE'?'doble':'importe ajustado')}`;
+}
+/* Descuentos fijos ACTIVOS de quienes van en la nómina que en ese periodo retienen $0, con el motivo (aviso de la proyección). */
+function retCreditosEnCero(act,sem){
+  const out=[];
+  for(const w of act)for(const d of DESC){
+    if(d.trabajador_id!==w.id||!d.activo||!d.recurrente)continue;
+    if(!descuentoVigenteSemana(d,sem,w)){
+      const alta=fechaMexico(d.created_at);
+      out.push({w,d,motivo:`se dio de alta el ${fmtD(alta)}, después de este periodo (terminó el ${fmtD(rangoRetencion(w,sem)[1])})`});continue;
+    }
+    const ev=retencionAplicadaPeriodo(d,w,sem,perDe(w));
+    if(ev.monto>0)continue;
+    out.push({w,d,motivo:ev.estado==='PAUSADO'?'está suspendida en este periodo':ev.estado==='AJUSTADO'?'tiene un importe ajustado a $0 en este periodo':'no tiene importe por periodo capturado; revisa el aviso o la cédula'});
+  }
+  return out;
+}
+function retAvisoEnCero(act,sem){
+  const xs=retCreditosEnCero(act,sem);if(!xs.length)return '';
+  return `<div class="fhint" data-creditos-cero style="margin-top:10px;padding:9px 12px;border-left:3px solid var(--amber);background:var(--amber-bg)"><b>Créditos activos con retención en $0 (${xs.length})</b> · confirma cada motivo antes de generar:
+    <ul style="margin:6px 0 0 18px">${xs.map(x=>`<li>#${esc(x.w.no_trab??'—')} ${esc(fullName(x.w))} · ${esc(x.d.tipo)}: ${esc(x.motivo)}.</li>`).join('')}</ul></div>`;
 }
 
 /* ---------- DESCUENTOS ---------- */
@@ -200,7 +297,7 @@ function incAuditarCalculoGuardado(d,w,dias){
 }
 function descuentosDe(w,semStr,opts){
   const P=perDe(w,(opts||{}).dias);
-  const ds=DESC.filter(d=>d.trabajador_id===w.id&&d.activo&&(d.recurrente||d.semana===semStr)&&descuentoVigenteSemana(d,semStr));
+  const ds=DESC.filter(d=>d.trabajador_id===w.id&&d.activo&&(d.recurrente||d.semana===semStr)&&descuentoVigenteSemana(d,semStr,w));
   let total=0; const parts=[];
   ds.forEach(d=>{
     // Solo el descuento FIJO se lleva al periodo: es una cuota por tiempo.
@@ -220,12 +317,12 @@ function openDescuento(trabId,id){
   const w=WORKERS.find(x=>x.id===trabId); if(!w)return;
   const anterior=id?DESC.find(x=>x.id===id&&x.trabajador_id===trabId&&x.obra_id===w.obra_id&&x.recurrente):null;
   if(id&&!anterior){toast('No se encontró esa retención.','err');return;}
-  window._DSEDITID=anterior?.id||null;
+  window._DSEDITID=anterior?.id||null;window._DSEDITVER=anterior?.updated_at||null;
   const P=perDe(w); window._DSPER=P; window._DSW=w;
   modal(`
     <div class="m-head"><h2>${anterior?'✏️ Editar':'＋ Nueva'} retención · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Se descuenta <b>en cada nómina</b> hasta que lo desactives (créditos Infonavit, Fonacot, préstamos). Con el botón <b>⏸/×2 Semana</b> de la ficha puedes suspender la retención una semana o retener doble para compensar. Las faltas se capturan con el botón 📉 Incidencias.</p>
+      <p style="color:var(--mut);margin-bottom:14px">Se descuenta <b>en cada nómina</b> hasta que lo desactives (créditos Infonavit, Fonacot, préstamos). Con el botón <b>⏸/×2 Periodo</b> de la ficha puedes suspender la retención en un periodo de pago o retener doble para compensar. Las faltas se capturan con el botón 📉 Incidencias.</p>
       <div class="fhint" style="margin-bottom:10px">Este trabajador cobra <b>${P.etiqueta}</b> (${P.dias} días), así que el monto se captura <b>por ${P.unidad.toLowerCase()}</b>. Si más adelante cambia de periodo, la retención se ajusta sola.</div>
       <div class="grid" style="grid-template-columns:1fr 1fr">
         <div><label>Tipo</label><select id="ds-tipo" onchange="dsModalidad()" ${anterior?'disabled':''}><option>INFONAVIT</option><option>FONACOT</option><option>PRESTAMO</option><option>OTRO</option></select></div>
@@ -244,11 +341,12 @@ function openDescuento(trabId,id){
       <div class="fhint" id="ds-hint" style="margin-top:6px">La cuota se calcula de acuerdo con el tipo de crédito y el periodo.</div>
       <div class="fhint" id="ds-inf-hint" style="margin-top:6px;color:var(--navy)">🏠 <b>Modalidad y factor INFONAVIT:</b> cópialos del aviso para permitir el recálculo bimestral.</div>
       <div id="ds-credito-wrap" style="margin-top:12px"><label>No. de crédito INFONAVIT (10 dígitos) *</label><input id="ds-credito" inputmode="numeric" maxlength="10" placeholder="Según aviso de retención"></div>
+      <div id="ds-prestamo-hint" class="fhint" style="margin-top:10px;display:none;padding:10px;background:var(--amber-bg);border-radius:8px"><b>Este descuento fijo no lleva saldo:</b> se cobra en cada nómina hasta que alguien lo desactive. Para un préstamo con saldo que se detiene al terminar de pagarse, usa «Nuevo préstamo» en el calendario de la ficha. <button class="btn" type="button" style="padding:2px 10px;font-size:11.5px" onclick="closeModal();openDetail('${trabId}','${today().slice(0,7)}')">Abrir calendario</button></div>
       <div style="margin-top:10px"><label>Nota del aviso / observaciones</label><input id="ds-motivo" placeholder="Referencia del aviso o comentarios"></div>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="saveDescuento('${trabId}')">💾 ${anterior?'Actualizar':'Guardar'} retención</button>
+      <button class="btn dark" onclick="unaVez(this,()=>saveDescuento('${trabId}'))">💾 ${anterior?'Actualizar':'Guardar'} retención</button>
     </div>`,'md');
   if(anterior){
     $('ds-tipo').value=anterior.tipo;
@@ -276,6 +374,8 @@ async function saveDescuento(trabId){
   const mensual=factor>0?dsMensualEquivalente(mod,factor,w):0;
   if(mensual>0){const o=$('ds-motivo');if(!/MENSUAL/.test(o.value.toUpperCase()))o.value=(o.value?o.value+' | ':'')+'CUOTA MENSUAL $'+mensual.toFixed(2);}
   if(!monto||monto<=0){toast('Indica el monto del descuento.','err');return;}
+  const igual=!editarId&&DESC.find(d=>d.trabajador_id===trabId&&d.activo&&d.recurrente&&d.tipo===tipo&&(numeroCredito?String(d.numero_credito||'')===numeroCredito:Math.abs(Number(d.monto)-monto)<.005));
+  if(igual&&!confirm(`${fullName(w)} ya tiene activa una retención igual: ${tipo}${numeroCredito?' '+numeroCredito:''} de $${money(igual.monto)}. Si guardas otra, se le descontará dos veces.\n\n¿Registrar otra de todos modos?`))return;
   markWrite();
   /* Se guarda:
      · la PERIODICIDAD con la que se capturó el monto (Script 60): sin ese
@@ -298,15 +398,21 @@ async function saveDescuento(trabId){
     toast('Indica la fecha de inicio del prorrateo FONACOT.','err');return;
   }
   if(tipo==='FONACOT'){
-    const sem='S'+isoWeek(),tope=limiteFonacotPeriodo(w,sem);
+    const actual=retPeriodoActual(retPeriodosDe(w)),sem='S'+(actual?actual.semana:isoWeek()),tope=limiteFonacotPeriodo(w,sem);
     const previsto=montoDescuento(fila,perDe(w),sem,w);
     if(tope&&previsto+otrosFonacotPeriodo(w,sem,editarId)>tope.monto+.005){
       toast(`FONACOT excedería el límite conjunto del ${tope.porcentaje}% del salario de este periodo ($${money(tope.monto)}). Revisa cédula/NOI.`, 'err');return;
     }
   }
+  if(tipo==='PRESTAMO'&&!editarId){
+    const prev=await sb.from('prestamos_empleados').select('*').eq('empleado_id',trabId).order('fecha',{ascending:false}).limit(20);
+    if(prev.error){toast('No se pudo revisar si ya tiene un préstamo con saldo. Intenta de nuevo.','err');return;}
+    const vivo=(prev.data||[]).find(p=>!p.cancelado_en);
+    if(vivo&&!confirm(`Este trabajador ya tiene un préstamo registrado en su calendario ($${money(vivo.monto_inicial)} del ${fmtD(vivo.fecha)}). Si es el mismo, cancela y captura ahí sus cuotas: con este descuento fijo se cobraría dos veces. ¿Registrar de todos modos?`))return;
+  }
   if(!editarId)fila.creado_por=USER.email;
-  let {error}=editarId
-    ?await sb.from('descuentos').update(fila).eq('id',editarId).eq('trabajador_id',trabId).eq('obra_id',w.obra_id)
+  let {data,error}=editarId
+    ?await sb.from('descuentos').update(fila).eq('id',editarId).eq('trabajador_id',trabId).eq('obra_id',w.obra_id).eq('updated_at',window._DSEDITVER).select('id')
     :await sb.from('descuentos').insert(fila);
   if(error&&/modalidad|factor|recalculo_auto/i.test(error.message||'')&&/column|does not exist|schema cache|could not find/i.test(error.message||'')){
     // sin el Script 63 se guarda igual, pero este crédito no se recalculará solo
@@ -315,36 +421,44 @@ async function saveDescuento(trabId){
     if(!error)toast('Guardado, pero SIN recálculo automático: falta correr el Script 63 en Supabase.','err');
   }
   if(error){toast('Error: '+error.message,'err');return;}
+  if(editarId&&!data?.length){
+    toast('Otra persona cambió esta retención mientras la editabas. Ya se actualizó: vuelve a abrirla y captura de nuevo tu cambio.','err');
+    await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;
+  }
   closeModal();toast(editarId?'Retención actualizada y auditada.':'Retención registrada: se aplicará en cada proyección.','ok');
-  await loadObraData(OBRA.id);
+  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
 }
 function openCreditoNumero(id){
   const d=DESC.find(x=>x.id===id&&x.obra_id===OBRA.id&&String(x.tipo).toUpperCase()==='INFONAVIT');
   if(!d){toast('No se encontró el crédito INFONAVIT de este centro.','err');return;}
   const w=WORKERS.find(x=>x.id===d.trabajador_id);
   modal(`<div class="m-head"><h2>🏠 Cotejar número de crédito</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body"><p><b>${esc(w?fullName(w):'Trabajador')}</b> · descuento ${esc(d.modalidad||'CUOTA_FIJA')} · $${money(d.monto)} por ${esc(d.periodicidad||'periodo')}.</p>
+    <div class="m-body"><p><b>${esc(w?fullName(w):'Trabajador')}</b> · descuento ${esc(typeof textoEstado==='function'?textoEstado(d.modalidad||'CUOTA_FIJA'):d.modalidad||'CUOTA_FIJA')} · $${money(d.monto)} por ${esc(d.periodicidad||'periodo')}.</p>
     <p class="fhint" style="margin:8px 0">Consulta el <b>Aviso de Retención de Descuentos</b> vigente y captura sus 10 dígitos. Cambiar este dato no modifica el factor ni el importe de la retención.</p>
     <label>No. de crédito INFONAVIT</label><input id="cn-numero" inputmode="numeric" maxlength="10" value="${esc(numeroCreditoInfonavit(d))}" placeholder="10 dígitos del aviso"></div>
-    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn dark" onclick="guardarCreditoNumero('${id}')">Guardar número</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn dark" onclick="unaVez(this,()=>guardarCreditoNumero('${id}'))">Guardar número</button></div>`,'md');
 }
 async function guardarCreditoNumero(id){
   const numero=$('cn-numero').value.trim();
   if(!/^\d{10}$/.test(numero)){toast('El número de crédito INFONAVIT debe tener exactamente 10 dígitos.','err');return;}
   markWrite();
-  const {error}=await sb.from('descuentos').update({numero_credito:numero,actualizado_por:USER.email}).eq('id',id).eq('obra_id',OBRA.id).eq('tipo','INFONAVIT');
-  if(error){toast('No se pudo guardar: '+error.message,'err');return;}
-  await loadObraData(OBRA.id);
+  const fallo=await guardadoSinConfirmar(sb.from('descuentos').update({numero_credito:numero,actualizado_por:USER.email}).eq('id',id).eq('obra_id',OBRA.id).eq('tipo','INFONAVIT'));
+  if(fallo){toast('Número de crédito: '+fallo,'err');return;}
+  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
   const d=DESC.find(x=>x.id===id);if(d)openDetail(d.trabajador_id);
   toast('Número de crédito guardado; coteja el factor y monto con el aviso.','ok');
 }
 async function toggleDescuento(id,estado){
   if(!confirm(estado?'¿Reactivar este descuento?':'¿Desactivar este descuento? Dejará de aplicarse en las proyecciones (queda en el historial).'))return;
   markWrite();
-  const {error}=await sb.from('descuentos').update({activo:estado}).eq('id',id);
+  const previo=DESC.find(x=>x.id===id);
+  let q=sb.from('descuentos').update({activo:estado}).eq('id',id);
+  if(previo?.updated_at)q=q.eq('updated_at',previo.updated_at);
+  const {data,error}=await q.select('id');
   if(error){toast('Error: '+error.message,'err');return;}
+  if(!data?.length){toast('Otra persona cambió este descuento. Ya se actualizó: revísalo antes de continuar.','err');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;}
   closeModal();toast(estado?'Descuento reactivado.':'Descuento desactivado.','ok');
-  await loadObraData(OBRA.id);
+  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
 }
 
 /* ---------- INCIDENCIAS DE LA SEMANA ---------- */
@@ -423,7 +537,7 @@ function incExistentes(){
   $('inc-total').textContent=`(${ya.length})`;
   const visibles=ya.filter(({d,w})=>!q||incTextoBusqueda(`${w?.no_trab??''} ${w?fullName(w):d.trabajador_id} ${w?.contratista||''} ${d.motivo||''} ${d.tipo||''}`).includes(q));
   $('inc-exist').innerHTML=visibles.map(({d,w})=>`<article class="inc-aplicada" data-inc-id="${esc(d.id)}">
-    <b>#${esc(w?.no_trab??'—')}</b><div><b>${w?esc(fullName(w)):'Trabajador no disponible en la lista'}</b><div class="fhint">${esc(w?.contratista||'Sin contratista disponible')} · ${esc(d.tipo)} · ${d.ajustes_semana?._periodo_nomina?esc(d.ajustes_semana._periodo_nomina.desde+' a '+d.ajustes_semana._periodo_nomina.hasta):esc(sem)}</div></div>
+    <b>#${esc(w?.no_trab??'—')}</b><div><b>${w?esc(fullName(w)):'Trabajador no disponible en la lista'}</b><div class="fhint">${esc(w?.contratista||'Sin contratista disponible')} · ${esc(d.tipo)} · ${d.ajustes_semana?._periodo_nomina?esc(fmtD(d.ajustes_semana._periodo_nomina.desde)+' a '+fmtD(d.ajustes_semana._periodo_nomina.hasta)):esc(typeof periodoBreve==='function'?periodoBreve(sem.slice(1)):'S'+sem.slice(1))}</div></div>
     <div class="inc-importe"><b>$${money(d.monto)}</b> ${puedeEditarTrabajador()?`<button class="btn danger" onclick="incQuitar('${esc(d.id)}')">Quitar</button>`:''}</div>
     <div class="inc-detalle">${esc(d.motivo||d.tipo)}${!w?` · ID: ${esc(d.trabajador_id)}`:''}</div></article>`).join('')||`<div class="empty">${ya.length?'Ninguna incidencia aplicada coincide con la búsqueda.':'No hay faltas ni incidencias activas aplicadas en '+esc(sem)+'.'}</div>`;
 }
@@ -454,43 +568,61 @@ async function saveIncidencias(){
    existentes) + incidencias de la semana (faltas, daños, etc.). Se alimenta de
    las MISMAS tablas que usa la proyección — no hay doble captura ni datos
    duplicados: lo que ves aquí es exactamente lo que va a descontar la
-   proyección de esa semana. */
-function retFilasDe(semStr){
-  const semN=parseInt(String(semStr).replace(/\D/g,''))||0;
-  const [d1,d2]=semRange(semN),sinServicio=asSinServicioSemana(d1);
-  const filas=[];
+   proyección de ese periodo. Semanales y quincenales se ven por separado (una
+   quincena no se repite en dos semanas) y una nómina ya autorizada se muestra
+   con su fotografía, no con los créditos ni el estatus de hoy. */
+function retFilasDe(semStr,periodicidad){
+  const filas=[],sinServicio=new Map();
   DESC.filter(d=>d.activo).forEach(d=>{
     const w=WORKERS.find(x=>x.id===d.trabajador_id);
-    if(!w||!asVigenteSemana(w,d1,d2)||sinServicio.has(w.id))return;
+    if(!w||periodicidad&&periodoPago(w)!==periodicidad)return;
+    // Alta, baja y reingreso se comparan con las fechas del periodo de pago del trabajador, no con la semana del mismo número.
+    const [d1,d2]=rangoRetencion(w,semStr);
+    if(!sinServicio.has(d1))sinServicio.set(d1,asSinServicioSemana(d1));
+    if(!asVigenteSemana(w,d1,d2)||sinServicio.get(d1).has(w.id))return;
+    // Misma regla que la proyección: una baja posterior al periodo sí entra; la del periodo va a finiquito.
+    const enNomina=w.estatus==='ACTIVO'||w.estatus==='BAJA'&&w.fecha_baja>d2;
     // el monto se lleva al periodo del trabajador: el mismo crédito retiene
     // el doble en una quincena de oficina que en una semana de obra.
     const P=perDe(w);
     if(d.recurrente){
       // el fijo cuenta desde la semana en que se capturó (si el registro trae fecha)
-      if(!descuentoVigenteSemana(d,semStr))return;
+      if(!descuentoVigenteSemana(d,semStr,w))return;
       const ev=retencionAplicadaPeriodo(d,w,semStr,P);
-      filas.push({w,d,origen:'FIJO',estado:ev.estado,monto:ev.monto,extra:ev.extra,periodo:P.cve});
+      filas.push({w,d,origen:'FIJO',estado:ev.estado,monto:ev.monto,extra:ev.extra,periodo:P.cve,enNomina});
     }else if(descuentoCorrespondePeriodo(d,w,semStr)){
       // una incidencia (faltas de ESA semana/quincena) ya viene calculada
       // con el motor del periodo correcto: no se vuelve a prorratear.
-      filas.push({w,d,origen:'INCIDENCIA',estado:'—',monto:Number(d.monto)||0,periodo:P.cve});
+      filas.push({w,d,origen:'INCIDENCIA',estado:'—',monto:Number(d.monto)||0,periodo:P.cve,enNomina});
     }
   });
   filas.sort((a,b)=>((a.w.no_trab||9e9)-(b.w.no_trab||9e9))||(a.origen>b.origen?1:-1));
   return filas;
 }
+/* Periodos del calendario de retenciones, del más antiguo al más reciente. */
+function crLista(){
+  const P=window.PLATINUM_PERIODOS;
+  if(P?.estricto(OBRA))return P.opciones(OBRA).slice().reverse().map(p=>({semana:Number(p.semana),desde:p.desde,hasta:p.hasta,rotulo:P.rotulo(p),periodicidad:p.periodicidad,periodo_id:p.periodo_id}));
+  const periodicidad=$('cr-periodo')?.value==='QUINCENAL'?'QUINCENAL':'SEMANAL';
+  return retPeriodos(OBRA,periodicidad,today(),60,8).map(p=>({...p,periodicidad}));
+}
+function crOpciones(){
+  const lista=crLista(),actual=retPeriodoActual(lista);
+  return lista.slice().reverse().map(p=>`<option value="${p.semana}" ${p===actual?'selected':''}>${esc(p.rotulo)} · ${retFechas(p)}${p===actual?' · periodo de hoy':''}</option>`).join('');
+}
+function crPeriodicidad(){$('cr-sem').innerHTML=crOpciones();renderCalRet();}
 function openCalendarioRet(){
-  const [d1,d2]=weekBounds();
+  const doc=!!window.PLATINUM_PERIODOS?.estricto(OBRA),activos=WORKERS.filter(w=>w.estatus==='ACTIVO'),quincenales=WORKERS.some(w=>periodoPago(w)==='QUINCENAL');
   modal(`
     <div class="m-head"><h2>📅 Calendario de retenciones · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px">Registro semanal de <b>cuánto se le retiene a cada trabajador y por qué</b>. Sale de los mismos descuentos fijos e incidencias que usa la proyección: lo que ves aquí es lo que la proyección de esa semana va a descontar. Los fijos muestran su estado de la semana: <b>NORMAL</b>, <b>⏸ PAUSADO</b> (no se retiene) o <b>×2 DOBLE</b> (se compensa una semana pausada).</p>
-      <div class="grid" style="grid-template-columns:120px 1fr 1fr auto auto;align-items:end;gap:10px">
-        ${window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.campo('cr',{obra:OBRA,cb:'renderCalRet'}):`<div><label>Semana</label><input id="cr-sem" type="number" value="${isoWeek()}" oninput="semSincroniza('cr-sem','cr-d1','cr-d2',renderCalRet)"></div>`}
-        <div><label>Del día</label><input id="cr-d1" type="date" value="${d1}" disabled></div>
-        <div><label>Al día</label><input id="cr-d2" type="date" value="${d2}" disabled></div>
-        <button class="btn" onclick="crNav(-1)" title="Semana anterior">‹</button>
-        <button class="btn" onclick="crNav(1)" title="Semana siguiente">›</button>
+      <p style="color:var(--mut);margin-bottom:12px">Registro por periodo de pago de <b>cuánto se le retiene a cada trabajador y por qué</b>. Sale de los mismos descuentos fijos e incidencias que usa la proyección; si la nómina ya está autorizada, se muestra lo que quedó en ella. Los fijos muestran su estado del periodo: <b>NORMAL</b>, <b>⏸ PAUSADO</b> (no se retiene) o <b>×2 DOBLE</b> (se compensa un periodo pausado).</p>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;gap:10px">
+        ${doc?window.PLATINUM_PERIODOS.campo('cr',{obra:OBRA,cb:'renderCalRet'}):`${quincenales?`<div><label for="cr-periodo">Nómina</label><select id="cr-periodo" onchange="crPeriodicidad()"><option value="SEMANAL">Semanales</option><option value="QUINCENAL" ${activos.every(w=>periodoPago(w)==='QUINCENAL')?'selected':''}>Quincenales</option></select></div>`:''}<div style="grid-column:span 2"><label for="cr-sem">Periodo de pago</label><select id="cr-sem" onchange="renderCalRet()"></select></div>`}
+        <div><label>Del día</label><input id="cr-d1" type="date" disabled></div>
+        <div><label>Al día</label><input id="cr-d2" type="date" disabled></div>
+        <div style="display:flex;gap:8px"><button class="btn" onclick="crNav(-1)" title="Periodo anterior" aria-label="Periodo anterior">‹</button>
+        <button class="btn" onclick="crNav(1)" title="Periodo siguiente" aria-label="Periodo siguiente">›</button></div>
       </div>
       <div id="cr-recalc" style="margin-top:2px;margin-bottom:10px">${recalcBadge()}</div>
       <div id="cr-strip" style="margin-top:12px"></div>
@@ -498,55 +630,59 @@ function openCalendarioRet(){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>
-      <button class="btn dark" onclick="exportCalendarioRet()">⬇ Exportar registro de la semana (Excel)</button>
+      <button class="btn dark" onclick="exportCalendarioRet()">⬇ Exportar registro del periodo (Excel)</button>
     </div>`,'lg');
-  if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('cr',{obra:OBRA,cb:'renderCalRet'}).catch(e=>{if($('cr-body'))$('cr-body').textContent=e.message;});
+  if(doc)window.PLATINUM_PERIODOS.montar('cr',{obra:OBRA,cb:'renderCalRet'}).catch(e=>{if($('cr-body'))$('cr-body').textContent=e.message;});
+  else $('cr-sem').innerHTML=crOpciones();
   renderCalRet();
   // si todavía no se había consultado, se pinta cuando llegue
   if(RECALCINF===undefined)cargarRecalcInfonavit().then(()=>{const e=$('cr-recalc');if(e)e.innerHTML=recalcBadge();});
 }
 function crNav(delta){
-  // Calendario documental: periodo NOI anterior o siguiente del mismo centro (no aritmética de claves).
-  if(window.PLATINUM_PERIODOS?.estricto(OBRA)){const lst=window.PLATINUM_PERIODOS.opciones(OBRA).slice().reverse(),i=lst.findIndex(p=>String(p.semana)===String($('cr-sem').value)),p=lst[i+delta];
-    if(p){window.PLATINUM_PERIODOS.aplicar('cr',window.PLATINUM_PERIODOS.contrato(p,OBRA.id));renderCalRet();}return;}
-  $('cr-sem').value=(parseInt($('cr-sem').value)||isoWeek())+delta;
-  semSincroniza('cr-sem','cr-d1','cr-d2',renderCalRet);
+  // Periodo anterior o siguiente de la misma lista (no aritmética de claves).
+  const lst=crLista(),p=lst[lst.findIndex(p=>String(p.semana)===String($('cr-sem').value))+delta];
+  if(p)crIr(p.periodo_id||p.semana);
 }
-/* Calendario documental: ir a un periodo NOI por su identificador. */
-function crIr(periodoId){
-  const p=window.PLATINUM_PERIODOS?.resolver(OBRA.id,{periodo_id:periodoId});
-  if(p){window.PLATINUM_PERIODOS.aplicar('cr',p);renderCalRet();}
+/* Ir a un periodo de la tira: por su identificador en calendarios documentales, por su número en los demás. */
+function crIr(ref){
+  const P=window.PLATINUM_PERIODOS;
+  if(P?.estricto(OBRA)){const p=P.resolver(OBRA.id,{periodo_id:ref});if(!p)return;P.aplicar('cr',p);}
+  else $('cr-sem').value=String(ref);
+  renderCalRet();
+}
+/* Nómina ya autorizada: el desglose que quedó en su fotografía. Las retenciones de hoy no la cambian. */
+async function crFilasAutorizadas(c,p){
+  const s=(await window.PLATINUM_CIERRES.completo(c.id)).snapshot||{};
+  if(!Array.isArray(s.modelo?.filas))throw Error(`La fotografía de esa nómina no trae el desglose por persona. Total retenido registrado: $${money(c.total_retenciones)}.`);
+  return s.modelo.filas.filter(f=>!f.fin&&periodoPago(f.w)===p.periodicidad).flatMap(f=>(f.items||[]).map(i=>{const incidencia=i.origen==='INCIDENCIA GUARDADA';
+    return {w:f.w,d:{tipo:i.tipo,motivo:i.motivo},origen:incidencia?'INCIDENCIA':'FIJO',estado:incidencia?'—':i.estado||'NORMAL',monto:Number(i.monto)||0,enNomina:true};}));
 }
 function renderCalRet(){
-  const doc=!!window.PLATINUM_PERIODOS?.estricto(OBRA);
-  if(doc&&!$('cr-sem').value){$('cr-strip').innerHTML='';$('cr-body').innerHTML=`<div style="color:var(--mut);padding:30px;text-align:center">${esc($('cr-per-estado')?.textContent||'Selecciona un periodo NOI documentado.')}</div>`;return;}
-  const semN=parseInt($('cr-sem').value)||isoWeek(), sem='S'+semN;
-  // Centros con calendario documental: tira de los últimos 12 periodos NOI (por identificador), no de claves aritméticas.
-  if(doc){
-    const lst=window.PLATINUM_PERIODOS.opciones(OBRA).slice().reverse(),i=lst.findIndex(p=>String(p.semana)===String(semN)),tramo=lst.slice(Math.max(0,i-11),i+1);
-    const tot=tramo.map(p=>retFilasDe('S'+p.semana).filter(f=>f.w.estatus==='ACTIVO').reduce((s,f)=>s+f.monto,0)),maxT=Math.max(...tot,1);
-    $('cr-strip').innerHTML=`<div style="display:flex;gap:4px;align-items:flex-end;height:64px">${tramo.map((p,k)=>{const cur=String(p.semana)===String(semN),r=window.PLATINUM_PERIODOS.rotulo(p);
-      return `<div onclick="crIr('${esc(p.periodo_id)}')" title="${esc(r)} · ${esc(p.desde)} al ${esc(p.hasta)}: $${money(tot[k])}" style="flex:1;cursor:pointer;text-align:center">
+  const turno=window._CRTURNO=(window._CRTURNO||0)+1;window._CRVISTA=null;
+  const lista=crLista(),i=lista.findIndex(p=>String(p.semana)===String($('cr-sem').value)),p=lista[i];
+  if(!p){$('cr-strip').innerHTML='';$('cr-body').innerHTML=`<div style="color:var(--mut);padding:30px;text-align:center">${esc($('cr-per-estado')?.textContent||'Selecciona un periodo de pago.')}</div>`;return;}
+  $('cr-d1').value=p.desde;$('cr-d2').value=p.hasta;
+  const cierre=q=>retCierreDe({obra_id:OBRA.id,periodo_pago:q.periodicidad},q);
+  // tira de los últimos 12 periodos: total retenido, clic para saltar. Los autorizados usan el total de su fotografía.
+  const tramo=lista.slice(Math.max(0,i-11),i+1);
+  const tot=tramo.map(q=>{const c=cierre(q);return c?Number(c.total_retenciones)||0:retFilasDe('S'+q.semana,q.periodicidad).filter(f=>f.enNomina).reduce((s,f)=>s+f.monto,0);}),maxT=Math.max(...tot,1);
+  $('cr-strip').innerHTML=`<div style="display:flex;gap:4px;align-items:flex-end;height:64px">${tramo.map((q,k)=>{const cur=q===p,corto=q.rotulo==='Quincena'?q.desde.slice(8)+'/'+q.desde.slice(5,7):q.rotulo.replace(/^Semana /,'S');
+    return `<div onclick="crIr('${esc(q.periodo_id||q.semana)}')" title="${esc(q.rotulo)} · ${retFechas(q)}: $${money(tot[k])}" style="flex:1;cursor:pointer;text-align:center">
       <div style="background:${cur?'var(--gold)':'var(--navy)'};opacity:${cur?1:.55};border-radius:4px 4px 0 0;height:${Math.max(4,Math.round(tot[k]/maxT*44))}px"></div>
-      <div style="font-size:10px;color:${cur?'var(--navy)':'var(--mut)'};font-weight:${cur?800:400}">${esc(r)}</div></div>`;}).join('')}</div>`;
-    return renderCalRetCuerpo(semN,sem);
-  }
-  // tira de 12 semanas: total retenido por semana, clic para saltar
-  const semanas=[];for(let i=11;i>=0;i--)semanas.push(semN-i);
-  const tot=semanas.map(n=>retFilasDe('S'+n).filter(f=>f.w.estatus==='ACTIVO').reduce((s,f)=>s+f.monto,0));
-  const maxT=Math.max(...tot,1);
-  $('cr-strip').innerHTML=`<div style="display:flex;gap:4px;align-items:flex-end;height:64px">
-    ${semanas.map((n,i)=>`<div onclick="$('cr-sem').value=${n};semSincroniza('cr-sem','cr-d1','cr-d2',renderCalRet)" title="S${n}: $${money(tot[i])}" style="flex:1;cursor:pointer;text-align:center">
-      <div style="background:${n===semN?'var(--gold)':'var(--navy)'};opacity:${n===semN?1:.55};border-radius:4px 4px 0 0;height:${Math.max(4,Math.round(tot[i]/maxT*44))}px"></div>
-      <div style="font-size:10px;color:${n===semN?'var(--navy)':'var(--mut)'};font-weight:${n===semN?800:400}">S${n}</div>
-    </div>`).join('')}
-  </div>`;
-  renderCalRetCuerpo(semN,sem);
+      <div style="font-size:10px;color:${cur?'var(--navy)':'var(--mut)'};font-weight:${cur?800:400}">${esc(corto)}</div></div>`;}).join('')}</div>`;
+  const c=cierre(p);
+  if(!c)return renderCalRetCuerpo(p,retFilasDe('S'+p.semana,p.periodicidad),null);
+  $('cr-body').innerHTML='<div style="color:var(--mut);padding:30px;text-align:center">Consultando la nómina autorizada…</div>';
+  return crFilasAutorizadas(c,p).then(filas=>{if(turno===window._CRTURNO&&$('cr-body'))renderCalRetCuerpo(p,filas,c);})
+    .catch(e=>{if(turno===window._CRTURNO&&$('cr-body'))$('cr-body').innerHTML=`<div class="fhint" style="padding:20px;color:var(--red)">${esc(textoError(e))}</div>`;});
 }
-function renderCalRetCuerpo(semN,sem){
-  const filas=retFilasDe(sem);
-  if(!filas.length){$('cr-body').innerHTML=`<div style="color:var(--mut);padding:30px;text-align:center">Sin retenciones registradas para la semana ${semN}.</div>`;return;}
-  const act=filas.filter(f=>f.w.estatus==='ACTIVO');
+function renderCalRetCuerpo(p,filas,cierre){
+  window._CRVISTA={p,filas,cierre};
+  const semN=p.semana,nombre=`${p.rotulo} · ${retFechas(p)}`;
+  const fuente=cierre?`<div class="fhint" style="margin-bottom:10px;padding:8px 12px;border-left:3px solid var(--green)"><b>Según la nómina ya autorizada</b>${cierre.autorizado_en?' el '+fmtD(fechaMexico(cierre.autorizado_en)):''}. Los cambios posteriores en créditos o personal no la modifican.</div>`
+    :`<div class="fhint" style="margin-bottom:10px"><b>Estimado con los datos de hoy</b>: la nómina de este periodo todavía no está autorizada en el sistema.</div>`;
+  if(!filas.length){$('cr-body').innerHTML=fuente+`<div style="color:var(--mut);padding:30px;text-align:center">Sin retenciones en ${esc(nombre)}.</div>`;return;}
+  const act=filas.filter(f=>f.enNomina);
   const tTot=act.reduce((s,f)=>s+f.monto,0);
   const nFij=act.filter(f=>f.origen==='FIJO').length, nPau=act.filter(f=>f.estado==='PAUSADO').length,
         nDob=act.filter(f=>f.estado==='DOBLE').length, nInc=act.filter(f=>f.origen==='INCIDENCIA').length;
@@ -554,9 +690,9 @@ function renderCalRetCuerpo(semN,sem){
             :e==='PAUSADO'?'<span style="background:var(--amber-bg);color:var(--amber);border-radius:10px;padding:1px 8px;font-size:10.5px;font-weight:700">⏸ PAUSADO</span>'
            :e==='DOBLE'?'<span style="background:var(--red-bg);color:var(--red);border-radius:10px;padding:1px 8px;font-size:10.5px;font-weight:700">×2 DOBLE</span>'
            :e==='NORMAL'?'<span style="background:var(--green-bg);color:var(--green);border-radius:10px;padding:1px 8px;font-size:10.5px;font-weight:700">NORMAL</span>':'—';
-  $('cr-body').innerHTML=`
+  $('cr-body').innerHTML=fuente+`
     <div class="stats" style="margin-bottom:10px">
-      <div class="stat b"><div class="n">$${money(tTot)}</div><div class="l">Total a retener S${semN}</div></div>
+      <div class="stat b"><div class="n">$${money(tTot)}</div><div class="l">${cierre?'Total retenido':'Total a retener'} · ${esc(nombre)}</div></div>
       <div class="stat"><div class="n">${[...new Set(act.map(f=>f.w.id))].length}</div><div class="l">Trabajadores con retención</div></div>
       <div class="stat g"><div class="n">${nFij-nPau-nDob}</div><div class="l">Fijos normales</div></div>
       <div class="stat a"><div class="n">${nPau}</div><div class="l">Fijos pausados ⏸</div></div>
@@ -565,39 +701,39 @@ function renderCalRetCuerpo(semN,sem){
     </div>
     <div class="imp-row head" style="grid-template-columns:.5fr 2fr .9fr .8fr .8fr .7fr 2fr .6fr"><span>No.</span><span>Trabajador</span><span>Tipo</span><span>Origen</span><span>Estado</span><span>Monto</span><span>Motivo</span><span></span></div>
     <div style="max-height:330px;overflow:auto">
-    ${filas.map(f=>`<div class="imp-row" style="grid-template-columns:.5fr 2fr .9fr .8fr .8fr .7fr 2fr .6fr;${f.w.estatus!=='ACTIVO'?'opacity:.55':''}">
+    ${filas.map(f=>`<div class="imp-row" style="grid-template-columns:.5fr 2fr .9fr .8fr .8fr .7fr 2fr .6fr;${f.enNomina?'':'opacity:.55'}">
       <span>${f.w.no_trab??''}</span>
-      <span><b>${esc(fullName(f.w))}</b>${f.w.estatus!=='ACTIVO'?` <span style="color:var(--red);font-size:10.5px">(${esc(f.w.estatus)} — no entra en proyección)</span>`:''}<br><span style="color:var(--mut);font-size:11px">${esc(f.w.contratista||'')}</span></span>
+      <span><b>${esc(fullName(f.w))}</b>${f.enNomina?'':` <span style="color:var(--red);font-size:10.5px">(${f.w.estatus==='BAJA'?'baja del '+fmtD(f.w.fecha_baja)+' — va en su finiquito':esc(f.w.estatus)+' — no entra en esta nómina'})</span>`}<br><span style="color:var(--mut);font-size:11px">${esc(f.w.contratista||'')}</span></span>
       <span>${esc(f.d.tipo)}</span>
       <span>${f.origen==='FIJO'?'🔁 Fijo':'📉 Incidencia'}</span>
       <span>${tag(f.estado)}</span>
       <span style="font-weight:700;${f.monto===0?'color:var(--mut)':''}">$${money(f.monto)}</span>
       <span style="font-size:11.5px">${esc(f.d.motivo||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}</span>
-      <span>${f.origen==='FIJO'?`<button class="btn" style="padding:2px 8px;font-size:10.5px" onclick="openAjusteRetencion('${f.d.id}',${semN})">✏️ Ajustar</button>`:''}</span>
+      <span>${f.origen==='FIJO'&&!cierre&&puedeEditarTrabajador()?`<button class="btn" style="padding:2px 8px;font-size:10.5px" onclick="openAjusteRetencion('${f.d.id}',${semN})">✏️ Ajustar</button>`:''}</span>
     </div>`).join('')}
     </div>`;
 }
 function exportCalendarioRet(){
-  const semN=parseInt($('cr-sem').value)||isoWeek(), sem='S'+semN;
-  const filas=retFilasDe(sem);
-  if(!filas.length){toast('No hay retenciones en esa semana.','err');return;}
+  if(!window._CRVISTA){toast('Espera a que termine de cargar el periodo.','err');return;}
+  const {p,filas,cierre}=window._CRVISTA,titulo=`${p.rotulo.toUpperCase()} (${fmtD(p.desde)} – ${fmtD(p.hasta)})`;
+  if(!filas.length){toast('No hay retenciones en ese periodo.','err');return;}
   const rows=[],styles=[];
-  rows.push([`REGISTRO DE RETENCIONES — SEMANA ${semN} (${fmtD($('cr-d1').value)} – ${fmtD($('cr-d2').value)}) — ${OBRA.nombre}`]); styles.push(ST.title);
-  rows.push(['NO.','TRABAJADOR','CONTRATISTA','ESTATUS','TIPO','ORIGEN','ESTADO DE LA SEMANA','MONTO RETENIDO','MOTIVO / NO. DE CRÉDITO']); styles.push(ST.head);
+  rows.push([`REGISTRO DE RETENCIONES — ${titulo} — ${OBRA.nombre} — ${cierre?'SEGÚN NÓMINA AUTORIZADA':'ESTIMADO'}`]); styles.push(ST.title);
+  rows.push(['NO.','TRABAJADOR','CONTRATISTA','ESTATUS','TIPO','ORIGEN','ESTADO DEL PERIODO','MONTO RETENIDO','MOTIVO / NO. DE CRÉDITO']); styles.push(ST.head);
   let t=0;
   filas.forEach(f=>{
-    if(f.w.estatus==='ACTIVO')t+=f.monto;
-    rows.push([f.w.no_trab??'',fullName(f.w),f.w.contratista||'',f.w.estatus,f.d.tipo,f.origen,
+    if(f.enNomina)t+=f.monto;
+    rows.push([f.w.no_trab??'',fullName(f.w),f.w.contratista||'',f.enNomina?'EN NÓMINA':f.w.estatus,f.d.tipo,f.origen,
        f.estado==='PAUSADO'?'PAUSADO (no se retiene)':f.estado==='DOBLE'?'DOBLE (compensación)':f.estado==='AJUSTADO'?'AJUSTADO':f.estado==='NORMAL'?'NORMAL':'—',
        f.monto,(f.d.motivo||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
     styles.push([ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cell]);
   });
-  rows.push(['TOTAL A RETENER (SOLO ACTIVOS)','','','','','','',t,'']);
+  rows.push(['TOTAL A RETENER (SÓLO EN NÓMINA)','','','','','','',t,'']);
   styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total]);
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,buildSheet(rows,styles,[7,34,16,11,12,12,20,14,42],[{s:{r:0,c:0},e:{r:0,c:8}}],[{hpt:26},{hpt:24}]),`RETENCIONES S${semN}`);
-  dl(wb,`REGISTRO_RETENCIONES_SEMANA${semN}.xlsx`);
-  toast(`Registro de retenciones S${semN} exportado.`,'ok');
+  XLSX.utils.book_append_sheet(wb,buildSheet(rows,styles,[7,34,16,11,12,12,20,14,42],[{s:{r:0,c:0},e:{r:0,c:8}}],[{hpt:26},{hpt:24}]),`RETENCIONES ${p.desde}`);
+  dl(wb,`REGISTRO_RETENCIONES_${p.periodicidad==='QUINCENAL'?'QUINCENA':'SEMANA'}_${p.desde}_${p.hasta}.xlsx`);
+  toast(`Registro de retenciones ${retFechas(p)} exportado.`,'ok');
 }
 /* hoja de desglose de retenciones para anexar a las proyecciones */
 function buildRetDetalleWS(act,sem,colB){

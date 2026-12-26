@@ -5,6 +5,9 @@
    Un festivo en el calendario sólo informa: nunca crea pagos. */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  fechaClara=v=>globalThis.fechaClara?.(v)??String(v??'');
+ let persona=null;const rotulo=n=>typeof rotuloPeriodo==='function'?rotuloPeriodo(n,persona):'S'+n;
  const J=()=>window.PLATINUM_JORNADA;
  const TIPOS={HORAS_EXTRA:'Horas extra',DESCANSO_SEMANAL:'Descanso semanal laborado',DESCANSO_OBLIGATORIO:'Descanso obligatorio laborado'};
  const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -17,7 +20,7 @@
  async function cargar(s,r){
   s.jornada=[];s.jornadaError='';
   try{s.jornada=(await rpc('LISTAR',{trabajador_id:s.id,desde:r.desde,hasta:r.hasta})).eventos||[];}
-  catch(e){s.jornadaError=/control_jornada|function|schema cache/i.test(e.message)?'':e.message;}
+  catch(e){s.jornadaError=/control_jornada|function|schema cache/i.test(e.message)?'':textoError(e);}
  }
  function festivos(f){try{return J().descansosObligatorios(f.slice(0,4)).filter(d=>d.fecha===f);}catch{return [];}}
  function celda(s,f){
@@ -27,16 +30,16 @@
   return fx+es;
  }
  function lista(s){
-  const xs=s.jornada||[];
+  const xs=s.jornada||[];persona=s.w;
   if(s.jornadaError)return `<p class="fhint" style="color:var(--red)">Horas extra y descansos no consultados: ${esc(s.jornadaError)}</p>`;
   if(!xs.length)return '';
-  return `<div class="sect">Horas extra y descansos laborados</div>${xs.map(e=>{const c=e.calculo||{};return `<div class="kv" data-jornada-evento="${esc(e.id)}"><b>${esc(e.fecha_trabajada)} · ${esc(TIPOS[e.tipo]||e.tipo)}${e.estado==='ANULADO'?' · anulada':''}</b><span>$${money(e.bruto)} bruto · exento $${money(e.exento)} · gravado $${money(e.gravado)}${e.tipo==='HORAS_EXTRA'?` · ${hm(Number(c.minutos_dobles||0))} dobles, ${hm(Number(c.minutos_triples||0))} triples`:''} · aplicada S${e.semana_aplicacion}${e.retroactivo?' · ajuste de S'+e.semana_origen:''}${e.protegido?' · periodo autorizado':''}${e.estado==='APLICADO'&&!e.protegido&&puedeEditarTrabajador()?` <button class="btn" data-cal="jornada-editar" data-id="${esc(e.id)}">Editar</button> <button class="btn" data-cal="jornada-anular" data-id="${esc(e.id)}">Anular</button>`:''}</span></div>`;}).join('')}`;
+  return `<div class="sect">Horas extra y descansos laborados</div>${xs.map(e=>{const c=e.calculo||{};return `<div class="kv" data-jornada-evento="${esc(e.id)}"><b>${esc(fechaClara(e.fecha_trabajada))} · ${esc(TIPOS[e.tipo]||e.tipo)}${e.estado==='ANULADO'?' · anulada':''}</b><span>$${money(e.bruto)} bruto · exento $${money(e.exento)} · gravado $${money(e.gravado)}${e.tipo==='HORAS_EXTRA'?` · ${hm(Number(c.minutos_dobles||0))} dobles, ${hm(Number(c.minutos_triples||0))} triples`:''} · aplicada en ${esc(rotulo(e.semana_aplicacion))}${e.retroactivo?' · ajuste de '+esc(rotulo(e.semana_origen)):''}${e.protegido?' · periodo autorizado':''}${e.estado==='APLICADO'&&!e.protegido&&puedeEditarTrabajador()?` <button class="btn" data-cal="jornada-editar" data-id="${esc(e.id)}">Editar</button> <button class="btn" data-cal="jornada-anular" data-id="${esc(e.id)}">Anular</button>`:''}</span></div>`;}).join('')}`;
  }
  async function accion(s,a,id,listo){
   const e=(s.jornada||[]).find(x=>x.id===id);if(!e||!puedeEditarTrabajador())return;
   if(a==='jornada-editar'){abrir({w:s.w,fecha:e.fecha_trabajada,tipo:e.tipo,editar:e,alGuardar:listo});return;}
   if(a!=='jornada-anular')return;
-  const motivo=prompt(`Motivo para anular ${TIPOS[e.tipo]} del ${e.fecha_trabajada} ($${money(e.bruto)}). La captura queda en auditoría y la semana se recalcula.`);
+  const motivo=prompt(`Motivo para anular ${TIPOS[e.tipo]} del ${fechaClara(e.fecha_trabajada)} ($${money(e.bruto)}). La captura queda en auditoría y la semana se recalcula.`);
   if(!motivo||!motivo.trim())return;
   const r=await rpc('ANULAR',{id,version:e.version,motivo:motivo.trim()});
   toast(r.redistribuidas?`Anulada · ${r.redistribuidas} captura(s) de la semana recalculadas`:'Captura anulada');
@@ -62,9 +65,9 @@
   const motivos=J().motivosDescanso(f,{descanso_semanal:cap.descanso_semanal??0});
   const ints=cap.intervalos?.length?cap.intervalos:[{inicio:'',fin:'',descanso_min:0}];
   const fila=x=>`<div data-jx-intervalo style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="time" data-i="inicio" value="${esc(x.inicio||'')}" aria-label="Inicio"> a <input type="time" data-i="fin" value="${esc(x.fin||'')}" aria-label="Término"> <input type="number" data-i="descanso" min="0" step="5" value="${Number(x.descanso_min||0)}" style="width:80px" aria-label="Descanso no laborado (min)"> min sin pago</div>`;
-  return `<div class="kv"><b>Contexto en ${esc(f)}</b><span>${esc(t.empresa)} · ${esc(t.centro)} · contratista ${esc(t.contratista||'—')} · ${esc(t.periodo_pago)} (motor ${esc(motorNominaDe({...t}))}) · SD registrado $${money(t.sd)} · alta ${esc(t.fecha_alta||'—')}${t.fecha_reingreso?' · reingreso '+esc(t.fecha_reingreso):''}${t.fecha_baja?' · baja '+esc(t.fecha_baja):''}</span></div>
+  return `<div class="kv"><b>Contexto en ${esc(f)}</b><span>${esc(t.empresa)} · ${esc(t.centro)} · contratista ${esc(t.contratista||'—')} · ${esc(t.periodo_pago)} (motor ${esc(motorNominaDe({...t}))}) · SD registrado $${money(t.sd)} · alta ${esc(fechaClara(t.fecha_alta||'—'))}${t.fecha_reingreso?' · reingreso '+esc(fechaClara(t.fecha_reingreso)):''}${t.fecha_baja?' · baja '+esc(fechaClara(t.fecha_baja)):''}</span></div>
    <div class="kv"><b>Regla laboral</b><span>${esc(ctx.regla.id)} · jornada máx. ${ctx.regla.ordinaria} h/semana · dobles hasta ${ctx.regla.umbral} h/semana<br><small>${esc(ctx.regla.fuente)}</small></span></div>
-   <div class="kv"><b>Periodo de aplicación</b><span>S${ctx.destino.semana} (${esc(ctx.destino.desde)} – ${esc(ctx.destino.hasta)}) · pago ${esc(ctx.fecha_pago)}${ctx.retroactivo?` · <b>ajuste: la nómina de S${ctx.origen.semana} ya está autorizada</b>`:''}</span></div>
+   <div class="kv"><b>Periodo de aplicación</b><span>${esc(rotulo(ctx.destino.semana))} · pago ${esc(fechaClara(ctx.fecha_pago))}${ctx.retroactivo?` · <b>ajuste: la nómina de ${esc(rotulo(ctx.origen.semana))} ya está autorizada</b>`:''}</span></div>
    ${motivos.length?`<div class="cal-aviso">Motivo detectado: ${motivos.map(m=>esc(m.motivo+' ('+m.fundamento+')')).join(' · ')}. Sólo informa: registra el pago únicamente si el trabajador laboró.</div>`:''}
    ${ctx.conflictos.length?`<div class="cal-aviso cal-rojo">${ctx.conflictos.map(c=>esc(c.texto)).join('<br>')}</div>`:''}
    ${ctx.trabajador.curp_documentada?'':'<div class="cal-aviso">Sin CURP: el acumulado semanal se lleva por este registro de trabajador; documenta la CURP para acumular entre centros del mismo patrón.</div>'}
@@ -86,8 +89,8 @@
  function vista(q,isr){
   const e=q.evento,r=(a,b)=>`<div class="kv"><b>${a}</b><span>${b}</span></div>`,d=e.tipo!=='HORAS_EXTRA';
   return `<div class="sect">Vista previa · ${esc(TIPOS[e.tipo])}</div>
-   ${r('Fecha trabajada',`${esc(e.fecha)} · semana de servicios desde ${esc(e.semana_servicio)}`)}
-   ${r('Periodo de aplicación',`S${q.destino.semana} (${esc(q.destino.desde)} – ${esc(q.destino.hasta)}) · pago ${esc(q.fecha_pago)}${q.retroactivo?' · ajuste por periodo anterior S'+q.origen.semana:''}`)}
+   ${r('Fecha trabajada',`${esc(fechaClara(e.fecha))} · semana de servicios desde ${esc(e.semana_servicio)}`)}
+   ${r('Periodo de aplicación',`${esc(rotulo(q.destino.semana))} · pago ${esc(fechaClara(q.fecha_pago))}${q.retroactivo?' · ajuste por periodo anterior: '+esc(rotulo(q.origen.semana)):''}`)}
    ${r('Jornada y base',`${esc(e.jornada)} ${e.horas_jornada} h · base $${money(e.salario_base)}/día (SD registrado $${money(e.sd_registrado)}) · valor hora $${money(e.valor_hora)}`)}
    ${d?r('Descanso laborado',`Ordinario del día ${e.ordinario_incluido?'ya incluido':'no incluido'} $${money(e.salario_base)} · adicional doble $${money(e.descanso_adicional)}${Number(e.ordinario_adicional)?` · ordinario que se agrega $${money(e.ordinario_adicional)}`:''} · total del día $${money(Number(e.salario_base)+Number(e.descanso_adicional))}`)
     :r('Horas',`${hm(e.minutos)} · dobles ${hm(e.minutos_dobles)} $${money(e.importe_dobles)} · triples ${hm(e.minutos_triples)} $${money(e.importe_triples)} · elegibles para exención ${hm(e.minutos_elegibles)}`)}
@@ -98,7 +101,7 @@
    ${r('Neto adicional estimado',isr.ok?`<b>$${money(Number(e.bruto)-isr.isr)}</b>`:'Se determina en la prenómina')}
    ${r('SBC variable',`$${money(e.sbc_variable)} · se integra por el procedimiento bimestral vigente (LSS 30); el SDI no se modifica aquí`)}
    ${r('Semana acumulada',`bruto $${money(q.totales.bruto)} · exento $${money(q.totales.exento)} · ${hm(q.totales.minutos_dobles)} dobles · ${hm(q.totales.minutos_triples)} triples`)}
-   ${q.redistribucion.length?`<div class="cal-aviso">Esta captura recalcula ${q.redistribucion.length} captura(s) abierta(s) de la misma semana: ${q.redistribucion.map(x=>`${esc(x.fecha)} $${money(x.antes.bruto)} → $${money(x.despues.bruto)}`).join(' · ')}</div>`:''}
+   ${q.redistribucion.length?`<div class="cal-aviso">Esta captura recalcula ${q.redistribucion.length} captura(s) abierta(s) de la misma semana: ${q.redistribucion.map(x=>`${esc(fechaClara(x.fecha))} $${money(x.antes.bruto)} → $${money(x.despues.bruto)}`).join(' · ')}</div>`:''}
    ${e.avisos.map(a=>`<div class="cal-aviso">${esc(a.texto)}</div>`).join('')}
    ${e.avisos.length?'<label><input type="checkbox" id="jx-ok-avisos"> Confirmo las advertencias (el trabajo realizado se paga completo)</label>':''}
    ${q.retroactivo?'<label><input type="checkbox" id="jx-ok-retro"> Aplicar como ajuste por periodo anterior en la nómina abierta, conservando el origen</label>':''}
@@ -113,11 +116,11 @@
  }
  async function abrir(o){
   if(!puedeEditarTrabajador()){toast('Tu usuario sólo puede consultar.','err');return;}
-  const {w,fecha,tipo}=o,e=o.editar||null;
+  const {w,fecha,tipo}=o,e=o.editar||null;persona=w;
   modal2(`<div class="m-head"><h2>${esc(fullName(w))} · ${esc(fecha)} · ${esc(TIPOS[tipo])}</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><div id="jx-form">Consultando contexto…</div><div id="jx-error" role="alert" style="color:var(--red)"></div><div id="jx-previa" aria-live="polite"></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cerrar</button><button class="btn dark" id="jx-revisar" disabled>Calcular vista previa</button><button class="btn dark" id="jx-guardar" disabled>Confirmar y aplicar</button></div>`,'lg');
-  const token=crypto.randomUUID();$j('form').dataset.captura=token;const vigente=()=>$j('form')?.dataset.captura===token;
+  const token=crypto.randomUUID();$j('form').dataset.turno=token;const vigente=()=>$j('form')?.dataset.turno===token;
   let ctx,propuesta=null,revision=0;
-  try{ctx=await rpc('CONTEXTO',{trabajador_id:w.id,fecha});}catch(err){if(vigente()){$j('form').textContent='';$j('error').textContent=err.message;}return;}
+  try{ctx=await rpc('CONTEXTO',{trabajador_id:w.id,fecha});}catch(err){if(vigente()){$j('form').textContent='';$j('error').textContent=textoError(err);}return;}
   if(!vigente())return;
   $j('form').innerHTML=formulario(tipo,ctx,fecha,e);$j('revisar').disabled=false;
   const invalidar=()=>{revision++;propuesta=null;$j('guardar').disabled=true;$j('previa').innerHTML='';};
@@ -136,7 +139,7 @@
     if(e){j.editar_id=e.id;j.version=e.version;}
     const q=await rpc('PREVIA',j);if(!vigente()||rev!==revision)return;
     propuesta={j,q};$j('previa').innerHTML=vista(q,isrEstimado(w,q));$j('guardar').disabled=false;
-   }catch(err){if(vigente()&&rev===revision){propuesta=null;$j('previa').textContent='';$j('error').textContent=err.message;}}
+   }catch(err){if(vigente()&&rev===revision){propuesta=null;$j('previa').textContent='';$j('error').textContent=textoError(err);}}
    finally{if(vigente())$j('revisar').disabled=false;}
   };
   $j('guardar').onclick=async()=>{
@@ -149,10 +152,10 @@
    guardando=true;$j('guardar').disabled=true;$j('revisar').disabled=true;$j('guardar').textContent='Aplicando…';
    try{
     const r=await rpc('CONFIRMAR',datos);
-    if(!vigente())return;
-    closeModal2();toast(`${TIPOS[tipo]} aplicada en S${r.semana_aplicacion}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
+    // Aunque ya se haya cerrado la ventana, se dice cómo terminó.
+    if(vigente())closeModal2();toast(`${TIPOS[tipo]} aplicada en ${rotulo(r.semana_aplicacion)}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
     await o.alGuardar?.();
-   }catch(err){if(vigente()){$j('error').textContent=err.message;if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}}
+   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}else toast('No se aplicó la captura de '+fullName(w)+' ('+fecha+'): '+textoError(err),'err');}
    finally{guardando=false;if(vigente()){$j('guardar').textContent='Confirmar y aplicar';$j('guardar').disabled=!propuesta;$j('revisar').disabled=false;}}
   };
  }

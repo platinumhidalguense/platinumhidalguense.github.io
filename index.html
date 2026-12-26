@@ -6,17 +6,18 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <!-- v36 · SEGURIDAD DEL FRENTE: GitHub Pages no deja poner cabeceras HTTP, así
-     que la política se declara aquí. Solo se permiten los CDN que la app de
-     verdad usa y la conexión a Supabase; cualquier otro origen queda bloqueado
-     (nada de scripts, imágenes ni llamadas a servidores ajenos). -->
+     que la política se declara aquí. Los programas salen sólo de este mismo
+     sitio (las librerías están en assets/vendor) y los datos sólo de Supabase;
+     cualquier otro origen queda bloqueado (nada de scripts, imágenes ni
+     llamadas a servidores ajenos). -->
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
-  script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;
+  script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;
   style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
   font-src 'self' data: https://fonts.gstatic.com;
   img-src 'self' data: blob:;
-  connect-src 'self' blob: data: https://*.supabase.co wss://*.supabase.co https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
-  worker-src 'self' blob: https://cdnjs.cloudflare.com;
+  connect-src 'self' blob: data: https://*.supabase.co wss://*.supabase.co;
+  worker-src 'self' blob:;
   frame-src 'self' blob:;
   object-src 'none'; base-uri 'self'; form-action 'self';">
 <!-- v36 · El tema se aplica ANTES de pintar para que no haya destello blanco
@@ -36,12 +37,13 @@
 <title>PLATINUM · Base de Trabajadores</title>
 <!-- v2: periodo de pago, importación de cuentas del banco, requisición con VERIFICAR,
      Excel con formato corporativo, finiquitos en proyección, módulo de cheques, tiempo real -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<!-- Librerías con versión exacta y sello de integridad (assets/vendor/versiones.json). -->
+<script src="assets/vendor/supabase-js-2.121.0.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p"></script>
 <!-- 05/12/2026: generadores (Excel, PDF, ZIP) diferidos: no bloquean la primera pantalla; se ejecutan en orden antes de DOMContentLoaded. -->
-<script defer src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script defer src="assets/vendor/xlsx-js-style-1.2.0.bundle.js" integrity="sha384-OUW9euuUyxyHcAhTqbhI+Iyb8LMssXt/cpz0yXhs9UWG2/R/uaWdakx/4cfww7Vb"></script>
+<script defer src="assets/vendor/pdfjs-3.11.174/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e"></script>
+<script defer src="assets/vendor/pdf-lib-1.17.1.min.js" integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI"></script>
+<script defer src="assets/vendor/jszip-3.10.1.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"></script>
 <script>
 /* Chart.js v4.4.4 — incrustado directo en el archivo (ya NO depende de ningún CDN externo) para que el dashboard funcione siempre, sin importar bloqueadores, extensiones o restricciones de red. MIT License. https://www.chartjs.org */
 /*!
@@ -87,12 +89,12 @@
   --border:#E4E8ED;
   --input-bg:#FFFFFF;
   /* --- texto --- */
-  --txt:#1F2733; --mut:#697180;
+  --txt:#1F2733; --mut:#5A6270;
   /* --- semánticos --- */
-  --green:#2FA37A; --green-bg:#E7F6EF;
-  --red:#C43D30;   --red-bg:#FBECEA;  --red-br:#E8C5C3;
-  --amber:#B7791F; --amber-bg:#FCF3E3;
-  --blue:#2F6DB0;  --blue-bg:#EAF1F9;
+  --green:#17694C; --green-bg:#E7F6EF;
+  --red:#B5342A;   --red-bg:#FBECEA;  --red-br:#E8C5C3;
+  --amber:#80520C; --amber-bg:#FCF3E3;
+  --blue:#285E99;  --blue-bg:#EAF1F9;
   --purple:#6B3FD4; --purple-bg:#EFE8FC;
   --rt-dot:#3DDC84;
   /* --- estructura (sidebar / topbar) --- */
@@ -163,6 +165,7 @@ html{scroll-behavior:smooth}
 body{font-family:'Open Sans','Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--input-bg);color:var(--txt);width:100%}
+input:where([type=checkbox],[type=radio]){width:auto}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--navy);outline-offset:-1px}
 input.err{outline:2px solid var(--red);outline-offset:-1px}
 input:disabled{background:var(--disabled-bg);color:var(--mut)}
@@ -247,6 +250,7 @@ label{font-size:11.5px;font-weight:600;color:var(--mut);text-transform:uppercase
 .stat.g .n{color:var(--green)} .stat.r .n{color:var(--red)} .stat.a .n{color:var(--amber)} .stat.b .n{color:var(--blue)}
 .tbl-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:calc(100vh - 330px)}
 table{width:100%;border-collapse:collapse;font-size:13px;min-width:1100px}
+.tbl-wrap{overflow-x:auto}
 thead th{position:sticky;top:0;background:var(--head-bg);border-bottom:1px solid var(--border);text-align:left;padding:10px 12px;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;cursor:pointer;user-select:none;white-space:nowrap;z-index:5}
 thead th:hover{color:var(--brand-txt)}
 tbody td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -289,7 +293,7 @@ tbody tr:hover{background:var(--hover)}
 .m-head .x{margin-left:auto;border:none;background:none;font-size:21px;color:var(--mut);padding:2px 8px}
 .m-head .x:hover{color:var(--red)}
 .m-body{padding:20px 22px}
-.m-foot{padding:14px 22px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:0;background:var(--card);border-radius:0 0 12px 12px;flex-wrap:wrap}
+.m-foot{z-index:6;padding:14px 22px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:0;background:var(--card);border-radius:0 0 12px 12px;flex-wrap:wrap}
 .sect{font-size:12px;font-weight:800;color:var(--brand-txt);text-transform:uppercase;letter-spacing:.8px;border-bottom:2px solid var(--gold);padding-bottom:5px;margin:18px 0 12px}
 .sect:first-child{margin-top:0}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -697,8 +701,73 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261223.6">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261224.4">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
+<style>
+/* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */
+.toast-box{top:calc(var(--topbar-h) + 10px);bottom:auto;right:auto;left:50%;transform:translateX(-50%);width:min(640px,calc(100vw - 24px));align-items:center;pointer-events:none}
+.toast{pointer-events:auto;max-width:100%;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.toast.ok{background:#17694C}.toast.err{background:#A92E23;display:flex;gap:14px;align-items:flex-start}
+.toast-x{flex:none;margin:-7px -12px -7px auto;width:36px;height:36px;border:0;background:none;color:inherit;font-size:22px;line-height:1;cursor:pointer}
+body.modal-abierto #ia-fab{display:none}
+.btn.gold{background:#B8502F;border-color:#B8502F;color:#fff}
+.btn.danger[style*="7a1414"]{color:#fff}
+.badge,.docs-pill,.fhint,.worker-hint,.acuse-mark,.estado-trab .imss-alert,.imp-tag,.imp-row.head,.wf-context,.wf-guia-titulo,.wf-tag,label,thead th,.stat .l,.nav-group h3,.step-label,.gate-legal,.gate-sub,.sb-legal,#rt-status,#act-live-notice,.ficha-nav .pos,.app-shell[data-nav="trabajadores"] #centro-meta{font-size:12px}
+.fhint{line-height:1.5}
+#alert-badge{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:4px 10px;border:1px solid var(--amber);border-radius:8px;font-size:13px;cursor:pointer}
+#alert-badge .nav-icon{width:17px;height:17px}
+.sb-nav .pill{font-size:12px}
+.toolbar [data-nav-permiso][hidden],.sb-nav .sb-item[hidden],.sb-nav .nav-group:not(:has(.sb-item:not([hidden],.hide))){display:none!important}
+#ir-abrir{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--txt);font-size:13px;cursor:pointer}
+#ir-abrir kbd{font:inherit;font-size:12px;color:var(--mut);border:1px solid var(--border);border-radius:5px;padding:0 5px;background:var(--card)}
+.app-shell:not([data-nav="trabajadores"]) #ir-abrir,.app-shell:not([data-nav="trabajadores"]) #alert-badge{display:none!important}
+.app-shell:not([data-nav="trabajadores"]) .aviso-consulta{display:none}
+.aviso-consulta{padding:7px 16px;background:var(--blue-bg);color:var(--blue);font-size:13px;border-bottom:1px solid var(--border)}
+.carga-centro{position:fixed;z-index:290;top:calc(var(--topbar-h) + 10px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(620px,calc(100vw - 24px));padding:12px 18px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--txt);box-shadow:var(--shadow-lg);font-size:14px;line-height:1.5}
+.carga-centro[hidden]{display:none}
+.continuar-btn{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;width:100%;margin-bottom:12px;padding:18px 24px;border:0;border-radius:14px;background:var(--navy);color:#fff;text-align:left;cursor:pointer}
+.continuar-btn b{font-size:20px}.continuar-btn small{font-size:14px}.continuar-btn:hover{background:var(--navy2)}
+.continuar-otros{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;color:var(--mut);font-size:13px}
+#continuar-centro:not(:empty){margin-bottom:26px}
+.fila-nombre{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}.fila-nombre:hover{text-decoration:underline}
+.aviso-cuenta{padding:14px 16px;border-radius:10px;background:var(--amber-bg);color:var(--txt);line-height:1.6}
+.modal.ir-a{margin-top:6vh;max-width:720px}
+#ir-q{width:100%;font-size:16px;min-height:46px}
+#ir-lista{margin-top:10px;max-height:min(56vh,520px);overflow:auto}
+#ir-lista button{display:block;width:100%;padding:9px 12px;border:0;border-radius:8px;background:none;color:var(--txt);text-align:left;cursor:pointer}
+#ir-lista button small{display:block;color:var(--mut);font-size:12px}
+#ir-lista button[aria-selected="true"]{background:var(--hover);box-shadow:inset 3px 0 0 var(--brand-txt)}
+.al-resumen{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-bottom:6px}.al-resumen input{flex:1 1 220px}
+.al-item{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.al-cab{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.al-cab h3{font-size:14px;margin:0;flex:0 1 auto;min-width:0}.al-cab .btn{margin-left:auto}
+.al-sem{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.al-lista{list-style:none;margin:8px 0 0;padding:0}
+.al-lista li{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px}
+.al-lista li>span{flex:1;min-width:0;overflow-wrap:anywhere}.al-lista li small{display:block;color:var(--mut);font-size:12.5px}
+.al-lista li .btn{flex:none;padding:6px 11px}
+.al-mas summary{cursor:pointer;padding:8px 0;color:var(--brand-txt);font-weight:600;font-size:13px}
+.al-lista [hidden],.al-item[hidden]{display:none}
+.us-fila{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) auto;gap:8px 18px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.us-fila small,.us-op small{color:var(--mut);font-size:12.5px;line-height:1.5}.us-op small{display:block}
+label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;text-transform:none;letter-spacing:0;font-size:14px;font-weight:400;color:var(--txt);cursor:pointer}
+.us-op input{width:18px;height:18px;flex:none;margin:1px 0 0}
+.us-empresa{border:1px solid var(--border);border-radius:10px;padding:4px 14px 8px;margin:0 0 10px}.us-obras{columns:2;padding-left:28px}.us-obras label{break-inside:avoid}
+.us-bitacora{margin-top:14px}.us-bitacora summary{cursor:pointer;font-weight:600}.us-bitacora li{margin:6px 0;line-height:1.5}
+@media(max-width:760px){
+  #ir-abrir{min-height:44px}#ir-abrir kbd{display:none}#alert-badge{min-height:44px}
+  .us-fila{grid-template-columns:1fr}.us-fila .btn{justify-content:center}.us-obras{columns:1}
+  .m-foot .btn{justify-content:center}.al-cab{flex-wrap:nowrap}.al-cab:has(.btn){flex-wrap:wrap}.al-cab h3{max-width:calc(100% - 90px)}#ir-abrir span,.ir-a .fhint{display:none}#ir-abrir{width:44px;justify-content:center;padding:0}
+  .al-cab .btn{margin-left:0;width:100%;justify-content:center;white-space:normal}
+  .modal.ir-a{margin-top:0}
+  .toast-box,.carga-centro{top:8px}
+}
+/* El encabezado y los botones quedan pegados a la orilla de la pantalla: nada del contenido asoma por fuera. */
+@media(min-width:761px){.overlay>.modal>.m-head,#agc>.m-head{top:-12px}.overlay>.modal>.m-foot,#agc>.m-foot{bottom:-12px}}
+@media(pointer:coarse){
+  .app-shell #view-trab table.padron-table td{vertical-align:middle}
+  .btn,select,summary,input:not([type=checkbox]):not([type=radio]){min-height:44px}
+}
+</style>
 </head>
 <body>
 
@@ -718,11 +787,22 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
   <div class="gate-card">
     <div class="brand"><div class="brand-badge">P</div><h1>PLATINUM · Base de Trabajadores</h1></div>
     <div class="gate-sub">Comercializadora PLATINUM Hidalguense · Grupo Comercial JIRE S.A. de C.V.</div>
-    <div id="login-err" class="gate-err hide"></div>
-    <div class="fld"><label>Correo electrónico</label><input id="lg-email" type="email" autocomplete="username" placeholder="tu@correo.com"></div>
-    <div class="fld"><label>Contraseña</label><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()"></div>
-    <button class="btn-primary" id="lg-btn" onclick="doLogin()">Iniciar sesión</button>
+    <div id="login-err" class="gate-err hide" role="alert"></div>
+    <form onsubmit="event.preventDefault();doLogin()" novalidate>
+    <div class="fld"><label for="lg-email">Correo electrónico</label><input id="lg-email" type="email" autocomplete="username" placeholder="tu@correo.com" aria-describedby="login-err"></div>
+    <div class="fld"><label for="lg-pass">Contraseña</label><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••••" aria-describedby="login-err"></div>
+    <button class="btn-primary" id="lg-btn" type="submit">Iniciar sesión</button>
+    </form>
     <div class="gate-legal">Acceso exclusivo para personal autorizado. Consulta el <a href="privacidad.html" target="_blank" rel="noopener">aviso de privacidad</a>, los <a href="terminos.html" target="_blank" rel="noopener">términos de uso interno</a> y la <a href="cookies.html" target="_blank" rel="noopener">política de almacenamiento y cookies</a>.</div>
+  </div>
+</div>
+
+<div id="scr-fallo" class="gate hide">
+  <div class="gate-card">
+    <div class="brand"><div class="brand-badge">P</div><h1>No se pudo entrar</h1></div>
+    <p id="fallo-texto" role="alert" style="line-height:1.6;margin:0 0 18px"></p>
+    <button class="btn-primary" id="fallo-reintentar" type="button" onclick="reintentarEntrada()">Reintentar</button>
+    <button class="btn" type="button" style="width:100%;justify-content:center;margin-top:10px" onclick="sb?doLogout():location.reload()">Cerrar sesión</button>
   </div>
 </div>
 
@@ -730,24 +810,26 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 
 
   <div class="shell">
-    <svg class="nav-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><symbol id="pl-icon-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z M9 21v-7h6v7"></path></symbol><symbol id="pl-icon-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M22 21v-2a4 4 0 0 0-3-4 M17 3a4 4 0 0 1 0 8"></path></symbol><symbol id="pl-icon-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z M3 9h18"></path></symbol><symbol id="pl-icon-calendar" viewBox="0 0 24 24"><path d="M3 5h18v16H3z M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"></path></symbol><symbol id="pl-icon-calc" viewBox="0 0 24 24"><path d="M5 3h14v18H5z M8 7h8M8 11h1m6 0h1M8 15h1m6 0h1M8 18h1m6 0h1"></path></symbol><symbol id="pl-icon-shield" viewBox="0 0 24 24"><path d="M12 22c5-2 8-6 8-11V5l-8-3-8 3v6c0 5 3 9 8 11z M9 12l2 2 4-4"></path></symbol><symbol id="pl-icon-wallet" viewBox="0 0 24 24"><path d="M3 6h17v14H3z M3 6l14-3v3m3 5h-6a2 2 0 0 0 0 4h6m-5-2h.01"></path></symbol><symbol id="pl-icon-teams" viewBox="0 0 24 24"><path d="M3 21v-6h5v6m1 0V9h6v12m1 0v-6h5v6M3 21h18M12 3v3m-3-1 3-2 3 2"></path></symbol><symbol id="pl-icon-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V8m5 8V5"></path></symbol><symbol id="pl-icon-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"></path></symbol><symbol id="pl-icon-list" viewBox="0 0 24 24"><path d="M4 4h16v16H4z M8 9h8m-8 6h8"></path></symbol><symbol id="pl-icon-card" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 10h18m-14 5h4"></path></symbol><symbol id="pl-icon-badge" viewBox="0 0 24 24"><path d="M5 4h14v16H5z M9 4V2h6v2m-2 7a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-4 5c0-3 6-3 6 0"></path></symbol><symbol id="pl-icon-office" viewBox="0 0 24 24"><path d="M4 21V4h12v17m0-12h4v12M2 21h20M8 8h4m-4 4h4m-4 4h4"></path></symbol><symbol id="pl-icon-swap" viewBox="0 0 24 24"><path d="M4 8h15l-4-4m5 12H5l4 4"></path></symbol><symbol id="pl-icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol><symbol id="pl-icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"></path></symbol><symbol id="pl-icon-menu" viewBox="0 0 24 24"><path d="M4 6h16 M4 12h16 M4 18h16"></path></symbol><symbol id="pl-icon-fold" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 10h18m-12 5 3-2 3 2"></path></symbol><symbol id="pl-icon-user" viewBox="0 0 24 24"><path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"></path></symbol><symbol id="pl-icon-logout" viewBox="0 0 24 24"><path d="M11 4H4v16h7m3-4 4-4-4-4m-5 4h9"></path></symbol><symbol id="pl-icon-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 6-3 7-3 8h18c0-1-3-2-3-8m-8 11a2 2 0 0 0 4 0"></path></symbol><symbol id="pl-icon-edit" viewBox="0 0 24 24"><path d="M4 20l4-1 12-12-3-3L5 16z M14 7l3 3"></path></symbol><symbol id="pl-icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"></path></symbol><symbol id="pl-icon-trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"></path></symbol></svg>
+    <svg class="nav-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><symbol id="pl-icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></symbol><symbol id="pl-icon-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z M9 21v-7h6v7"></path></symbol><symbol id="pl-icon-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M22 21v-2a4 4 0 0 0-3-4 M17 3a4 4 0 0 1 0 8"></path></symbol><symbol id="pl-icon-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z M3 9h18"></path></symbol><symbol id="pl-icon-calendar" viewBox="0 0 24 24"><path d="M3 5h18v16H3z M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"></path></symbol><symbol id="pl-icon-calc" viewBox="0 0 24 24"><path d="M5 3h14v18H5z M8 7h8M8 11h1m6 0h1M8 15h1m6 0h1M8 18h1m6 0h1"></path></symbol><symbol id="pl-icon-shield" viewBox="0 0 24 24"><path d="M12 22c5-2 8-6 8-11V5l-8-3-8 3v6c0 5 3 9 8 11z M9 12l2 2 4-4"></path></symbol><symbol id="pl-icon-wallet" viewBox="0 0 24 24"><path d="M3 6h17v14H3z M3 6l14-3v3m3 5h-6a2 2 0 0 0 0 4h6m-5-2h.01"></path></symbol><symbol id="pl-icon-teams" viewBox="0 0 24 24"><path d="M3 21v-6h5v6m1 0V9h6v12m1 0v-6h5v6M3 21h18M12 3v3m-3-1 3-2 3 2"></path></symbol><symbol id="pl-icon-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V8m5 8V5"></path></symbol><symbol id="pl-icon-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"></path></symbol><symbol id="pl-icon-list" viewBox="0 0 24 24"><path d="M4 4h16v16H4z M8 9h8m-8 6h8"></path></symbol><symbol id="pl-icon-card" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 10h18m-14 5h4"></path></symbol><symbol id="pl-icon-badge" viewBox="0 0 24 24"><path d="M5 4h14v16H5z M9 4V2h6v2m-2 7a1 1 0 1 1-2 0 1 1 0 0 1 2 0m-4 5c0-3 6-3 6 0"></path></symbol><symbol id="pl-icon-office" viewBox="0 0 24 24"><path d="M4 21V4h12v17m0-12h4v12M2 21h20M8 8h4m-4 4h4m-4 4h4"></path></symbol><symbol id="pl-icon-swap" viewBox="0 0 24 24"><path d="M4 8h15l-4-4m5 12H5l4 4"></path></symbol><symbol id="pl-icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol><symbol id="pl-icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"></path></symbol><symbol id="pl-icon-menu" viewBox="0 0 24 24"><path d="M4 6h16 M4 12h16 M4 18h16"></path></symbol><symbol id="pl-icon-fold" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 10h18m-12 5 3-2 3 2"></path></symbol><symbol id="pl-icon-user" viewBox="0 0 24 24"><path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"></path></symbol><symbol id="pl-icon-logout" viewBox="0 0 24 24"><path d="M11 4H4v16h7m3-4 4-4-4-4m-5 4h9"></path></symbol><symbol id="pl-icon-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 6-3 7-3 8h18c0-1-3-2-3-8m-8 11a2 2 0 0 0 4 0"></path></symbol><symbol id="pl-icon-edit" viewBox="0 0 24 24"><path d="M4 20l4-1 12-12-3-3L5 16z M14 7l3 3"></path></symbol><symbol id="pl-icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"></path></symbol><symbol id="pl-icon-trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"></path></symbol></svg>
     <header class="appbar">
       <button type="button" id="burger" class="burger" onclick="toggleSidebar()" aria-controls="sidebar" aria-expanded="true" title="Contraer menú lateral" aria-label="Contraer menú lateral"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-menu"></use></svg></button>
       <div class="nav-brand"><span id="sb-logo"></span><b>PLATINUM <span>OS</span></b></div>
       <nav class="crumbs" id="crumbs" aria-label="Contexto y ruta actual"></nav>
       <div class="appbar-right">
+        <button id="ir-abrir" type="button" onclick="abrirIrA()" aria-keyshortcuts="Control+K" title="Buscar una herramienta, un centro o una persona (Ctrl+K)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-search"></use></svg><span>Ir a…</span><kbd aria-hidden="true">Ctrl K</kbd></button>
         <span id="rt-status" role="status"></span>
         <span id="act-live-notice" hidden aria-label="Ubicación de módulo y campo compartida con administración, sin valores">◉</span>
         <button id="act-live-open" class="sb-mini" type="button" hidden onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Ver actividad de usuarios, sólo administrador" title="Actividad de usuarios · sólo administrador"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-users"></use></svg></button>
         <button class="sb-mini" type="button" onclick="actualizarDatosCompartidos()" title="Actualizar datos compartidos" aria-label="Actualizar datos compartidos"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-refresh"></use></svg></button>
-        <span class="context-tool" id="alert-badge" title="Avisos pendientes · Inicio → Alertas" aria-live="polite" style="display:none"></span>
+        <button class="context-tool" id="alert-badge" type="button" onclick="abrirPendientes()" title="Pendientes del centro" style="display:none"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-bell"></use></svg><span data-num></span></button>
         <details class="nav-account" id="nav-account">
           <summary aria-label="Cuenta y preferencias" title="Cuenta y preferencias"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-user"></use></svg></summary>
           <div class="nav-account-panel">
             <div class="who" id="user-chip"></div>
             <p id="sb-company">Gestión empresarial</p>
             <button class="btn" type="button" id="theme-btn" onclick="toggleTema()" aria-label="Cambiar tema claro u oscuro" title="Cambiar tema claro u oscuro">🌙</button>
-            <button class="btn" type="button" onclick="if(navPuedeCambiar())doLogout()"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-logout"></use></svg> Cerrar sesión</button>
+            <button class="btn" type="button" onclick="if(navPuedeCambiar())doLogout()"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-logout"></use></svg> Cerrar sesión en este equipo</button>
+            <button class="btn" type="button" onclick="if(navPuedeCambiar())doLogout(true)">Cerrar en todos mis equipos</button>
             <div class="sb-legal"><a href="privacidad.html" target="_blank" rel="noopener">Privacidad</a><a href="terminos.html" target="_blank" rel="noopener">Uso interno</a><a href="cookies.html" target="_blank" rel="noopener">Cookies</a></div>
           </div>
         </details>
@@ -793,7 +875,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="Cambios y adscripción" aria-labelledby="nav-grupo-empleados-1">
   <h3 id="nav-grupo-empleados-1">Cambios y adscripción</h3>
   <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Control de cambios de salario" onclick="sbGo(openControlSalarios,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-swap" /></svg><span class="nav-action-label">Control de cambios de salario</span></button>
-    <button class="sb-item" type="button" data-nav-label="Transferir de obra" onclick="sbGo(openTransferencia,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-swap" /></svg><span class="nav-action-label">Transferir de obra</span></button></div>
+    <button class="sb-item" type="button" data-nav-label="Transferir de obra" data-nav-permiso="edicion" onclick="sbGo(openTransferencia,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-swap" /></svg><span class="nav-action-label">Transferir de obra</span></button></div>
 </section>
 </section>
 <section id="nav-panel-expediente" class="nav-module sb-module" role="tabpanel" aria-labelledby="nav-tab-expediente" data-nav-module="expediente" data-nav-title="Expediente" hidden>
@@ -820,7 +902,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="Ausencias e incidencias" aria-labelledby="nav-grupo-asistencia-1">
   <h3 id="nav-grupo-asistencia-1">Ausencias e incidencias</h3>
   <div class="nav-tools"><button class="sb-item" id="vb-vac" type="button" data-nav-label="Vacaciones y permisos" onclick="navVista('vac')"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Vacaciones y permisos</span></button>
-    <button class="sb-item" type="button" data-nav-label="Incidencias de la semana" onclick="sbGo(openIncidencias,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Incidencias de la semana</span></button></div>
+    <button class="sb-item" type="button" data-nav-label="Capturar incidencia" onclick="sbGo(openIncidencias,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Capturar incidencia</span></button></div>
 </section>
 </section>
 <section id="nav-panel-nomina" class="nav-module sb-module" role="tabpanel" aria-labelledby="nav-tab-nomina" data-nav-module="nomina" data-nav-title="Nómina" hidden>
@@ -850,7 +932,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
     <button type="button" class="sb-item" data-nav-label="Faltas y vacaciones para NOI" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Faltas y vacaciones para NOI</span></button>
     <button type="button" class="sb-item" data-nav-label="Incidentes, incapacidades y ST-7" data-nav-lectura="directa" onclick="sbGo(()=>openCtrlIncidentes(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Incidentes, incapacidades y ST-7</span></button>
     <button type="button" class="sb-item" data-nav-label="Altas y bajas sin servicio" onclick="sbGo(()=>openCtrlAltasCortas(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Altas y bajas sin servicio</span></button>
-    <button class="sb-item" type="button" data-nav-label="Importar acuses IMSS" onclick="sbGo(openPdfImport,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Importar acuses IMSS</span></button></div>
+    <button class="sb-item" type="button" data-nav-label="Importar acuses IMSS" onclick="sbGo(openPdfImport,this)" data-nav-permiso="edicion"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Importar acuses IMSS</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Créditos y evidencias" aria-labelledby="nav-grupo-seguridad-1">
   <h3 id="nav-grupo-seguridad-1">Créditos y evidencias</h3>
@@ -863,6 +945,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
   <h3 id="nav-grupo-pagos-0">Conciliación</h3>
   <div class="nav-tools"><button data-nav-primary="" class="sb-item" id="vb-conciliador" type="button" data-nav-label="Conciliador General" onclick="navVista('conciliador')"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Conciliador General</span></button>
     <button class="sb-item" type="button" data-nav-label="Verificar números vs NOI" onclick="sbGo(openVerificadorNOI,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Verificar números vs NOI</span></button>
+    <button class="sb-item" type="button" data-nav-label="Conciliador de aguinaldo" onclick="sbGo(()=>PLATINUM_CONCILIADOR_AGUINALDO.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-wallet" /></svg><span class="nav-action-label">Conciliador de aguinaldo</span></button>
 </div>
 </section>
 <section class="nav-group" data-nav-section="Recibos de nómina" aria-labelledby="nav-grupo-pagos-recibos">
@@ -879,8 +962,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 </section>
 <section class="nav-group" data-nav-section="Cuentas y tarjetas" aria-labelledby="nav-grupo-pagos-2">
   <h3 id="nav-grupo-pagos-2">Cuentas y tarjetas</h3>
-  <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Respuesta del banco (.exp)" onclick="sbGo(openImportExp,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Respuesta del banco (.exp)</span></button>
-    <button class="sb-item" type="button" data-nav-label="Cuentas del banco (Excel)" onclick="sbGo(openImport,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Cuentas del banco (Excel)</span></button>
+  <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Cargar respuesta del banco" onclick="sbGo(openImportExp,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Cargar respuesta del banco</span></button>
     <button class="sb-item" type="button" data-nav-label="Requisición de tarjetas" onclick="sbGo(openRequisicion,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Requisición de tarjetas</span></button>
     <button class="sb-item" type="button" data-nav-label="Recepción de tarjetas (firmas)" onclick="sbGo(openRecepcionTarjetas,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Recepción de tarjetas (firmas)</span></button></div>
 </section>
@@ -893,7 +975,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 <section class="nav-group" data-nav-section="Contratistas y REPSE" aria-labelledby="nav-grupo-contratistas-1">
   <h3 id="nav-grupo-contratistas-1">Contratistas y REPSE</h3>
   <div class="nav-tools"><button data-nav-primary="" class="sb-item" type="button" data-nav-label="Contratistas / REPSE" onclick="sbGo(openContratistas,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-badge" /></svg><span class="nav-action-label">Contratistas / REPSE</span></button>
-    <button class="sb-item" type="button" data-nav-label="Editar contratistas" onclick="sbGo(openEditContratistas,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-edit" /></svg><span class="nav-action-label">Editar contratistas</span></button></div>
+    <button class="sb-item" type="button" data-nav-label="Editar contratistas" data-nav-permiso="edicion" onclick="sbGo(openEditContratistas,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-edit" /></svg><span class="nav-action-label">Editar contratistas</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Nómina y concentrados" aria-labelledby="nav-grupo-contratistas-2">
   <h3 id="nav-grupo-contratistas-2">Nómina y concentrados</h3>
@@ -921,16 +1003,23 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
   <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Nueva obra / centro" data-nav-permiso="admin" onclick="sbGo(openNuevaObra,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-add" /></svg><span class="nav-action-label">Nueva obra / centro</span></button>
     <button class="sb-item hide" id="btn-edit-centro" type="button" data-nav-label="Editar centro seleccionado" data-nav-lectura="directa" onclick="sbGo(()=>openEditObra(OBRA.id),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-edit" /></svg><span class="nav-action-label">Editar centro seleccionado</span></button></div>
 </section>
+<section class="nav-group" data-nav-section="Parámetros del año" aria-labelledby="nav-grupo-sistema-3">
+  <h3 id="nav-grupo-sistema-3">Parámetros del año</h3>
+  <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Valores fiscales" data-nav-lectura="directa" onclick="sbGo(openValoresFiscales,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-chart" /></svg><span class="nav-action-label">Valores fiscales</span></button>
+    <button class="sb-item" type="button" data-nav-label="Datos de la empresa" data-nav-permiso="admin" data-nav-lectura="directa" onclick="sbGo(()=>openDatosEmpresa(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-edit" /></svg><span class="nav-action-label">Datos de la empresa</span></button>
+    <button class="sb-item" type="button" data-nav-label="Contratos PLATINUM" data-nav-lectura="directa" onclick="sbGo(openContratosPlatinum,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-edit" /></svg><span class="nav-action-label">Contratos PLATINUM</span></button>
+    <button class="sb-item" type="button" data-nav-label="Usuarios y permisos" data-nav-permiso="admin" onclick="sbGo(()=>PLATINUM_USUARIOS.abrir(),this,false)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-user" /></svg><span class="nav-action-label">Usuarios y permisos</span></button></div>
+</section>
 <section class="nav-group" data-nav-section="Historial y asistencia" aria-labelledby="nav-grupo-sistema-1">
   <h3 id="nav-grupo-sistema-1">Historial y asistencia</h3>
   <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Historial de cambios" data-nav-lectura="directa" onclick="sbGo(()=>openHistorial(null),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Historial de cambios</span></button>
-    <button class="sb-item" type="button" data-nav-label="Autorrellenar desde CURP" onclick="sbGo(openAutorrellenar,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Autorrellenar desde CURP</span></button>
+    <button class="sb-item" type="button" data-nav-label="Descargas" data-nav-lectura="directa" onclick="sbGo(openDescargas,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-download" /></svg><span class="nav-action-label">Descargas</span></button>
+    <button class="sb-item" type="button" data-nav-label="Autorrellenar desde CURP" data-nav-permiso="edicion" onclick="sbGo(openAutorrellenar,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Autorrellenar desde CURP</span></button>
     <button class="sb-item" type="button" data-nav-label="Asistente e índice de IA" onclick="sbGo(openIA,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Asistente e índice de IA</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Mantenimiento y respaldos" aria-labelledby="nav-grupo-sistema-2">
   <h3 id="nav-grupo-sistema-2">Mantenimiento y respaldos</h3>
-  <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Exportar respaldo completo de trabajadores" onclick="sbGo(()=>exportRespaldo(false),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-download" /></svg><span class="nav-action-label">Exportar respaldo completo de trabajadores</span></button>
-    <button class="sb-item" type="button" data-nav-label="Respaldo de trabajadores por correo" onclick="sbGo(()=>exportRespaldo(true),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-download" /></svg><span class="nav-action-label">Respaldo de trabajadores por correo</span></button>
+  <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Respaldo en Excel" data-nav-lectura="directa" onclick="sbGo(()=>exportRespaldo(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-download" /></svg><span class="nav-action-label">Respaldo en Excel</span></button>
     <button class="sb-item danger hide" id="btn-papelera" type="button" data-nav-label="Papelera" onclick="sbGo(openPapelera,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-trash" /></svg><span class="nav-action-label">Papelera</span></button></div>
 </section>
 </section>
@@ -941,6 +1030,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
     <section class="empresa-nav" aria-label="Empresa y centro de trabajo">
       <div id="empresa-step" class="selection-step">
         <div class="selection-heading"><span class="step-label">PASO 1 DE 3 · EMPRESA</span><h1 tabindex="-1">¿Con qué empresa vas a trabajar?</h1><p>Selecciona la razón social para consultar sus centros de trabajo.</p></div>
+        <div id="continuar-centro"></div>
         <div class="empresa-selector" id="empresa-selector" aria-label="Empresas"></div>
       </div>
       <div id="obra-step" class="selection-step">
@@ -948,6 +1038,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
         <div class="obra-bar" id="obra-bar" aria-label="Centros de trabajo"></div>
         <p id="nav-loading" role="status" class="hide">Cargando el centro de trabajo…</p>
       </div>
+      <div id="aviso-consulta" class="aviso-consulta" role="note" hidden><b>Sólo consulta.</b> Puedes ver la información y descargar reportes. Para guardar cambios pide permiso de captura al administrador.</div>
       <div class="centro-meta" id="centro-meta"></div>
     </section>
 
@@ -1010,13 +1101,13 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
       <div class="toolbar">
         <div class="search"><input id="vac-q" placeholder="Buscar trabajador..." oninput="renderVacViews()"></div>
         <label style="font-size:12px;color:var(--mut)">Año: <select id="vac-anio" onchange="renderVacViews()" style="padding:5px 8px"></select></label>
-        <button class="btn dark" onclick="openImportVac()">⬆ Importar vacaciones (Excel)</button>
+        <button class="btn dark" data-nav-permiso="edicion" onclick="openImportVac()">⬆ Importar vacaciones (Excel)</button>
         <button class="btn dark" onclick="exportVacAnio()">📅 Exportar año (Excel)</button>
         <span style="font-size:12px;color:var(--mut)">Clic en un trabajador para ver su detalle, prima y registrar vacaciones/pagos.</span>
       </div>
       <div class="tbl-card">
         <table>
-          <thead><tr><th>No.</th><th>Trabajador</th><th>Antigüedad</th><th>Derecho</th><th>Gozados <span id="vac-anio-h"></span></th><th>Saldo</th><th>Prima vacacional</th><th>Estado hoy</th></tr></thead>
+          <thead><tr><th>No.</th><th>Trabajador</th><th>Antigüedad</th><th>Derecho vigente</th><th>Gozados en <span id="vac-anio-h"></span></th><th>Saldo vigente</th><th>Prima del periodo vigente</th><th>Estado hoy</th></tr></thead>
           <tbody id="vac-tbody"><tr class="loading-row"><td colspan="8">Cargando...</td></tr></tbody>
         </table>
       </div>
@@ -1029,7 +1120,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
         <div class="search"><input id="actas-q" placeholder="Buscar por trabajador, tipo, formato o motivo..." oninput="renderActasView()"></div>
         <button class="btn gold" onclick="openActaForm(null)">＋ Nuevo documento</button>
         <button class="btn" onclick="openActaForm(null,'RH-RES-02')">📋 Acta por inasistencia</button>
-        <button class="btn" onclick="PLATINUM_FORMATOS_RH.plantillas()">⚙ Personalizar formatos</button>
+        <button class="btn" data-nav-permiso="edicion" onclick="PLATINUM_FORMATOS_RH.plantillas()">⚙ Personalizar formatos</button>
       </div>
       <div class="tbl-card">
         <table>
@@ -1042,16 +1133,21 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
     <!-- ===== VISTA ANUAL: PTU Y AGUINALDO ===== -->
     <div id="view-anual" class="hide">
       <div class="stats" id="anual-cards"></div>
-      <div class="toolbar" style="gap:14px">
+      <div class="toolbar" style="gap:14px;align-items:stretch">
         <div class="stat" style="flex:1;min-width:300px">
           <div class="l" style="margin-bottom:6px">REPARTO DE UTILIDADES (PTU) · ARTS. 117-131 LFT</div>
-          <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">10% de la renta gravable de la declaración anual, repartido 50% por días y 50% por salarios, con tope de 3 meses (art. 127-VIII). Pago a más tardar el 30 de mayo.</div>
+          <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">10% de la renta gravable de la declaración anual, entre toda la gente de la empresa: mitad por días y mitad por salarios. Límite por persona: tres meses de salario o el promedio de su PTU de tres años, lo más favorable. Pago a más tardar el 30 de mayo.</div>
           <button class="btn dark" onclick="openPTU()">🪙 Calcular PTU</button>
         </div>
         <div class="stat" style="flex:1;min-width:300px">
           <div class="l" style="margin-bottom:6px">AGUINALDO · ART. 87 LFT</div>
-          <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">Mínimo 15 días de salario, proporcional a días trabajados del año. Fecha límite de pago: 20 de diciembre.</div>
-          <button class="btn dark" onclick="openAguinaldo()">🎄 Calcular aguinaldo</button>
+          <div style="font-size:12.5px;color:var(--mut);margin-bottom:10px">Mínimo 15 días de salario, proporcional a los días trabajados. Último día para pagar: 19 de diciembre. Sigue los pasos en orden.</div>
+          <div id="anual-ag-estado" role="status" style="font-size:12.5px;font-weight:600;margin-bottom:10px"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn dark" onclick="openAguinaldo()" title="Elegir personas, calcular y obtener el archivo de pago">1. Calcular corrida</button>
+            <button class="btn" onclick="PLATINUM_CONCILIADOR_AGUINALDO.abrir()" title="NOI, pagos del banco, timbrados y cheques">2. Conciliar y pagar</button>
+            <button class="btn" onclick="PLATINUM_CONCILIADOR_AGUINALDO.abrirFiniquitos()" title="Bajas que ya habían cobrado aguinaldo: se resta de su finiquito">3. Actualizar finiquitos</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1061,7 +1157,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
       <div class="stats" id="nom-stats"></div>
       <div class="toolbar">
         <div class="search"><input id="nom-q" placeholder="Buscar trabajador..." oninput="renderNomView()"></div>
-        <button class="btn gold" onclick="openNomForm()">＋ Registrar cuestionario</button>
+        <button class="btn gold" data-nav-permiso="edicion" onclick="openNomForm()">＋ Registrar cuestionario</button>
         <button class="btn dark" onclick="exportNom()">⬇ Exportar evidencia (STPS)</button>
       </div>
       <div class="tbl-card">
@@ -1074,18 +1170,19 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 
     <!-- ===== VISTA CONTROL DE PAPELES (expedientes pendientes) ===== -->
     <div id="view-papeles" class="hide">
-      <div class="stats" id="cp-stats"></div>
-      <div class="tbl-card" style="padding:14px 16px;margin-bottom:14px">
+      <div class="stats" id="cp-stats" style="grid-template-columns:repeat(auto-fit,minmax(135px,1fr))"></div>
+      <div class="tbl-card" id="cp-registro" style="padding:14px 16px;margin-bottom:14px">
         <div style="font-weight:800;color:var(--navy);margin-bottom:4px">📂 Registrar asistencia SIN papeles</div>
         <p style="color:var(--mut);font-size:12.5px;margin-bottom:12px">Para el que ya está viniendo a trabajar pero <b>todavía no entrega su documentación</b>. Cada vez que lo registres en una semana nueva, le sube el contador. Cuando entregue, márcalo y sale de la lista.</p>
         <div class="grid" style="grid-template-columns:2fr 1.2fr .8fr auto;align-items:end;gap:10px">
           <div><label>Nombre completo *</label><input id="cp-nom" placeholder="APELLIDO APELLIDO NOMBRE(S)" list="cp-sug" onblur="cpChecaAlta()" oninput="cpLimpiaAviso()" onkeydown="if(event.key==='Enter')cpRegistrar()"><div class="fhint" id="cp-aviso"></div></div>
           <div><label>Puesto</label><input id="cp-puesto" list="cp-puestos" placeholder="AYUDANTE GENERAL"></div>
-          <div><label>Semana</label><input id="cp-sem" type="number" min="1" max="53"></div>
+          <div><label>Semana</label><input id="cp-sem" type="number" min="1" oninput="cpSemanaAyuda()"></div>
           <button class="btn gold" onclick="cpRegistrar()">＋ Registrar</button>
         </div>
+        <div class="fhint" id="cp-sem-ayuda" role="status" style="margin-top:6px"></div>
         <datalist id="cp-sug"></datalist><datalist id="cp-puestos"></datalist>
-        <div class="fhint" style="margin-top:6px">Si el nombre se parece a uno que ya está en la lista, se toma como el mismo y te aviso cuántas semanas lleva.</div>
+        <div class="fhint" style="margin-top:6px">Si el nombre se parece a uno que ya está en la lista, se toma como el mismo y te aviso cuántas semanas lleva; ahí puedes decir que es otra persona.</div>
       </div>
       <div class="toolbar">
         <div class="search"><input id="cp-q" placeholder="Buscar nombre o puesto..." oninput="renderPapeles()"></div>
@@ -1093,16 +1190,17 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
           <option value="PEND">Pendientes de entregar</option>
           <option value="ENTREGADOS">Ya entregaron</option>
           <option value="IDOS">Ya no se presentaron</option>
+          <option value="PADRON">Ya en el padrón</option>
           <option value="TODOS">Todos</option>
         </select>
         <button class="btn" onclick="cpConciliar()" title="Revisa quién de esta lista ya está dado de alta en el padrón">🔗 Conciliar con el padrón</button>
-        <button class="btn dark" onclick="exportListaNegra()">⬇ Exportar lista negra (Excel)</button>
+        <button class="btn dark" onclick="exportPendientesPapeles()">⬇ Exportar pendientes de papeles (Excel)</button>
       </div>
       <div class="tbl-card">
         <table>
           <thead><tr>
-            <th>Nombre completo</th><th>Puesto</th><th>Semana de ingreso</th>
-            <th>Última semana</th><th style="text-align:right">Semanas adeudadas</th><th>Estado</th><th></th>
+            <th>Nombre completo</th><th>Puesto</th><th>Ingresó</th>
+            <th style="white-space:normal">Última semana</th><th style="text-align:right;white-space:normal">Semanas adeudadas</th><th>Estado</th><th></th>
           </tr></thead>
           <tbody id="cp-body"><tr class="loading-row"><td colspan="7">Cargando...</td></tr></tbody>
         </table>
@@ -1113,7 +1211,8 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 </div>
 
 <div id="modals"></div>
-<div class="toast-box" id="toasts"></div>
+<div id="carga-centro" class="carga-centro" role="status" hidden><span class="spin" aria-hidden="true"></span><span id="carga-centro-texto"></span></div>
+<div class="toast-box" role="status" aria-live="polite" id="toasts"></div>
 
 <!-- ===== ASISTENTE (v37) ===== -->
 <button class="ia-fab hide" id="ia-fab" onclick="sbGo(iaAbrir)" title="Asistente PLATINUM" aria-label="Abrir el asistente">
@@ -1134,12 +1233,12 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
   <div class="ia-aviso">Responde con los datos que TÚ tienes permitido ver. Verifica cifras contra el recibo o NOI.</div>
 </div>
 
-<script src="platinum-sync.js?v=20261205.1"></script>
-<script src="platinum-workflows.js?v=20261119.3"></script>
-<script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261223.6"></script>
+<script src="platinum-sync.js?v=acad4e354e7d"></script>
+<script src="platinum-workflows.js?v=bfb794cc2cc2"></script>
+<script src="platinum-rrhh.js?v=536f49e79a9a"></script>
+<script src="platinum-pagos-sabado.js?v=176d4187cf73"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.cd0e22cde7067bf0.js" integrity="sha384-g19nceG6YFV0LOSu3UxCAMTicIUE0wXukZdniVukOGC6qCoYrjebf7wohjKjmtL0" crossorigin="anonymous"></script>
-<script src="concentrado-contratistas.js"></script>
+<script src="assets/platinum-app.b8c485a2ec40c634.js" integrity="sha384-L6owoZRIh/VYskSJH5XbBAdvRslAfens/RqKvUKEdFN1CZ077P60GVgwleGgRHQa" crossorigin="anonymous"></script>
+<script src="concentrado-contratistas.js?v=c1ba617acbf7"></script>
 </body>
 </html>

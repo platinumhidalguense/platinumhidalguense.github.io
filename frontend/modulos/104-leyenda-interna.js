@@ -4,6 +4,7 @@
    consulta ni se le pinta nada. El texto se guarda tal cual se escribe (sólo sin espacios en los extremos). */
 (function(){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  const TABLA='trabajadores_leyenda_interna',COLS='leyenda,actualizado_por,updated_at',MAX=120,VIGENCIA=120000;
  const cache=new Map();
  const vip=()=>typeof esVip==='function'&&!!esVip();
@@ -48,11 +49,11 @@
   const guardarB=q('[data-li-guardar]');if(guardarB)guardarB.onclick=()=>guardar(el,w,fila,vigente);
   const quitarB=q('[data-li-quitar]');if(quitarB)quitarB.onclick=()=>quitar(el,w,fila,vigente);
   const texto=q('[data-li-texto]');
-  if(texto)texto.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault?.();guardar(el,w,fila,vigente);}else if(ev.key==='Escape'){ev.preventDefault?.();pintar(el,w,{fila},vigente);}};
+  if(texto)texto.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault?.();guardar(el,w,fila,vigente);}else if(ev.key==='Escape'){ev.preventDefault?.();ev.stopPropagation?.();pintar(el,w,{fila},vigente);}};
  }
  const ocupado=(el,si)=>el.querySelectorAll('button,input').forEach(b=>{b.disabled=si;});
  async function recargar(el,w,vigente){
-  let estado;try{estado={fila:await leer(w.id,true)};}catch(err){estado={error:err.message};}
+  let estado;try{estado={fila:await leer(w.id,true)};}catch(err){estado={error:textoError(err)};}
   if(vigente()&&el.parentNode)pintar(el,w,estado,vigente);
  }
  async function guardar(el,w,anterior,vigente){
@@ -83,7 +84,7 @@
   try{
    if(!host||!w?.id||!vip()||!conexion())return null;
    let estado;
-   try{estado={fila:await leer(w.id)};}catch(err){estado={error:err.message};}
+   try{estado={fila:await leer(w.id)};}catch(err){estado={error:textoError(err)};}
    if(!vigente()||!vip())return null;
    const el=document.createElement('div');el.setAttribute('data-leyenda-interna','');
    if(!colocar(host,el))return null;

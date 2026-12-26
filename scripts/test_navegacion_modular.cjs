@@ -10,7 +10,7 @@ const botones=[...document.querySelectorAll('.nav-module button[data-nav-label]'
 const mapa=JSON.parse(fs.readFileSync('docs/navegacion-cinta.json','utf8'));
 assert.deepEqual(tabs.map(x=>x.dataset.navTab),['inicio','empleados','expediente','asistencia','nomina','seguridad','pagos','contratistas','reportes','sistema']);
 assert.equal(modulos.length,10);
-assert.equal(botones.length,69);
+assert.equal(botones.length,mapa.acciones.length,'Cada botón de la cinta está documentado en el mapa');assert(botones.length>=70);
 assert.equal(new Set(botones.map(b=>b.getAttribute('onclick'))).size,botones.length);
 for(const tab of tabs){
  const panel=$(tab.getAttribute('aria-controls'));

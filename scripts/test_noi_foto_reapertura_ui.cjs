@@ -49,7 +49,7 @@ function escenario(op={}){
   sha256Hex:async b=>sha(b),esc:v=>String(v??'').replaceAll('<','&lt;'),money:v=>Number(v||0).toFixed(2),redondearCentavos:x=>Math.round(Number(x)*100)/100,finTransDe:()=>false,IA_BANNER:'',
   proyCargarHistoricos:async()=>[],proyFiniquitosSemana:p=>p.filter(w=>w.fecha_baja),
   modal:h=>$('modal').innerHTML=h,closeModal(){},toast:(m,t)=>avisos.push(t+':'+m),confirm,semObra:()=>39,razonSocialEmpresa:()=>'PLATINUM',empresaDeObra:()=>'PLATINUM',puedeEditarTrabajador:()=>true,esAdmin:()=>true,openImportPago(){},openCfdiImport(){},setView(){}};
- vm.createContext(box);
+ box.today=()=>dia(0);vm.createContext(box);
  // Mismo orden que la plataforma: 35 y stepper; el conciliador semanal es opcional; el flujo integrado al final.
  for(const p of ['35-centro-control','60-conciliador-general-stepper',...(op.semanal===false?[]:['62-conciliador-semanal-interfaz'])])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box,{filename:p});
  vm.runInContext(fs.readFileSync('platinum-workflows.js','utf8'),Object.assign(box,{Intl,Date}),{filename:'platinum-workflows'});
@@ -75,12 +75,12 @@ const leida=async(op,archivo=excel('REPORTE FICTICIO.xlsx'))=>{const s=escenario
   const m=semanal?'con conciliador semanal':'sin conciliador semanal';
   // 1. Recorrido completo: leer, preparar, releer el mismo archivo y guardar.
   let s=await leida({semanal});
-  ok(s.hay('#noi-foto')&&s.texto('noi-preview').includes('SIN_PLATINUM'),m+': el finiquito cero falta en la fotografía');
+  ok(s.hay('#noi-foto')&&/SIN[_ ]PLATINUM/.test(s.texto('noi-preview')),m+': el finiquito cero falta en la fotografía');
   await s.foto();await s.espera();
   igual(s.srv.preparados,1,m+': prepara la fotografía · '+s.avisos.join(' | '));
   ok(!s.avisos.some(a=>a.includes('Cambió')),m+': sin aviso de cambio de contexto');
   ok(s.hay('#noi-save')&&s.texto('noi-preview').includes('REPORTE FICTICIO.xlsx'),m+': la lectura del mismo archivo sigue en pantalla');
-  ok(!s.hay('#noi-foto')&&!s.texto('noi-preview').includes('SIN_PLATINUM')&&s.texto('noi-preview').includes('FINIQUITO NETO $0'),m+': comparada con la fotografía nueva');
+  ok(!s.hay('#noi-foto')&&!/SIN[_ ]PLATINUM/.test(s.texto('noi-preview'))&&s.texto('noi-preview').includes('FINIQUITO NETO $0'),m+': comparada con la fotografía nueva');
   const e=s.srv.bd.c;igual(e.archivos.length,1,m+': no duplica el original');igual(e.archivos[0].propuesta.snapshot_sha256,'foto-2',m+': la comparación queda ligada a la fotografía nueva');
   igual(s.window._CTRL_CIERRE.snapshot_sha256,'foto-2',m+': el cierre abierto es el actualizado');igual(s.confirmaciones.length,1,m+': una sola confirmación');
   const r=await s.guardar();ok(r?.guardado&&!r.vinculo_pendiente,m+': la lectura renovada se puede guardar · '+s.avisos.at(-1));

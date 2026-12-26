@@ -25,7 +25,8 @@ const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo 
  try{
   const est=await S.servidorEstatico();estatico=est.s;const base=est.base;
   const server=S.crearServidor({datos,latencia:{base:40,porCien:0}});
-  const ctx=await browser.newContext({viewport:{width:1366,height:768}}),page=await ctx.newPage(),errores=[];
+  // bypassCSP: esta prueba arma con new Function la versión anterior para compararla; la política real se prueba en test_correccion_servidor_librerias.
+  const ctx=await browser.newContext({bypassCSP:true,viewport:{width:1366,height:768}}),page=await ctx.newPage(),errores=[];
   page.on('pageerror',e=>errores.push(e.message));page.on('dialog',d=>d.accept().catch(()=>{}));
   await S.conectarPagina(page,{base,server});
   const tramo=async(nombre,fn)=>{await S.esperarQuieto(server);const m=server.registro.length;await fn();await S.esperarQuieto(server,300);const r=server.registro.slice(m);reporte[nombre]={...S.resumenSolicitudes(r),kb:Math.round(r.reduce((a,x)=>a+x.bytes,0)/1024)};return r;};
@@ -135,11 +136,15 @@ const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo 
    const recSet=recSetGlobal(),fx=WORKERS.map(w=>w.id);
    const esperados=n=>ctrlEsperadosPagoSemana('S'+n).map(e=>[e.w.id,e.tipo,e.metodo,e.monto,e.cierre?.id||null]);
    const banca=n=>conciliaSemanaDatos('S'+n).map(f=>[f.w.id,f.estado,f.motivo,f.esperado]);
-   const alertas=()=>computeAlertas().map(a=>[a.k,a.items.map(i=>i.nombre||i.id)]);
+   // Avisos posteriores a esa versión (valores fiscales, bajas sin presentar y NOM-035): no dependen de la fotografía.
+   // La versión anterior reunía en SINPAGO a quien no cobró y a los pagos por revisar; ahora van en dos avisos (PAGOREV).
+   const alertas=()=>{const l=computeAlertas().filter(a=>!['FISCAL','IMSSB','NOM'].includes(a.k)).map(a=>[a.k,a.items.map(i=>i.nombre||i.id)]),rev=l.find(x=>x[0]==='PAGOREV'),sin=l.find(x=>x[0]==='SINPAGO');
+    if(rev){if(sin)sin[1].push(...rev[1]);else rev[0]='SINPAGO';}if(sin)sin[1].sort();return l.filter(x=>x!==rev||!sin);};
    const control=n=>CIERRES.find(x=>Number(x.semana)===n&&x.estado!=='CANCELADO')?.id||null;
    const faltRec=async n=>{openFaltanRecibos(n);for(let i=0;i<200&&!(window._FALTRECSEM===String(n)&&window._FALTREC);i++)await new Promise(r=>setTimeout(r,25));const f=(window._FALTREC||[]).map(x=>[x.w.id,x.falt,x.xml]);closeModal(true);window._FALTREC=null;window._FALTRECSEM=null;return f;};
    const correr=async()=>({falt:fx.map(id=>faltantesReciboDe(WORKERS.find(w=>w.id===id),recSet)),esp:Array.from({length:36},(_,i)=>esperados(i+1)),
     banca:Array.from({length:36},(_,i)=>banca(i+1)),alertas:alertas(),control:Array.from({length:36},(_,i)=>control(i+1)),recibos:[await faltRec(30),await faltRec(35)]});
+   window.periodoBreve=n=>'S'+n; // se comparan los resultados, no el rótulo «NOI n» que la versión anterior no tenía
    const nueva=await correr();
    const g=window,guardado={},nombres=['faltantesReciboDe','ctrlCierreDeSemana','ctrlEsperadosPagoSemana','computeAlertas','concFuentesSemana'];
    const globales={CHEQUES,PAGOS,CTRLNOI};

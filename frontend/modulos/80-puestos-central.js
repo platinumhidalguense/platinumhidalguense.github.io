@@ -23,7 +23,7 @@ async function abrirCatalogoPuestos(){
  modal2(`<div class="m-head"><h2>Catálogo central de puestos NOI</h2><button class="x" onclick="closeModal2()" aria-label="Cerrar">×</button></div><div class="m-body" id="pc-central" aria-live="polite">Consultando catálogo y puestos existentes…</div>`,'lg');
  const host=$('pc-central'),vigente=()=>host?.isConnected&&OBRA?.id===obra&&USER?.id===usuario;
  try{
-  const leer=async(a,p={})=>{const r=await sb.rpc('control_puestos',{p_accion:a,p});if(r.error)throw Error(r.error.message);return r.data;};
+  const leer=async(a,p={})=>{const r=await sb.rpc('control_puestos',{p_accion:a,p});if(r.error)throw Error(typeof textoError==='function'?textoError(r.error):r.error.message);return r.data;};
   const [d,u]=await Promise.all([leer('LEER'),leer('USOS')]);if(!vigente())return;
   CFGEMP.puestos_central=d;
   host.innerHTML=`<p>Claves explícitas compartidas por captura, ficha y exportaciones. Las equivalencias conservan los puestos originales y sólo cambian su descripción de salida. Los puestos fuera del catálogo autorizado no se ofrecen en nuevas altas.</p>

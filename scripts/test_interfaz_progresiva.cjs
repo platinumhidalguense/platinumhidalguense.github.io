@@ -36,7 +36,7 @@ async function main(){
   const {document:tabla}=require('linkedom').parseHTML(html);for(const el of tabla.querySelectorAll('#view-trab [id]'))ids.set(el.id,el);
   c.document.querySelectorAll=q=>tabla.querySelectorAll(q);c.document.querySelector=q=>tabla.querySelector(q);c.document.createElement=t=>tabla.createElement(t);
   const contexto={};c.window.PLATINUM_PERSONAL={contexto:()=>contexto,vigente:()=>true};c.OBRA_CARGA_COMPLETA=true;
-  vm.runInContext(fs.readFileSync('frontend/modulos/70-padron-movimientos.js','utf8'),c);w.obra_id=c.OBRA.id;
+  vm.runInContext(['fechaMexico','today'].map(n=>fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(new RegExp('^const '+n+'=.*$','m'))[0]).join('\n')+'\n'+fs.readFileSync('frontend/modulos/70-padron-movimientos.js','utf8'),c);w.obra_id=c.OBRA.id;
   c.WORKERS=[w];c.renderTable();assert.equal(($('tbody').innerHTML.match(/<td/g)||[]).length,9);assert.doesNotMatch($('tbody').innerHTML,/SECRET_ACCOUNT|SECRET_PHONE|2400|ALBAÑIL/);assert.match($('tbody').innerHTML,/Alta por presentar/);w.movimiento_imss='ALTA PRESENTADA';c.renderTable();assert.match($('tbody').innerHTML,/Alta presentada/);assert.match($('tbody').innerHTML,/Alta pendiente|por cotejar/);
   $('q').value='10';assert.equal(c.baseFiltered().length,1);c.resetWorkerFilters();assert.equal($('q').value,'');
   // La ficha por secciones se prueba con DOM en test_padron_ficha_personal.cjs.

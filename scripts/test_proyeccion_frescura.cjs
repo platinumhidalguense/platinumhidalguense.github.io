@@ -26,7 +26,6 @@ let refreshed = 0;
 const box = {
   OBRA: { id: worker.obra_id }, WORKERS: [worker], DESC: [old], DIFS: [],
   perDe: () => ({ cve: 'SEMANAL', dias: 7 }),
-  descuentoVigenteSemana: () => true,
   difDe: () => 0, redondearCentavos: n => Math.round((n + Number.EPSILON) * 100) / 100,
   fullName: () => 'PERSONA FICTICIA DE PRUEBA', empresaDeTrabajador: () => 'EMPRESA FICTICIA',
   OBRAS: [], ST: Object.fromEntries(['title','sub','head','cellC','cell','money','fin',
@@ -42,7 +41,7 @@ const box = {
   }
 };
 box.ALTAS_CORTAS=[];box.FINTRANS=[];vm.createContext(box);
-vm.runInContext([...['descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')),fn('function descuentosDe('),fn('async function proyLeerFiniquitos('),fn('async function proyCargarHistoricos('),fn('async function proyLeerBajasHistoricas('), fn('async function pyDatosFrescos('),
+vm.runInContext([...['descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')),fn('function descuentosDe('),fn('async function proyLeerFiniquitos('),fn('async function proyCargarHistoricos('),fn('async function proyLeerBajasHistoricas('), fn('async function pyDatosFrescos('),
   fn('function buildProyWS(')].join('\n'), box);
 vm.runInContext(fs.readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),box);
 vm.runInContext(fn('function jornadaSinEsquema(')+'\n'+fn('async function jornadaLeerEventos('),box);

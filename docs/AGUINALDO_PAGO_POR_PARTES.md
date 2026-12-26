@@ -15,9 +15,9 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
 3. **Ciclo nuevo.** Tras una baja anterior, el trabajador cuenta como nuevo. El finiquito de esa baja no se resta como
    aguinaldo pagado ni consume la exención de ISR del ciclo actual. La baja que se está calculando tampoco se acredita contra
    sí misma.
-4. **Finiquitos ya registrados.** En el paso 2 del expediente, «Finiquitos de bajas con aguinaldo pagado» muestra cada
+4. **Finiquitos ya registrados.** En el paso 2 del expediente, o en el botón «3. Actualizar finiquitos» de PTU / Aguinaldo, «Finiquitos de bajas con aguinaldo pagado» muestra cada
    finiquito antes y después del cambio. «Actualizar» (administración o contadora autorizada; protegido por una huella de la
-   vista previa) solo actúa sobre finiquitos sin pago (cheque pendiente o sin cheque, sin transferencia autorizada ni pagos
+   vista previa por persona; se revisa y actualiza por tandas, y una persona con error no detiene a las demás) solo actúa sobre finiquitos sin pago (cheque pendiente o sin cheque, sin transferencia autorizada ni pagos
    aplicados) y hace lo siguiente:
    - crea una nueva revisión del papel (la anterior se conserva);
    - corrige la ficha, el cheque pendiente y la obligación;
@@ -32,8 +32,10 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
    - **Personas que no están en la corrida:** conservan su total.
    - **Lo pagado mayor que el recalculado:** se marca como error y no se registra.
 
-   Al confirmar, el expediente queda en dos partes y se vuelve a cargar el NOI con el aguinaldo total recalculado. El paso 2
-   descarga el Excel de dispersión de la parte 2.
+   Al confirmar, el expediente queda en dos partes y se vuelve a cargar el NOI con el aguinaldo total recalculado. Al registrarla
+   se descarga el Excel de dispersión de la parte 2. El paso 2 descarga el Excel de cada parte (o del pago único) con los
+   importes de la conciliación, separado en transferencia, cheque y sin cuenta; omite a quien ya cobró esa parte y avisa si la
+   cuenta de la ficha cambió después de la fotografía.
 6. **Bajas posteriores a un pago que ya cobraron su aguinaldo** (aplica a cualquier centro, con pago único o en partes). La
    corrida solo trae activos, así que quien cobró y después causó baja no está en la fotografía. Al cargar sus comprobantes
    en el paso 2, el conciliador los detecta (baja con fecha igual o posterior al pago) y ofrece «Agregar baja(s) pagada(s) a
@@ -150,3 +152,18 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
   (posterior a la declarada), el finiquito de una baja posterior a la fecha programada, el rechazo desde la fecha
   programada, el folio liberado al anular y la actualización desde una versión anterior del ajuste de la segunda parte.
   Requiere las definiciones privadas.
+
+## Un solo recorrido y un solo importe
+
+- **PTU / Aguinaldo** tiene tres botones en orden: «1. Calcular corrida», «2. Conciliar y pagar» y «3. Actualizar finiquitos»,
+  con un renglón que dice en qué va el centro.
+- En la corrida, toda persona lista queda seleccionada. Quien se quita a mano o tiene un pendiente aparece por nombre en los
+  pasos 2 y 4, y se confirma antes de generar un archivo o de enviar.
+- El archivo para pagar es «Archivo de pago (fiscal)»: lleva los mismos importes que el Excel para firmas y la conciliación. La
+  «Proyección interna» es un presupuesto con 30 UMA completas por persona y no se usa para pagar.
+- Si alguien de la corrida ya cobró, el archivo de pago no se descarga: se registra la segunda parte o se quita a esa persona.
+- Sin parte gravada no hay ISR que calcular: la persona queda lista aunque falte la base del impuesto de su periodicidad.
+- Fechas propuestas: viernes, o el día hábil anterior, sin pasar del 19 de diciembre mientras se pueda (art. 87 LFT: antes del
+  día veinte). Se pueden cambiar.
+- Varios comprobantes se leen juntos: los que coinciden completos se registran de una vez y los demás muestran su motivo.
+- Los cheques se numeran en serie y se expiden juntos. Siguen aparte de Gestión de Cheques.

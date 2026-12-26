@@ -6,6 +6,7 @@
 // - Sin cambios y dentro del plazo: se reutiliza sin solicitudes y entrega una copia nueva.
 // Uso: node scripts/test_rendimiento_conciliador_cache.cjs   (MODULO_61=ruta para probar otra versión del módulo)
 'use strict';
+Object.assign(globalThis,require('./soporte_semana_operativa.cjs'));
 const assert=require('node:assert/strict'),path=require('path');
 const {useConciliacionSemanal}=require(process.env.MODULO_61?path.resolve(process.env.MODULO_61):path.join(__dirname,'../frontend/modulos/61-conciliacion-semanal.js'));
 (async()=>{

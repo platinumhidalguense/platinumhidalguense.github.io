@@ -8,12 +8,12 @@ let depUI;window.PLATINUM_RECIBOS_CONTEXTO={crear:dep=>(depUI=dep,servicio={ocup
 window.PLATINUM_ARCHIVO_RECIBOS={leerArchivo:()=>{},abrirPorCierre:()=>acciones.push('fotografia')};window.PLATINUM_IMPORTACION_BANCARIA={abrir:c=>acciones.push(['bancos',c])};
 const s={window,document,$,USER:{id:'u'},OBRA:w,OBRAS:obras,EMPRESAS:{},empresaDeObra:o=>o.empresa_codigo,modal:h=>{$('modals').innerHTML=h;},closeModal:()=>{$('modals').innerHTML='';},semObra:()=>9,sha256Hex:()=>{},sb:{rpc:async()=>({})},Date,File:class{},toast:assert.fail,confirm:()=>true,
  esc:x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')};
-vm.createContext(s);vm.runInContext(fs.readFileSync('frontend/modulos/84-recibos-contexto-interfaz.js','utf8'),s);
+vm.createContext(Object.assign(s,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync('frontend/modulos/84-recibos-contexto-interfaz.js','utf8'),s);
 const host=()=>$('modals').firstElementChild,q=x=>host().querySelector(x),click=async a=>host().onclick({target:q('[data-rl="'+a+'"]')});
 (async()=>{
  await window.PLATINUM_ARCHIVO_LIBRE.abrir({semana:9,anio:2026});assert.match(host().textContent,/Sin cierre · archivo independiente/);assert(q('[data-rl-files]'));assert.equal(acciones[0][2].semana,9);
  const f=q('[data-rl-files]');Object.defineProperty(f,'files',{value:[{name:'historico.xml'}]});await host().onchange({target:f});assert.match(host().textContent,/historico.xml/);assert(q('[data-rl="confirmar"]'));await click('confirmar');assert(acciones.includes('confirmar'));
- q('[data-rl-semana]').value=10;await host().onchange({target:q('[data-rl-semana]')});assert(q('[data-rl-files]').disabled);assert.match(q('[data-rl-mensaje]').textContent,/Cambió el contexto/);
+ q('[data-rl-semana]').value=10;await host().onchange({target:q('[data-rl-semana]')});assert(q('[data-rl-files]').disabled);assert.match(q('[data-rl-mensaje]').textContent,/Cambiaste el periodo/);
  await click('contexto');assert.equal(estado.contexto.semana,10);assert.equal(q('[data-rl-lista]').textContent.includes('historico.xml'),false);
  for(const o of q('[data-rl-per]').querySelectorAll('option'))o.selected=o.value==='QUINCENAL';await host().onchange({target:q('[data-rl-per]')});assert(q('[data-rl-semana-label]').hidden);assert(!q('[data-rl-mes-label]').hidden);
  await click('contexto');assert.equal(estado.contexto.periodicidad,'QUINCENAL');assert.equal(estado.contexto.semana,null);

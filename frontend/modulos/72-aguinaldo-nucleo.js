@@ -376,11 +376,13 @@
  /* ---------- Exención (LISR art. 93 fr. XIV) ----------
     30 UMA por patrón y trabajador en el año calendario de pago, vigencia de
     la UMA por la fecha efectiva de pago (decreto de desindexación). */
+ /* En la aplicación se lee la tabla de Sistema → Valores fiscales; esta lista sólo sirve si el núcleo se usa por separado. */
  const UMA=Object.freeze([
   {desde:'2025-02-01',hasta:'2026-01-31',diaria:113.14,fuente:'INEGI, UMA 2025'},
   {desde:'2026-02-01',hasta:'2027-01-31',diaria:117.31,fuente:'INEGI, UMA 2026'}
  ]);
- function umaVigente(fp){fecha(fp);const u=UMA.find(x=>fp>=x.desde&&fp<=x.hasta);if(!u)throw Error('No hay UMA validada para la fecha de pago '+fp+'.');return u;}
+ const umas=()=>typeof valoresFiscalesDe==='function'?valoresFiscalesDe('UMA').map(v=>({desde:v.desde,hasta:v.hasta,diaria:Number(v.valor),fuente:v.fuente})):UMA;
+ function umaVigente(fp){fecha(fp);const u=umas().find(x=>fp>=x.desde&&fp<=x.hasta);if(!u)throw Error('No hay UMA validada para la fecha de pago '+fp+'. El administrador la captura en Sistema → Valores fiscales.');return u;}
  function exencion(bruto,fechaPago,exentoUsado){
   const u=umaVigente(fechaPago),tope=r2(30*u.diaria),usado=r2(exentoUsado||0),disponible=r2(Math.max(0,tope-usado));
   const b=r2(bruto),exento=r2(Math.min(b,disponible));
@@ -392,8 +394,8 @@
     52, sin modificarlo. Con gravado 0 reproduce el ISR del motor; la prueba
     lo compara contra el motor real escenario por escenario. */
  function isrSemanalMotor(bruto,dias,fiscal,isrPeriodo){
-  const f=fiscal,isrBrutoRaw=isrPeriodo(bruto,dias,true),isrBruto=r2(isrBrutoRaw);
-  const subPct=Number(f.subsidio_pct)||15.02,subTopeM=Number(f.subsidio_tope_mensual)||11492.66;
+  const f=fiscal,isrBrutoRaw=isrPeriodo(bruto,dias,true,f.fecha),isrBruto=r2(isrBrutoRaw);
+  const subPct=Number(f.subsidio_pct),subTopeM=Number(f.subsidio_tope_mensual);
   const topeSem=Math.round(subTopeM/30.4*dias*100)/100,subDia=Math.floor(subPct/100*f.uma*100)/100,subSem=Math.round(subDia*dias*100)/100;
   const subsidio=bruto<=topeSem?Math.min(subSem,isrBruto):0,isrNetoRaw=isrBrutoRaw-subsidio;
   const isr=subsidio>0&&isrBrutoRaw>subsidio?(isrNetoRaw<20?r2(isrNetoRaw):Math.floor(isrNetoRaw*100+1e-9)/100):r2(isrBruto-subsidio);
@@ -488,7 +490,7 @@
   const aPagar=e.importe_a_pagar==null?c.saldo:r2(Math.min(e.importe_a_pagar,c.saldo));
   fila.bruto_a_pagar=aPagar;
   if(e.fecha_pago&&!(e.fiscal_anual&&c.exento_desconocido)){
-   if(e.fecha_pago>`${d.ejercicio}-12-20`)add('FUERA_DE_PLAZO',`El pago del ${e.fecha_pago} es posterior al 20 de diciembre (art. 87 LFT).`,false);
+   if(e.fecha_pago>`${d.ejercicio}-12-19`)add('FUERA_DE_PLAZO',`El pago del ${e.fecha_pago.split('-').reverse().join('/')} es posterior al 19 de diciembre, último día para pagarlo (art. 87 LFT: antes del día veinte).`,false);
    try{
     const x=exencion(aPagar,e.fecha_pago,c.exento_usado);fila.fiscal={...x};
     const g=x.gravado;
@@ -528,7 +530,7 @@
    aplicaciones_registradas:r2(Math.max(0,x.exento_usado-cfdi-reservado)),reservado,reservas,disponible:x.disponible,
    bruto:r2(x.exento+x.gravado),exento:x.exento,gravado:x.gravado,cabe_completo:x.gravado===0,
    isr:x.isr==null?null:x.isr,isr_tarifa:x.isr==null?null:r2(x.isr-efecto),efecto_subsidio:efecto,
-   isr_ordinario:art96?r2(d.isr_ordinario||0):null,metodo:d.metodo||null};
+   isr_ordinario:art96&&!d.sin_gravado?r2(d.isr_ordinario||0):null,metodo:d.metodo||null};
  }
 
  /* Texto canónico (orden de llaves estable) para huellas reproducibles. */

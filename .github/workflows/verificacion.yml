@@ -9,7 +9,7 @@ permissions:
 jobs:
   contratos:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,4 +25,41 @@ jobs:
       - run: node scripts/construir_frontend.cjs
       - run: node scripts/guardar_inventario.cjs
       - run: git diff --exit-code -- index.html frontend/build.json
+      # Navegador para las pruebas de recorridos y del formulario. Si no se pudiera instalar, esas pruebas se informan como omitidas.
+      - name: Preparar navegador de pruebas
+        continue-on-error: true
+        timeout-minutes: 4
+        run: npm install --no-save --prefix scripts playwright@1.63.0 && scripts/node_modules/.bin/playwright install --with-deps chromium
+      # El resumen (ejecutadas, omitidas, parciales y con falla) aparece en la página de la ejecución.
       - run: npm test --prefix scripts
+  # Publica sólo si las pruebas pasan. Apagado hasta que el dueño haga dos cambios en GitHub: Settings > Pages > Source =
+  # «GitHub Actions», y Settings > Secrets and variables > Actions > Variables: PUBLICAR_CON_PRUEBAS = si.
+  # Mientras tanto Pages sigue publicando la rama main como hasta hoy.
+  publicar:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLICAR_CON_PRUEBAS == 'si'
+    needs: contratos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacion.outputs.page_url }}
+    concurrency:
+      group: publicacion
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 60
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/armar_publicacion.cjs publicacion
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: publicacion
+      - id: publicacion
+        uses: actions/deploy-pages@v4

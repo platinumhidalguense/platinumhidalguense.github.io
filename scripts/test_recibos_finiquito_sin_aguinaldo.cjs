@@ -156,7 +156,9 @@ const archivoDe=(nombre,texto)=>({name:nombre,size:Buffer.byteLength(texto),arra
  }
  // 3b. Al subir los originales, la constancia puede leerse antes que su finiquito: se resuelve al terminar la carga.
  {const s=servidor(),t=await abrir(s);
-  await t.svc.subir([archivoDe('NOMINA_926.xml',constancia()),archivoDe('NOMINA_927.pdf',PDF_TEXTO),archivoDe('NOMINA_927.xml',finiquito())]);
+  // Se cargan tres a la vez: el finiquito llega con demora para que la constancia se lea antes que él.
+  const lento=archivoDe('NOMINA_927.xml',finiquito()),abrirLento=lento.arrayBuffer;lento.arrayBuffer=async()=>{await new Promise(r=>setTimeout(r,60));return abrirLento();};
+  await t.svc.subir([archivoDe('NOMINA_926.xml',constancia()),archivoDe('NOMINA_927.pdf',PDF_TEXTO),lento]);
   const por=nombre=>t.estado.archivos.find(f=>f.datos?.nombre===nombre);
   eq(['NOMINA_926.xml','NOMINA_927.xml','NOMINA_927.pdf'].map(x=>[por(x).datos.concepto,por(x).estado]),[['NOMINA','VALIDO'],['FINIQUITO','VALIDO'],['FINIQUITO','VALIDO']],'los tres listos sin importar el orden de lectura');
   eq(t.lecturas.length,3,'cada original se leyó una vez (la constancia se revalidó sin descargar)');

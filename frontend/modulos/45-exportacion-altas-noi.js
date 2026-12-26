@@ -29,6 +29,7 @@ function noiProblemasAlta(w,excel){
     if(!(Number(w.sd)>0)||!Number.isFinite(Number(w.sd)))errores.push('salario diario positivo');
     if(!noiFechaValida(w.fecha_nacimiento))errores.push('fecha de nacimiento válida');
     if(!noiPuestoSeleccionado(w))errores.push('seleccionar clave de puesto NOI');
+    if(typeof sirocsObra==='function'&&sirocsObra(w.obra_id).length&&!sirocDe(w))errores.push('SIROC (de él sale su departamento en NOI)');
   }
   return errores;
 }
@@ -46,20 +47,34 @@ function noiPrepararAltas(excel){
     if(nss&&nssVistos.has(nss)){const o=nssVistos.get(nss);errores.push(`NSS ${nss} repetido con #${o.no_trab??'—'} ${fullName(o)}`+(o.curp&&w.curp&&String(o.curp).toUpperCase()!==String(w.curp).toUpperCase()?' (otra persona, CURP distinta): corrige el NSS en la ficha de quien no le corresponda o quítalo de la selección':''));}
     else if(nss)nssVistos.set(nss,w);
     if(excel&&numeros.has(Number(w.no_trab)))errores.push('número de trabajador repetido');numeros.add(Number(w.no_trab));
-    if(errores.length)problemas.push('#'+(w.no_trab??'—')+' '+fullName(w)+': '+errores.join(', '));
+    if(errores.length)problemas.push({w,texto:'#'+(w.no_trab??'—')+' '+fullName(w)+': '+errores.join(', ')});
   }
+  noiMostrarProblemas(problemas,sel.length,excel);
   if(problemas.length){
-    toast('No se generó un archivo incompleto. '+problemas.slice(0,3).join(' · ')+(problemas.length>3?' · y '+(problemas.length-3)+' trabajador(es) más.':''),'err');
+    toast('No se generó un archivo incompleto. '+problemas.slice(0,3).map(p=>p.texto).join(' · ')+(problemas.length>3?' · y '+(problemas.length-3)+' trabajador(es) más.':''),'err');
     return null;
   }
   return sel.slice().sort((a,b)=>Number(a.no_trab)-Number(b.no_trab));
+}
+/* Lo que falta queda escrito en la ventana, persona por persona, con acceso a su ficha. */
+function noiMostrarProblemas(problemas,total,excel){
+  const caja=$('na-problemas');if(!caja)return;
+  const completos=total-problemas.length;window._NA_PROBLEMAS=new Set(problemas.map(p=>p.w.id));
+  caja.innerHTML=problemas.length?`<div role="alert" style="background:var(--red-bg);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:12.5px"><b>No se generó el archivo: ${problemas.length} persona(s) con datos por corregir</b>
+    ${problemas.map(p=>`<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border);margin-top:6px"><span>${esc(p.texto)}</span><button class="btn" style="padding:3px 9px;white-space:nowrap" onclick="openDetail('${p.w.id}')">Abrir ficha</button></div>`).join('')}
+    ${completos>0?`<div style="margin-top:8px"><button class="btn dark" onclick="noiSoloCompletos(${!!excel})">Generar sólo con los ${completos} completos</button></div>`:''}</div>`:'';
+  if(problemas.length)caja.scrollIntoView?.({block:'nearest'});
+}
+function noiSoloCompletos(excel){
+  (window._NA||[]).forEach((w,i)=>{if(window._NA_PROBLEMAS?.has(w.id)&&$('na-'+i))$('na-'+i).checked=false;});
+  return excel?exportAltasNOIExcel():exportAltasSUATxt();
 }
 /* Departamento NOI: el del SIROC del trabajador (p. ej. JARDINES URBANIZACION = 1, JARDINES CONSTRUCCION = 2); sin SIROC, 1. */
 function noiDepartamento(w){const s=typeof sirocDe==='function'?sirocDe(w):null;return Number.isInteger(s?.departamento_noi)&&s.departamento_noi>0?s.departamento_noi:1;}
 function noiFilaAlta(w,clavePuesto){
   const r=new Array(NOI_HDR.length).fill('');
   r[0]=Number(w.no_trab);r[1]=w.primer_apellido||'';r[2]=w.segundo_apellido||'';r[3]=w.nombres||'';
-  r[4]=Number(w.sd);r[5]=String(w.genero||'').toUpperCase().startsWith('F')?'F':'M';
+  r[4]=Number(w.sd);const g=String(w.genero||'').trim().toUpperCase();r[5]=/^(F|MUJ)/.test(g)||!g&&String(w.curp||'').trim().toUpperCase()[10]==='M'?'F':'M';
   r[6]=xlDate(w.fecha_nacimiento);r[7]=xlDate(w.fecha_alta);r[8]=String(w.nss).trim();r[9]=edoCurp(w.curp);
   r[10]=String(w.curp).trim().toUpperCase();r[11]=String(w.rfc).trim().toUpperCase();r[12]=w.direccion||'';
   r[15]=String(w.cp||'');r[16]=String(w.cp_fiscal||w.cp||'');r[18]=String(w.telefono||'');

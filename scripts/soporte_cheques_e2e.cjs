@@ -20,7 +20,7 @@
 //      const s=await E.iniciar(pw); const h=await s.sesion({perfil:'operadorA'}); await h.entrar(); ... await s.cerrar();
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto'),vm=require('node:vm');
-const PG=require('./soporte_cheques_pg.cjs');
+const PG=require('./soporte_cheques_pg.cjs'),{LOCAL,sinSello,clave}=require('./soporte_librerias.cjs');
 const REPO=path.resolve(__dirname,'..');
 const MAX_FILAS=1000; // max-rows de PostgREST en Supabase
 
@@ -67,7 +67,7 @@ function paginaFuentes(ref=process.env.CHEQUES_E2E_REF||null){
  const entry='assets/platinum-app.'+sha.slice(0,16)+'.js';
  const template=leer('frontend/index.template.html',ref);
  if(!template.includes('<!-- PLATINUM_APP -->'))throw Error('Plantilla sin punto de entrada');
- return {html:template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`),entry:'/'+entry,source,version:manifest.version,sha,ref,modulos:manifest.modules};
+ return {html:sinSello(template.replace('<!-- PLATINUM_APP -->',`<script src="${entry}" integrity="sha384-${sri}" crossorigin="anonymous"></script>`)),entry:'/'+entry,source,version:manifest.version,sha,ref,modulos:manifest.modules};
 }
 const TIPOS={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2','.jpg':'image/jpeg'};
 const PROHIBIDO=/^\/(?:work|tmp|\.git|supabase|scripts|docs)(?:\/|$)/;
@@ -80,7 +80,7 @@ function servidorEstatico({empaquetado=!!process.env.CHEQUES_E2E_EMPAQUETADO,ref
    if(app&&u===app.entry){r.writeHead(200,{'content-type':TIPOS['.js']});r.end(app.source);return;}
    const rel=path.normalize(u==='/'?'index.html':u.replace(/^\/+/,''));
    if(PROHIBIDO.test('/'+rel)||rel.startsWith('..')||path.isAbsolute(rel)||!TIPOS[path.extname(rel)]||!existe(rel,empaquetado?null:ref)){r.writeHead(404);r.end();return;}
-   r.writeHead(200,{'content-type':TIPOS[path.extname(rel)]});r.end(leer(rel,empaquetado?null:ref,true));
+   r.writeHead(200,{'content-type':TIPOS[path.extname(rel)]});r.end(empaquetado&&rel==='index.html'?sinSello(leer(rel,null)):leer(rel,empaquetado?null:ref,true));
   });
   s.on('error',rej);
   s.listen(0,'127.0.0.1',()=>res({s,base:'http://127.0.0.1:'+s.address().port,app,cerrar:()=>new Promise(ok=>{s.closeAllConnections?.();s.close(()=>ok());})}));
@@ -520,9 +520,9 @@ async function iniciar(pw,{headless=true}={}){
   const LIB=librerias();
   await ctx.route('**/*',async route=>{
    const u=route.request().url();
-   if(u.startsWith(servidor.base+'/'))return route.continue();
-   const lib=LIB.find(([k])=>u.includes(k));
-   if(lib&&/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(u))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:lib[1]});
+   if(u.startsWith(servidor.base+'/')&&!LOCAL.test(u))return route.continue();
+   const lib=LIB.find(([k])=>clave(u).includes(k));
+   if(lib&&(LOCAL.test(u)||/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(u)))return route.fulfill({status:200,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:lib[1]});
    bloqueadas.push(u.slice(0,160));return route.abort('blockedbyclient');
   });
   await ctx.addInitScript(INIT_PAGINA);

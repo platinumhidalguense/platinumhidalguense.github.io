@@ -109,16 +109,13 @@ const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
   eq([...f({transferencia:{importe:1500},transferencias_finiquito:[{importe:1500,concepto:'FINIQUITO'}]},1500).metodos],['TRANSFERENCIA'],'excepción autorizada conserva su destino');
  }
  // ---------- 29: transferencia de centro sin cheques tecleados ----------
- {const t=funciones('frontend/modulos/29-bajas-creditos-motor.js',['execTransferencia']);const escrituras=[];
-  const tabla=nombre=>({select:()=>({eq:async()=>({data:[{no_trab:7}]}),single:async()=>({data:{id:'nuevo'}})}),
-   update:d=>({eq:async()=>{escrituras.push([nombre,'update',d]);return {};}}),insert:d=>{escrituras.push([nombre,'insert',d]);return {select:()=>({single:async()=>({data:{id:'nuevo'}})}),then:r=>r({})};}});
-  const nodos={'tr-dest':{value:'destino'},'tr-modo':{value:'B',selectedIndex:1},'tr-fecha':{value:'2026-12-02'},'tr-0':{checked:true},'tr-f-0':{value:'2500'}};
-  const caja={window:{_TR:[{id:'w1',nombres:'PERSONA',observaciones:''}]},OBRAS:[{id:'destino',nombre:'DESTINO FICTICIO'}],OBRA:{id:'o',nombre:'ORIGEN FICTICIO'},
-   $:id=>nodos[id]||null,toast:()=>{},today:()=>'2026-12-02',empresaDeObra:()=>'ALFA',confirm:()=>true,markWrite:()=>{},isoWeekDe:()=>49,money:x=>x,USER:{email:'prueba@ficticio.test'},
-   DESC:[],closeModal:()=>{},loadObraData:async()=>{},refreshCounts:()=>{},sb:{from:tabla}};
+ {const t=funciones('frontend/modulos/29-bajas-creditos-motor.js',['trEnviar','execTransferencia']);const llamadas=[],directas=[];
+  const caja={window:{_TR:[{id:'w1'}],_TRS:{origen:'o',destino:'destino',destinoNombre:'DESTINO FICTICIO',modo:'B',fecha:'2026-12-02',op:'op1',previos:[],revision:[{trabajador_id:'w1',ok:true}],enviar:[{id:'w1',finiquito:'2500',version:'v1'}]}},
+   OBRA:{id:'o'},$:()=>null,toast:()=>{},markWrite:()=>{},exigeEdicion:()=>true,trPie:()=>{},loadObraData:async()=>{},refreshCounts:()=>{},
+   sb:{rpc:async(nombre,args)=>{llamadas.push([nombre,args.p]);return {data:{personas:[{trabajador_id:'w1',ok:true,no_trab:8}]}};},from:t=>{directas.push(t);return {};}}};
   vm.createContext(caja);vm.runInContext(t,caja);await vm.runInContext('execTransferencia()',caja);
-  ok(escrituras.some(([t,a,d])=>t==='trabajadores'&&a==='update'&&d.estatus==='BAJA'),'la transferencia registra la baja');
-  ok(!escrituras.some(([t])=>t==='cheques'),'ya no inserta un cheque con el monto tecleado');
+  ok(llamadas.length===1&&llamadas[0][0]==='control_transferir_trabajador'&&llamadas[0][1].modo==='B'&&llamadas[0][1].simular===false&&llamadas[0][1].personas[0].finiquito==='2500','la transferencia registra la baja y el reingreso en una sola operación del servidor');
+  ok(!directas.length,'ya no inserta un cheque con el monto tecleado ni escribe tablas desde la pantalla');
   ok(fuente('frontend/modulos/29-bajas-creditos-motor.js').includes('El cheque de finiquito no se genera aquí')&&!fuente('frontend/modulos/29-bajas-creditos-motor.js').includes('id="tr-cheque"'),'la interfaz explica la ruta controlada');
  }
  // ---------- 15: faltantes de la auditoría abren el asistente controlado con trabajador_id ----------

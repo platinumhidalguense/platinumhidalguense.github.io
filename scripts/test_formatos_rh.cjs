@@ -7,7 +7,7 @@ const leer=f=>fs.readFileSync(f,'utf8'),nucleo=leer('frontend/modulos/107-format
 let comprobaciones=0;const ok=(c,m)=>{assert(c,m);comprobaciones++;},eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a??null)),JSON.parse(JSON.stringify(b??null)),m);comprobaciones++;};
 const linea=re=>{const m=util.match(re);assert(m,'no se encontró '+re);return m[0];};
 const funcion=(src,n)=>{const i=src.indexOf('function '+n+'(');assert(i>=0,'falta '+n);let d=0;for(let j=src.indexOf('){',i)+1;j<src.length;j++){if(src[j]==='{')d++;else if(src[j]==='}'&&--d===0)return src.slice(i,j+1);}};
-const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const fmtD=.*$/m,/^const today=.*$/m,/^const MES=.*$/m].map(linea).join('\n');
+const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const fmtD=.*$/m,/^const fechaMexico=.*$/m,/^const today=.*$/m,/^const MES=.*$/m].map(linea).join('\n');
 const AHORA=Date.parse('2026-12-22T23:30:00Z'); // 17:30 en el centro de México
 class Reloj extends Date{constructor(...a){a.length?super(...a):super(AHORA);}static now(){return AHORA;}}
 const espera=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};

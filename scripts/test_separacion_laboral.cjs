@@ -1,12 +1,12 @@
 // Pruebas con datos ficticios: no accede a Supabase ni modifica trabajadores reales.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
-const {pathToFileURL}=require('node:url'),{chromium}=require('playwright');
+const {chromiumOmitible,abrirIndex,cerrarLocal}=require('./soporte_librerias.cjs'),chromium=chromiumOmitible('test_separacion_laboral');
 const html=require('./fuente_frontend.cjs').html();
 function fn(marker){const start=html.indexOf(marker);assert(start>=0,marker);const next=html.indexOf('\nfunction ',start+1);return html.slice(start,next<0?html.length:next);}
 const box={Date,Number,Math,Error};vm.createContext(box);
 const isr=html.match(/const ISR_M=\[.*?\];/)[0];
 vm.runInContext(isr+'\n'+fn('function redondearCentavos(').split('\nfunction')[0]+'\n'+[
-  'prFechaUTC','prSumarMeses','prAntiguedadLegal','prMontoLegal','prIsrMensual2026','prCalcularSeparacion'
+  'FISC','valoresFiscalesDe','vigenciaFiscal','prFechaUTC','prSumarMeses','prAntiguedadLegal','prMontoLegal','prIsrMensual','prCalcularSeparacion'
 ].map(n=>fn('function '+n+'(')).join('\n'),box);
 const base={escenario:'SI',desde:'2025-10-09',baja:'2026-10-08',pago:'2026-10-08',planta:'SI',sd:1000,sdi:1050,
   zona:'GENERAL',contrato:'INDETERMINADO',ultimo:30000,exento_usado:0,isr_manual:''};
@@ -37,22 +37,22 @@ assert.equal(calc({exento_usado:1000}).exento,9557.90);
 assert.equal(calc({isr_manual:'0'}).isr,0);
 const pequeno=calc({escenario:'JUSTIFICADO',desde:'2026-09-01',sd:1000});
 assert(pequeno.gravado>0&&pequeno.gravado<base.ultimo);
-assert.equal(pequeno.isr,Math.round(box.prIsrMensual2026(pequeno.gravado)*100)/100);
+assert.equal(pequeno.isr,Math.round(box.prIsrMensual(pequeno.gravado,vm.runInContext('ISR_M',box))*100)/100);
 assert.throws(()=>calc({planta:''}),/planta/);assert.throws(()=>calc({sdi:''}),/integrado/);
 assert.throws(()=>calc({sdi:999}),/menor/);assert.throws(()=>calc({escenario:'ART50',contrato:'OBRA'}),/jurídicamente/);
 assert.throws(()=>calc({baja:'2026-02-30'}),/válida/);assert.throws(()=>calc({pago:'2026-10-07'}),/anterior/);
 assert.throws(()=>calc({isr_manual:'6.0224'}),/decimales/);assert.throws(()=>calc({isr_manual:-1}),/ISR/);
 assert.throws(()=>calc({exento_usado:99999}),/supera/);assert.throws(()=>calc({ultimo:0}),/sueldo/);
-assert.throws(()=>calc({baja:'2027-10-08',pago:'2027-10-08'}),/otro año/);
+// Sin mínimo capturado para la fecha se detiene y dice cuál falta; nunca reutiliza el del año anterior.
+assert.throws(()=>calc({baja:'2027-10-08',pago:'2027-10-08'}),/Falta capturar «Salario mínimo general» para el 08\/10\/2027.*Valores fiscales/);
 console.log('OK cálculos por escenarios, bases, prima, antigüedad calendario, exención compartida, ISR art. 96 y validaciones');
 (async()=>{
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const browser=await chromium.launch({headless:true});
   const dir=path.resolve('tmp/qa_separacion_20261008');fs.mkdirSync(dir,{recursive:true});
   try{
-    const page=await browser.newPage({viewport:{width:1366,height:900}});await page.route(/^https?:/,r=>r.abort());
-    await page.goto(pathToFileURL(path.resolve('index.html')).href,{waitUntil:'domcontentloaded'});
+    const page=await browser.newPage({viewport:{width:1366,height:900}});await abrirIndex(page);
     await page.evaluate(()=>{
-      OBRA={id:'qa',nombre:'PRUEBA',empresa_codigo:'PLATINUM'};OBRAS=[OBRA];CFGEMP={};CFGEMP.admin_papelera={email:'admin@example.test'};DESC=[];PUEDE_EDITAR_TRABAJADORES=true;
+      OBRA={id:'qa',nombre:'PRUEBA',empresa_codigo:'PLATINUM'};OBRAS=[OBRA];CFGEMP={};ES_ADMIN=true;DESC=[];PUEDE_EDITAR_TRABAJADORES=true;
       USER={id:'admin-qa',email:'admin@example.test'};
       WORKERS=[{id:'qa',obra_id:'qa',no_trab:1,primer_apellido:'TRABAJADOR',nombres:'FICTICIO',fecha_alta:'2025-10-09',sd:1000,sdi:1050,estatus:'ACTIVO',periodo_pago:'SEMANAL'}];
       window._qaLogs=[];window._qaAplicado=null;window._qaGuardar=true;window._qaConfirm=true;
@@ -130,5 +130,5 @@ console.log('OK cálculos por escenarios, bases, prima, antigüedad calendario, 
     assert(persistido.payload.observaciones.includes('SEPARACION LFT [SI]'));assert.equal(persistido.payload.fecha_baja,'2026-10-08');
     assert.equal(await page.evaluate(()=>window._qaAuditoria[0].tipo_calculo),'FINIQUITO_APLICADO');
     console.log('OK interfaz, integración fija, separación de ISR, NOI obligatorio, permisos, confirmación, bitácora y conservación de bajas registradas; capturas: '+dir);
-  }finally{await browser.close();}
+  }finally{await browser.close();cerrarLocal();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -10,12 +10,27 @@ async function ctrlPermisoSalud(){
     if(error)throw error;
     if(!data||data.usuario_id!==usuario||USER?.id!==usuario)throw new Error('la consulta de permisos pertenece a otra sesión');
     return {salud:data.salud===true};
-  }catch(e){return {salud:false,error:e?.message||String(e)};}
+  }catch(e){return {salud:false,error:(typeof textoError==='function'?textoError(e):e?.message||String(e))};}
 }
 function ctrlAvisoSinSalud(error){
   return error
     ?`No se pudo comprobar tu permiso de salud (${error}). Por seguridad no se ofrece la captura de incapacidades, certificados IMSS ni ST-7 y no se envía ningún certificado a lectura. Actualiza e intenta de nuevo.`
     :'Tu usuario no tiene permiso de salud (sólo ADMIN o CONTADOR): no puede ver ni capturar incapacidades, certificados IMSS ni ST-7, y no se envía ningún certificado a lectura. Puedes registrar incidentes; pide a un ADMIN o CONTADOR que capture el certificado.';
+}
+/* Lista de trabajadores para capturar un hecho: abre vacía (nunca con la primera persona elegida), activos primero y por número. */
+function ctrlOpcionesTrabajador(elegido=''){
+  const orden=(a,b)=>(Number(a.no_trab)||999999)-(Number(b.no_trab)||999999)||fullName(a).localeCompare(fullName(b),'es');
+  const op=w=>`<option value="${w.id}" ${w.id===elegido?'selected':''}>#${w.no_trab??'—'} · ${esc(fullName(w))}${w.estatus==='ACTIVO'?'':' · '+esc(w.estatus)}</option>`;
+  const activos=WORKERS.filter(w=>w.estatus==='ACTIVO').sort(orden),otros=WORKERS.filter(w=>w.estatus!=='ACTIVO').sort(orden);
+  return `<option value="">— Selecciona —</option><optgroup label="Activos">${activos.map(op).join('')}</optgroup>${otros.length?`<optgroup label="Bajas y pendientes">${otros.map(op).join('')}</optgroup>`:''}`;
+}
+const CTRL_ESTADOS_CASO={PENDIENTE_CERTIFICADO:'Pendiente de certificado',PENDIENTE_CALIFICACION:'Pendiente de calificación',EN_SEGUIMIENTO:'En seguimiento',CERRADO:'Cerrado',DESCARTADO:'Descartado'};
+/* Estado que corresponde a las fechas y al probable riesgo. Un caso cerrado o descartado no se reabre solo. */
+function ctrlEstadoCasoIMSS(c,{desde,riesgo,calificacion=c.calificacion_rt}){
+  if(['CERRADO','DESCARTADO'].includes(c.estado))return c.estado;
+  if(!desde)return 'PENDIENTE_CERTIFICADO';
+  if(riesgo&&!['SI_TRABAJO','NO_TRABAJO'].includes(calificacion))return 'PENDIENTE_CALIFICACION';
+  return 'EN_SEGUIMIENTO';
 }
 async function openCtrlNuevoCasoIMSS(incidenteId=''){
   const obra=OBRA?.id,usuario=USER?.id,anterior=$('modals')?.lastElementChild,permiso=await ctrlPermisoSalud();
@@ -26,9 +41,9 @@ async function openCtrlNuevoCasoIMSS(incidenteId=''){
   modal(ctrlNav('＋ Caso IMSS','openCtrlCasosIMSS')+`<div class="m-body">
     <div style="padding:11px;border:1px solid var(--line);border-radius:9px;margin-bottom:12px"><label>Importar certificado IMSS (imagen o PDF, máximo 8 MB)</label><input id="im-archivo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onchange="ctrlLeerCertificadoIMSS(this)"><div class="fhint">La lectura envía el documento a Gemini únicamente después de tu confirmación. Verifica el original antes de guardar; el archivo quedará privado en el expediente de incapacidad.</div><div id="im-lectura"></div></div>
     <div class="grid" style="grid-template-columns:repeat(2,1fr)">
-      <div style="grid-column:span 2"><label>Trabajador</label><select id="im-w"><option value="">— Selecciona —</option>${[...WORKERS].sort((a,b)=>(Number(a.no_trab)||999999)-(Number(b.no_trab)||999999)).map(w=>`<option value="${w.id}" ${w.id===inc?.trabajador_id?'selected':''}>#${w.no_trab??'—'} · ${esc(fullName(w))}</option>`).join('')}</select></div>
+      <div style="grid-column:span 2"><label>Trabajador</label><select id="im-w">${ctrlOpcionesTrabajador(inc?.trabajador_id)}</select></div>
       <div><label>Tipo de caso</label><select id="im-t"><option>INCAPACIDAD</option><option>ACCIDENTE</option><option>ENFERMEDAD</option></select></div>
-      <div><label>Fecha del evento (si se conoce)</label><input id="im-e" type="date"></div>
+      <div><label>Fecha del evento (si se conoce)</label><input id="im-e" type="date" value="${inc?.fecha_hora?fechaMexico(inc.fecha_hora):''}"></div>
       <div><label>Ramo del certificado</label><select id="im-r"><option>ENFERMEDAD_GENERAL</option><option>RIESGO_TRABAJO</option><option>MATERNIDAD</option><option>SIN_CERTIFICADO</option></select></div>
       <div><label>Tipo de certificado</label><select id="im-tc"><option>INICIAL</option><option>SUBSECUENTE</option><option>ENLACE</option><option>RECAIDA</option><option>SIN_CERTIFICADO</option></select></div>
       <div><label>Desde (certificado)</label><input id="im-d" type="date" value="${inc?.incapacidad_desde||''}"></div><div><label>Hasta (certificado)</label><input id="im-h" type="date" value="${inc?.incapacidad_hasta||''}"></div>
@@ -77,7 +92,7 @@ async function ctrlLeerCertificadoIMSS(input){
     if(box)box.innerHTML=`<div style="margin-top:9px;padding:9px;background:var(--amber-bg);border-radius:8px"><b>Lectura para revisar con el original</b> · ${coincidencias.length===1?`Coincide con #${coincidencias[0].no_trab}`:'No hubo coincidencia única por CURP/NSS; selección manual obligatoria.'}<br>${campos.filter(x=>x[1]!==null&&x[1]!==undefined&&x[1]!=='').map(([k,v])=>`<small style="display:inline-block;margin:3px 9px 0 0"><b>${esc(k)}:</b> ${esc(String(v))}</small>`).join('')}${nssDiscrepante?'<p class="fhint">⚠ El NSS leído no coincide con la ficha. Revisa el original; si la CURP coincide, deberás confirmar expresamente la discrepancia antes de guardar.</p>':''}${d.advertencias?.length?`<p class="fhint">⚠ ${esc(d.advertencias.join(' · '))}</p>`:''}</div>`;
     $('im-pagadores').style.display='block';ctrlPreviewPagoCertificadoIMSS();
   }catch(e){
-    const mensaje=e.message||String(e);
+    const mensaje=typeof textoError==='function'?textoError(e):e.message||String(e);
     if(box)box.innerHTML=`<div class="fhint" style="margin-top:8px">No se completó la lectura: ${esc(mensaje)}<br>Puedes capturar el caso manualmente o <button class="btn" style="padding:4px 8px;margin-top:6px" onclick="ctrlLeerCertificadoIMSS($('im-archivo'))">Reintentar con el mismo archivo</button>.</div>`;
     toast(mensaje,'err');
   }
@@ -88,8 +103,8 @@ async function ctrlSubirArchivoIMSS(casoId,trabajadorId,file){
   const ruta=`${OBRA.id}/${trabajadorId}/${crypto.randomUUID()}.${ext}`;
   const {error}=await sb.storage.from('incapacidades-imss').upload(ruta,file,{contentType:file.type,upsert:false});
   if(error)throw error;
-  const {error:upError}=await sb.from(CTRL_TABLAS.casosIMSS).update({certificado_archivo:ruta,certificado_mime:file.type,updated_at:new Date().toISOString()}).eq('id',casoId).eq('obra_id',OBRA.id);
-  if(upError)throw upError;
+  const fallo=await guardadoSinConfirmar(sb.from(CTRL_TABLAS.casosIMSS).update({certificado_archivo:ruta,certificado_mime:file.type,updated_at:new Date().toISOString()}).eq('id',casoId).eq('obra_id',OBRA.id));
+  if(fallo)throw new Error('El certificado se subió, pero '+fallo);
   await ctrlAuditar('CASOS_IMSS','ARCHIVAR_CERTIFICADO',{caso_id:casoId,archivo:ruta},'CASO_IMSS',casoId);
 }
 async function ctrlAdjuntarCertificadoIMSS(id){
@@ -191,15 +206,17 @@ async function ctrlGuardarEdicionCasoIMSS(id){
   const dias=ctrlFechasIMSS(d,h).length;
   if((d&&(!dias||dias>365))||(!d&&($('ime-r').value!=='SIN_CERTIFICADO'||$('ime-tc').value!=='SIN_CERTIFICADO'))){toast('Revisa las fechas, ramo y tipo del certificado.','err');return;}
   if(c.calificacion_rt==='SI_TRABAJO'&&!$('ime-prt').checked){toast('Un dictamen de riesgo positivo no puede perder el indicador de probable riesgo.','err');return;}
-  const up={tipo_caso:$('ime-t').value,fecha_evento:$('ime-e').value||null,ramo_certificado:$('ime-r').value,
+  const riesgo=$('ime-prt').checked,oficial=['SI_TRABAJO','NO_TRABAJO'].includes(c.calificacion_rt),calificacion=oficial?c.calificacion_rt:riesgo?'PENDIENTE':'NO_APLICA';
+  const up={estado:ctrlEstadoCasoIMSS(c,{desde:d,riesgo,calificacion}),calificacion_rt:calificacion,tipo_caso:$('ime-t').value,fecha_evento:$('ime-e').value||null,ramo_certificado:$('ime-r').value,
     tipo_certificado:$('ime-tc').value,certificado_desde:d||null,certificado_hasta:h||null,dias_certificados:dias,
     folio_certificado:$('ime-f').value.trim()||null,folio_st7:$('ime-st').value.trim()||null,
-    probable_riesgo_trabajo:$('ime-prt').checked,referencia_evidencia:$('ime-ref').value.trim()||null,
+    probable_riesgo_trabajo:riesgo,referencia_evidencia:$('ime-ref').value.trim()||null,
     observaciones_operativas:$('ime-nota').value.trim()||null,updated_at:new Date().toISOString()};
-  markWrite();const {error}=await sb.from(CTRL_TABLAS.casosIMSS).update(up).eq('id',id).eq('obra_id',OBRA.id).is('eliminado_en',null);
+  markWrite();const {data:hecho,error}=await sb.from(CTRL_TABLAS.casosIMSS).update(up).eq('id',id).eq('obra_id',OBRA.id).is('eliminado_en',null).select('id');
   if(error){toast(ctrlFaltaScript(error),'err');return;}
+  if(!hecho?.length){toast('No se guardó: el caso cambió, se eliminó o tu usuario no puede modificarlo.','err');return;}
   await ctrlAuditar('CASOS_IMSS','EDITAR_CERTIFICADO',{caso_id:id,ramo:up.ramo_certificado,dias_certificados:dias},'CASO_IMSS',id);
-  toast('Certificado actualizado.','ok');openCtrlCasosIMSS();
+  toast('Certificado actualizado.'+(up.estado!==c.estado?' El caso quedó como «'+CTRL_ESTADOS_CASO[up.estado]+'».':''),'ok');openCtrlCasosIMSS();
 }
 async function ctrlArchivarCasoIMSS(id){
   if(!esAdmin()){toast('Sólo el administrador puede eliminar un caso IMSS.','err');return;}
@@ -226,7 +243,12 @@ function ctrlFechasIMSS(desde,hasta){
 }
 function ctrlSemanasIMSS(c){
   return [...new Set(ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta)
-    .map(fecha=>isoWeekDe(OBRA,new Date(fecha+'T12:00:00'))))].filter(n=>n>=1&&n<=53).sort((a,b)=>a-b);
+    .map(fecha=>isoWeekDe(OBRA,new Date(fecha+'T12:00:00'))))].filter(semanaValida).sort((a,b)=>a-b);
+}
+/* Días del certificado que no caen en ninguna semana del centro (calendario sin cargar o anteriores a la semana 1).
+   Se avisan siempre: nunca se descartan en silencio. */
+function ctrlDiasFueraIMSS(c){
+  return ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta).filter(fecha=>!semanaValida(isoWeekDe(OBRA,new Date(fecha+'T12:00:00'))));
 }
 function ctrlPreviewDiasIMSS(){
   const x=(window._CTRLIMSS_DIAS||[]).map(fecha=>({fecha,pagador:$('ims-dia-'+fecha)?.value||'PENDIENTE'}));
@@ -246,17 +268,20 @@ function openCtrlSemanaIMSS(id,semElegida){
   const vigente=ss.find(s=>s.semana===sem&&s.anio===Number(inicio.slice(0,4)));
   const prev=new Map((vigente?.detalle_dias||[]).map(d=>[d.fecha,d.pagador]));
   window._CTRLIMSS_DIAS=dias;
+  const fuera=ctrlDiasFueraIMSS(c);
   modal(ctrlNav('📅 Calendario de incapacidad','openCtrlCasosIMSS')+`<div class="m-body">
     <p><b>#${w?.no_trab??'—'} ${esc(w?fullName(w):'')}</b> · ${c.certificado_desde?`${fmtD(c.certificado_desde)}–${fmtD(c.certificado_hasta)} (${c.dias_certificados} días)`:'Certificado pendiente'}</p>
     <p class="fhint">Clasifica <b>cada día natural</b>. “IMSS esperado” no acredita un subsidio efectivamente pagado. La empresa sólo paga los días que selecciones. Ningún día se clasifica automáticamente.</p>
-    ${ctrlTabla(['Semana','Empresa','IMSS esperado','Sin pago','Estado / nómina'],ss.map(s=>`<tr><td>${s.anio} · S${s.semana}</td><td>${s.dias_pagados_empresa}</td><td>${s.dias_imss_estimados||0}</td><td>${s.dias_sin_subsidio||0}</td><td>${ctrlEstado(s.estado)} ${s.estado==='APLICADO'?'· incidencia vinculada':`<button class="btn dark" onclick="ctrlAplicarSemanaIMSS('${c.id}','${s.id}')">Aplicar a nómina</button>`}</td></tr>`),'Sin semanas distribuidas.')}
-    ${semanas.length?`<div style="margin-top:14px"><label>Semana del certificado</label><select id="ims-sem" onchange="openCtrlSemanaIMSS('${id}',this.value)">${semanas.map(n=>`<option value="${n}" ${n===sem?'selected':''}>S${n} · ${semRange(n).map(fmtD).join(' a ')}</option>`).join('')}</select></div>
+    ${fuera.length?`<p class="status warning" role="alert" data-ims-fuera>⚠ ${fuera.length} día(s) de este certificado (${fmtD(fuera[0])}${fuera.length>1?' a '+fmtD(fuera[fuera.length-1]):''}) no caen en ningún periodo cargado de este centro. Agrega esos periodos en Recibos PDF y XML → Calendario NOI y vuelve a abrir este calendario para clasificarlos.</p>`:''}
+    ${ctrlTabla(['Semana','Empresa','IMSS esperado','Sin pago','Estado / nómina'],ss.map(s=>`<tr><td>${s.anio} · ${typeof periodoBreve==='function'?periodoBreve(s.semana):'S'+s.semana}</td><td>${s.dias_pagados_empresa}</td><td>${s.dias_imss_estimados||0}</td><td>${s.dias_sin_subsidio||0}</td><td>${ctrlEstado(s.estado)} ${s.estado==='APLICADO'?'· incidencia vinculada':`<button class="btn dark" onclick="ctrlAplicarSemanaIMSS('${c.id}','${s.id}')">Aplicar a nómina</button>`}</td></tr>`),'Sin semanas distribuidas.')}
+    ${semanas.length>1||ctrlSinAplicarIMSS(c).length?`<p style="margin-top:10px"><button class="btn" onclick="openCtrlTodasSemanasIMSS('${id}')">Repartir y aplicar todas las semanas de una vez</button></p>`:''}
+    ${semanas.length?`<div style="margin-top:14px"><label>Semana del certificado</label><select id="ims-sem" onchange="openCtrlSemanaIMSS('${id}',this.value)">${semanas.map(n=>`<option value="${n}" ${n===sem?'selected':''}>${typeof periodoBreve==='function'?periodoBreve(n):'S'+n} · ${semRange(n).map(fmtD).join(' a ')}</option>`).join('')}</select></div>
       <div class="imss-calendar">${dias.map(fecha=>`<div class="imss-day"><b>${new Date(fecha+'T12:00:00Z').toLocaleDateString('es-MX',{timeZone:'UTC',weekday:'short',day:'2-digit',month:'short'})}</b><small>${fecha}</small><select id="ims-dia-${fecha}" onchange="ctrlPreviewDiasIMSS()"><option value="PENDIENTE">Por clasificar</option><option value="EMPRESA" ${prev.get(fecha)==='EMPRESA'?'selected':''}>Paga empresa</option><option value="IMSS" ${prev.get(fecha)==='IMSS'?'selected':''}>IMSS esperado</option><option value="SIN_PAGO" ${prev.get(fecha)==='SIN_PAGO'?'selected':''}>Sin pago</option></select></div>`).join('')}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" onclick="ctrlMarcarDiasIMSS('EMPRESA')">Todos empresa</button><button class="btn" onclick="ctrlMarcarDiasIMSS('IMSS')">Todos IMSS</button><button class="btn" onclick="ctrlMarcarDiasIMSS('SIN_PAGO')">Todos sin pago</button><button class="btn" onclick="ctrlMarcarDiasIMSS('PENDIENTE')">Limpiar</button></div>
       <div id="ims-resumen" class="fhint" style="margin-top:8px"></div>
       <div style="margin-top:10px"><label>Nota de conciliación</label><input id="ims-nota" value="${esc(vigente?.nota||'')}" maxlength="500" placeholder="Razón del pago patronal o comprobante IMSS"></div>
       <p class="fhint" style="margin-top:8px">En enfermedad general, IMSS normalmente subsidia desde el cuarto día si se cumplen las semanas cotizadas; los primeros tres no se asignan a la empresa por ley. Riesgo de trabajo exige calificación del IMSS. Si ya existe cierre de esta semana, deberá retirarse y recrearse antes de cambiar importes.</p>`:'<p class="fhint">Completa primero las fechas del certificado.</p>'}
-    </div><div class="m-foot"><button class="btn" onclick="openCtrlCasosIMSS()">Volver</button>${semanas.length?`<button class="btn dark" onclick="ctrlGuardarSemanaIMSS('${id}')">Guardar calendario S${sem}</button>`:''}</div>`,'lg');
+    </div><div class="m-foot"><button class="btn" onclick="openCtrlCasosIMSS()">Volver</button>${semanas.length?`<button class="btn dark" onclick="ctrlGuardarSemanaIMSS('${id}')">Guardar calendario ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}</button>`:''}</div>`,'lg');
   ctrlPreviewDiasIMSS();
 }
 /* El calendario se captura por semana, pero la nómina quincenal debe leer
@@ -327,39 +352,142 @@ async function ctrlGuardarSemanaIMSS(id){
   });
   if(error){toast(ctrlFaltaScript(error),'err');return;}
   toast('Calendario guardado'+(s?.estado==='APLICADO'?' y descuento recalculado.':'. Revisa y aplica la incidencia a nómina.'),'ok');
-  await loadObraData(OBRA.id);await openCtrlCasosIMSS();openCtrlSemanaIMSS(id,sem);
+  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});await openCtrlCasosIMSS();openCtrlSemanaIMSS(id,sem);
+}
+/* Qué se descontará por una semana ya clasificada, o por qué todavía no se puede. Sólo consulta: no guarda nada. */
+async function ctrlPreviaSemanaIMSS(c,s){
+  const w=WORKERS.find(x=>x.id===c.trabajador_id);
+  if(!w||w.estatus!=='ACTIVO')return {motivo:'Para aplicar automáticamente, el trabajador debe estar activo en el motor. Revisa este caso con nómina.'};
+  if(!Array.isArray(s.detalle_dias)||s.detalle_dias.length!==s.dias_pagados_empresa+s.dias_sin_salario_patronal)return {motivo:'Primero clasifica todos los días del certificado en el calendario.'};
+  const {data:cierres,error:eCierre}=await sb.from(CTRL_TABLAS.cierres).select('id,estado').eq('obra_id',OBRA.id).eq('semana',s.semana).in('estado',['AUTORIZADO','TIMBRADO','PAGADO']).limit(1);
+  if(eCierre)return {motivo:ctrlFaltaScript(eCierre)};
+  if(cierres?.length)return {motivo:(typeof periodoBreve==='function'?periodoBreve(s.semana):'S'+s.semana)+' tiene una versión autorizada. Solicita reapertura al administrador antes de aplicar esta incapacidad. No elimines comprobantes.'};
+  const obraActual=OBRA.id;
+  const {data:previa,error:ePrevia}=await sb.rpc('control_previsualizar_incapacidad_periodo',{p_semana_id:s.id});
+  if(OBRA?.id!==obraActual)return {cambio:true};
+  if(ePrevia)return {motivo:ctrlFaltaScript(ePrevia)};
+  if(!previa||previa.obra_id!==obraActual||previa.trabajador_id!==w.id||!previa.firma||!Array.isArray(previa.certificados))return {motivo:'No se pudo confirmar el calendario del periodo.'};
+  if(previa.incidencias_ajenas?.length)return {motivo:'Hay faltas o incidencias activas ajenas al calendario IMSS. Revisa esas incidencias; las de incapacidad se consolidarán sin duplicarse.'};
+  let monto;
+  try{const actual={...w,...previa.trabajador};monto=Number(previa.sin_salario)===0?0:previa.quincenal&&previa.total_sin_salario?Number(previa.sueldo):descuentoFaltasNOI(actual,0,0,undefined,Number(previa.sin_salario),contextoIncidenciaNomina(actual,'S'+s.semana,{desde:previa.desde,hasta:previa.hasta})).monto;}catch(e){return {motivo:e.message};}
+  if(!Number.isFinite(monto)||monto<0||Number(previa.sin_salario)>0&&monto<=0)return {motivo:'No fue posible calcular un importe válido.'};
+  return {previa,monto,w};
 }
 async function ctrlAplicarSemanaIMSS(casoId,semanaId){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===casoId),s=(c?.control_casos_imss_semanas||[]).find(x=>x.id===semanaId);
   if(!c||!s||s.estado==='APLICADO')return;
-  const w=WORKERS.find(x=>x.id===c.trabajador_id);
-  if(!w||w.estatus!=='ACTIVO'){toast('Para aplicar automáticamente, el trabajador debe estar activo en el motor. Revisa este caso con nómina.','err');return;}
-  if(!Array.isArray(s.detalle_dias)||s.detalle_dias.length!==s.dias_pagados_empresa+s.dias_sin_salario_patronal){
-    toast('Primero clasifica todos los días del certificado en el calendario.','err');return;
-  }
-  const {data:cierres,error:eCierre}=await sb.from(CTRL_TABLAS.cierres).select('id,estado').eq('obra_id',OBRA.id).eq('semana',s.semana).in('estado',['AUTORIZADO','TIMBRADO','PAGADO']).limit(1);
-  if(eCierre){toast(ctrlFaltaScript(eCierre),'err');return;}
-  if(cierres?.length){toast('S'+s.semana+' tiene una versión autorizada. Solicita reapertura al administrador antes de aplicar esta incapacidad. No elimines comprobantes.','err');return;}
-  const obraActual=OBRA.id;
-  const {data:previa,error:ePrevia}=await sb.rpc('control_previsualizar_incapacidad_periodo',{p_semana_id:s.id});
-  if(OBRA?.id!==obraActual)return;
-  if(ePrevia){toast(ctrlFaltaScript(ePrevia),'err');return;}
-  if(!previa||previa.obra_id!==obraActual||previa.trabajador_id!==w.id||!previa.firma||!Array.isArray(previa.certificados)){toast('No se pudo confirmar el calendario del periodo.','err');return;}
-  if(previa.incidencias_ajenas?.length){toast('Hay faltas o incidencias activas ajenas al calendario IMSS. Revisa esas incidencias; las de incapacidad se consolidarán sin duplicarse.','err');return;}
-  let monto;
-  try{const actual={...w,...previa.trabajador};monto=Number(previa.sin_salario)===0?0:previa.quincenal&&previa.total_sin_salario?Number(previa.sueldo):descuentoFaltasNOI(actual,0,0,undefined,Number(previa.sin_salario),contextoIncidenciaNomina(actual,'S'+s.semana,{desde:previa.desde,hasta:previa.hasta})).monto;}catch(e){toast(e.message,'err');return;}
-  if(!Number.isFinite(monto)||monto<0||Number(previa.sin_salario)>0&&monto<=0){toast('No fue posible calcular un importe válido.','err');return;}
+  const obraActual=OBRA.id,{previa,monto,w,motivo,cambio}=await ctrlPreviaSemanaIMSS(c,s);
+  if(cambio)return;
+  if(motivo){toast(motivo,'err');return;}
   if(!confirm(`¿Aplicar el periodo ${fmtD(previa.desde)} al ${fmtD(previa.hasta)} de ${fullName(w)}?\n${previa.certificados.length} certificado(s)/calendario(s), ${previa.sin_salario} día(s) sin salario patronal en total.\nSe guardará una sola incidencia IMSS por $${money(monto)}, conservando cada certificado. Las incidencias IMSS anteriores de este periodo se consolidarán; no se sumarán dos veces. Verifica después contra NOI.`))return;
   if(OBRA?.id!==obraActual)return;
   markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:s.id,p_monto:monto,p_firma:previa.firma});
   if(error){toast(ctrlFaltaScript(error),'err');return;}
-  toast('Incidencia IMSS aplicada y vinculada al caso.','ok');await loadObraData(OBRA.id);await openCtrlCasosIMSS();openCtrlSemanaIMSS(casoId);
+  toast('Incidencia IMSS aplicada y vinculada al caso.','ok');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});await openCtrlCasosIMSS();openCtrlSemanaIMSS(casoId);
+}
+/* ---------- El certificado completo de una vez: repartir los días y aplicar todas las semanas abiertas ----------
+   Usa el mismo calendario y el mismo cálculo de cada semana; las semanas aplicadas o con nómina autorizada no se tocan. */
+function ctrlSemanaGuardadaIMSS(c,sem){return (c.control_casos_imss_semanas||[]).find(s=>Number(s.semana)===Number(sem)&&Number(s.anio)===Number(semRange(sem)[0].slice(0,4)));}
+function ctrlSinAplicarIMSS(c){return (c.control_casos_imss_semanas||[]).filter(s=>s.estado!=='APLICADO');}
+function ctrlRepartoIMSS(c,empresa,imss){
+  const fechas=ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta);
+  if(![empresa,imss].every(n=>Number.isInteger(n)&&n>=0)||empresa+imss>fechas.length)throw Error(`Los días deben ser enteros y sumar como máximo ${fechas.length}.`);
+  const porSemana=new Map();
+  fechas.forEach((fecha,i)=>{const sem=isoWeekDe(OBRA,new Date(fecha+'T12:00:00'));if(!semanaValida(sem))return;
+    if(!porSemana.has(sem))porSemana.set(sem,[]);porSemana.get(sem).push({fecha,pagador:i<empresa?'EMPRESA':i<empresa+imss?'IMSS':'SIN_PAGO'});});
+  return porSemana;
+}
+async function openCtrlTodasSemanasIMSS(id){
+  const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;
+  if(!c.certificado_desde){toast('Primero registra las fechas del certificado.','err');return;}
+  const w=WORKERS.find(x=>x.id===c.trabajador_id),semanas=ctrlSemanasIMSS(c),total=ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta).length,fuera=ctrlDiasFueraIMSS(c);
+  const guardados=(c.control_casos_imss_semanas||[]).flatMap(s=>s.detalle_dias||[]),n=p=>guardados.filter(d=>d.pagador===p).length;
+  const libres=semanas.filter(sem=>ctrlSemanaGuardadaIMSS(c,sem)?.estado!=='APLICADO'),faltan=libres.filter(sem=>!ctrlSemanaGuardadaIMSS(c,sem)?.detalle_dias?.length);
+  modal(ctrlNav('📅 Certificado completo','openCtrlCasosIMSS')+`<div class="m-body">
+    <p><b>#${w?.no_trab??'—'} ${esc(w?fullName(w):'')}</b> · ${fmtD(c.certificado_desde)} a ${fmtD(c.certificado_hasta)} · ${total} día(s) en ${semanas.length} semana(s)</p>
+    ${fuera.length?`<p class="status warning" role="alert">⚠ ${fuera.length} día(s) de este certificado no caen en ningún periodo cargado de este centro. Agrégalos en Recibos PDF y XML → Calendario NOI.</p>`:''}
+    <div class="sect">1. Quién paga los días</div>
+    <p class="fhint">Los primeros días van a la empresa, los siguientes al IMSS y el resto queda sin pago. ${libres.length<semanas.length?'Las semanas ya aplicadas no cambian.':''}</p>
+    ${libres.length?`<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:8px">
+      <div><label for="ict-emp">Paga la empresa</label><input id="ict-emp" type="number" min="0" max="${total}" step="1" value="${n('EMPRESA')}" oninput="ctrlVerRepartoIMSS('${id}')" style="max-width:120px"></div>
+      <div><label for="ict-imss">IMSS esperado</label><input id="ict-imss" type="number" min="0" max="${total}" step="1" value="${n('IMSS')}" oninput="ctrlVerRepartoIMSS('${id}')" style="max-width:120px"></div>
+      <button class="btn dark" id="ict-guardar" onclick="ctrlGuardarRepartoIMSS('${id}')">Guardar en ${libres.length} semana(s)</button></div>
+      <p id="ict-resumen" class="fhint" role="status" style="margin-top:8px"></p>`:'<p class="fhint">Todas las semanas de este certificado ya están aplicadas.</p>'}
+    <div class="sect">2. Aplicar a nómina</div>
+    ${faltan.length?`<p class="fhint">Falta clasificar ${faltan.map(s=>(typeof periodoBreve==='function'?periodoBreve(s):'S'+s)).join(', ')}: guarda primero el reparto o entra al calendario de esa semana.</p>`:''}
+    <div id="ict-previa"><div class="empty"><span class="spin"></span> Calculando cada semana…</div></div></div>
+    <div class="m-foot"><button class="btn" onclick="openCtrlSemanaIMSS('${id}')">Cambiar días sueltos</button><button class="btn dark" id="ict-aplicar" disabled onclick="ctrlAplicarTodasIMSS('${id}')">Aplicar a nómina</button></div>`,'lg');
+  ctrlVerRepartoIMSS(id);
+  const cuerpo=$('ict-previa'),filas=[];
+  for(const sem of semanas){
+    const s=ctrlSemanaGuardadaIMSS(c,sem);if(!s)continue;
+    const r=s.estado==='APLICADO'?{aplicada:true}:await ctrlPreviaSemanaIMSS(c,s);
+    if(r.cambio||$('ict-previa')!==cuerpo||!cuerpo)return;
+    filas.push({sem,s,...r});
+  }
+  window._CTRLIMSS_TODAS={id,filas};
+  cuerpo.innerHTML=ctrlTabla(['','Semana','Empresa / IMSS / sin pago','Descuento','Situación'],filas.map((f,i)=>`<tr><td>${f.previa?`<input type="checkbox" data-ict="${i}" checked onchange="ctrlTotalTodasIMSS()" aria-label="Aplicar ${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}" style="width:auto">`:''}</td><td>${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}<br><small>${semRange(f.sem).map(fmtD).join(' a ')}</small></td><td>${f.s.dias_pagados_empresa} / ${f.s.dias_imss_estimados||0} / ${f.s.dias_sin_subsidio||0}</td><td>${f.previa?'$'+money(f.monto)+(f.previa.quincenal?'<br><small>de toda la quincena</small>':''):'—'}</td><td>${f.aplicada?'Ya aplicada':f.previa?(semRange(f.sem)[0]>today()?'Lista · semana futura':'Lista para aplicar'):`<span style="color:var(--red)">${esc(f.motivo)}</span>`}</td></tr>`),'Ninguna semana está clasificada todavía.')+'<p id="ict-total" class="fhint" role="status" style="margin-top:8px"></p>';
+  ctrlTotalTodasIMSS();
+}
+function ctrlVerRepartoIMSS(id){
+  const c=(window._CTRLIMSS||[]).find(x=>x.id===id),box=$('ict-resumen');if(!c||!box)return;
+  try{
+    const empresa=Number($('ict-emp').value),imss=Number($('ict-imss').value),reparto=ctrlRepartoIMSS(c,empresa,imss),total=ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta).length;
+    box.innerHTML=`<b>${empresa}</b> empresa · <b>${imss}</b> IMSS esperado · <b>${total-empresa-imss}</b> sin pago.<br>`+[...reparto].map(([sem,dias])=>{const n=p=>dias.filter(d=>d.pagador===p).length;return `${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}: ${ctrlSemanaGuardadaIMSS(c,sem)?.estado==='APLICADO'?'ya aplicada, no cambia':`${n('EMPRESA')} empresa, ${n('IMSS')} IMSS, ${n('SIN_PAGO')} sin pago`}`;}).join(' · ');
+    $('ict-guardar').disabled=false;
+  }catch(e){box.textContent=e.message;$('ict-guardar').disabled=true;}
+}
+async function ctrlGuardarRepartoIMSS(id){
+  const c=(window._CTRLIMSS||[]).find(x=>x.id===id),btn=$('ict-guardar');if(!c||!btn||btn.disabled)return;
+  let reparto;const empresa=Number($('ict-emp').value),imss=Number($('ict-imss').value);
+  try{reparto=ctrlRepartoIMSS(c,empresa,imss);}catch(e){toast(e.message,'err');return;}
+  const total=ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta).length,semanas=[...reparto].filter(([sem])=>ctrlSemanaGuardadaIMSS(c,sem)?.estado!=='APLICADO');
+  if(c.ramo_certificado==='ENFERMEDAD_GENERAL'&&imss>Math.max(0,total-3)&&!confirm('En enfermedad general el subsidio IMSS ordinariamente inicia el cuarto día de la incapacidad, sujeto a requisitos. ¿Tienes un soporte específico para clasificar más días como IMSS esperado?'))return;
+  if(!confirm(`¿Guardar este reparto en ${semanas.map(([s])=>(typeof periodoBreve==='function'?periodoBreve(s):'S'+s)).join(', ')}?\n\n${empresa} día(s) paga la empresa, ${imss} IMSS esperado y ${total-empresa-imss} sin pago. Reemplaza lo clasificado en esas semanas; todavía no descuenta nada en nómina.`))return;
+  btn.disabled=true;markWrite();const listas=[];let fallo='';
+  for(const [sem,detalle] of semanas){
+    const previo=ctrlSemanaGuardadaIMSS(c,sem);
+    if(previo&&JSON.stringify((previo.detalle_dias||[]).map(d=>[d.fecha,d.pagador]))===JSON.stringify(detalle.map(d=>[d.fecha,d.pagador]))){listas.push(sem);continue;}
+    let monto=null;
+    try{
+      if(ctrlQuincenaIMSSAplicada(c,sem))monto=ctrlImporteIMSSPeriodo(c,sem,detalle);
+      const {error}=await sb.rpc('control_guardar_semana_imss_detalle',{p_caso_id:id,p_semana:sem,p_detalle:detalle,p_nota:previo?.nota||'Reparto del certificado completo.',p_monto:monto});
+      if(error)throw Error(ctrlFaltaScript(error));listas.push(sem);
+    }catch(e){fallo=`${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}: ${e.message||e}`;break;}
+  }
+  toast(fallo?`Se guardaron ${listas.map(s=>(typeof periodoBreve==='function'?periodoBreve(s):'S'+s)).join(', ')||'0 semanas'} y se detuvo en ${fallo}`:'Reparto guardado. Revisa los importes y aplícalos a nómina.',fallo?'err':'ok');
+  await loadObraData(OBRA.id);await openCtrlCasosIMSS();await openCtrlTodasSemanasIMSS(id);
+}
+const ctrlElegidasIMSS=()=>[...document.querySelectorAll('[data-ict]')].filter(x=>x.checked).map(x=>window._CTRLIMSS_TODAS.filas[Number(x.dataset.ict)]);
+/* En nómina quincenal dos semanas comparten un solo descuento: se suma una vez por periodo. */
+const ctrlSumaPeriodosIMSS=filas=>[...new Map(filas.map(f=>[f.previa.desde+'|'+f.previa.hasta,Number(f.monto)])).values()].reduce((a,b)=>a+b,0);
+function ctrlTotalTodasIMSS(){
+  const e=ctrlElegidasIMSS(),b=$('ict-aplicar');if(!b)return;
+  b.disabled=!e.length;b.textContent=e.length?`Aplicar ${e.length} semana(s)`:'Aplicar a nómina';
+  if($('ict-total'))$('ict-total').innerHTML=e.length?`Descuento total: <b>$${money(ctrlSumaPeriodosIMSS(e))}</b> en ${e.length} semana(s).`:'';
+}
+async function ctrlAplicarTodasIMSS(id){
+  const c=(window._CTRLIMSS||[]).find(x=>x.id===id),elegidas=ctrlElegidasIMSS(),btn=$('ict-aplicar'),obra=OBRA.id;
+  if(!c||!elegidas.length||btn.disabled)return;
+  if(!confirm(`¿Aplicar a nómina ${elegidas.length} semana(s) de ${fullName(elegidas[0].w)}?\n\n${elegidas.map(f=>`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem} (${fmtD(f.previa.desde)} a ${fmtD(f.previa.hasta)}): ${f.previa.sin_salario} día(s) sin salario · $${money(f.monto)}`).join('\n')}\n\nTotal: $${money(ctrlSumaPeriodosIMSS(elegidas))}. Se guarda una sola incidencia IMSS por periodo y se conservan los certificados. Verifica después contra NOI.`))return;
+  btn.disabled=true;const hechas=[];let fallo='';
+  for(const f of elegidas){
+    // Se vuelve a consultar cada semana: si algo cambió desde la vista previa, no se aplica un importe que no se revisó.
+    const r=await ctrlPreviaSemanaIMSS(c,f.s);if(r.cambio||OBRA?.id!==obra)return;
+    if(r.motivo){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: ${r.motivo}`;break;}
+    if(Math.abs(r.monto-f.monto)>0.004){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: el importe cambió de $${money(f.monto)} a $${money(r.monto)}. Revísalo y confirma de nuevo.`;break;}
+    markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:f.s.id,p_monto:r.monto,p_firma:r.previa.firma}).then(x=>x,e=>({error:e}));
+    if(error){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: ${ctrlFaltaScript(error)}`;break;}
+    hechas.push(f.sem);
+  }
+  toast((hechas.length?`Aplicadas: ${hechas.map(s=>(typeof periodoBreve==='function'?periodoBreve(s):'S'+s)).join(', ')}. `:'')+(fallo?'Se detuvo en '+fallo:'Las semanas quedaron vinculadas al caso.'),fallo?'err':'ok');
+  await loadObraData(OBRA.id);await openCtrlCasosIMSS();if(ctrlSinAplicarIMSS((window._CTRLIMSS||[]).find(x=>x.id===id)||{}).length||fallo)await openCtrlTodasSemanasIMSS(id);
 }
 function openCtrlActualizarCasoIMSS(id){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;
   modal(ctrlNav('Seguimiento del caso IMSS','openCtrlCasosIMSS')+`<div class="m-body"><p class="fhint">La calificación positiva o negativa sólo se registra al contar con dictamen del IMSS. No cambies el ramo original del certificado.</p>
-    <div class="grid" style="grid-template-columns:1fr 1fr"><div><label>Calificación oficial</label><select id="imu-cal"><option>PENDIENTE</option><option>SI_TRABAJO</option><option>NO_TRABAJO</option><option>NO_APLICA</option></select></div>
-    <div><label>Estado</label><select id="imu-est"><option>PENDIENTE_CALIFICACION</option><option>EN_SEGUIMIENTO</option><option>CERRADO</option><option>DESCARTADO</option></select></div>
+    <div class="grid" style="grid-template-columns:1fr 1fr"><div><label>Calificación oficial</label><select id="imu-cal"><option value="PENDIENTE">Pendiente</option><option value="SI_TRABAJO">Sí es de trabajo</option><option value="NO_TRABAJO">No es de trabajo</option><option value="NO_APLICA">No aplica</option></select></div>
+    <div><label>Estado</label><select id="imu-est">${Object.entries(CTRL_ESTADOS_CASO).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
     <div><label>Folio ST-7</label><input id="imu-st7" value="${esc(c.folio_st7||'')}"></div><div><label>Folio ST-9</label><input id="imu-st9" value="${esc(c.folio_st9||'')}"></div>
     <div><label>Folio ST-2 / alta médica</label><input id="imu-st2" value="${esc(c.folio_st2||'')}"></div><div><label>Folio certificado</label><input id="imu-f" value="${esc(c.folio_certificado||'')}"></div>
     <div style="grid-column:span 2"><label>Referencia del dictamen / evidencia privada</label><input id="imu-ref" value="${esc(c.referencia_evidencia||'')}"></div>
@@ -374,10 +502,18 @@ async function ctrlGuardarSeguimientoIMSS(id){
   const up={calificacion_rt:cal,estado:$('imu-est').value,folio_st7:st7||null,folio_st9:st9||null,
     folio_st2:$('imu-st2').value.trim()||null,folio_certificado:$('imu-f').value.trim()||null,
     referencia_evidencia:ref||null,observaciones_operativas:$('imu-nota').value.trim()||null,updated_at:new Date().toISOString()};
-  markWrite();const {error}=await sb.from(CTRL_TABLAS.casosIMSS).update(up).eq('id',id).eq('obra_id',OBRA.id);
+  markWrite();const {data:hecho,error}=await sb.from(CTRL_TABLAS.casosIMSS).update(up).eq('id',id).eq('obra_id',OBRA.id).select('id');
   if(error){toast(ctrlFaltaScript(error),'err');return;}
+  if(!hecho?.length){toast('No se guardó: el caso cambió, se eliminó o tu usuario no puede modificarlo.','err');return;}
   await ctrlAuditar('CASOS_IMSS','SEGUIMIENTO',{calificacion:cal,estado:up.estado,con_dictamen:!!ref},'CASO_IMSS',id);
-  toast('Seguimiento IMSS actualizado.','ok');openCtrlCasosIMSS();
+  // La calificación oficial se escribe una sola vez: si el caso viene de un incidente abierto, también queda en él.
+  let aviso='';
+  const inc=(window._CTRLINC||[]).find(x=>x.id===c.incidente_id);
+  if(inc&&['SI_TRABAJO','NO_TRABAJO'].includes(cal)&&inc.calificacion!==cal&&!['CERRADO','CANCELADO'].includes(inc.estado)){
+    const {error:eInc}=await sb.from(CTRL_TABLAS.inc).update({calificacion:cal,seguimiento:'Calificación del IMSS registrada en el caso vinculado.'}).eq('id',inc.id).eq('obra_id',OBRA.id).then(x=>x,e=>({error:e}));
+    aviso=eInc?' No se pudo copiar la calificación al incidente: '+eInc.message:' También quedó en el incidente vinculado.';
+  }
+  toast('Seguimiento IMSS actualizado.'+aviso,/No se pudo/.test(aviso)?'err':'ok');openCtrlCasosIMSS();
 }
 /* ---------- ALTAS Y BAJAS SIN SERVICIO EFECTIVO ---------- */
 async function openCtrlAltasCortas(semElegida){
@@ -396,15 +532,15 @@ async function openCtrlAltasCortas(semElegida){
   const visibles=a.filter(x=>Number(x.anio)===anio&&Number(x.semana)===semana);
   const pendientes=visibles.filter(x=>x.estado_servicio==='PENDIENTE'||x.estado_servicio==='REVISAR').length;
   modal(ctrlNav('↔️ Altas y bajas sin servicio')+`<div class="m-body">
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>Semana de la obra</label><select id="ab-filtro-semana" onchange="openCtrlAltasCortas(this.value)">${(semanas.length?semanas:[actual]).map(s=>{const [y,n]=s.split('|');return `<option value="${s}" ${s===clave?'selected':''}>S${n} · ${y} (${a.filter(x=>Number(x.anio)===Number(y)&&Number(x.semana)===Number(n)).length})</option>`;}).join('')}</select></div><button class="btn dark" onclick="openCtrlNuevaAltaCorta()">＋ Registrar caso</button><button class="btn" onclick="ctrlExportAltasCortas()">⬇ Excel de S${semana}</button></div>
-    <p class="fhint" style="margin-top:9px"><b>S${semana}/${anio}:</b> ${visibles.length} caso(s), ${pendientes} por verificar. Las altas y bajas de la misma semana se registran automáticamente como <b>PENDIENTE</b>; no significan ausencia de trabajo por sí mismas. Contrasta horas, IDSE y NOI antes de confirmar.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>Semana de la obra</label><select id="ab-filtro-semana" onchange="openCtrlAltasCortas(this.value)">${(semanas.length?semanas:[actual]).map(s=>{const [y,n]=s.split('|');return `<option value="${s}" ${s===clave?'selected':''}>${typeof periodoBreve==='function'?periodoBreve(n):'S'+n} · ${y} (${a.filter(x=>Number(x.anio)===Number(y)&&Number(x.semana)===Number(n)).length})</option>`;}).join('')}</select></div>${puedeEditarTrabajador()?'<button class="btn dark" onclick="openCtrlNuevaAltaCorta()">＋ Registrar caso</button>':''}<button class="btn" onclick="ctrlExportAltasCortas()">⬇ Excel de ${typeof periodoBreve==='function'?periodoBreve(semana):'S'+semana}</button></div>
+    <p class="fhint" style="margin-top:9px"><b>${typeof periodoBreve==='function'?periodoBreve(semana):'S'+semana}/${anio}:</b> ${visibles.length} caso(s), ${pendientes} por verificar. Las altas y bajas de la misma semana se registran automáticamente como <b>PENDIENTE</b>; no significan ausencia de trabajo por sí mismas. Contrasta horas, IDSE y NOI antes de confirmar.</p>
     ${ctrlTabla(['Trabajador / servicio','Base alta / baja','IDSE alta / baja','NOI: modelo y neto'],visibles.map(x=>{
       const w=WORKERS.find(t=>t.id===x.trabajador_id);
-      return `<tr><td>#${w?.no_trab??'—'} ${esc(w?fullName(w):'Trabajador no visible')}<br>${ctrlEstado(x.estado_servicio)} <button class="btn" style="padding:3px 7px;margin-top:4px" onclick="openCtrlEditarAltaCorta('${x.id}')">Revisar caso</button></td>
+      return `<tr><td>#${w?.no_trab??'—'} ${esc(w?fullName(w):'Trabajador no visible')}<br>${ctrlEstado(x.estado_servicio)} <button class="btn" style="padding:3px 7px;margin-top:4px" onclick="openCtrlEditarAltaCorta('${x.id}')">${puedeEditarTrabajador()?'Revisar caso':'Ver caso'}</button></td>
       <td>${fmtD(x.fecha_alta_base)} / ${fmtD(x.fecha_baja_base)}</td><td>${x.fecha_alta_idse?fmtD(x.fecha_alta_idse):'Acuse pendiente'} / ${x.fecha_baja_idse?fmtD(x.fecha_baja_idse):'Acuse pendiente'}</td>
       <td>${x.fecha_alta_modelo_noi?fmtD(x.fecha_alta_modelo_noi)+' / '+fmtD(x.fecha_baja_modelo_noi):'Pendiente'}<br>${x.neto_noi==null?'NOI pendiente':'$'+money(x.neto_noi)+' · '+(x.dias_pagados_noi??'—')+' días'}</td>
       </tr>`;
-    }),`Sin casos detectados en S${semana}/${anio}.`,'altas-cortas-tabla')}</div>`,'lg');
+    }),`Sin casos detectados en ${typeof periodoBreve==='function'?periodoBreve(semana):'S'+semana}/${anio}.`,'altas-cortas-tabla')}</div>`,'lg');
 }
 function bajaCortaOrden(x){return x.anio*100+x.semana;}
 function openCtrlNuevaAltaCorta(){
@@ -414,7 +550,7 @@ function openCtrlNuevaAltaCorta(){
   modal(ctrlNav('＋ Alta y baja corta','openCtrlAltasCortas')+`<div class="m-body">
     <div><label>Trabajador con alta y baja registradas</label><select id="ab-w">${candidatos.map(w=>`<option value="${w.id}">#${w.no_trab??'—'} · ${esc(fullName(w))} · ${fmtD(w.fecha_alta)} / ${fmtD(w.fecha_baja)}</option>`).join('')}</select></div>
     <div class="grid" style="grid-template-columns:repeat(2,1fr);margin-top:9px">
-      <div><label>Semana de la obra</label><input id="ab-sem" type="number" min="1" max="53" value="${semObra()}"></div>
+      <div><label>Semana de la obra</label><input id="ab-sem" type="number" min="1" value="${semObra()}"></div>
       <div><label>Situación real</label><select id="ab-est"><option>PENDIENTE</option><option>SIN_SERVICIO_CONFIRMADO</option><option>CON_SERVICIO</option><option>REVISAR</option></select></div>
       <div><label>Fecha efectiva de alta IDSE (según acuse)</label><input id="ab-ai" type="date"></div>
       <div><label>Fecha efectiva de baja IDSE (según acuse)</label><input id="ab-bi" type="date"></div>
@@ -435,7 +571,7 @@ function ctrlDatosCasoNOI(netoTexto,diasTexto,estado){
   return {neto,dias};
 }
 async function ctrlGuardarAltaCorta(){
-  const w=WORKERS.find(x=>x.id===$('ab-w').value),sem=Number($('ab-sem').value);if(!w||!Number.isInteger(sem)||sem<1||sem>53){toast('Selecciona trabajador y semana válidos.','err');return;}
+  const w=WORKERS.find(x=>x.id===$('ab-w').value),sem=Number($('ab-sem').value);if(!w||!semanaValida(sem)){toast('Selecciona trabajador y semana válidos.','err');return;}
   const [ini,fin]=semRange(sem);
   if(w.fecha_alta>fin||w.fecha_baja<ini){toast('El alta y la baja registradas no coinciden con esa semana.','err');return;}
   const estado=$('ab-est').value,nota=$('ab-nota').value.trim();
@@ -451,20 +587,21 @@ async function ctrlGuardarAltaCorta(){
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.altasCortas).insert(f).select('id').single();
   if(error){toast(ctrlFaltaScript(error),'err');return;}
   await ctrlAuditar('ALTAS_BAJAS_CORTAS','REGISTRAR',{trabajador_id:w.id,semana:sem,estado_servicio:estado},'ALTA_BAJA_CORTA',data.id);
-  toast('Caso clasificado sin modificar el alta o baja original.','ok');await loadObraData(OBRA.id);openCtrlAltasCortas();
+  toast('Caso clasificado sin modificar el alta o baja original.','ok');await loadObraData(OBRA.id,{trasGuardar:['control_altas_bajas_cortas']});openCtrlAltasCortas();
 }
 function openCtrlEditarAltaCorta(id){
   const x=(window._CTRLALT||[]).find(a=>a.id===id);if(!x)return;
   const w=WORKERS.find(t=>t.id===x.trabajador_id);
-  modal(ctrlNav(`Revisar S${x.semana} · #${w?.no_trab??'—'}`,'openCtrlAltasCortas')+`<div class="m-body">
+  modal(ctrlNav(`Revisar ${typeof periodoBreve==='function'?periodoBreve(x.semana):'S'+x.semana} · #${w?.no_trab??'—'}`,'openCtrlAltasCortas')+`<div class="m-body">
     <p><b>${esc(w?fullName(w):'Trabajador')}</b> · Base: ${fmtD(x.fecha_alta_base)} / ${fmtD(x.fecha_baja_base)}</p>
     <div class="grid" style="grid-template-columns:1fr 1fr"><div><label>Situación real</label><select id="abe-est"><option>PENDIENTE</option><option>SIN_SERVICIO_CONFIRMADO</option><option>CON_SERVICIO</option><option>REVISAR</option></select></div>
     <div><label>Neto NOI ($)</label><input id="abe-net" type="number" step="0.01" min="0" value="${x.neto_noi??''}"></div>
     <div><label>Días pagados según NOI</label><input id="abe-dias" type="number" step="0.0001" min="0" max="7" value="${x.dias_pagados_noi??''}"><small>Vacío = pendiente. Para conciliar sin servicio y neto cero, confirma 0 días según NOI.</small></div>
     <div><label>Alta efectiva IDSE</label><input id="abe-ai" type="date" value="${x.fecha_alta_idse||''}"></div><div><label>Baja efectiva IDSE</label><input id="abe-bi" type="date" value="${x.fecha_baja_idse||''}"></div>
     <div style="grid-column:span 2"><label>Observaciones / acuses</label><textarea id="abe-nota" rows="3">${esc(x.observaciones||'')}</textarea></div></div></div>
-    <div class="m-foot"><button class="btn" onclick="openCtrlAltasCortas()">Cancelar</button><button class="btn dark" onclick="ctrlActualizarAltaCorta('${id}')">Guardar revisión</button></div>`,'lg');
+    <div class="m-foot"><button class="btn" onclick="openCtrlAltasCortas()">${puedeEditarTrabajador()?'Cancelar':'Volver'}</button>${puedeEditarTrabajador()?`<button class="btn dark" onclick="ctrlActualizarAltaCorta('${id}')">Guardar revisión</button>`:''}</div>`,'lg');
   $('abe-est').value=x.estado_servicio;
+  if(!puedeEditarTrabajador())document.querySelectorAll('[id^="abe-"]').forEach(e=>{e.disabled=true;});
 }
 async function ctrlActualizarAltaCorta(id){
   const x=(window._CTRLALT||[]).find(a=>a.id===id);if(!x)return;
@@ -475,10 +612,10 @@ async function ctrlActualizarAltaCorta(id){
   const up={estado_servicio:estado,fecha_alta_idse:ai,fecha_baja_idse:bi,
     neto_noi:noi.neto,dias_pagados_noi:noi.dias,
     observaciones:$('abe-nota').value.trim()||null,updated_at:new Date().toISOString()};
-  markWrite();const {error}=await sb.from(CTRL_TABLAS.altasCortas).update(up).eq('id',id).eq('obra_id',OBRA.id);
-  if(error){toast(ctrlFaltaScript(error),'err');return;}
+  markWrite();const fallo=await guardadoSinConfirmar(sb.from(CTRL_TABLAS.altasCortas).update(up).eq('id',id).eq('obra_id',OBRA.id));
+  if(fallo){toast(fallo,'err');return;}
   await ctrlAuditar('ALTAS_BAJAS_CORTAS','REVISAR',{estado_servicio:estado,alta_idse:ai,baja_idse:bi},'ALTA_BAJA_CORTA',id);
-  toast('Caso actualizado.','ok');await loadObraData(OBRA.id);openCtrlAltasCortas();
+  toast('Caso actualizado.','ok');await loadObraData(OBRA.id,{trasGuardar:['control_altas_bajas_cortas']});openCtrlAltasCortas();
 }
 async function ctrlExportAltasCortas(){
   const [anio,semana]=String(window._CTRLALTSEM||'').split('|').map(Number);
@@ -526,15 +663,15 @@ async function openCtrlIncidentes(trabajadorId=null){
   }).sort((a,b)=>(Number(a.numero)||999999)-(Number(b.numero)||999999)||a.nombre.localeCompare(b.nombre,'es'));
   window._CTRLSALUD=grupos;
   modal(ctrlNav('🦺 Expediente único de incidentes e IMSS')+`<div class="m-body">
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" onclick="openCtrlNuevoIncidente()">＋ Incidente</button>${salud?'<button class="btn dark" onclick="openCtrlNuevoCasoIMSS()">＋ Incapacidad / importar certificado</button><button class="btn" onclick="openCtrlNuevoST7()">＋ Recepción ST-7</button>':''}<button class="btn" onclick="ctrlExportIncidentes()">⬇ Excel de incidentes</button><button class="btn" onclick="openCtrlGuiaST7()">? Guía ST-7</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${puedeEditarTrabajador()?'<button class="btn dark" onclick="openCtrlNuevoIncidente()">＋ Incidente</button>':''}${salud?'<button class="btn dark" onclick="openCtrlNuevoCasoIMSS()">＋ Incapacidad / importar certificado</button><button class="btn" onclick="openCtrlNuevoST7()">＋ Recepción ST-7</button>':''}<button class="btn" onclick="ctrlExportIncidentes()">⬇ Excel de incidentes</button><button class="btn" onclick="openCtrlGuiaST7()">? Guía ST-7</button></div>
     ${salud?'':`<p id="salud-sin-permiso" class="fhint" role="status" style="margin-top:9px;padding:9px;background:var(--amber-bg);border-radius:8px">🔒 ${esc(ctrlAvisoSinSalud(permiso.error))}</p>`}
     <p class="fhint" style="margin-top:9px">Un expediente por trabajador reúne hechos, certificados, calendario de nómina y ST-7; cada documento conserva su fecha y folio. “Probable riesgo” no equivale a calificación del IMSS.</p>
-    <div style="margin-top:10px"><label>Buscar por número, nombre o folio</label><input id="salud-buscar" type="search" placeholder="Ej. 366, Yovani, PK247642" oninput="ctrlFiltrarSalud(this.value)"><small id="salud-conteo" style="display:block;margin-top:4px;color:var(--mut)">${grupos.length} trabajador(es) · ${incidentes.length} incidente(s) · ${casos.length} caso(s) IMSS · ${acuses.length} ST-7</small></div>
+    <div style="margin-top:10px"><label>Buscar por número, nombre o folio</label><input id="salud-buscar" type="search" placeholder="Ej. 366, Yovani, PK247642" oninput="ctrlFiltrarSalud(this.value)"><small id="salud-conteo" style="display:block;margin-top:4px;color:var(--mut)">${grupos.length} trabajador(es) · ${incidentes.filter(i=>i.estado!=='CANCELADO').length} incidente(s) · ${casos.length} caso(s) IMSS · ${acuses.length} ST-7</small></div>
     ${grupos.length?grupos.map((g,idx)=>`<div data-salud-idx="${idx}" style="border:1px solid var(--line);border-radius:10px;margin-top:12px;padding:12px">
       <div style="font-weight:800;color:var(--navy);font-size:14px">#${esc(g.numero??'—')} · ${esc(g.nombre)}</div>
-      <small style="color:var(--mut)">${g.incidentes.length} incidente(s) · ${g.casos.length} certificado(s)/caso(s) · ${g.st7.length} ST-7</small>
-      ${g.incidentes.map(i=>`<div style="margin-top:10px;padding:9px;border-left:3px solid var(--amber);background:var(--amber-bg);border-radius:5px"><b>🦺 Incidente · ${st7Fecha(i.fecha_hora)}</b> · ${esc(i.tipo)} · ${esc(i.severidad)} · ${ctrlEstado(i.estado)}<br><small>${i.posible_riesgo_trabajo?'Probable riesgo · ':''}${esc(i.lugar||'')} · ${esc(i.folio_st7||i.folio_imss||'Sin folio')}</small><br>${i.estado!=='CERRADO'?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSeguimientoInc('${i.id}')">Seguimiento</button> `:''}${salud?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAbrirCasoDesdeIncidente('${i.id}')">${g.casos.some(c=>c.incidente_id===i.id)?'Abrir calendario vinculado':'Nuevo certificado de este incidente'}</button>`:''}</div>`).join('')}
-      ${g.casos.map(c=>{const ss=c.control_casos_imss_semanas||[];return `<div style="margin-top:10px;padding:9px;border-left:3px solid var(--blue);background:var(--blue-bg);border-radius:5px"><b>🏥 ${esc(c.tipo_caso||'Caso IMSS')} · ${c.certificado_desde?fmtD(c.certificado_desde)+' a '+fmtD(c.certificado_hasta):'Certificado pendiente'}</b> · ${ctrlEstado(c.estado)}<br><small>${esc((c.ramo_certificado||'').replaceAll('_',' '))} · Folio ${esc(c.folio_certificado||'pendiente')}${c.incidente_id?' · Vinculado a incidente':''}</small><br><small>${ss.map(s=>`S${s.semana}: ${s.dias_pagados_empresa} empresa · ${s.dias_imss_estimados||0} IMSS esperado · ${s.dias_sin_subsidio||0} sin pago`).join(' | ')||'Sin distribución semanal'}</small><br><button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSemanaIMSS('${c.id}')">Calendario</button> <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlEditarCasoIMSS('${c.id}')">Editar</button> <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlActualizarCasoIMSS('${c.id}')">Seguimiento</button>${c.datos_documento?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlDetalleDocumentoIMSS('${c.id}')">Datos</button>`:''}${c.certificado_archivo?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlVerCertificadoIMSS('${c.id}')">📎 Certificado</button>`:` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAdjuntarCertificadoIMSS('${c.id}')">Adjuntar certificado</button>`}${esAdmin()?` <button class="btn danger" style="padding:4px 7px;margin-top:4px" onclick="ctrlArchivarCasoIMSS('${c.id}')">Eliminar caso</button>`:''}</div>`;}).join('')}
+      <small style="color:var(--mut)">${g.incidentes.filter(i=>i.estado!=='CANCELADO').length} incidente(s) · ${g.casos.length} certificado(s)/caso(s) · ${g.st7.length} ST-7</small>
+      ${g.incidentes.map(i=>`<div style="margin-top:10px;padding:9px;border-left:3px solid var(--amber);background:var(--amber-bg);border-radius:5px"><b>🦺 Incidente · ${st7Fecha(i.fecha_hora)}</b> · ${esc(i.tipo)} · ${esc(i.severidad)} · ${ctrlEstado(i.estado)}<br><small>${i.posible_riesgo_trabajo?'Probable riesgo · ':''}${esc(i.lugar||'')} · ${esc(i.folio_st7||i.folio_imss||'Sin folio')}</small><br>${i.seguimiento?`<small style="display:block;white-space:pre-line;margin-top:4px">${esc(ctrlUltimaNota(i.seguimiento))}</small>`:''}${i.estado==='CANCELADO'?'':`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSeguimientoInc('${i.id}')">${i.estado==='CERRADO'?'Ver seguimiento':'Seguimiento'}</button> `}${i.estado==='CANCELADO'?'':salud?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAbrirCasoDesdeIncidente('${i.id}')">${g.casos.some(c=>c.incidente_id===i.id)?'Abrir calendario vinculado':'Nuevo certificado de este incidente'}</button>`:''}</div>`).join('')}
+      ${g.casos.map(c=>{const ss=c.control_casos_imss_semanas||[];return `<div style="margin-top:10px;padding:9px;border-left:3px solid var(--blue);background:var(--blue-bg);border-radius:5px"><b>🏥 ${esc(c.tipo_caso||'Caso IMSS')} · ${c.certificado_desde?fmtD(c.certificado_desde)+' a '+fmtD(c.certificado_hasta):'Certificado pendiente'}</b> · ${ctrlEstado(c.estado)}<br><small>${esc((c.ramo_certificado||'').replaceAll('_',' '))} · Folio ${esc(c.folio_certificado||'pendiente')}${c.incidente_id?' · Vinculado a incidente':''}</small><br><small>${ss.map(s=>`${typeof periodoBreve==='function'?periodoBreve(s.semana):'S'+s.semana}: ${s.dias_pagados_empresa} empresa · ${s.dias_imss_estimados||0} IMSS esperado · ${s.dias_sin_subsidio||0} sin pago`).join(' | ')||'Sin distribución semanal'}</small>${ctrlSinAplicarIMSS(c).length&&!['CERRADO','DESCARTADO'].includes(c.estado)?`<br><small style="color:var(--amber);font-weight:700">⚠ ${ctrlSinAplicarIMSS(c).map(s=>(typeof periodoBreve==='function'?periodoBreve(s.semana):'S'+s.semana)).join(', ')} sin aplicar a nómina</small>`:''}<br><button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlSemanaIMSS('${c.id}')">Calendario</button> ${c.certificado_desde&&(ctrlSinAplicarIMSS(c).length||!(c.control_casos_imss_semanas||[]).length)?`<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlTodasSemanasIMSS('${c.id}')">Repartir y aplicar todo</button> `:''}<button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlEditarCasoIMSS('${c.id}')">Editar</button> <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlActualizarCasoIMSS('${c.id}')">Seguimiento</button>${c.datos_documento?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlDetalleDocumentoIMSS('${c.id}')">Datos</button>`:''}${c.certificado_archivo?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlVerCertificadoIMSS('${c.id}')">📎 Certificado</button>`:` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlAdjuntarCertificadoIMSS('${c.id}')">Adjuntar certificado</button>`}${esAdmin()?` <button class="btn danger" style="padding:4px 7px;margin-top:4px" onclick="ctrlArchivarCasoIMSS('${c.id}')">Eliminar caso</button>`:''}</div>`;}).join('')}
       ${g.st7.map(s=>`<div style="margin-top:10px;padding:9px;border-left:3px solid var(--green);background:var(--green-bg);border-radius:5px"><b>📋 ST-7 ${esc(s.folio_st7)}</b> · Recibido ${st7Fecha(s.recibido_en)} · ${s.devuelto_en?'Devuelto '+st7Fecha(s.devuelto_en):'Pendiente de devolución'}${st7Pendientes(s)}<small>IMSS: ${st7Fecha(s.aviso_imss_en)} · STPS: ${st7Fecha(s.aviso_stps_en)} · ${s.acuse_firmado_archivo?'Acuse archivado':'Sin acuse firmado archivado'}</small><br><button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlImprimirAcuseST7('${s.id}')">Imprimir acuse</button>${!s.devuelto_en?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlEntregaST7('${s.id}')">Registrar entrega</button>`:''} <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="openCtrlAvisosST7('${s.id}')">Avisos</button>${s.acuse_firmado_archivo?` <button class="btn" style="padding:4px 7px;margin-top:4px" onclick="ctrlVerAcuseST7('${s.id}')">Ver firmado</button>`:s.devuelto_en?` <label class="btn" style="padding:4px 7px;display:inline-block;cursor:pointer">Archivar firmado<input id="st7-scan-${s.id}" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none" onchange="ctrlSubirAcuseST7('${s.id}')"></label>`:''}</div>`).join('')}
     </div>`).join(''):`<div class="empty">${salud?'No hay incidentes, incapacidades ni ST-7 en este centro.':'No hay incidentes en este centro.'}</div>`}
   </div>`,'lg');
@@ -550,9 +687,9 @@ async function ctrlAbrirCasoDesdeIncidente(id){
   if(data?.length){await openCtrlCasosIMSS();openCtrlSemanaIMSS(data[0].id);}else openCtrlNuevoCasoIMSS(id);
 }
 function openCtrlNuevoIncidente(){
-  const now=new Date(),local=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  const local=st7InputAhora();
   modal(ctrlNav('＋ Incidente o incapacidad','openCtrlIncidentes')+`<div class="m-body"><div class="grid" style="grid-template-columns:2fr 1fr">
-    <div><label>Trabajador</label><select id="ci-w">${WORKERS.map(w=>`<option value="${w.id}">#${w.no_trab??'—'} · ${esc(fullName(w))}</option>`).join('')}</select></div><div><label>Tipo</label><select id="ci-t"><option>ACCIDENTE</option><option>INCIDENTE</option><option>ENFERMEDAD</option><option>INCAPACIDAD</option></select></div>
+    <div><label>Trabajador</label><select id="ci-w">${ctrlOpcionesTrabajador()}</select></div><div><label>Tipo</label><select id="ci-t"><option>ACCIDENTE</option><option>INCIDENTE</option><option>ENFERMEDAD</option><option>INCAPACIDAD</option></select></div>
     <div><label>Fecha y hora</label><input id="ci-fe" type="datetime-local" value="${local}"></div><div><label>Severidad</label><select id="ci-se"><option>LEVE</option><option>MODERADA</option><option>GRAVE</option><option>FATAL</option></select></div>
     <div class="c2" style="grid-column:span 2"><label>Lugar *</label><input id="ci-lu"></div><div class="c2" style="grid-column:span 2"><label>Descripción objetiva *</label><textarea id="ci-de" rows="3"></textarea></div>
     <div><label><input id="ci-rt" type="checkbox"> Posible riesgo de trabajo</label></div><div><label>Días de incapacidad</label><input id="ci-di" type="number" min="0" value="0"></div>
@@ -563,21 +700,53 @@ function openCtrlNuevoIncidente(){
 }
 async function ctrlGuardarIncidente(){
   const w=WORKERS.find(x=>x.id===$('ci-w').value),l=$('ci-lu').value.trim(),d=$('ci-de').value.trim();if(!w||!l||!d){toast('Completa trabajador, lugar y descripción.','err');return;}
-  const f={obra_id:OBRA.id,trabajador_id:w.id,trabajador_numero:w.no_trab,trabajador_nombre:fullName(w),tipo:$('ci-t').value,fecha_hora:new Date($('ci-fe').value).toISOString(),lugar:l,descripcion:d,severidad:$('ci-se').value,
-    posible_riesgo_trabajo:$('ci-rt').checked,incapacidad_desde:$('ci-id').value||null,incapacidad_hasta:$('ci-ih').value||null,dias_incapacidad:parseInt($('ci-di').value)||0,folio_st7:$('ci-st').value.trim(),folio_imss:$('ci-im').value.trim(),
+  const cuando=st7ISO('ci-fe'),desde=$('ci-id').value,hasta=$('ci-ih').value;
+  if(!cuando||new Date(cuando).getTime()>Date.now()+300000){toast('Revisa la fecha y hora del hecho: no puede quedar vacía ni ser futura.','err');$('ci-fe').focus();return;}
+  if(desde&&hasta&&hasta<desde){toast('La incapacidad no puede terminar antes de empezar.','err');return;}
+  const f={obra_id:OBRA.id,trabajador_id:w.id,trabajador_numero:w.no_trab,trabajador_nombre:fullName(w),tipo:$('ci-t').value,fecha_hora:cuando,lugar:l,descripcion:d,severidad:$('ci-se').value,
+    posible_riesgo_trabajo:$('ci-rt').checked,incapacidad_desde:$('ci-id').value||null,incapacidad_hasta:$('ci-ih').value||null,dias_incapacidad:parseInt($('ci-di').value)||ctrlFechasIMSS(desde,hasta).length,folio_st7:$('ci-st').value.trim(),folio_imss:$('ci-im').value.trim(),
     evidencia_url:$('ci-url').value.trim()||null,testigos:$('ci-te').value.trim(),acciones_inmediatas:$('ci-ac').value.trim(),responsable:$('ci-re').value.trim(),creado_por_email:USER.email||''};
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.inc).insert(f).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('INCIDENTES','REGISTRAR',{tipo:f.tipo,severidad:f.severidad,posible_rt:f.posible_riesgo_trabajo},'INCIDENTE',data.id);toast('Incidente registrado para seguimiento.','ok');openCtrlIncidentes();
 }
+/* El seguimiento se guarda como una lista de notas: el servidor agrega cada una con fecha, autor, estado y calificación y nunca
+   borra las anteriores. La pantalla manda sólo la nota nueva. */
+function ctrlUltimaNota(t){return String(t||'').split('\n\n').pop();}
+const CTRL_CALIFICACION={PENDIENTE_AUTORIDAD:'Pendiente de la autoridad',SI_TRABAJO:'Sí es de trabajo',NO_TRABAJO:'No es de trabajo'};
 function openCtrlSeguimientoInc(id){
-  modal(ctrlNav('🦺 Seguimiento del incidente','openCtrlIncidentes')+`<div class="m-body"><div><label>Seguimiento / acciones correctivas *</label><textarea id="cis-seg" rows="4"></textarea></div><div style="margin-top:8px"><label>Estado</label><select id="cis-est"><option>EN_SEGUIMIENTO</option><option>CERRADO</option></select></div><div style="margin-top:8px"><label>Calificación</label><select id="cis-cal"><option>PENDIENTE_AUTORIDAD</option><option>SI_TRABAJO</option><option>NO_TRABAJO</option></select></div></div>
-  <div class="m-foot"><button class="btn" onclick="openCtrlIncidentes()">Cancelar</button><button class="btn dark" onclick="ctrlGuardarSeguimiento('${id}')">Guardar</button></div>`,'md');
+  const i=(window._CTRLINC||[]).find(x=>x.id===id);if(!i)return;
+  const cerrado=i.estado==='CERRADO';
+  modal(ctrlNav('🦺 Seguimiento del incidente','openCtrlIncidentes')+`<div class="m-body"><p><b>#${esc(i.trabajador_numero??'—')} ${esc(i.trabajador_nombre||'')}</b> · ${esc(i.tipo)} · ${st7Fecha(i.fecha_hora)}<br><span class="fhint">${esc(i.descripcion||'')}</span></p>
+  <div class="sect">Seguimiento anterior</div>${i.seguimiento?`<div id="cis-previo" style="white-space:pre-line;font-size:12.5px;max-height:220px;overflow:auto;border-left:3px solid var(--line);padding-left:10px">${esc(i.seguimiento)}</div>`:'<p class="fhint">Todavía no hay notas.</p>'}
+  <div class="sect">${cerrado?'Reabrir o agregar una nota':'Nota nueva'}</div><div><label>Seguimiento / acciones correctivas *</label><textarea id="cis-seg" rows="4" placeholder="Se agrega a las notas anteriores; no las borra"></textarea></div><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:8px"><div><label>Estado</label><select id="cis-est"><option value="EN_SEGUIMIENTO">En seguimiento</option><option value="CERRADO" ${cerrado?'selected':''}>Cerrado</option></select></div><div><label>Calificación</label><select id="cis-cal">${Object.entries(CTRL_CALIFICACION).map(([k,v])=>`<option value="${k}" ${i.calificacion===k?'selected':''}>${v}</option>`).join('')}</select></div></div></div>
+  <div class="m-foot">${cerrado||!puedeEditarTrabajador()?'':`<button class="btn" style="margin-right:auto" onclick="ctrlCancelarIncidente('${id}')">Cancelar incidente…</button>`}<button class="btn" onclick="openCtrlIncidentes()">Volver</button>${puedeEditarTrabajador()?`<button class="btn dark" id="cis-guardar" onclick="ctrlGuardarSeguimiento('${id}')">Guardar nota</button>`:''}</div>`,'md');
 }
-async function ctrlGuardarSeguimiento(id){const s=$('cis-seg').value.trim();if(!s){toast('Escribe el seguimiento.','err');return;}const estado=$('cis-est').value,up={seguimiento:s,estado,calificacion:$('cis-cal').value,cerrado_en:estado==='CERRADO'?new Date().toISOString():null};markWrite();const {error}=await sb.from(CTRL_TABLAS.inc).update(up).eq('id',id).eq('obra_id',OBRA.id);if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('INCIDENTES','SEGUIMIENTO',up,'INCIDENTE',id);toast('Seguimiento actualizado.','ok');openCtrlIncidentes();}
-async function ctrlExportIncidentes(){const a=window._CTRLINC||[];await ctrlExportar('INCIDENTES E INCAPACIDADES',['FECHA','NO.','TRABAJADOR','TIPO','SEVERIDAD','POSIBLE RT','CALIFICACIÓN','DÍAS INCAPACIDAD','ST-7','IMSS','ESTADO','DESCRIPCIÓN','ACCIONES','SEGUIMIENTO'],a.map(x=>[x.fecha_hora,x.trabajador_numero??'',x.trabajador_nombre,x.tipo,x.severidad,x.posible_riesgo_trabajo?'SÍ':'NO',x.calificacion,x.dias_incapacidad,x.folio_st7||'',x.folio_imss||'',x.estado,x.descripcion,x.acciones_inmediatas||'',x.seguimiento||'']),'INCIDENTES_INCAPACIDADES','INCIDENTES');}
+async function ctrlGuardarSeguimiento(id){
+  const i=(window._CTRLINC||[]).find(x=>x.id===id),s=$('cis-seg').value.trim(),btn=$('cis-guardar');if(!s){toast('Escribe el seguimiento.','err');return;}
+  const estado=$('cis-est').value,cal=$('cis-cal').value,oficial=x=>['SI_TRABAJO','NO_TRABAJO'].includes(x);
+  if(i&&oficial(i.calificacion)&&cal!==i.calificacion&&!confirm(`La calificación registrada es «${CTRL_CALIFICACION[i.calificacion]}». ¿Cambiarla a «${CTRL_CALIFICACION[cal]}»?`))return;
+  if(btn?.disabled)return;if(btn)btn.disabled=true;
+  await ctrlActualizarIncidente(id,{seguimiento:s,estado,calificacion:cal,cerrado_en:estado==='CERRADO'?(i?.cerrado_en||new Date().toISOString()):null},'SEGUIMIENTO','Nota agregada al seguimiento.');
+  if(btn)btn.disabled=false;
+}
+/* Un incidente capturado por error se cancela con motivo: queda visible como cancelado y deja de contar. */
+async function ctrlCancelarIncidente(id){
+  const motivo=prompt('¿Por qué se cancela este incidente? (por ejemplo: se capturó a otra persona)','');if(motivo===null)return;
+  if(motivo.trim().length<5){toast('Escribe el motivo de la cancelación.','err');return;}
+  await ctrlActualizarIncidente(id,{seguimiento:motivo.trim(),estado:'CANCELADO'},'CANCELAR','Incidente cancelado. El registro se conserva con su motivo.');
+}
+async function ctrlActualizarIncidente(id,up,accion,listo){
+  markWrite();const {data:hecho,error}=await sb.from(CTRL_TABLAS.inc).update(up).eq('id',id).eq('obra_id',OBRA.id).select('id').then(x=>x,e=>({error:e}));
+  if(error){toast(ctrlFaltaScript(error),'err');return false;}
+  if(!hecho?.length){toast('No se guardó: el incidente cambió o tu usuario no puede modificarlo.','err');return false;}
+  await ctrlAuditar('INCIDENTES',accion,up,'INCIDENTE',id);toast(listo,'ok');openCtrlIncidentes();return true;
+}
+async function ctrlExportIncidentes(){const a=window._CTRLINC||[];await ctrlExportar('INCIDENTES E INCAPACIDADES',['FECHA','NO.','TRABAJADOR','TIPO','SEVERIDAD','POSIBLE RT','CALIFICACIÓN','DÍAS INCAPACIDAD','ST-7','IMSS','ESTADO','DESCRIPCIÓN','ACCIONES','SEGUIMIENTO'],a.map(x=>[st7Fecha(x.fecha_hora),x.trabajador_numero??'',x.trabajador_nombre,x.tipo,x.severidad,x.posible_riesgo_trabajo?'SÍ':'NO',x.calificacion,x.dias_incapacidad,x.folio_st7||'',x.folio_imss||'',x.estado,x.descripcion,x.acciones_inmediatas||'',x.seguimiento||'']),'INCIDENTES_INCAPACIDADES','INCIDENTES');}
 /* ---------- ST-7: recepción, devolución y evidencia privada ---------- */
 const st7Fecha=v=>v?new Date(v).toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'}):'Pendiente';
-const st7InputAhora=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
-const st7ISO=id=>{const v=$(id)?.value;if(!v)return null;const d=new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
+// Los campos de fecha y hora se escriben y se leen en hora del centro de México, sin importar la zona del equipo.
+const st7AInput=v=>new Date(new Date(v).getTime()-6*36e5).toISOString().slice(0,16);
+const st7InputAhora=()=>st7AInput(new Date());
+const st7ISO=id=>{const v=$(id)?.value;if(!v)return null;const d=new Date(v.slice(0,16)+':00-06:00');return Number.isNaN(d.getTime())?null:d.toISOString();};
 function st7Pendientes(s){
   const avisos=[];
   if(!s.devuelto_en)avisos.push(Date.now()>new Date(s.recibido_en).getTime()+86400000?'⚠ Meta interna 24 h vencida':'Meta interna: devolver en 24 h');
@@ -593,23 +762,23 @@ async function openCtrlST7(){
 }
 async function openCtrlNuevoST7(){
   const [ir,cr]=await Promise.all([
-    fetchAllRows(()=>sb.from(CTRL_TABLAS.inc).select('id,trabajador_id,fecha_hora,tipo').eq('obra_id',OBRA.id),'fecha_hora'),
-    fetchAllRows(()=>sb.from(CTRL_TABLAS.casosIMSS).select('id,trabajador_id,folio_st7,fecha_evento').eq('obra_id',OBRA.id).is('eliminado_en',null),'created_at')
+    fetchAllRows(()=>sb.from(CTRL_TABLAS.inc).select('id,trabajador_id,fecha_hora,tipo,folio_st7,estado').eq('obra_id',OBRA.id),'fecha_hora'),
+    fetchAllRows(()=>sb.from(CTRL_TABLAS.casosIMSS).select('id,trabajador_id,incidente_id,ramo_certificado,probable_riesgo_trabajo,certificado_desde,folio_st7,fecha_evento').eq('obra_id',OBRA.id).is('eliminado_en',null),'created_at')
   ]);
   if(ir.error||cr.error){toast(ctrlFaltaScript(ir.error||cr.error),'err');return;}
-  window._ST7VINCULOS={inc:ir.data||[],casos:cr.data||[]};
+  window._ST7VINCULOS={inc:(ir.data||[]).filter(x=>x.estado!=='CANCELADO'),casos:cr.data||[]};
   modal(ctrlNav('📋 Recepción de ST-7','openCtrlST7')+`<div class="m-body">
     <p class="fhint">Captura la hora <b>real</b> en que recibiste el ST-7. El servidor guarda además la hora de registro, que no podrás modificar. Confirma la identidad y el folio contra el documento original.</p>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
-      <div style="grid-column:span 2"><label>Trabajador *</label><select id="st7-w" onchange="ctrlST7Vinculos()"><option value="">Seleccionar</option>${[...WORKERS].sort((a,b)=>(a.no_trab??999999)-(b.no_trab??999999)).map(w=>`<option value="${w.id}">#${w.no_trab??'—'} · ${esc(fullName(w))}</option>`).join('')}</select></div>
+      <div style="grid-column:span 2"><label>Trabajador *</label><select id="st7-w" onchange="ctrlST7Vinculos()">${ctrlOpcionesTrabajador()}</select></div>
+      <div><label>Incidente relacionado</label><select id="st7-inc" onchange="ctrlST7Caso();ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
+      <div><label>Caso IMSS relacionado</label><select id="st7-caso" onchange="ctrlST7Precargar()"><option value="">Ninguno</option></select></div>
       <div><label>Folio ST-7 *</label><input id="st7-folio" maxlength="80"></div>
       <div><label>Fecha y hora de recepción *</label><input id="st7-rec" type="datetime-local" value="${st7InputAhora()}"></div>
       <div><label>Entregado por *</label><input id="st7-de" maxlength="160" placeholder="Nombre de quien entrega"></div>
       <div><label>Recibido en la empresa por *</label><input id="st7-por" maxlength="160" placeholder="Nombre y cargo"></div>
       <div><label>Fecha y hora del accidente, si consta</label><input id="st7-acc" type="datetime-local"></div>
       <div><label>¿Ocurrió en el centro de trabajo?</label><select id="st7-centro"><option value="">No determinado</option><option value="si">Sí</option><option value="no">No</option></select></div>
-      <div><label>Incidente relacionado</label><select id="st7-inc"><option value="">Ninguno</option></select></div>
-      <div><label>Caso IMSS relacionado</label><select id="st7-caso"><option value="">Ninguno</option></select></div>
       <div style="grid-column:span 2"><label>Observaciones administrativas, sin diagnóstico</label><textarea id="st7-obs" rows="2"></textarea></div>
     </div><p class="fhint">Si fue accidente en el centro: aviso escrito al IMSS dentro de 24 h del evento; aviso a STPS dentro de 72 h. Son obligaciones <b>distintas</b> de llenar/devolver el ST-7. El objetivo de devolución en 24 h desde recepción es sólo control interno.</p></div>
     <div class="m-foot"><button class="btn" onclick="openCtrlST7()">Cancelar</button><button class="btn dark" onclick="ctrlGuardarRecepcionST7()">Guardar recepción</button></div>`,'lg');
@@ -617,7 +786,27 @@ async function openCtrlNuevoST7(){
 function ctrlST7Vinculos(){
   const id=$('st7-w').value,v=window._ST7VINCULOS||{inc:[],casos:[]};
   $('st7-inc').innerHTML='<option value="">Ninguno</option>'+v.inc.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc(x.tipo)} · ${st7Fecha(x.fecha_hora)}</option>`).join('');
-  $('st7-caso').innerHTML='<option value="">Ninguno</option>'+v.casos.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc(x.folio_st7||'Caso IMSS')} · ${esc(fmtD(x.fecha_evento))}</option>`).join('');
+  $('st7-caso').innerHTML='<option value="">Ninguno</option>'+v.casos.filter(x=>x.trabajador_id===id).map(x=>`<option value="${x.id}">${esc([x.folio_st7||'Caso IMSS',(x.ramo_certificado||'').replaceAll('_',' '),fmtD(x.fecha_evento||x.certificado_desde)].filter(Boolean).join(' · '))}</option>`).join('');
+  // El único incidente queda elegido.
+  const suyos=v.inc.filter(x=>x.trabajador_id===id);$('st7-inc').value=suyos.length===1?suyos[0].id:'';$('st7-caso').value=$('st7-caso').dataset.auto='';
+  ctrlST7Caso();ctrlST7Precargar();
+}
+/* Propone el caso IMSS del incidente elegido, también al elegirlo a mano: el único ligado a ese incidente o, sin ligar, de riesgo de trabajo y
+   posterior a él pero no a otro incidente. Con varios incidentes y ninguno elegido no propone. Lo elegido a mano, también «Ninguno», se
+   conserva, salvo un caso ligado a otro incidente. */
+function ctrlST7Caso(){
+  const id=$('st7-w').value,v=window._ST7VINCULOS||{inc:[],casos:[]},suyos=v.inc.filter(x=>x.trabajador_id===id),i=suyos.find(x=>x.id===$('st7-inc').value),dia=i?fechaMexico(i.fecha_hora):'';
+  const el=$('st7-caso'),mano=v.casos.find(x=>x.id===el.value);if(el.value!==(el.dataset.auto||'')&&(!i||!mano?.incidente_id||mano.incidente_id===i.id))return;
+  const dias=suyos.map(x=>fechaMexico(x.fecha_hora)),suyo=f=>f?f>=dia&&!dias.some(d=>d>dia&&d<=f):suyos.length<2;
+  const casos=!i&&suyos.length>1?[]:v.casos.filter(x=>x.trabajador_id===id&&(x.incidente_id?x.incidente_id===i?.id:(x.probable_riesgo_trabajo||x.ramo_certificado==='RIESGO_TRABAJO')&&suyo(x.fecha_evento||x.certificado_desde)));
+  el.value=el.dataset.auto=casos.length===1?casos[0].id:'';
+}
+/* Trae el folio y la fecha ya capturados en el incidente o el caso; lo escrito a mano no se reemplaza. */
+function ctrlST7Precargar(){
+  const v=window._ST7VINCULOS||{inc:[],casos:[]},i=v.inc.find(x=>x.id===$('st7-inc').value),c=v.casos.find(x=>x.id===$('st7-caso').value);
+  const poner=(id,valor)=>{const el=$(id);if(!el||el.value&&el.value!==el.dataset.auto)return;el.value=valor;el.dataset.auto=valor;};
+  poner('st7-folio',i?.folio_st7||c?.folio_st7||'');
+  poner('st7-acc',i?.fecha_hora?st7AInput(i.fecha_hora):'');
 }
 async function ctrlGuardarRecepcionST7(){
   const w=WORKERS.find(x=>x.id===$('st7-w').value),rec=st7ISO('st7-rec'),folio=$('st7-folio').value.trim(),de=$('st7-de').value.trim(),por=$('st7-por').value.trim();
@@ -629,7 +818,12 @@ async function ctrlGuardarRecepcionST7(){
   markWrite();const {data,error}=await sb.from(CTRL_TABLAS.st7).insert(up).select('id').single();
   if(error){toast(ctrlFaltaScript(error),'err');return;}
   await ctrlAuditar('ST7','RECEPCION',{folio,recibido_en:rec},'ST7',data.id);
-  toast('Recepción registrada. Imprime el acuse y recaba ambas firmas.','ok');await openCtrlST7();
+  // El folio se escribe una vez: el incidente y el caso vinculados que no lo tenían lo toman de aquí.
+  const v=window._ST7VINCULOS||{inc:[],casos:[]},pendientes=[];
+  if(up.incidente_id&&!v.inc.find(x=>x.id===up.incidente_id)?.folio_st7)pendientes.push([CTRL_TABLAS.inc,up.incidente_id]);
+  if(up.caso_imss_id&&!v.casos.find(x=>x.id===up.caso_imss_id)?.folio_st7)pendientes.push([CTRL_TABLAS.casosIMSS,up.caso_imss_id]);
+  let aviso='';for(const [tabla,ref] of pendientes){const {error:e}=await sb.from(tabla).update({folio_st7:folio}).eq('id',ref).eq('obra_id',OBRA.id).then(x=>x,e=>({error:e}));if(e)aviso=' No se copió el folio al registro vinculado: '+(typeof textoError==='function'?textoError(e):e.message);}
+  toast('Recepción registrada. Imprime el acuse y recaba ambas firmas.'+aviso,aviso?'err':'ok');await openCtrlST7();
 }
 function openCtrlEntregaST7(id){
   const s=(window._CTRLST7||[]).find(x=>x.id===id);if(!s||s.devuelto_en)return;
@@ -643,8 +837,8 @@ function openCtrlEntregaST7(id){
 async function ctrlGuardarEntregaST7(id){
   const s=(window._CTRLST7||[]).find(x=>x.id===id),fecha=st7ISO('st7-dev'),a=$('st7-dest').value.trim(),por=$('st7-entrega').value.trim();
   if(!s||!fecha||!a||!por||new Date(fecha)<new Date(s.recibido_en)||new Date(fecha).getTime()>Date.now()+300000){toast('Revisa fecha, hora y nombres de la devolución.','err');return;}
-  markWrite();const {error}=await sb.from(CTRL_TABLAS.st7).update({devuelto_en:fecha,devuelto_a:a,devuelto_por:por}).eq('id',id).eq('obra_id',OBRA.id).is('devuelto_en',null);
-  if(error){toast(ctrlFaltaScript(error),'err');return;}
+  markWrite();const fallo=await guardadoSinConfirmar(sb.from(CTRL_TABLAS.st7).update({devuelto_en:fecha,devuelto_a:a,devuelto_por:por}).eq('id',id).eq('obra_id',OBRA.id).is('devuelto_en',null));
+  if(fallo){toast(fallo,'err');return;}
   await ctrlAuditar('ST7','ENTREGA',{devuelto_en:fecha,devuelto_a:a},'ST7',id);toast('Devolución registrada. Imprime y firma el acuse actualizado.','ok');openCtrlST7();
 }
 function openCtrlAvisosST7(id){
@@ -661,8 +855,8 @@ async function ctrlGuardarAvisosST7(id){
   if(!s.aviso_stps_en&&$('st7-stps').value)up.aviso_stps_en=st7ISO('st7-stps');
   if(!Object.keys(up).length){toast('Captura al menos un aviso nuevo.','err');return;}
   if(Object.values(up).some(x=>!x||new Date(x).getTime()>Date.now()+300000)){toast('La fecha del aviso no puede ser futura.','err');return;}
-  markWrite();const {error}=await sb.from(CTRL_TABLAS.st7).update(up).eq('id',id).eq('obra_id',OBRA.id);
-  if(error){toast(ctrlFaltaScript(error),'err');return;}
+  markWrite();const fallo=await guardadoSinConfirmar(sb.from(CTRL_TABLAS.st7).update(up).eq('id',id).eq('obra_id',OBRA.id));
+  if(fallo){toast(fallo,'err');return;}
   await ctrlAuditar('ST7','AVISOS',up,'ST7',id);toast('Fechas registradas; verifica que tengas los acuses oficiales.','ok');openCtrlST7();
 }
 async function ctrlSubirAcuseST7(id){
@@ -672,8 +866,8 @@ async function ctrlSubirAcuseST7(id){
   const ruta=`${OBRA.id}/${s.trabajador_id}/${id}/${crypto.randomUUID()}.${ext}`;
   markWrite();const {error:upErr}=await sb.storage.from('st7-expedientes').upload(ruta,file,{contentType:file.type,upsert:false});
   if(upErr){toast('No se pudo archivar: '+upErr.message,'err');return;}
-  const {error}=await sb.from(CTRL_TABLAS.st7).update({acuse_firmado_archivo:ruta}).eq('id',id).eq('obra_id',OBRA.id).is('acuse_firmado_archivo',null);
-  if(error){toast('Archivo privado subido, pero no quedó vinculado: '+ctrlFaltaScript(error)+'. Contacta al administrador.','err');return;}
+  const fallo=await guardadoSinConfirmar(sb.from(CTRL_TABLAS.st7).update({acuse_firmado_archivo:ruta}).eq('id',id).eq('obra_id',OBRA.id).is('acuse_firmado_archivo',null));
+  if(fallo){toast('Archivo privado subido, pero no quedó vinculado: '+fallo+'. Contacta al administrador.','err');return;}
   await ctrlAuditar('ST7','ACUSE_FIRMADO',{archivo:ruta},'ST7',id);toast('Acuse firmado archivado.','ok');openCtrlST7();
 }
 async function ctrlVerAcuseST7(id){
@@ -683,7 +877,7 @@ async function ctrlVerAcuseST7(id){
 }
 function ctrlImprimirAcuseST7(id){
   const s=(window._CTRLST7||[]).find(x=>x.id===id),w=WORKERS.find(x=>x.id===s?.trabajador_id);if(!s||!w)return;
-  const codigo=empresaDeObra(OBRA),empresa=CFGEMP['empresa_'+codigo]||{},razon=razonSocialEmpresa(codigo),generado=st7Fecha(new Date());
+  const codigo=empresaDeObra(OBRA),empresa=datosPatron(codigo),razon=razonSocialEmpresa(codigo),rp=rpDe(w),generado=st7Fecha(new Date());
   const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Acuse interno ST-7 ${esc(s.folio_st7)}</title><style>
     @page{size:letter portrait;margin:14mm}*{box-sizing:border-box}body{font:10pt Arial,sans-serif;color:#172033;margin:0}
     header{display:flex;align-items:center;border-bottom:2px solid #183b61;padding-bottom:5mm;gap:6mm}header img{width:28mm;height:18mm;object-fit:contain}header div{flex:1;text-align:right;font-size:8pt;line-height:1.4}header b{font-size:11pt;color:#183b61}
@@ -693,8 +887,8 @@ function ctrlImprimirAcuseST7(id){
     .nota{margin-top:6mm;padding:3mm;border:1px solid #bbc9d9;font-size:8pt}.pie{margin-top:5mm;font-size:7pt;color:#536277}
     button{position:fixed;right:10px;top:10px;background:#183b61;color:white;border:0;padding:8px;border-radius:5px}@media print{button{display:none}}
     </style></head><body><button onclick="window.print()">Imprimir / Guardar PDF</button>
-    <header><img src="${logoEmpresa(codigo)}"><div><b>${esc(razon)}</b><br>RFC ${esc(empresa.rfc||'—')}<br>${esc(empresa.domicilio||'')}</div></header>
-    <h1>ACUSE INTERNO DE RECEPCIÓN Y DEVOLUCIÓN · ST-7</h1><p style="text-align:center">Centro de trabajo: <b>${esc(OBRA.nombre)}</b> · Registro patronal: ${esc(OBRA.registro_patronal||'—')}</p>
+    ${avisoPatronHTML(codigo,['razon','rfc','domicilio'],empresa)}<header><img src="${logoEmpresa(codigo)}"><div><b>${esc(razon)}</b>${empresa.rfc?'<br>RFC '+esc(empresa.rfc):''}${empresa.domicilio?'<br>'+esc(empresa.domicilio):''}</div></header>
+    <h1>ACUSE INTERNO DE RECEPCIÓN Y DEVOLUCIÓN · ST-7</h1><p style="text-align:center">Centro de trabajo: <b>${esc(OBRA.nombre)}</b> · Registro patronal: ${esc(rp||'Sin capturar: se captura en Sistema → Editar centro seleccionado')}</p>
     <div class="grid"><div class="dato"><b>Trabajador:</b> #${esc(w.no_trab??'—')} ${esc(fullName(w))}</div><div class="dato"><b>Folio ST-7:</b> ${esc(s.folio_st7)}</div><div class="dato"><b>Accidente referido:</b> ${st7Fecha(s.accidente_en)}</div><div class="dato"><b>Lugar:</b> ${s.accidente_en_centro===null?'No determinado':s.accidente_en_centro?'Centro de trabajo':'Fuera del centro'}</div></div>
     <h2>1. RECEPCIÓN DEL FORMATO EN LA EMPRESA</h2><p>Fecha y hora efectiva de recepción: <b>${st7Fecha(s.recibido_en)}</b></p><p>Entregado por: ${esc(s.recibido_de)} · Recibido por: ${esc(s.recibido_por)}</p><p>Capturado en la plataforma: ${st7Fecha(s.registrado_en)}. La firma acredita la entrega física indicada; la captura digital por sí sola no la sustituye.</p>
     <div class="firmas"><div class="firma">Firma de quien entrega el ST-7<br>${esc(s.recibido_de)}</div><div class="firma">Firma de quien recibe por la empresa<br>${esc(s.recibido_por)}</div></div>
@@ -715,6 +909,163 @@ function openCtrlGuiaST7(){
     <p style="font-size:11px"><a target="_blank" rel="noopener" href="https://www.imss.gob.mx/tramites/imss03008">Trámite ST-7 IMSS</a> · <a target="_blank" rel="noopener" href="https://www.imss.gob.mx/sites/all/statics/pdf/reglamentos/4045_RPMIMSS.pdf">Reglamento IMSS</a> · <a target="_blank" rel="noopener" href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf">LFT</a></p>
     <p class="fhint">Este acuse no tiene sello de autoridad. Si falta una firma, su fuerza probatoria es limitada; documenta la negativa o imposibilidad por medios adicionales y consulta al área jurídica.</p></div>`,'lg');
 }
+/* ---------- Movimientos afiliatorios (altas, reingresos, bajas y cambios de salario) ----------
+   La lista vive en 35 (openCtrlMovimientos). Aquí se detectan, se presentan juntos con un folio, se reflejan en la ficha
+   y se cierran cuando se importa su acuse. Con el movimiento avisado al IMSS no se inventa ningún acuse. */
+const CTRL_DIAS_MOV=60;
+const CTRL_MOV_TEXTO={ALTA:'Alta',REINGRESO:'Reingreso',BAJA:'Baja',MODIFICACION_SALARIO:'Cambio de salario',INCAPACIDAD:'Incapacidad'};
+const CTRL_MOV_FICHA={ALTA:'ALTA',REINGRESO:'ALTA',BAJA:'BAJA',MODIFICACION_SALARIO:'MODIFICACION'};
+const CTRL_MOV_ABIERTOS=['PENDIENTE','PREPARADO','RECHAZADO'];
+function ctrlDiasEntre(a,b){return Math.abs(Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/86400000));}
+function ctrlListaMovimientos(a,editar){
+  const todos=!!window._CTRLMOV_TODOS,vivos=a.filter(x=>!['ACEPTADO','CANCELADO'].includes(x.estado)).sort((x,y)=>String(x.fecha_limite_legal).localeCompare(String(y.fecha_limite_legal)));
+  const ver=todos?a:vivos,porPresentar=vivos.filter(x=>CTRL_MOV_ABIERTOS.includes(x.estado)),vencidos=porPresentar.filter(x=>x.fecha_limite_legal<today()).length,faltan=ctrlMovimientosDeFichas(a).filter(x=>x.marcar).length,corte=retSumarDias(today(),-CTRL_DIAS_MOV),acuses=indiceAcusesIMSS(DOCSX),
+    antiguas=WORKERS.filter(w=>altaImssPendiente(w,acuses)&&fechaAcuseISO(w.fecha_reingreso||w.fecha_alta)<corte&&!a.some(x=>x.trabajador_id===w.id&&['ALTA','REINGRESO'].includes(x.tipo)&&x.estado!=='CANCELADO')).length;
+  const boton=(texto,accion,clase='btn')=>`<button class="${clase}" style="padding:4px 9px;margin-right:5px" onclick="${accion}">${texto}</button>`;
+  // La ficha ya lo da por presentado pero aquí falta el folio: se dice, para no presentarlo dos veces.
+  const enFicha=x=>{const w=WORKERS.find(y=>y.id===x.trabajador_id),b=CTRL_MOV_FICHA[x.tipo];return CTRL_MOV_ABIERTOS.includes(x.estado)&&b&&[b+' PRESENTADA',b+' CON ACUSE'].includes(w?.movimiento_imss)&&fechaAcuseISO(w.fecha_mov_imss)===String(x.fecha_efectiva).slice(0,10)?'<br><small style="color:var(--amber)">En su ficha ya está como presentado: captura aquí su folio.</small>':'';};
+  const acciones=x=>(!editar?'':CTRL_MOV_ABIERTOS.includes(x.estado)?boton('Presentar',`openCtrlPresentarMov(['${x.id}'])`,'btn dark')+(x.estado==='PENDIENTE'?boton('Preparado',`ctrlMovEstado('${x.id}','PREPARADO')`):'')+boton('No aplica',`ctrlDescartarMov('${x.id}')`)
+    :x.estado==='PRESENTADO'?boton('Aceptado',`ctrlMovEstado('${x.id}','ACEPTADO')`,'btn dark')+boton('Rechazado',`ctrlMovEstado('${x.id}','RECHAZADO')`):x.estado==='CANCELADO'?boton('Reabrir',`ctrlMovEstado('${x.id}','PENDIENTE')`):'')
+    +(editar&&!['PENDIENTE','CANCELADO'].includes(x.estado)?boton('Corregir…',`openCtrlCorregirMov('${x.id}')`):'');
+  return `${editar&&faltan?`<p role="alert" style="background:var(--amber-bg);border-radius:8px;padding:9px 12px;margin-top:10px;font-size:12.5px">⚠ Faltan en esta lista <b>${faltan}</b> alta(s), reingreso(s) o baja(s) de los últimos ${CTRL_DIAS_MOV} días sin acuse. <button class="btn" style="padding:3px 9px" onclick="ctrlSincronizarMovimientos()">Revisarlos</button></p>`:''}
+    ${editar&&antiguas?`<p class="fhint">Además, ${antiguas} alta(s) o reingreso(s) con más de ${CTRL_DIAS_MOV} días siguen sin presentar en su ficha. Agrégalas con «Registrar» o revísalas una por una desde la campana con «Abrir ficha».</p>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px"><b>${porPresentar.length} por presentar${vencidos?` · <span style="color:var(--red)">${vencidos} fuera de plazo</span>`:''} · ${vivos.length-porPresentar.length} en espera de respuesta</b>
+      <button class="btn" style="margin-left:auto" onclick="window._CTRLMOV_TODOS=!window._CTRLMOV_TODOS;openCtrlMovimientos()">${todos?'Ver sólo lo pendiente':`Ver también lo aceptado (${a.length-vivos.length})`}</button></div>
+    ${editar&&ver.some(x=>vivos.includes(x))?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" onclick="document.querySelectorAll('[data-cmv]').forEach(x=>x.checked=true)">Marcar todos</button>${porPresentar.length?'<button class="btn dark" onclick="openCtrlPresentarMov(ctrlMovMarcados())">Presentar los marcados con un folio</button>':''}${vivos.length>porPresentar.length?'<button class="btn" onclick="ctrlAceptarMarcados()">Aceptar los marcados</button>':''}</div>`:''}
+    ${ctrlTabla(['','Trabajador','Movimiento','Efectiva','Proceso interno','Límite legal','Canales','Estado','Acción'],ver.map(x=>`<tr><td>${editar&&vivos.includes(x)?`<input type="checkbox" data-cmv="${x.id}" style="width:auto" aria-label="Marcar a ${esc(x.trabajador_nombre)}">`:''}</td><td style="white-space:normal;min-width:200px">#${x.trabajador_numero??'—'} ${esc(x.trabajador_nombre)}${x.observaciones&&x.observaciones!=='DETECTADO DESDE LA FICHA DEL TRABAJADOR'?`<br><small style="color:var(--mut)">${esc(x.observaciones)}</small>`:''}${enFicha(x)}</td><td>${CTRL_MOV_TEXTO[x.tipo]||esc(x.tipo)}</td><td>${fmtD(x.fecha_efectiva)}</td><td>${fmtD(x.fecha_proceso_interno)}</td><td style="color:${CTRL_MOV_ABIERTOS.includes(x.estado)&&x.fecha_limite_legal<today()?'var(--red)':''}">${fmtD(x.fecha_limite_legal)}</td><td style="white-space:normal">${esc((x.canales||[]).join(' · '))}</td><td style="white-space:normal;min-width:110px">${ctrlEstado(x.estado)}${x.folio?`<br><small>${esc(x.folio)}</small>`:''}</td><td style="white-space:nowrap">${acciones(x)}</td></tr>`),todos||!a.length?'Sin movimientos registrados.':'Nada pendiente: todos los movimientos registrados están aceptados.')}`;
+}
+/* Altas, reingresos y bajas de las fichas que no están en la lista. Lo que ya tiene su acuse archivado no se propone;
+   lo que la ficha da por presentado se muestra sin marcar. */
+function ctrlMovimientosDeFichas(ya,desde=retSumarDias(today(),-CTRL_DIAS_MOV),hasta=[semRange(semObra())[1],today()].sort().pop()){
+  const existe=new Set((ya||[]).map(x=>[x.trabajador_id,x.tipo,String(x.fecha_efectiva).slice(0,10)].join('|'))),indice=indiceAcusesIMSS(DOCSX),lista=[];
+  WORKERS.forEach(w=>[['ALTA',w.fecha_alta],['REINGRESO',w.fecha_reingreso],['BAJA',w.fecha_baja]].forEach(([tipo,v])=>{
+    const f=fechaAcuseISO(v);if(!f||f<desde||f>hasta||existe.has([w.id,tipo,f].join('|')))return;
+    const baja=tipo==='BAJA',actual=baja||f===[fechaAcuseISO(w.fecha_alta),fechaAcuseISO(w.fecha_reingreso)].sort().pop(),estado=actual?estadoAcuseIMSS(w,baja?'BAJA':'ALTA',indice):{};
+    const subtipos=baja?['BAJA']:['ALTA','REINGRESO'];
+    if(estado.ok||(indice.get(w.id)||[]).some(d=>subtipos.includes(String(d.subtipo||'').trim().toUpperCase())&&fechaAcuseISO(d.fecha_doc)&&ctrlDiasEntre(fechaAcuseISO(d.fecha_doc),f)<=3))return;
+    lista.push({w,tipo,fecha:f,solicitud:f,marcar:!estado.presentada,nota:estado.presentada?'La ficha dice que ya se presentó: márcalo sólo si quieres llevar aquí su acuse.':''});
+  }));
+  return lista;
+}
+/* Sólo los cambios de SD o SDI se avisan al IMSS; el sueldo semanal solo, no. */
+async function ctrlCambiosSalarioIMSS(desde){
+  const {data,error}=await fetchAllRows(()=>sb.from('historial').select(HIST_SALARIO).eq('accion','MODIFICACION').eq('obra_id',OBRA.id).gte('fecha',desde+'T06:00:00Z').order('fecha',{ascending:false}));
+  return {data:(data||[]).map(histSalarioFila).filter(histCambiaSBC),error};
+}
+function ctrlMovimientosDeSalario(ya,cambios,docs){
+  const existe=new Set((ya||[]).filter(x=>x.tipo==='MODIFICACION_SALARIO').map(x=>x.trabajador_id+'|'+String(x.fecha_solicitud).slice(0,10))),conAcuse=acusesPorCambio(cambios,docs,WORKERS),vistos=new Set(),lista=[];
+  cambios.forEach(h=>{ // del más reciente al más antiguo: un aviso por persona y día
+    const w=WORKERS.find(x=>x.id===h.trabajador_id),fecha=fechaMexico(h.fecha),k=h.trabajador_id+'|'+fecha;
+    if(!w||w.estatus==='BAJA'||vistos.has(k)||existe.has(k)||conAcuse.has(h.id))return;vistos.add(k);
+    const ingreso=[fechaAcuseISO(w.fecha_alta),fechaAcuseISO(w.fecha_reingreso)].sort().pop()||'',alIngreso=ingreso&&fecha<=retSumarDias(ingreso,7);
+    const sdi=v=>Number(v)>0?'$'+money(v):'sin dato',sinSdi=!(Number(h.datos_antes.sdi)>0&&Number(h.datos_despues.sdi)>0);
+    lista.push({w,tipo:'MODIFICACION_SALARIO',fecha,solicitud:fecha,editable:true,marcar:!alIngreso&&!sinSdi,cambio:`SDI ${sdi(h.datos_antes.sdi)} → ${sdi(h.datos_despues.sdi)}`,
+      nota:sinSdi?'Falta el SDI de antes o el nuevo: revisa su ficha antes de presentarlo.':alIngreso?'Se capturó junto con su ingreso: márcalo sólo si no fue una corrección.':''});
+  });
+  return lista;
+}
+async function ctrlSincronizarMovimientos(){
+  if(!exigeEdicion())return;
+  const obra=OBRA.id,desde=retSumarDias(today(),-CTRL_DIAS_MOV);
+  toast('Buscando altas, reingresos, bajas y cambios de salario…');
+  const [{data:ya,error},sal]=await Promise.all([ctrlLeer(CTRL_TABLAS.mov),ctrlCambiosSalarioIMSS(desde)]);
+  if(OBRA?.id!==obra)return;
+  if(error){toast(ctrlFaltaScript(error),'err');return;}
+  const lista=[...ctrlMovimientosDeFichas(ya,desde),...ctrlMovimientosDeSalario(ya,sal.data,DOCSX)].sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  window._CTRLMOV_DET=lista;
+  if(!lista.length&&!sal.error){toast(`Nada nuevo: las altas, reingresos, bajas y cambios de salario de los últimos ${CTRL_DIAS_MOV} días ya están en la lista o ya tienen su acuse.`,'ok');return;}
+  modal(ctrlNav('↻ Movimientos detectados','openCtrlMovimientos')+`<div class="m-body"><p class="fhint">Salen de las fichas y del historial de salarios, del ${fmtD(desde)} a hoy. Los que ya tienen su acuse archivado no aparecen.</p>
+    ${sal.error?`<p role="alert" class="status warning">⚠ No se pudieron leer los cambios de salario: ${esc(typeof textoError==='function'?textoError(sal.error):sal.error.message)}. Vuelve a intentarlo antes de darlo por completo.</p>`:''}
+    ${ctrlTablaDetectados(lista,x=>x.marcar,'Nada nuevo por agregar.')}
+    ${lista.some(x=>!x.marcar)?`<details style="margin-top:12px"><summary>${lista.filter(x=>!x.marcar).length} más, sin marcar: la ficha ya los da por presentados o parecen correcciones</summary>${ctrlTablaDetectados(lista,x=>!x.marcar,'')}</details>`:''}</div>
+    <div class="m-foot"><button class="btn" onclick="openCtrlMovimientos()">Cancelar</button><button class="btn dark" id="cmd-ok" onclick="ctrlAgregarDetectados()">Agregar los marcados</button></div>`,'lg');
+}
+function ctrlTablaDetectados(lista,cual,vacio){
+  return ctrlTabla(['','Trabajador','Movimiento','Fecha efectiva','Límite legal'],lista.map((x,i)=>cual(x)?`<tr><td><input type="checkbox" data-cmd="${i}" style="width:auto" ${x.marcar?'checked':''} aria-label="Agregar a ${esc(fullName(x.w))}"></td><td>#${x.w.no_trab??'—'} ${esc(fullName(x.w))}${x.nota?`<br><small style="color:var(--amber)">${x.nota}</small>`:''}</td><td>${CTRL_MOV_TEXTO[x.tipo]}${x.cambio?`<br><small>${x.cambio}</small>`:''}</td><td>${x.editable?`<input type="date" id="cmd-f${i}" value="${x.fecha}" onchange="ctrlLimiteDetectado(${i})" aria-label="Fecha efectiva"><small style="display:block;color:var(--mut)">capturado ese día: corrige si el sueldo rige desde otra fecha</small>`:fmtD(x.fecha)}</td><td id="cmd-l${i}">${fmtD(ctrlHabiles(x.fecha))}</td></tr>`:'').filter(Boolean),vacio);
+}
+function ctrlLimiteDetectado(i){const f=$('cmd-f'+i)?.value;if(f&&$('cmd-l'+i))$('cmd-l'+i).textContent=fmtD(ctrlHabiles(f));}
+async function ctrlAgregarDetectados(){
+  const b=$('cmd-ok'),ins=[],obra=OBRA.id;if(!b||b.disabled)return;
+  for(const el of document.querySelectorAll('[data-cmd]')){
+    if(!el.checked)continue;
+    const x=(window._CTRLMOV_DET||[])[Number(el.dataset.cmd)],fecha=x.editable?$('cmd-f'+el.dataset.cmd).value:x.fecha;
+    if(!fecha){toast('Falta la fecha efectiva de '+fullName(x.w)+'.','err');return;}
+    ins.push({obra_id:obra,trabajador_id:x.w.id,trabajador_numero:x.w.no_trab,trabajador_nombre:fullName(x.w),tipo:x.tipo,fecha_solicitud:x.solicitud,fecha_efectiva:fecha,fecha_proceso_interno:ctrlLunes(fecha),fecha_limite_legal:ctrlHabiles(fecha),
+      canales:['IMSS','IDSE','SUA','NOI'].concat(DESC.some(d=>d.trabajador_id===x.w.id&&d.tipo==='INFONAVIT'&&d.activo)?['INFONAVIT']:[]),observaciones:x.cambio||'DETECTADO DESDE LA FICHA DEL TRABAJADOR',creado_por_email:USER.email||''});
+  }
+  if(!ins.length){toast('Marca por lo menos un movimiento.','err');return;}
+  b.disabled=true;markWrite();const {error}=await sb.from(CTRL_TABLAS.mov).insert(ins);
+  if(error){b.disabled=false;toast(ctrlFaltaScript(error),'err');return;}
+  await ctrlAuditar('SEGURIDAD_SOCIAL','SINCRONIZAR',{dias:CTRL_DIAS_MOV,registros:ins.length});toast(ins.length+' movimiento(s) agregado(s).','ok');if(OBRA?.id===obra)openCtrlMovimientos();
+}
+function ctrlMovMarcados(){return [...document.querySelectorAll('[data-cmv]')].filter(x=>x.checked).map(x=>x.dataset.cmv);}
+function openCtrlPresentarMov(ids){
+  const movs=(window._CTRLMOV||[]).filter(x=>ids.includes(x.id)&&CTRL_MOV_ABIERTOS.includes(x.estado));
+  if(!movs.length){toast('Marca por lo menos un movimiento por presentar.','err');return;}
+  window._CTRLMOV_PRES=movs.map(x=>x.id);
+  modal(ctrlNav('📨 Registrar presentación','openCtrlMovimientos')+`<div class="m-body"><p><b>${movs.length} movimiento(s):</b> ${movs.map(x=>esc(x.trabajador_nombre)+' ('+(CTRL_MOV_TEXTO[x.tipo]||x.tipo).toLowerCase()+', '+fmtD(x.fecha_efectiva)+')').join(' · ')}</p>
+    <div style="margin-top:10px"><label for="cmp-folio">Folio o número de lote *</label><input id="cmp-folio" placeholder="Folio IDSE / IMSS / SUA"></div><div style="margin-top:10px"><label for="cmp-url">Enlace de evidencia (opcional)</label><input id="cmp-url" placeholder="https://..."></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="cmp-acep" style="width:auto"> El IMSS ya los aceptó</label><p class="fhint">Si tienes el PDF, mejor impórtalo en IMSS / INFONAVIT → Importar acuses IMSS: los acepta solo, con su folio y su lote.</p></div>
+  <div class="m-foot"><button class="btn" onclick="openCtrlMovimientos()">Cancelar</button><button class="btn dark" onclick="ctrlPresentarMov(this)">Guardar presentación</button></div>`,'md');
+}
+async function ctrlPresentarMov(boton){
+  const f=$('cmp-folio').value.trim(),u=$('cmp-url').value.trim();if(!f&&!u){toast('Captura folio o evidencia.','err');return;}
+  if(boton?.disabled)return;if(boton)boton.disabled=true;
+  if(await ctrlMoverMovimientos(window._CTRLMOV_PRES||[],$('cmp-acep').checked?'ACEPTADO':'PRESENTADO',{folio:f||null,evidencia_url:u||null,presentado_en:new Date().toISOString()}))openCtrlMovimientos();
+  else if(boton)boton.disabled=false;
+}
+async function ctrlAceptarMarcados(){
+  const marcados=ctrlMovMarcados(),ids=(window._CTRLMOV||[]).filter(x=>marcados.includes(x.id)&&x.estado==='PRESENTADO').map(x=>x.id);
+  if(!ids.length){toast('Marca movimientos ya presentados: los demás primero se presentan con su folio.','err');return;}
+  if(await ctrlMoverMovimientos(ids,'ACEPTADO'))openCtrlMovimientos();
+}
+async function ctrlDescartarMov(id){
+  if(!confirm('¿Quitar este movimiento de los pendientes? Úsalo cuando no hay nada que avisar al IMSS. Queda en la lista como cancelado y lo puedes reabrir.'))return;
+  if(await ctrlMoverMovimientos([id],'CANCELADO'))openCtrlMovimientos();
+}
+async function ctrlMoverMovimientos(ids,estado,extra={}){
+  if(!exigeEdicion())return false;
+  const movs=(window._CTRLMOV||[]).filter(x=>ids.includes(x.id));
+  markWrite();const {data:hecho,error}=await sb.from(CTRL_TABLAS.mov).update({estado,...extra}).in('id',ids).eq('obra_id',OBRA.id).select('id');
+  if(error){toast(ctrlFaltaScript(error),'err');return false;}
+  if(!hecho?.length){toast('No se guardó: el movimiento cambió o tu usuario no puede modificarlo.','err');return false;}
+  /* Presentar desde el Centro de control y marcarlo en la ficha son el mismo hecho: se reflejan los dos. El acuse NO se
+     simula: el expediente lo sigue pidiendo hasta que se importe el PDF. */
+  const avisos=['PRESENTADO','ACEPTADO'].includes(estado)?await ctrlFichaPresentada(movs.filter(m=>hecho.some(h=>h.id===m.id))):[];
+  await ctrlAuditar('SEGURIDAD_SOCIAL','CAMBIAR_ESTADO',{estado,...extra,movimientos:hecho.length},'MOVIMIENTO',ids.length===1?ids[0]:undefined);
+  if(hecho.length<ids.length)avisos.push(`Sólo se guardaron ${hecho.length} de ${ids.length}: los demás cambiaron en otra pantalla.`);
+  toast(avisos[0]||`${hecho.length>1?hecho.length+' movimientos':'Movimiento'}: ${estado.toLowerCase()}.`,avisos.length?'err':'ok');return true;
+}
+async function ctrlFichaPresentada(movs){
+  const avisos=[];
+  for(const m of movs.slice().sort((a,b)=>String(a.fecha_efectiva).localeCompare(String(b.fecha_efectiva)))){
+    const base=CTRL_MOV_FICHA[m.tipo],w=WORKERS.find(x=>x.id===m.trabajador_id),fecha=String(m.fecha_efectiva).slice(0,10),previa=fechaAcuseISO(w?.fecha_mov_imss);
+    // La ficha guarda el último movimiento: no se regresa a uno anterior ni se quita un acuse ya importado.
+    if(!base||!w||previa>fecha||previa===fecha&&w.movimiento_imss===base+' CON ACUSE')continue;
+    const cambio={movimiento_imss:base+' PRESENTADA',fecha_mov_imss:fecha};if(w.movimiento_imss===cambio.movimiento_imss&&previa===fecha)continue;
+    const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({...cambio,actualizado_por:USER.email}).eq('id',w.id).eq('obra_id',OBRA.id));
+    if(fallo)avisos.push('La presentación se guardó, pero la ficha de '+fullName(w)+' no se actualizó: '+fallo);else Object.assign(w,cambio);
+  }
+  renderTable();return avisos;
+}
+/* Acuse importado: el movimiento de esa persona, tipo y fecha queda aceptado con su folio y su lote. */
+async function ctrlCerrarMovimientoAcuse(w,subtipo,fecha,acuse){
+  const salario=subtipo==='MODIFICACION SALARIAL',tipos=subtipo==='BAJA'?['BAJA']:salario?['MODIFICACION_SALARIO']:['ALTA','REINGRESO'];
+  const {data,error}=await sb.from(CTRL_TABLAS.mov).select('id,fecha_efectiva,observaciones').eq('trabajador_id',w.id).in('tipo',tipos).in('estado',[...CTRL_MOV_ABIERTOS,'PRESENTADO']);
+  if(error)return {cerrados:0,error:(typeof textoError==='function'?textoError(error):error.message)};
+  // El acuse puede traer el lunes de proceso (o la fecha en que rige el salario): se toma el movimiento más cercano.
+  const m=(data||[]).map(x=>({...x,dias:ctrlDiasEntre(String(x.fecha_efectiva).slice(0,10),fecha)})).filter(x=>x.dias<=(salario?31:3)).sort((a,b)=>a.dias-b.dias)[0];
+  if(!m)return {cerrados:0,error:''};
+  const folio=[acuse?.folio,acuse?.lote?'Lote '+acuse.lote:''].filter(Boolean).join(' · ')||'Acuse archivado en el expediente';
+  const obs=[m.observaciones,m.dias?'El acuse tiene fecha '+fmtD(fecha):''].filter(Boolean).join(' · ');
+  const fallo=await guardadoSinConfirmar(sb.from(CTRL_TABLAS.mov).update({estado:'ACEPTADO',folio,observaciones:obs}).eq('id',m.id));
+  return {cerrados:fallo?0:1,error:fallo};
+}
+/* Para la campana: bajas de los últimos 60 días que no están presentadas ni tienen acuse. */
+function bajaImssPendiente(w,indice){
+  const f=fechaAcuseISO(w?.fecha_baja);if(w?.estatus!=='BAJA'||!f||f<retSumarDias(today(),-CTRL_DIAS_MOV)||f>today())return false;
+  const e=estadoAcuseIMSS(w,'BAJA',indice);return !e.presentada&&!e.porCotejar;
+}
 async function ctrlExportar(titulo,headers,data,nombre,modulo){
   if(!data.length){toast('No hay información para exportar.','err');return;}
   const rows=[[titulo+' — '+OBRA.nombre],[razonSocialEmpresa(empresaDeObra(OBRA))+' · Generado '+new Date().toLocaleString('es-MX')],headers,...data],styles=[ST.title,ST.sub,ST.head,...data.map(()=>headers.map((_,i)=>/MONTO|NETO|REAL|PRESUP|NÓMINA|PREVISIÓN|RETENCIÓN|FINIQUITO|DIFERENCIA/i.test(headers[i])?ST.money:ST.cell))];
@@ -726,12 +1077,12 @@ async function ctrlExportar(titulo,headers,data,nombre,modulo){
 function openManualControl(){
   ctrlAuditar('MANUAL','ABRIR');
   modal(ctrlNav('❔ Guía rápida del Centro de control')+`<div class="m-body" style="line-height:1.55">
-    <div class="sect">1. Cierre, pagos y entrega de cheques</div><p>En “Cierre de nómina → Flujo integrado” prepara la fotografía, importa NOI y lee los recibos archivados. Contabilidad envía a revisión; el administrador autoriza una versión fija. Las diferencias bloquean pagos. Un cheque expedido cuenta como pago registrado aunque falte entregarlo; las reuniones controlan esa entrega aparte. Los pagos parciales muestran saldo y nunca duplican un mismo comprobante global e individual. El finiquito sale por cheque salvo excepción confirmada del administrador o sustitución exacta por la contadora autorizada. Reabrir requiere solicitud y aprobación, y conserva versiones y comprobantes. Las regularizaciones históricas se presentan antes de aplicar.</p><p><button class="btn" onclick="PLATINUM_FLOWS.manual()">? Guía del flujo integrado</button></p>
-    <div class="sect">2. IMSS, IDSE y SUA</div><p>Usa “Detectar altas y bajas” cada semana y agrega manualmente cambios de salario e incapacidades. La fecha interna del lunes no cambia la fecha efectiva. Para marcar presentado debes guardar folio o evidencia.</p>
+    <div class="sect">1. Cierre, pagos y entrega de cheques</div><p>En “Cierre de nómina → Flujo integrado” prepara la fotografía, importa NOI y lee los recibos archivados. Con la conciliación NOI guardada ya puedes subir los comprobantes del banco, sin esperar la autorización ni el timbrado; después una persona con acceso total autoriza una versión fija, sin etapa de revisión, y se timbra. Las diferencias bloquean la autorización y la aplicación de pagos. Un cheque expedido cuenta como pago registrado aunque falte entregarlo; las reuniones controlan esa entrega aparte. Los pagos parciales muestran saldo y nunca duplican un mismo comprobante global e individual. El finiquito sale por cheque salvo excepción confirmada del administrador o sustitución exacta por la contadora autorizada. Reabrir requiere solicitud y aprobación, y conserva versiones y comprobantes. Las regularizaciones históricas se presentan antes de aplicar.</p><p><button class="btn" onclick="PLATINUM_FLOWS.manual()">? Guía del flujo integrado</button></p>
+    <div class="sect">2. IMSS, IDSE y SUA</div><p>Usa “Detectar movimientos” cada semana: propone las altas, reingresos, bajas y cambios de salario de los últimos 60 días que falten. Al importar el acuse del IMSS, su movimiento queda aceptado con folio y lote. La fecha interna del lunes no cambia la fecha efectiva. Para marcar presentado debes guardar folio o evidencia; varios movimientos del mismo folio se presentan juntos.</p>
     <div class="sect">3. Expediente de cumplimiento</div><p>Captura SIROC, REPSE, contratos, opiniones positivas, pólizas y licencias. El semáforo depende de la vigencia y los días de alerta. “No aplica” debe usarse solo con justificación.</p>
     <div class="sect">4. Costos de obra</div><p>Captura presupuesto semanal y la carga patronal real tomada del SUA. Transferencias, cheques, previsión y finiquitos se leen de los módulos existentes. Compara siempre el real confirmado contra la proyección.</p>
-    <div class="sect">5. Expediente único de incidentes e IMSS</div><p>Busca al trabajador en una sola lista: verás juntos sus incidentes, certificados, calendarios y ST-7, sin borrar ni mezclar documentos de fechas distintas. Registra hechos, testigos y acciones sin inferir diagnósticos. Captura el ramo y tipo exactos del certificado, fechas, folio y probable riesgo. Distribuye por semana los días pagados por la empresa y los certificados sin salario patronal; después pulsa “Aplicar a nómina”, nunca registres una incapacidad como falta injustificada. Valida el neto contra NOI. Sólo registra “Sí/No de trabajo” con dictamen del IMSS; conserva ST-2 si corresponde.</p>
-    <div class="sect">6. Altas y bajas sin servicio</div><p>Registra por separado lo que muestra la base, las fechas efectivas en acuses IDSE y el escenario usado en NOI. Marca “sin servicio confirmado” sólo después de verificar que no hubo horas trabajadas. Los siete casos MG de S26 ya están clasificados. La marca no cambia fechas ni cancela prestaciones o cuotas automáticamente; conserva los acuses y revisa las obligaciones que correspondan.</p>
+    <div class="sect">5. Expediente único de incidentes e IMSS</div><p>Busca al trabajador en una sola lista: verás juntos sus incidentes, certificados, calendarios y ST-7, sin borrar ni mezclar documentos de fechas distintas. Registra hechos, testigos y acciones sin inferir diagnósticos. Captura el ramo y tipo exactos del certificado, fechas, folio y probable riesgo. Distribuye por semana los días pagados por la empresa y los certificados sin salario patronal; después pulsa “Aplicar a nómina”, o “Repartir y aplicar todo” para hacerlo con todas las semanas del certificado de una vez; nunca registres una incapacidad como falta injustificada. Valida el neto contra NOI. Sólo registra “Sí/No de trabajo” con dictamen del IMSS; conserva ST-2 si corresponde.</p>
+    <div class="sect">6. Altas y bajas sin servicio</div><p>Registra por separado lo que muestra la base, las fechas efectivas en acuses IDSE y el escenario usado en NOI. Marca “sin servicio confirmado” sólo después de verificar que no hubo horas trabajadas. La marca no cambia fechas ni cancela prestaciones o cuotas automáticamente; conserva los acuses y revisa las obligaciones que correspondan.</p>
     <div class="sect">Fuentes oficiales de referencia</div><p style="font-size:11px"><a target="_blank" rel="noopener" href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf">Ley Federal del Trabajo</a> · <a target="_blank" rel="noopener" href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LSS.pdf">Ley del Seguro Social</a> · <a target="_blank" rel="noopener" href="https://www.imss.gob.mx/node/1407">Movimientos afiliatorios / IDSE</a> · <a target="_blank" rel="noopener" href="https://www.imss.gob.mx/siroc/informacion">SIROC</a> · <a target="_blank" rel="noopener" href="https://www.imss.gob.mx/node/73917">SUA</a> · <a target="_blank" rel="noopener" href="https://portalmx.infonavit.org.mx/">INFONAVIT</a> · <a target="_blank" rel="noopener" href="https://asinom.stps.gob.mx/upload/file/Nom030.html">NOM-030-STPS-2009</a>.</p>
     <div style="padding:10px;background:var(--amber-bg);border-radius:8px;font-size:11px">Antes de presentar, confirma días inhábiles, criterios de la autoridad y versión vigente de los sistemas oficiales. Esta guía organiza evidencia y autorizaciones; no sustituye asesoría legal ni el acuse oficial.</div></div>`,'lg');
 }

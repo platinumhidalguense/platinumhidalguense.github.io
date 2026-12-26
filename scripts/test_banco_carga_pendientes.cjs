@@ -66,7 +66,7 @@ function entorno({resumen=true}={}){
   sha256Hex:async b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'),
   sb:{rpc,storage:{from:()=>({upload:async()=>({}),download:async()=>({error:{message:'no'}})})}},
   pdfjsLib:{getDocument:({data})=>({promise:Promise.resolve({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[{str:pdfTexto(Number(Buffer.from(data).toString().match(/K(\d+)/)?.[1]||5))}]})}),destroy:async()=>{}})})}};
- box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
+ box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
  const q=s=>document.querySelector('#modals '+s);
  return{t,box,document,window,q};
 }

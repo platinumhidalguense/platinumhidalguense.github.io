@@ -7,7 +7,7 @@ const A=require('../frontend/modulos/72-aguinaldo-nucleo.js'),r2=A.util.r2;let n
 const J=x=>x===undefined?x:JSON.parse(JSON.stringify(x)),eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;},ok=(c,m)=>{assert(c,m);n++;};
 const pick=(p,names)=>{const s=fs.readFileSync(p,'utf8');let out='';for(const nd of acorn.parse(s,{ecmaVersion:'latest'}).body)if(nd.type==='FunctionDeclaration'&&names.includes(nd.id.name))out+=s.slice(nd.start,nd.end)+'\n';return out;};
 const ISR_M=JSON.parse(fs.readFileSync('frontend/modulos/27-fiscal-costos.js','utf8').match(/const ISR_M=(\[\[.*?\]\]);/)[1]);
-const box={window:null,XLSX,console,Date,Math,Number,String,Array,Object,Set,Map,JSON,redondearCentavos:r2,ISR_M,
+const box={window:null,XLSX,console,Date,Math,Number,String,Array,Object,Set,Map,JSON,redondearCentavos:r2,ISR_M,FISC:()=>({tarifa:ISR_M}),
  fullName:w=>w.nombres,periodoPago:w=>w.periodo_pago,OBRAS:[{id:'o',nombre:'CENTRO FICTICIO'},{id:'b',nombre:'ADMON FICTICIA'}],razonSocialEmpresa:()=>'EMPRESA FICTICIA',
  fmtD:v=>{const[y,m,d]=String(v).split('-');return d+'/'+m+'/'+y;},today:()=>'2026-12-03',money:v=>Number(v).toFixed(2),esc:v=>String(v??''),MOTOR_NOMINA_VERSION:'motor-ficticio'};
 box.window=box;box.PLATINUM_AGUINALDO=A;vm.createContext(box);

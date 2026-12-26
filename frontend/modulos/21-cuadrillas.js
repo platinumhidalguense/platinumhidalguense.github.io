@@ -74,8 +74,10 @@ function asPaginas(grupos){
 }
 
 /* ---------- ADMINISTRAR CUADRILLAS ---------- */
-function openCuadrillas(){
-  const cs=(CUADS||[]).filter(c=>c.activa!==false).slice().sort((a,b)=>String(a.contratista).localeCompare(String(b.contratista),'es')
+function openCuadrillas(verInactivas=false){
+  const escribe=puedeEditarTrabajador(),quita=escribe&&puedeBorrarRegistros(); // quien sólo consulta ve la lista, sin botones que el servidor rechaza
+  const inactivas=(CUADS||[]).filter(c=>c.activa===false),conInactivas=verInactivas===true&&inactivas.length>0;
+  const cs=(CUADS||[]).filter(c=>conInactivas||c.activa!==false).slice().sort((a,b)=>String(a.contratista).localeCompare(String(b.contratista),'es')
     ||(a.orden??9999)-(b.orden??9999)||String(a.nombre).localeCompare(String(b.nombre),'es'));
   const cuenta=id=>(WORKERS||[]).filter(w=>w.id_cuadrilla===id&&w.estatus==='ACTIVO').length;
   const contrs=[...new Set((WORKERS||[]).map(w=>String(w.contratista||'').trim()).filter(Boolean))].sort();
@@ -83,7 +85,7 @@ function openCuadrillas(){
     <div class="m-head"><h2>👷 Cuadrillas · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);font-size:12.5px;margin-bottom:12px">Los contratistas grandes reparten a su gente en <b>cuadrillas</b> con una <b>cabeza</b>. Es opcional: el contratista que no las use se queda igual. Las listas de asistencia salen <b>una hoja por cuadrilla</b>.</p>
-      <div class="grid" style="grid-template-columns:1.1fr 1.4fr 1.6fr .6fr auto;gap:8px;align-items:end">
+      ${!escribe?'<p class="fhint">Tu usuario es de consulta: puedes ver las cuadrillas, no cambiarlas.</p>':`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end">
         <div><label>Contratista</label><input id="cu-contr" list="dl-contr-cu" placeholder="MG">
           <datalist id="dl-contr-cu">${contrs.map(c=>`<option>${esc(c)}</option>`).join('')}</datalist></div>
         <div><label>Nombre de la cuadrilla</label><input id="cu-nom" placeholder="ALBAÑILES"></div>
@@ -93,19 +95,20 @@ function openCuadrillas(){
               .map(w=>`<option value="${w.id}">${esc(fullName(w))}</option>`).join('')}</select></div>
         <div><label>Orden</label><input id="cu-orden" type="number" min="1" placeholder="1"></div>
         <div><button class="btn dark" onclick="guardarCuadrilla()">➕ Agregar</button></div>
-      </div>
-      <div class="sect" style="margin-top:16px">Cuadrillas registradas (${cs.length})</div>
-      ${cs.length?`<table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
-        ${cs.map(c=>`<tr><td><b>${esc(c.contratista)}</b></td><td>${esc(c.nombre)}</td>
+      </div>`}
+      <div class="sect" style="margin-top:16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>${conInactivas?'Cuadrillas activas e inactivas':'Cuadrillas activas'} (${cs.length})</span>${inactivas.length?`<button class="btn" onclick="openCuadrillas(${!conInactivas})">${conInactivas?'Ocultar inactivas':'Ver inactivas ('+inactivas.length+')'}</button>`:''}</div>
+      ${cs.length?`<div class="tbl-wrap"><table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
+        ${cs.map(c=>`<tr><td><b>${esc(c.contratista)}</b></td><td>${esc(c.nombre)}${c.activa===false?' <span class="badge BAJA">Inactiva</span>':''}</td>
           <td>${esc(cuadLider(c)||'—')}</td><td style="text-align:right">${cuenta(c.id)}</td>
-          <td style="text-align:right;white-space:nowrap">
+          <td style="text-align:right;white-space:nowrap">${!escribe?'':`
+            ${c.activa===false?`<button class="btn" style="padding:3px 8px" onclick="reactivarCuadrilla('${c.id}')">Reactivar</button>`:''}
             <button class="btn" style="padding:3px 8px" onclick="openEditCuadrilla('${c.id}')" title="Cambiar nombre, cabeza u orden">✎</button>
-            <button class="btn" style="padding:3px 8px" onclick="borrarCuadrilla('${c.id}')" title="Borrar">🗑</button></td></tr>`).join('')}
-        </tbody></table>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
+            ${quita?`<button class="btn" style="padding:3px 8px" onclick="borrarCuadrilla('${c.id}')" title="Borrar">🗑</button>`:''}`}</td></tr>`).join('')}
+        </tbody></table></div>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cerrar</button>
-      <button class="btn" onclick="openImportCuadrillas()">📄 Importar del PDF del contratista</button>
+      ${escribe?'<button class="btn" onclick="openImportCuadrillas()">📄 Importar del PDF del contratista</button>':''}
     </div>`,'lg');
 }
 async function guardarCuadrilla(){
@@ -128,10 +131,14 @@ async function guardarCuadrilla(){
 function openEditCuadrilla(id){
   const c=(CUADS||[]).find(x=>x.id===id); if(!c){toast('Esa cuadrilla ya no existe.','err');return;}
   const gente=(WORKERS||[]).filter(w=>w.id_cuadrilla===id);
-  /* La cabeza se elige entre la gente de ESA cuadrilla, o entre los del mismo
-     contratista si aún no tiene a nadie asignado. */
-  const cands=(gente.length?gente:(WORKERS||[]).filter(w=>String(w.contratista||'').trim().toUpperCase()===String(c.contratista||'').trim().toUpperCase()))
-    .filter(w=>w.estatus!=='BAJA').sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
+  /* La cabeza se elige entre la gente de ESA cuadrilla y, después, entre los del
+     mismo contratista. */
+  const mismo=w=>String(w.contratista||'').trim().toUpperCase()===String(c.contratista||'').trim().toUpperCase(),dentro=w=>w.id_cuadrilla===id;
+  // La cabeza actual siempre aparece, aunque no sea integrante: si faltara, al guardar otro cambio se quedaría sin cabeza.
+  const actual=c.lider_id?(WORKERS||[]).find(w=>w.id===c.lider_id):null,num=(a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9);
+  const cands=(WORKERS||[]).filter(w=>w.id!==actual?.id&&w.estatus!=='BAJA'&&(dentro(w)||mismo(w))).sort((a,b)=>dentro(b)-dentro(a)||num(a,b));if(actual)cands.unshift(actual);
+  const nota=w=>w.estatus==='BAJA'?' (dado de baja)':dentro(w)?'':' (no está en esta cuadrilla)';
+  const destinos=cuadsDe(c.contratista).filter(x=>x.id!==id&&x.activa!==false);
   modal2(`
     <div class="m-head"><h2>✎ ${esc(c.contratista)} · ${esc(c.nombre)}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
@@ -141,10 +148,11 @@ function openEditCuadrilla(id){
       </div>
       <div class="fld" style="margin-top:10px"><label>Cabeza de la cuadrilla</label>
         <select id="ec-lider"><option value="">— sin asignar —</option>
-          ${cands.map(w=>`<option value="${w.id}" ${w.id===c.lider_id?'selected':''}>#${w.no_trab??'—'} · ${esc(fullName(w))}</option>`).join('')}</select>
-        <div class="fhint">${gente.length?`Se elige entre los ${gente.length} de esta cuadrilla.`:`Todavía no hay nadie asignado: se listan los de ${esc(c.contratista)}.`}</div></div>
+          ${cands.map(w=>`<option value="${w.id}" ${w.id===c.lider_id?'selected':''}>#${w.no_trab??'—'} · ${esc(fullName(w))}${nota(w)}</option>`).join('')}${c.lider_id&&!actual?`<option value="${esc(c.lider_id)}" selected>Cabeza actual (ya no está en este centro)</option>`:''}</select>
+        <div class="fhint">${gente.length?`Primero los ${gente.length} de esta cuadrilla; después, los demás de ${esc(c.contratista)}.`:`Todavía no hay nadie asignado: se listan los de ${esc(c.contratista)}.`}</div></div>
       <div class="fld" style="margin-top:10px"><label>Estado</label>
-        <select id="ec-activa"><option value="1" ${c.activa!==false?'selected':''}>Activa</option><option value="0" ${c.activa===false?'selected':''}>Inactiva (no sale en listas ni en el alta)</option></select></div>
+        <select id="ec-activa" onchange="const m=$('ec-mover-caja');if(m)m.hidden=this.value==='1'"><option value="1" ${c.activa!==false?'selected':''}>Activa</option><option value="0" ${c.activa===false?'selected':''}>Inactiva (no sale en listas ni en el alta)</option></select></div>
+      ${gente.length?`<div class="fld" id="ec-mover-caja" style="margin-top:10px" ${c.activa!==false?'hidden':''}><label>¿A dónde pasan sus ${gente.length} integrantes?</label><select id="ec-mover"><option value="">Quedan sin cuadrilla</option>${destinos.map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select><div class="fhint">Si siguieran aquí, las listas de asistencia continuarían saliendo con esta cuadrilla.</div></div>`:''}
       <div class="kv" style="margin-top:12px"><b>Gente asignada</b><span>${gente.length?gente.map(w=>`#${w.no_trab??'—'} ${esc(fullName(w))}`).join(' · '):'<span style="color:var(--mut)">nadie todavía</span>'}</span></div>
     </div>
     <div class="m-foot">
@@ -159,8 +167,16 @@ async function guardarEditCuadrilla(id){
   const fila={nombre:nom, lider_id:$('ec-lider').value||null,
     orden:parseInt($('ec-orden').value)||null, activa:$('ec-activa').value==='1',
     updated_at:new Date().toISOString()};
-  const {error}=await sb.from('cuadrillas').update(fila).eq('id',id).eq('obra_id',obraId);
-  if(error){toast(/ux_cuadrilla/.test(error.message)?`Ya hay otra cuadrilla con el nombre "${nom}" en ese contratista.`:'Error: '+error.message,'err');return;}
+  // Una cuadrilla inactiva no conserva gente. Primero se guarda la cuadrilla: si el servidor la rechaza, nadie se mueve.
+  const ids=fila.activa?[]:(WORKERS||[]).filter(w=>w.id_cuadrilla===id).map(w=>w.id),destino=$('ec-mover')?.value||null;
+  if(ids.length&&!confirm(`¿Inactivar ${nom}? Sus ${ids.length} integrantes ${destino?'pasan a '+(CUADS||[]).find(x=>x.id===destino)?.nombre:'quedan sin cuadrilla'}. No se da de baja a nadie.`))return;
+  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update(fila).eq('id',id).eq('obra_id',obraId));
+  if(fallo){toast(/ux_cuadrilla/.test(fallo)?`Ya hay otra cuadrilla con el nombre "${nom}" en ese contratista.`:'Error: '+fallo,'err');return;}
+  if(ids.length){
+    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('obra_id',obraId);
+    if(eg){toast('La cuadrilla ya quedó inactiva, pero no se movió a su gente: '+eg.message+'. Vuelve a guardar.','err');return;}
+    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id))w.id_cuadrilla=destino;});
+  }
   const {data,error:recargaError}=await fetchAllRows(()=>sb.from('cuadrillas').select('*').eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
   if(recargaError){toast('La cuadrilla sí se actualizó, pero faltó refrescar la lista. Recarga el centro.','err');return;}
@@ -168,13 +184,21 @@ async function guardarEditCuadrilla(id){
   closeModal2(); openCuadrillas();
   toast('Cuadrilla actualizada.','ok');
 }
+async function reactivarCuadrilla(id){
+  const obraId=OBRA.id,c=(CUADS||[]).find(x=>x.id===id);if(!c)return;
+  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update({activa:true}).eq('id',id).eq('obra_id',obraId));
+  if(OBRA?.id!==obraId)return;
+  if(fallo){toast('No se reactivó: '+fallo,'err');return;}
+  c.activa=true;toast(`${c.contratista} · ${c.nombre} está activa otra vez. Asigna su gente en la ficha o importando el PDF.`,'ok');
+  openCuadrillas((CUADS||[]).some(x=>x.activa===false));
+}
 async function borrarCuadrilla(id){
   const c=(CUADS||[]).find(x=>x.id===id); if(!c)return;
   const n=(WORKERS||[]).filter(w=>w.id_cuadrilla===id).length;
   if(!confirm(`¿Borrar la cuadrilla ${c.contratista} · ${c.nombre}?` +
     (n?`\n\n${n} trabajador(es) quedarán SIN cuadrilla. No se borra a nadie.`:'')))return;
-  const {error}=await sb.from('cuadrillas').delete().eq('id',id);
-  if(error){toast('Error: '+error.message,'err');return;}
+  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').delete().eq('id',id));
+  if(fallo){toast('Error: '+fallo,'err');return;}
   CUADS=(CUADS||[]).filter(x=>x.id!==id);
   (WORKERS||[]).forEach(w=>{if(w.id_cuadrilla===id)w.id_cuadrilla=null;});
   toast('Cuadrilla borrada.','ok'); openCuadrillas();
@@ -348,7 +372,7 @@ async function icLeer(ev){
         texto+=filas[y].sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim()+'\n';
       });
     }
-  }catch(e){$('ic-out').innerHTML=`<div class="empty">No pude leer el PDF: ${esc(e.message)}</div>`;return;}
+  }catch(e){$('ic-out').innerHTML=`<div class="empty">No pude leer el PDF: ${esc(textoError(e))}</div>`;return;}
   const doc=parseCuadrillasPDF(texto);
   if(!doc.grupos.length){
     $('ic-out').innerHTML='<div class="empty"><div class="big">🤔</div>No reconocí encabezados de cuadrilla en ese PDF.<br><span style="color:var(--mut);font-size:12px">Se esperan renglones tipo <b>ALBAÑILES - RICARDO</b> y debajo los nombres.</span></div>';
@@ -440,12 +464,14 @@ async function icAplicar(){
         if(error)throw error;
         cu=data; CUADS.push(cu); creadas++;
       }
-      const ids=filas.map(f=>f.w.id);
-      const {error:e2}=await sb.from('trabajadores').update({id_cuadrilla:cu.id}).in('id',ids);
+      const pedidos=filas.map(f=>f.w.id);
+      const {data:hechos,error:e2}=await sb.from('trabajadores').update({id_cuadrilla:cu.id}).in('id',pedidos).select('id');
       if(e2)throw e2;
+      const ids=(hechos||[]).map(x=>x.id);
+      if(ids.length<pedidos.length)errores.push(`${g.cuadrilla}: ${pedidos.length-ids.length} sin guardar (cambiaron o tu usuario no puede modificarlos)`);
       ids.forEach(id=>{const w=(WORKERS||[]).find(x=>x.id===id);if(w)w.id_cuadrilla=cu.id;});
       asignados+=ids.length;
-    }catch(e){errores.push(`${g.cuadrilla}: ${e.message||e}`);}
+    }catch(e){errores.push(`${g.cuadrilla}: ${typeof textoError==='function'?textoError(e):e.message||e}`);}
   }
   if(btn){btn.disabled=false;btn.textContent='💾 Aplicar lo seleccionado';}
   const orf=(IMPCU.orfanos||[]).length;

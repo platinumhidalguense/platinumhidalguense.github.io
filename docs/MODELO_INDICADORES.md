@@ -1,7 +1,11 @@
 # Modelo de indicadores del tablero ejecutivo
 
-Definición común de las medidas del **Dashboard ejecutivo** y del cuadre del
-**Respaldo integral**. La implementación de referencia es
+> **Estado al 23/12/2026: tablero sin publicar.** Ningún botón lo abre. **Reportes > Dashboard ejecutivo** usa
+> `dashModelo()` (`frontend/modulos/34-dashboard-respaldos.js`): una sola función calcula cada cifra para la pantalla,
+> la impresión y el Excel, y muestra de dónde sale y a qué fecha. Lo que sigue describe el tablero nuevo (módulos
+> 90–92), que se conserva probado hasta decidir su publicación.
+
+Definición de las medidas del **tablero ejecutivo nuevo**. La implementación de referencia es
 `frontend/modulos/90-tablero-modelo.js` (`window.PLATINUM_TABLERO_MODELO`): funciones
 puras, sin DOM ni red, que reciben filas crudas y devuelven exactamente el JSON de
 las acciones del servicio del tablero. El servidor debe reproducir los mismos

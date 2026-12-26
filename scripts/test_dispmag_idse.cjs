@@ -8,7 +8,7 @@ let comprobaciones=0;const plano=x=>x===undefined?null:JSON.parse(JSON.stringify
 const ok=(c,m)=>{assert(c,m);comprobaciones++;},eq=(a,b,m)=>{assert.deepEqual(plano(a),plano(b),m);comprobaciones++;};
 const falla=(f,re,m)=>{assert.throws(f,re,m);comprobaciones++;};
 const base={console,Date,Math,Number,String,Array,Object,Set,Map,JSON,Promise,Error,Intl,RegExp,Uint8Array,Blob,setTimeout:()=>0};
-const crear=mas=>{const c={...base,...mas};c.globalThis=c;c.window=c;vm.createContext(c);vm.runInContext(nucleo,c);vm.runInContext(fuente,c);return c;};
+const crear=mas=>{const c={...base,...mas};c.globalThis=c;c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0],c);vm.runInContext(nucleo,c);vm.runInContext(fuente,c);return c;};
 const D=crear({}).PLATINUM_DISPMAG;
 
 /* ---------- Registro de 168 posiciones, campo por campo ---------- */
@@ -95,7 +95,10 @@ eq(D.nombreTxt('REINGRESOS','X1234567890',{nombre:'Obra Ñandú 2ª etapa'},{eje
  const OBRAS=[{id:'A',nombre:'CENTRO UNO',empresa_codigo:'PLATINUM',registro_patronal:'X1234567890',fecha_inicio:'2026-03-30'},{id:'B',nombre:'CENTRO DOS',empresa_codigo:'PLATINUM',registro_patronal:'Z1234567890',semana_base:'2026-01-05'},
   {id:'J',nombre:'CENTRO JIRE',empresa_codigo:'JIRE',registro_patronal:'Y1234567890'},{id:'C',nombre:'CERRADO',empresa_codigo:'PLATINUM',activa:false}];
  v.OBRAS_P=OBRAS;vm.runInContext(`var OBRAS=OBRAS_P,OBRA=OBRAS[0],TOASTS=[];function modal(h,w){document.getElementById('modals').innerHTML='<div class="'+w+'">'+h+'</div>';}function closeModal(){document.getElementById('modals').innerHTML='';}
-  function toast(m,c){TOASTS.push([m,c]);}function semanaBaseObra(o){return o.semana_base||o.fecha_inicio;}function empresaDeObra(o){return o.empresa_codigo;}function razonSocialEmpresa(c){return c;}function FISC(){return {uma:120,sm:330};}`,v);
+  function toast(m,c){TOASTS.push([m,c]);}function semanaBaseObra(o){return o.semana_base||o.fecha_inicio;}function empresaDeObra(o){return o.empresa_codigo;}function razonSocialEmpresa(c){return c;}function today(){return '2026-12-23';}`,v);
+ // Valores fiscales reales de la plataforma (27), con importes de prueba y sin los de 2027.
+ {const f=fs.readFileSync('frontend/modulos/27-fiscal-costos.js','utf8');for(const x of require('acorn').parse(f,{ecmaVersion:'latest'}).body)if(['FISC','valoresFiscalesDe','vigenciaFiscal'].includes(x.id?.name))vm.runInContext(f.slice(x.start,x.end),v);}
+ vm.runInContext("FISC.valores=[{clave:'UMA',desde:'2026-02-01',hasta:'2027-01-31',valor:120},{clave:'SM_GENERAL',desde:'2026-01-01',hasta:'2026-12-31',valor:330}];",v);
  let h=0;const W=[],H=[];
  const persona=(id,obra,datos,mas=()=>[])=>{const w={id,obra_id:obra,no_trab:W.length+1,estatus:'ACTIVO',fecha_alta:null,fecha_baja:null,fecha_reingreso:null,motivo_baja:null,eliminado:false,nss:String(20000000000+W.length),curp:'XEXX010101HNEXXXA'+W.length%10,nombres:'NOMBRE',primer_apellido:id.toUpperCase(),segundo_apellido:'SOTO',sdi:379.8521,registro_patronal:null,observaciones:'',...datos};W.push(w);
   const s=x=>({alta:x.fecha_alta,baja:x.fecha_baja,re:x.fecha_reingreso,est:x.estatus,obra:x.obra_id,sdi:String(x.sdi)}),a=x=>Object.fromEntries(Object.entries(s(x)).map(([k,y])=>['a_'+k,y]));
@@ -125,7 +128,7 @@ eq(D.nombreTxt('REINGRESOS','X1234567890',{nombre:'Obra Ñandú 2ª etapa'},{eje
  const DOCS=[{id:'d1',trabajador_id:'ana',subtipo:'ALTA',fecha_doc:'2026-12-21',categoria:'ACUSE_IMSS',anulado:false},{id:'d2',trabajador_id:'caro',subtipo:'ALTA',fecha_doc:'2026-12-23',categoria:'ACUSE_IMSS',anulado:true},
   {id:'d3',trabajador_id:'mixta',subtipo:'ALTA',fecha_doc:'2026-12-18',categoria:'ACUSE_IMSS',anulado:false},{id:'d4',trabajador_id:'otrafecha',subtipo:'MODIFICACION SALARIAL',fecha_doc:'2026-12-10',created_at:'2026-12-22T15:00:00Z',categoria:'ACUSE_IMSS',anulado:false}];
  const T={trabajadores:W,historial:H,historial_laboral_efectivo:H,documentos:DOCS};let freno=null,soloTabla='',fallo='';
- v.PLATINUM_PERSONAL={contexto:()=>'c',vigente:c=>c==='c',leer:async(t,k,f)=>{lecturas.push(t);const espera=freno&&(!soloTabla||soloTabla===t)?freno:null,fs=[],prohibido=()=>{throw Error('escritura prohibida');};let cols=null;const q={select:x=>{cols=x.split(',').map(k=>k.split(':')[0].trim());return q;},eq:(c,x)=>{fs.push(r=>(r[c]??false)===x);return q;},in:(c,xs)=>{fs.push(r=>xs.includes(r[c]));return q;},insert:prohibido,update:prohibido,upsert:prohibido,delete:prohibido};f(q);if(espera)await espera;if(fallo===t)throw Error('sin conexión');return {filas:T[t].filter(r=>fs.every(x=>x(r))).map(r=>Object.fromEntries(cols.filter(k=>k in r).map(k=>[k,r[k]])))};}};
+ v.PLATINUM_PERSONAL={contexto:()=>'c',vigente:c=>c==='c',leer:async(t,k,f)=>{lecturas.push(t);const espera=freno&&(!soloTabla||soloTabla===t)?freno:null,fs=[],prohibido=()=>{throw Error('escritura prohibida');};let cols=null;const q={select:x=>{cols=x.split(',').map(k=>k.split(':')[0].trim());return q;},eq:(c,x)=>{const k=c==='datos_antes->>obra_id'?'a_obra':c;fs.push(r=>(r[k]??false)===x);return q;},in:(c,xs)=>{fs.push(r=>xs.includes(r[c]));return q;},neq:(c,x)=>{fs.push(r=>r[c]!==x);return q;},insert:prohibido,update:prohibido,upsert:prohibido,delete:prohibido};f(q);if(espera)await espera;if(fallo===t)throw Error('sin conexión');return {filas:T[t].filter(r=>fs.every(x=>x(r))).map(r=>Object.fromEntries(cols.filter(k=>k in r).map(k=>[k,r[k]])))};}};
  v.PLATINUM_PERIODOS={estricto:o=>o.empresa_codigo==='JIRE',fechaLocal:()=>'2026-12-23',cargar:async id=>({periodos:id==='J'?[{periodo_id:'j51',anio:2026,numero_noi:51,semana:21,desde:'2026-12-21',hasta:'2026-12-27',periodicidad:'SEMANAL',clase:'ORDINARIO'}]:[]})};
  const X=v.PLATINUM_DISPMAG,$=id=>document.getElementById(id),texto=id=>$(id).textContent,st=X._estado();
  const nombres=()=>[...document.querySelectorAll('#idse-tabla tbody tr[data-idse-fila]')].map(tr=>tr.children[3].textContent.split(' ')[0].toLowerCase()+(tr.querySelector('.idse-reingreso')?'*':'')+(tr.querySelector('[data-idse-campo="incluir"]').hasAttribute('checked')?'':'-'));
@@ -147,6 +150,8 @@ eq(D.nombreTxt('REINGRESOS','X1234567890',{nombre:'Obra Ñandú 2ª etapa'},{eje
  filtro('ALTAS');eq(nombres(),['ana-','beto','caro','nueva'],'sólo altas');ok(!$('idse-excepciones').hidden&&texto('idse-excepciones').includes('1 expediente del centro está en papelera'),'papelera: se avisa');
  opcion('trabajador','3');opcion('guia','14 400');
  eq([botones(),JSON.parse(guardado.get('platinum_dispmag'))],[['Descargar TXT · W1234567890 (1)','Descargar TXT · X1234567890 (2)'],{X1234567890:{salario:'0',jornada:'0',trabajador:'3',umf:'',guia:'14400'}}],'un botón por registro patronal; se recuerda lo elegido, por registro y sin la fecha');
+ ok(+$('idse-op-guia').getAttribute('maxlength')>='14 400'.length,'la guía con espacio cabe completa en su campo');
+ opcion('guia','144001');eq([botones(),revision('caro')],[['Descargar TXT [no]'],'La guía lleva hasta 5 dígitos'],'guía con dígitos de más: no se recorta en silencio');opcion('guia','14 400');
  $('idse-txt').querySelector('[data-idse-rp="X1234567890"]').onclick();
  eq([bajados[0].nombre,(await txt()).length,(await txt()).slice(0,1).map(l=>[l.slice(0,11),l.slice(22,26),l.slice(115,116),l.slice(118,126),l.slice(131,138),l.slice(138,148).trim()])],['DISPMAG_ALTAS_X1234567890_CENTRO_UNO_2026_S39.txt',4,[['X1234567890','CARO','3','23122026','0814400','3']]],'TXT de altas del registro elegido');
  ok(/^TXT generado: 2 altas\. /.test(v.TOASTS.at(-1)[0]),'aviso de descarga');eq(revision('nueva'),'IDSE acepta altas con un día hábil de anticipación','tope con la UMA vigente en la plataforma, no la de 2026');
@@ -211,6 +216,18 @@ agregar('*');eq([st.filas.length,texto('idse-pagina').includes('página 2 de 2')
  fallo='documentos';await $('idse-recargar').onclick();eq([texto('idse-estado'),botones(),$('idse-recargar').disabled],['No se pudo consultar: sin conexión',['Descargar TXT [no]'],false],'sin poder leer los acuses no se ofrece el archivo');
  fallo='';await $('idse-recargar').onclick();eq(nombres(),['jairo'],'Actualizar lo recupera');
  v.closeModal();await X.abrir();eq(st.obra.id,'J','reabrir en el mismo centro conserva el elegido');await $('idse-centro').onchange({target:{value:'A'}});semana(33);vm.runInContext('OBRA=OBRAS[1]',v);await X.abrir();eq([st.obra.id,st.semana.numero],['B',51],'al cambiar de centro en la plataforma abre en ese centro y su semana vigente');
+ // Año siguiente: la numeración sigue (54, 55…), y si falta un valor fiscal de 2027 se dice y se usa el último registrado.
+ ok(st.semanas.some(x=>x.numero===54&&x.desde==='2027-01-11'&&x.ejercicio===2027),'la semana 54 del centro sigue disponible en 2027');
+ vm.runInContext('OBRA=OBRAS[0]',v);await X.abrir();filtro('ALTAS');ok(!texto('idse-avisos').includes('Falta capturar'),'movimientos de 2026: sus valores están completos');
+ semana(40);eq([nombres(),texto('idse-avisos').includes('Falta capturar el salario mínimo de 2027')],[['pend'],true],'alta de 2027 sin salario mínimo capturado: se avisa');
+ vm.runInContext("FISC.valores.push({clave:'SM_GENERAL',desde:'2027-01-01',hasta:'2027-12-31',valor:400})",v);filtro('ALTAS');
+ eq([texto('idse-avisos').includes('Falta capturar'),revision('pend').includes('SDI menor al mínimo de $419.72')],[false,true],'con el mínimo de 2027 capturado se revisa contra ése');
+ // Con el registro de descargas: primero se anota y después se entrega; si no se pudo anotar, no se descarga.
+ {const antes=bajados.length,anotadas=[];let puede=true;v.registrarDescarga=async(n,o)=>{anotadas.push([n,o.renglones,plano(o.contiene),bajados.length-antes]);if(!puede)throw Error('sin registro');return true;};
+  await $('idse-txt').querySelector('button').onclick();eq([anotadas[0],bajados.length-antes],[[bajados.at(-1).nombre,1,['NSS','CURP','SUELDOS'],0],1],'la descarga se anota antes de entregarla');
+  puede=false;await $('idse-txt').querySelector('button').onclick();eq([anotadas.length,bajados.length-antes],[2,1],'sin registro no hay descarga');delete v.registrarDescarga;}
+ // Anticipación de un día hábil: no cuentan sábado, domingo ni descanso obligatorio.
+ v.PLATINUM_JORNADA={descansosObligatorios:()=>[{fecha:'2026-12-25'}]};eq(['2026-12-23','2026-12-24','2026-12-26'].map(X.diaHabilSiguiente),['2026-12-24','2026-12-28','2026-12-28'],'día hábil siguiente');
  ok(lecturas.every(t=>t in T),'sólo lee fichas, historial y acuses');
  ok(!/\.(insert|update|upsert|delete)\(|\.rpc\(/.test(nucleo+fuente),'los módulos no escriben ni invocan RPC');
  ok(!/XLSX|\.xlsx/.test(fuente),'no genera Excel');

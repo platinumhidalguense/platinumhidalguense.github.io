@@ -1,12 +1,36 @@
+/* ---------- DATOS LEGALES DEL PATRÓN ----------
+   Salen de la empresa del centro o de la ficha, nunca de la otra empresa: datos generales y, si uno está vacío, el del contrato.
+   Lo que falta no se inventa: el documento dice qué dato es y dónde se captura (Sistema → Datos de la empresa). */
+const PATRON_DATOS={razon:'razón social',rfc:'RFC',domicilio:'domicilio',representante:'representante legal',repCargo:'cargo del representante',
+  instrumento:'número de la escritura',volumen:'volumen de la escritura',escritura_fecha:'fecha de la escritura',notario:'notario',notaria_num:'número de la notaría',notaria_ciudad:'ciudad de la notaría',
+  rppc:'registro público donde se inscribió',folio_mercantil:'folio mercantil',inscripcion_fecha:'fecha de inscripción',
+  poder_instrumento:'escritura del poder',poder_volumen:'volumen del poder',poder_fecha:'fecha del poder',poder_notario:'notario del poder',poder_notaria_num:'número de la notaría del poder',poder_notaria_ciudad:'ciudad de la notaría del poder',poder_rppc:'registro público del poder',poder_folio_mercantil:'folio mercantil del poder'};
+function datosPatron(codigo){
+  const g=CFGEMP['empresa_'+codigo]||{},c=CFGEMP['contrato_empresa_'+codigo]||g.contrato||{};
+  const limpio=(o,k)=>String(o[k]??(k==='repCargo'?o.cargoRepresentante:'')??'').trim();
+  return Object.fromEntries(Object.keys(PATRON_DATOS).map(k=>[k,limpio(g,k)||limpio(c,k)]));
+}
+function avisoPatron(codigo,claves,datos=datosPatron(codigo),mas=[]){
+  const f=[...claves.filter(k=>!String(datos[k]??'').trim()).map(k=>PATRON_DATOS[k]),...mas];
+  return f.length?`Falta capturar de ${codigo}: ${f.join(', ')}. ${typeof ES_ADMIN!=='undefined'&&ES_ADMIN?'Captúralo':'El administrador lo captura'} en Sistema → Datos de la empresa.`:'';
+}
+/* Aviso visible dentro del documento, también al imprimirlo. */
+function avisoPatronHTML(codigo,claves,datos,mas){
+  const t=avisoPatron(codigo,claves,datos,mas);
+  return t?`<div class="falta-patron" style="border:2px solid #b3261e;color:#8c1d18;background:#fff4f2;font:700 11px/1.45 Arial,sans-serif;padding:7px 10px;margin:0 0 14px;text-align:left">DOCUMENTO INCOMPLETO · ${esc(t)}</div>`:'';
+}
+const avisoPatronModal=(codigo,claves,datos,mas)=>{const t=avisoPatron(codigo,claves,datos,mas);
+  return t?`<p role="alert" class="falta-patron" style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:12px"><b>${esc(t)}</b> El documento saldrá marcado como incompleto.</p>`:'';};
+
 /* ---------- SOLICITUD DE EMPLEO (FORMATO GENERAL, SIN GUARDAR DATOS) ---------- */
 function solicitudEmpleoHTML(codigo,empresa){
-  const logo=logoEmpresa(codigo),razon=empresa.razon||EMPRESAS[codigo]?.nombre||'';
+  const logo=logoEmpresa(codigo),razon=empresa.razon||EMPRESAS[codigo]?.nombre||'',falta=avisoPatronHTML(codigo,['razon','rfc','domicilio'],empresa);
   const campo=(id,etiqueta,tipo='text')=>`<label class="campo" for="se-${id}"><span>${etiqueta}</span><input id="se-${id}" type="${tipo}" autocomplete="off" aria-label="${etiqueta}"></label>`;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Solicitud de empleo · ${esc(razon)}</title><style>
     @page{size:letter;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#e9edf2;color:#172033;font-family:Arial,Helvetica,sans-serif}.hoja{width:215.9mm;height:279.4mm;margin:10mm auto;padding:13mm 15mm 12mm;background:#fff;display:flex;flex-direction:column;box-shadow:0 3px 20px #9da8b8}.head{display:flex;align-items:center;justify-content:space-between;gap:9mm;border-bottom:2px solid #193659;padding-bottom:4mm;min-height:26mm}.head img{width:42mm;height:19mm;object-fit:contain}.empresa{text-align:right;font-size:9pt;line-height:1.3;overflow-wrap:anywhere;max-width:118mm}.empresa b{font-size:10pt;color:#193659}.titulo{text-align:center;margin:7mm 0 7mm;font-size:17pt;letter-spacing:1px;color:#193659}.grupo{display:flex;flex-direction:column;flex:1;min-height:0}.grupo.beneficiario{flex:.55}.grupo h2{font-size:10pt;letter-spacing:.8px;text-transform:uppercase;color:#193659;background:#edf2f7;border-left:3px solid #193659;margin:0 0 4mm;padding:2.5mm 3mm}.fila{display:grid;grid-template-columns:1fr 1fr;gap:5mm;flex:1;min-height:0;margin-bottom:5mm}.fila.una{grid-template-columns:1fr}.campo{display:flex;flex-direction:column;justify-content:space-between;min-width:0;border:1px solid #cbd5df;border-radius:3px;padding:3.5mm 4mm 4mm;font-size:9.5pt;font-weight:700;color:#193659}.campo input{display:block;width:100%;height:12mm;border:0;border-bottom:1px solid #71839b;border-radius:0;background:transparent;outline:none;color:#172033;font:normal 12pt Arial,Helvetica,sans-serif;padding:1mm 0}.campo input:focus{border-bottom:2px solid #193659}.no-print{position:fixed;right:18px;top:18px;padding:11px 16px;border:0;border-radius:7px;background:#193659;color:#fff;font-weight:700;cursor:pointer}@media print{html,body{background:#fff}.hoja{margin:0;box-shadow:none}.no-print{display:none}}
     .aviso-solicitud{flex:0 0 auto;margin:0;padding:2.5mm 0 0;border-top:1px solid #a9b7c7;color:#46566a;font-size:7.5pt;line-height:1.3}
   </style></head><body><button class="no-print" onclick="window.print()">Imprimir / Guardar PDF</button><main class="hoja">
-    <header class="head"><img src="${logo}" alt="${esc(codigo)}"><div class="empresa"><b>${esc(razon)}</b><br>RFC ${esc(empresa.rfc||'')}<br>${esc(empresa.domicilio||'')}</div></header>
+    ${falta}<header class="head"><img src="${logo}" alt="${esc(codigo)}"><div class="empresa"><b>${esc(razon)}</b>${empresa.rfc?'<br>RFC '+esc(empresa.rfc):''}${empresa.domicilio?'<br>'+esc(empresa.domicilio):''}</div></header>
     <h1 class="titulo">SOLICITUD DE EMPLEO</h1>
     <section class="grupo"><h2>Datos de la persona solicitante</h2>
       <div class="fila una">${campo('nombre','Nombre completo')}</div>
@@ -23,8 +47,7 @@ function solicitudEmpleoHTML(codigo,empresa){
 }
 function openSolicitudEmpleo(){
   const codigo=OBRA?empresaDeObra(OBRA):EMPRESA_ACTIVA;
-  const cfg=CFGEMP['empresa_'+codigo]||{};
-  const empresa={razon:cfg.razon||EMPRESAS[codigo]?.nombre||'',rfc:cfg.rfc||'',domicilio:cfg.domicilio||''};
+  const empresa=datosPatron(codigo);
   const win=window.open('','_blank');
   if(!win){toast('Permite ventanas emergentes para abrir la solicitud de empleo.','err');return;}
   win.document.write(solicitudEmpleoHTML(codigo,empresa));win.document.close();
@@ -38,9 +61,10 @@ function clFechaLarga(v){
 }
 function clError(e){
   const m=(e&&e.message)||String(e||'');
-  if(/constancias_laborales|schema cache|does not exist|could not find/i.test(m))
-    return 'Falta aplicar la migración 81_CONSTANCIAS_LABORALES.sql en Supabase.';
-  return m;
+  if(/row-level security|permission denied/i.test(m))return 'Tu usuario no tiene permiso para emitir constancias en este centro.';
+  if(/schema cache|does not exist|could not find/i.test(m))
+    return 'Esta función todavía no está activada en el servidor. Avisa a quien administra el sistema.';
+  return (typeof textoError==='function'?textoError(m):m);
 }
 function clSalarioSugerido(w,periodicidad){
   if(periodicidad==='DIARIO')return Number(w.sd)||0;
@@ -51,16 +75,16 @@ function clSalarioSugerido(w,periodicidad){
 function openConstanciaLaboral(id){
   const w=WORKERS.find(x=>x.id===id);if(!w)return;
   const obra=OBRAS.find(o=>o.id===w.obra_id)||OBRA;
-  const codigo=empresaDeTrabajador(w),e=CFGEMP['empresa_'+codigo]||{};
+  const codigo=empresaDeTrabajador(w),e=datosPatron(codigo);
   const desde=iniAntig(w)||w.fecha_alta||today();
   const hasta=w.estatus==='BAJA'?(w.fecha_baja||today()):'';
-  const cargo=e.repCargo||e.cargoRepresentante||'';
+  const cargo=e.repCargo;
   modal(`
     <div class="m-head"><h2>📜 Constancia laboral · ${esc(fullName(w))}</h2><span class="badge ${esc(codigo)}">${esc(codigo)}</span><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body">
+    <div class="m-body">${avisoPatronModal(codigo,['razon','rfc','domicilio'],e)}
       <div style="display:flex;align-items:center;gap:14px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px;background:var(--blue-bg)">
         <img src="${logoEmpresa(codigo)}" alt="${esc(codigo)}" style="width:92px;height:46px;object-fit:contain;background:#fff;border-radius:7px;padding:4px">
-        <div><b>${esc(e.razon||razonSocialEmpresa(codigo))}</b><div style="font-size:11.5px;color:var(--mut)">RFC ${esc(e.rfc||'SIN CAPTURAR')} · ${esc(obra.nombre)}</div><div style="font-size:11px;color:var(--mut)">La razón social se fija por el centro de trabajo y no puede cambiarse aquí.</div></div>
+        <div><b>${esc(e.razon||razonSocialEmpresa(codigo))}</b><div style="font-size:11.5px;color:var(--mut)">${e.rfc?'RFC '+esc(e.rfc):'<b style="color:var(--red)">RFC sin capturar</b>'} · ${esc(obra.nombre)}</div><div style="font-size:11px;color:var(--mut)">La razón social se fija por el centro de trabajo y no puede cambiarse aquí.</div></div>
       </div>
       <div class="grid" style="grid-template-columns:1fr 1fr">
         <div class="c2" style="grid-column:span 2"><label>Tipo de constancia</label><select id="cl-tipo" onchange="clTipoChange('${id}')"><option value="SERVICIOS">Constancia de servicios · LFT 132, fracción VIII</option><option value="DIAS_SALARIO">Constancia de días trabajados y salario · LFT 132, fracción VII</option></select></div>
@@ -79,20 +103,20 @@ function openConstanciaLaboral(id){
       <div style="margin-top:13px;border:1px solid var(--border);border-radius:9px;padding:10px 12px">
         <b style="font-size:12px">Datos que se incluirán</b>
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12px">
-          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-func" type="checkbox" ${w.funciones?'checked':''}> Funciones</label>
-          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-sal" type="checkbox"> Salario</label>
-          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-curp" type="checkbox" ${w.curp?'':'disabled'}> CURP</label>
-          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-rfc" type="checkbox" ${w.rfc?'':'disabled'}> RFC personal</label>
-          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-nss" type="checkbox" ${w.nss?'':'disabled'}> NSS</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-func" style="width:auto" type="checkbox" ${w.funciones?'checked':''}> Funciones</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-sal" style="width:auto" type="checkbox"> Salario</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-curp" style="width:auto" type="checkbox" ${w.curp?'':'disabled'}> CURP</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-rfc" style="width:auto" type="checkbox" ${w.rfc?'':'disabled'}> RFC personal</label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="cl-inc-nss" style="width:auto" type="checkbox" ${w.nss?'':'disabled'}> NSS</label>
         </div>
         <div style="font-size:11px;color:var(--mut);margin-top:7px">Por privacidad, CURP, RFC, NSS y salario se omiten salvo que la finalidad de la solicitud los requiera. En la modalidad de días y salario, el salario es obligatorio.</div>
       </div>
-      <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px;background:var(--amber-bg);border:1px solid #ecd9a0;border-radius:8px;font-size:12px"><input id="cl-confirma" type="checkbox" style="margin-top:2px"> <span>Confirmo que la persona trabajadora solicitó la constancia, que los datos seleccionados son necesarios para la finalidad indicada y que días/salario fueron verificados contra los registros de nómina y asistencia.</span></label>
+      <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px;background:var(--amber-bg);border:1px solid #ecd9a0;border-radius:8px;font-size:12px"><input id="cl-confirma" type="checkbox" style="width:auto;margin-top:2px"> <span>Confirmo que la persona trabajadora solicitó la constancia, que los datos seleccionados son necesarios para la finalidad indicada y que días/salario fueron verificados contra los registros de nómina y asistencia.</span></label>
       <details style="margin-top:12px;font-size:11.5px;color:var(--mut)"><summary style="cursor:pointer;font-weight:700;color:var(--navy)">? Cómo usar esta función</summary><div style="padding:8px 2px">Elige la modalidad, verifica el periodo y la persona facultada para firmar. La emisión genera folio y código de verificación, guarda una copia inalterable y abre la impresión; selecciona “Guardar como PDF” o imprime para firma autógrafa. Si hubo un error, corrígelo emitiendo otra constancia: el historial no se borra.</div></details>
       <div class="sect">Historial de constancias emitidas</div>
       <div id="cl-hist"><span class="spin"></span> Consultando historial…</div>
     </div>
-    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button id="cl-emitir" class="btn dark" onclick="emitirConstanciaLaboral('${id}')">📜 Emitir, guardar e imprimir</button></div>`,'lg');
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button>${puedeEditarTrabajador()?`<button id="cl-emitir" class="btn dark" onclick="emitirConstanciaLaboral('${id}')">📜 Emitir, guardar e imprimir</button>`:'<span class="fhint">Tu cuenta es de consulta: puedes ver y reimprimir las constancias emitidas, no emitir una nueva.</span>'}</div>`,'lg');
   cargarHistConstancias(id,obra.id);
 }
 function clTipoChange(){
@@ -117,14 +141,14 @@ async function cargarHistConstancias(tid,obraId){
 async function emitirConstanciaLaboral(id){
   const w=WORKERS.find(x=>x.id===id);if(!w)return;
   const obra=OBRAS.find(o=>o.id===w.obra_id)||OBRA;
-  const codigo=empresaDeTrabajador(w),e=CFGEMP['empresa_'+codigo]||{};
+  const codigo=empresaDeTrabajador(w),e=datosPatron(codigo);
   const tipo=$('cl-tipo').value,dest=$('cl-dest').value.trim().toUpperCase(),lugar=$('cl-lugar').value.trim().toUpperCase(),fecha=$('cl-fecha').value;
   const desde=$('cl-desde').value,hasta=$('cl-hasta').value||null,proposito=$('cl-proposito').value.trim();
   const firmante=$('cl-firmante').value.trim().toUpperCase(),cargo=$('cl-cargo').value.trim().toUpperCase();
   const incSal=$('cl-inc-sal').checked,incCurp=$('cl-inc-curp').checked,incRfc=$('cl-inc-rfc').checked,incNss=$('cl-inc-nss').checked,incFunc=$('cl-inc-func').checked;
   const salario=incSal?Number($('cl-salario').value):null,periodicidad=incSal?$('cl-periodicidad').value:null;
   const dias=tipo==='DIAS_SALARIO'?Number($('cl-dias').value):null;
-  if(!e.razon||!e.rfc){toast('Completa razón social y RFC en la configuración de '+codigo+'.','err');return;}
+  if(!e.razon||!e.rfc){toast(avisoPatron(codigo,['razon','rfc'],e),'err');return;}
   if(!dest||!lugar||!fecha||!desde){toast('Completa destinatario, lugar, fecha y periodo inicial.','err');return;}
   if(fecha>today()){toast('La fecha de expedición no puede ser futura.','err');return;}
   if(hasta&&hasta<desde){toast('El fin del periodo no puede ser anterior al inicio.','err');return;}
@@ -198,78 +222,72 @@ function datosEmpresaContrato(codigo, base=CFGEMP['empresa_'+codigo]||{}){
   const contrato=base.contrato||CFGEMP['contrato_empresa_'+codigo]||{};
   return {base,contrato,empresa:{...base,...contrato}};
 }
+/* Datos patronales que imprime el contrato: los propios del contrato y, si no hay, los generales de la misma empresa. */
+const CONTRATO_PATRON=['razon','rfc','domicilio','representante','repCargo','instrumento','volumen','escritura_fecha','notario','notaria_num','notaria_ciudad','rppc','folio_mercantil','inscripcion_fecha'];
+function patronContrato(codigo,cfg){
+  const {base,contrato}=datosEmpresaContrato(codigo,cfg),emp={...base,...contrato};
+  for(const k of ['razon','rfc','domicilio','representante','repCargo']){const propio=String(contrato[k]??'').trim(),general=String(base[k]??'').trim();emp[k]=propio||(k==='repCargo'?general:general.toUpperCase());}
+  const claves=[...CONTRATO_PATRON,...(contrato.poder_instrumento?Object.keys(PATRON_DATOS).filter(k=>k.startsWith('poder_')):[])];
+  return {emp,contrato,claves};
+}
 function camposContratoTrabajador(w={},obra=OBRA){
   if((obra?.empresa_codigo||w.empresa_codigo)==='PLATINUM'){
-    const {contrato}=datosEmpresaContrato('PLATINUM');
-    return {tipo_contrato:'TIEMPO DETERMINADO',fecha_fin_contrato:contrato.fecha_fin_contrato||'2026-12-31'};
+    // Se conserva el término firmado de la ficha; las altas y los reingresos toman el configurado en Sistema → Contratos PLATINUM.
+    const {contrato}=datosEmpresaContrato('PLATINUM'),firmado=String(w.fecha_fin_contrato||'');
+    return {tipo_contrato:'TIEMPO DETERMINADO',fecha_fin_contrato:firmado&&firmado>=(w.fecha_reingreso||w.fecha_alta||'')?firmado:contrato.fecha_fin_contrato||''};
   }
   return {tipo_contrato:w.tipo_contrato||(obra?.tipo==='OFICINA'?'TIEMPO INDETERMINADO':'OBRA DETERMINADA'),fecha_fin_contrato:w.fecha_fin_contrato||''};
 }
 function condicionesContrato(codigo,w,datos={},contrato={}){
   const platinum=codigo==='PLATINUM';
   const tipo=platinum?'TIEMPO DETERMINADO':(datos.tipo||w.tipo_contrato||'OBRA DETERMINADA');
-  const fin=platinum?(contrato.fecha_fin_contrato||'2026-12-31'):(datos.fin||w.fecha_fin_contrato||'');
-  const fecha=datos.fecha||w.fecha_reingreso||w.fecha_alta||today();
+  const ingreso=w.fecha_reingreso||w.fecha_alta||'',firmado=String(w.fecha_fin_contrato||'');
+  const fin=platinum?(firmado&&firmado>=ingreso?firmado:contrato.fecha_fin_contrato||''):(datos.fin||firmado);
+  const fecha=datos.fecha||ingreso||today(),dmy=f=>f.split('-').reverse().join('/'),quien=[w.no_trab!=null?'#'+w.no_trab:'',fullName(w)].filter(Boolean).join(' ');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!Number.isFinite(new Date(fecha+'T12:00').getTime()))throw Error('Verifica la fecha de inicio contractual.');
-  if(tipo==='TIEMPO DETERMINADO'&&(!fin||fecha>fin))throw Error('El inicio contractual '+fecha+' es posterior al término '+(fin||'sin definir')+'. Resuelve las fechas antes de generar el contrato.');
+  if(tipo==='TIEMPO DETERMINADO'&&!fin)throw Error(quien+': falta la fecha de término del contrato. '+(platinum?'El administrador la captura en Sistema → Contratos PLATINUM.':'Captúrala en su ficha.'));
+  if(tipo==='TIEMPO DETERMINADO'&&fecha>fin)throw Error(quien+': el inicio del contrato ('+dmy(fecha)+') es posterior al término '+dmy(fin)+'. '+(platinum?'El administrador actualiza la fecha o renueva el contrato en Sistema → Contratos PLATINUM.':'Corrige las fechas antes de generar el contrato.'));
   return {tipo,fecha,fin,platinum};
 }
 function openContrato(id){
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
   const empDefault=empresaDeTrabajador(w);
-  const {empresa:e,contrato}=datosEmpresaContrato(empDefault);
-  let c;try{c=condicionesContrato(empDefault,w);}catch(e){toast(e.message,'err');return;}
+  const {emp:e,contrato,claves}=patronContrato(empDefault);
+  let c;try{c=condicionesContrato(empDefault,w,{},contrato);}catch(e){toast(e.message,'err');return;}
+  const falta='<b style="color:var(--red)">Sin capturar</b>',editar=typeof ES_ADMIN!=='undefined'&&ES_ADMIN;
   modal(`
-    <div class="m-head"><h2>📄 Contrato individual · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body">
+    <div class="m-head"><h2>📄 Contrato individual · ${esc(fullName(w))}</h2><span class="badge ${esc(empDefault)}">${esc(empDefault)}</span><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-body">${avisoPatronModal(empDefault,claves,e)}
+      <div id="ct-patron" style="border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:14px;background:var(--blue-bg)">
+        <b>Empresa (patrón)</b>
+        <div class="kv"><b>Razón social</b><span>${e.razon?esc(e.razon):falta}</span></div>
+        <div class="kv"><b>RFC</b><span>${e.rfc?esc(e.rfc):falta}</span></div>
+        <div class="kv"><b>Domicilio</b><span>${e.domicilio?esc(e.domicilio):falta}</span></div>
+        <div class="kv"><b>Firma por la empresa</b><span>${e.representante?esc(e.representante):falta}${e.repCargo?' · '+esc(e.repCargo):''}</span></div>
+        <div class="fhint" style="margin-top:6px">Son los datos de la empresa del centro. Imprimir no los cambia. ${editar?`<button type="button" class="btn" style="padding:3px 10px;font-size:11.5px" onclick="openDatosEmpresa('${esc(empDefault)}')">Editar datos de la empresa</button>`:'Si hay un error, el administrador lo corrige en Sistema → Datos de la empresa.'}</div>
+      </div>
       <div class="grid" style="grid-template-columns:1fr 1fr">
-        <div><label>Empresa (patrón)</label><select id="ct-emp" onchange="ctEmpChange()"><option value="PLATINUM" ${empDefault==='PLATINUM'?'selected':''}>PLATINUM</option><option value="JIRE" ${empDefault==='JIRE'?'selected':''}>JIRE</option></select></div>
-        <div><label>Tipo de contrato</label><select id="ct-tipo" ${c.platinum?'disabled':''}>${['TIEMPO INDETERMINADO','TIEMPO DETERMINADO','OBRA DETERMINADA','PERIODO A PRUEBA'].map(t=>`<option ${c.tipo===t?'selected':''}>${t}</option>`).join('')}</select></div>
-        <div class="c2" style="grid-column:span 2"><label>Razón social</label><input id="ct-razon" value="${esc(e.razon)}" ${contrato.razon?'readonly':''}></div>
-        <div><label>RFC empresa</label><input id="ct-rfc" value="${esc(e.rfc)}"></div>
-        <div><label>Firmante del patrón</label><input id="ct-rep" value="${esc(e.representante)}" placeholder="NOMBRE DE QUIEN FIRMA" ${contrato.representante?'readonly':''}><small id="ct-rep-cargo">${esc(e.repCargo||'')}</small></div>
-        <div class="c2" style="grid-column:span 2"><label>Domicilio fiscal de la empresa</label><input id="ct-dom" value="${esc(e.domicilio)}" ${contrato.domicilio?'readonly':''}></div>
+        <div class="c2" style="grid-column:span 2"><label>Tipo de contrato</label><select id="ct-tipo" ${c.platinum?'disabled':''}>${['TIEMPO INDETERMINADO','TIEMPO DETERMINADO','OBRA DETERMINADA','PERIODO A PRUEBA'].map(t=>`<option ${c.tipo===t?'selected':''}>${t}</option>`).join('')}</select></div>
         <div><label>Fecha del contrato</label><input id="ct-fecha" type="date" value="${c.fecha}"></div>
         <div><label>Fin (solo tiempo determinado)</label><input id="ct-fin" type="date" value="${c.fin}" ${c.platinum?'readonly':''}></div>
       </div>
-      <p style="margin-top:12px;font-size:12px;color:var(--mut)">El formato toma los datos legales y el firmante de la empresa seleccionada. Revisa el documento antes de firmarlo.</p>
+      <p style="margin-top:12px;font-size:12px;color:var(--mut)">${c.platinum||!puedeEditarTrabajador()?'Generar el contrato no cambia la ficha.':'El tipo de contrato y la fecha de fin también quedan en la ficha del trabajador.'} Revisa el documento antes de firmarlo.</p>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="generarContrato('${id}')">🖨 Generar e imprimir</button>
+      <button class="btn dark" id="ct-generar" onclick="generarContrato('${id}')">🖨 Generar e imprimir</button>
     </div>`,'md');
-}
-function ctEmpChange(){
-  const codigo=$('ct-emp').value,{empresa:e,contrato}=datosEmpresaContrato(codigo);
-  $('ct-tipo').disabled=codigo==='PLATINUM';$('ct-fin').readOnly=codigo==='PLATINUM';$('ct-dom').readOnly=Boolean(contrato.domicilio);
-  if(codigo==='PLATINUM'){$('ct-tipo').value='TIEMPO DETERMINADO';$('ct-fin').value=contrato.fecha_fin_contrato||'2026-12-31';}
-  $('ct-razon').value=e.razon||'';$('ct-rfc').value=e.rfc||'';$('ct-rep').value=e.representante||'';$('ct-dom').value=e.domicilio||'';
-  $('ct-razon').readOnly=Boolean(contrato.razon);
-  $('ct-rep').readOnly=Boolean(contrato.representante);
-  $('ct-rep-cargo').textContent=e.repCargo||'';
 }
 async function generarContrato(id,opciones={}){
   const soloLectura=opciones.soloLectura===true||SOLO_CONTRATOS||!puedeEditarTrabajador();
   const valor=k=>String(opciones.datos?opciones.datos[k]??'':$('ct-'+k)?.value??'');
   const w=opciones.trabajador||WORKERS.find(x=>x.id===id),obraContrato=opciones.obra||OBRA;
   if(!w){toast('No se encontró al trabajador (recarga la página).','err');return;}
-  const empKey=valor('emp')||'PLATINUM';
-  const clave='empresa_'+empKey;
-  const {base,contrato}=datosEmpresaContrato(empKey,opciones.empresa);
-  // La configuración particular de contratos prevalece sólo en el documento.
-  const captura={...base,rfc:valor('rfc').trim().toUpperCase(),domicilio:valor('dom').trim().toUpperCase()};
-  if(!contrato.razon)captura.razon=valor('razon').trim().toUpperCase();
-  if(!contrato.representante)captura.representante=valor('rep').trim().toUpperCase();
-  const emp={...captura,...contrato};
+  // La empresa es la del centro del trabajador: no se elige ni se escribe en la ventana, y generar el contrato no guarda sus datos.
+  const empKey=opciones.datos?.emp||empresaDeTrabajador(w);
+  const {emp,contrato,claves}=patronContrato(empKey,opciones.empresa);
   let condiciones;try{condiciones=condicionesContrato(empKey,w,{tipo:valor('tipo'),fecha:valor('fecha'),fin:valor('fin')},contrato);}catch(e){if(opciones.devolverHTML)throw e;toast(e.message,'err');return;}
-  const {tipo,fecha,fin}=condiciones;
-  if(!soloLectura&&empKey!=='PLATINUM'){
-  CFGEMP[clave]=captura;
-  try{await sb.from('config').upsert({clave,valor:captura,actualizado_por:USER.email});}catch(e){}
-  // actualizar tipo de contrato del trabajador
-  markWrite();
-  await sb.from('trabajadores').update({tipo_contrato:tipo,fecha_fin_contrato:fin||null}).eq('id',id);
-  }
+  const {tipo,fecha,fin}=condiciones,guardaFicha=!soloLectura&&empKey!=='PLATINUM'&&(tipo!==(w.tipo_contrato||'')||(fin||'')!==(w.fecha_fin_contrato||''));
   const F=v=>v&&String(v).trim()?esc(String(v).trim()):'<span style="background:#fff3b0">____________</span>';
   const fmtL=d=>{if(!d)return '____';const x=new Date(d+'T12:00');return `${x.getDate()} de ${MES[x.getMonth()].toLowerCase()} de ${x.getFullYear()}`;};
   const tipoTit = tipo==='PERIODO A PRUEBA' ? 'TIEMPO INDETERMINADO (PERIODO A PRUEBA)' : tipo;
@@ -293,9 +311,12 @@ async function generarContrato(id,opciones={}){
   else if(tipo==='OBRA DETERMINADA') tercera=`Este contrato se celebra por <b>obra determinada</b>, conforme al art&iacute;culo 36 de la Ley Federal del Trabajo; su duraci&oacute;n ser&aacute; la que exija la ejecuci&oacute;n de los trabajos de la obra denominada <b>${esc(obraContrato.nombre)}</b>${obraContrato.ubicacion?', ubicada en '+esc(obraContrato.ubicacion):''}, extingui&eacute;ndose la relaci&oacute;n de trabajo al concluir la obra o la etapa de la misma para la que fue contratado "EL TRABAJADOR".`;
   else if(tipo==='PERIODO A PRUEBA') tercera='La relaci&oacute;n de trabajo se pacta por <b>tiempo indeterminado</b> y se sujeta a un <b>periodo a prueba de treinta d&iacute;as</b>, conforme al art&iacute;culo 39-A de la Ley Federal del Trabajo, con el fin de verificar que "EL TRABAJADOR" cumple con los requisitos y conocimientos necesarios para desarrollar el trabajo. De no acreditarlos, a juicio de "EL PATR&Oacute;N" y tomando en cuenta la opini&oacute;n de la Comisi&oacute;n Mixta de Productividad, Capacitaci&oacute;n y Adiestramiento, se dar&aacute; por terminada la relaci&oacute;n de trabajo sin responsabilidad para "EL PATR&Oacute;N".';
   else tercera='Este contrato se celebra por <b>tiempo indeterminado</b>, conforme a lo se&ntilde;alado en el art&iacute;culo 35 de la Ley Federal del Trabajo.';
+  // Jornada máxima semanal de la fecha de inicio (tabla por año del módulo de jornada); si el contrato alcanza otro año con máximo menor, se anota.
+  const horasMax=f=>window.PLATINUM_JORNADA?window.PLATINUM_JORNADA.regla(f).ordinaria:48;let jornadaTexto=horasMax(fecha)+' horas a la semana';
+  for(let a=Number(fecha.slice(0,4))+1;fin&&a<=Number(fin.slice(0,4));a++)if(horasMax(a+'-01-01')<horasMax(a-1+'-12-31'))jornadaTexto+=` y, a partir del 1 de enero de ${a}, de ${horasMax(a+'-01-01')} horas a la semana`;
   const headerHTML = empKey==='JIRE'
     ? `<div class="hdr"><img class="logo" src="${LOGO_JIRE}" alt="JIRE"></div>`
-    : `<div class="hdr plat"><div class="pl1">COMERCIALIZADORA PLATINUM HIDALGUENSE</div><div class="pl2">Grupo Platinum</div></div>`;
+    : `<div class="hdr plat"><div class="pl1">${esc(emp.razon||'PLATINUM')}</div><div class="pl2">Grupo Platinum</div></div>`;
   const fd=new Date((fecha||today())+'T12:00');
   const fdia=fd.getDate(), fmes=MES[fd.getMonth()].toLowerCase(), fanio=fd.getFullYear();
   const html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Contrato ${esc(fullName(w))}</title>
@@ -313,7 +334,7 @@ async function generarContrato(id,opciones={}){
   .firmas div{flex:1;font-size:10.5pt}
   @media print{body{margin:0 auto}}
   </style></head><body>
-  ${headerHTML}
+  ${avisoPatronHTML(empKey,claves,emp)}${headerHTML}
   <h1>Contrato Individual de Trabajo por ${esc(tipoTit)}</h1>
   <p>CONTRATO INDIVIDUAL DE TRABAJO POR ${esc(tipoTit.toUpperCase())} QUE CELEBRAN POR UNA PARTE LA EMPRESA <b>${BL(emp.razon)}</b>, REPRESENTADA EN ESTE ACTO POR EL (LA) C. <b>${BL(L.rep)}</b> A QUIEN EN LO SUCESIVO SE LE DENOMINAR&Aacute; <b>"EL PATR&Oacute;N"</b>, Y POR LA OTRA PARTE, EL (LA) C. <b>${esc(fullName(w))}</b> A QUIEN EN LO SUCESIVO SE LE DENOMINAR&Aacute; COMO <b>"EL TRABAJADOR"</b>, Y A QUIENES EN SU CONJUNTO SE LES DENOMINAR&Aacute; <b>"LAS PARTES"</b>; QUE CONTIENE LAS CONDICIONES GENERALES DE TRABAJO BAJO LAS SIGUIENTES:</p>
   <h2>D E C L A R A C I O N E S:</h2>
@@ -333,11 +354,11 @@ async function generarContrato(id,opciones={}){
   <p>"EL TRABAJADOR" realizar&aacute; sus servicios personales bajo la direcci&oacute;n, dependencia y subordinaci&oacute;n de "EL PATR&Oacute;N" as&iacute; como de las personas que se encuentren bajo la direcci&oacute;n y subordinaci&oacute;n de &eacute;ste y que tengan facultades de mando en el centro de trabajo ejecutando todas las labores inherentes al puesto mencionado, todas aquellas que se le relacionen directa e indirectamente de acuerdo con el uso y la costumbre y/o aquellas actividades que se relacionen con otros puestos similares al suyo y las relativas a la ley, respetando los sistemas de trabajo y pol&iacute;ticas de "EL PATR&Oacute;N".</p>
   <p><b>SEGUNDA. -</b> "EL TRABAJADOR" deber&aacute; ejecutar su trabajo en el lugar donde "EL PATR&Oacute;N" ordene desempe&ntilde;ar las actividades. "EL TRABAJADOR" se obliga a desempe&ntilde;ar dentro de su jornada de trabajo, s&oacute;lo las actividades que correspondan con su puesto y dem&aacute;s relacionadas con el mismo, las cuales &uacute;nicamente ser&aacute;n asignadas por "EL PATR&Oacute;N".</p>
   <p><b>TERCERA. -</b> ${tercera}</p>
-  <p><b>CUARTA. -</b> Por los servicios contratados, "EL PATR&Oacute;N" pagar&aacute; a "EL TRABAJADOR" un salario diario de <b>$${money(sdNum)}${sdLetra?' ('+esc(sdLetra)+' 00/100 M.N.)':' M.N.'}</b>; el cual, en ninguna circunstancia ser&aacute; inferior al salario m&iacute;nimo establecido para el &aacute;rea geogr&aacute;fica en donde "EL TRABAJADOR" preste sus servicios. Al salario convenido se aplicar&aacute; la parte proporcional correspondiente al descanso semanal conforme a lo dispuesto en el art&iacute;culo 69 de la Ley Federal del Trabajo. El salario se fijar&aacute; de manera <b>${pago}</b>, en moneda de curso legal y podr&aacute; efectuarse en efectivo, dep&oacute;sito en cuenta bancaria, tarjeta de d&eacute;bito, transferencias o cualquier otro medio electr&oacute;nico. Al efecto, "EL TRABAJADOR" a la firma del presente contrato, autoriza a "EL PATR&Oacute;N" para que este le efect&uacute;e el pago en las modalidades antes se&ntilde;aladas.</p>
+  <p><b>CUARTA. -</b> Por los servicios contratados, "EL PATR&Oacute;N" pagar&aacute; a "EL TRABAJADOR" un salario diario de <b>$${money(sdNum)}${sdLetra?' ('+esc(sdLetra)+')':' M.N.'}</b>; el cual, en ninguna circunstancia ser&aacute; inferior al salario m&iacute;nimo establecido para el &aacute;rea geogr&aacute;fica en donde "EL TRABAJADOR" preste sus servicios. Al salario convenido se aplicar&aacute; la parte proporcional correspondiente al descanso semanal conforme a lo dispuesto en el art&iacute;culo 69 de la Ley Federal del Trabajo. El salario se fijar&aacute; de manera <b>${pago}</b>, en moneda de curso legal y podr&aacute; efectuarse en efectivo, dep&oacute;sito en cuenta bancaria, tarjeta de d&eacute;bito, transferencias o cualquier otro medio electr&oacute;nico. Al efecto, "EL TRABAJADOR" a la firma del presente contrato, autoriza a "EL PATR&Oacute;N" para que este le efect&uacute;e el pago en las modalidades antes se&ntilde;aladas.</p>
   <p>"EL TRABAJADOR" expresa su conformidad y autoriza a "EL PATR&Oacute;N" para que deduzca de su salario, los impuestos que resulten a su cargo, las cuotas obreras al Instituto Mexicano del Seguro Social, as&iacute; como cualquier otra cantidad a cuyo pago pudiera estar obligado "EL TRABAJADOR" y en especial aqu&eacute;llas a que se refiere el art&iacute;culo 110 de la Ley Federal del Trabajo.</p>
   <p><b>QUINTA. -</b> "LAS PARTES" acuerdan que en atenci&oacute;n a la tendencia digital y el fomento del cuidado al medio ambiente; de conformidad con lo establecido en el art&iacute;culo 101 de la Ley Federal del Trabajo, "EL PATR&Oacute;N" se obliga a la entrega de los recibos de n&oacute;mina de "EL TRABAJADOR" al correo electr&oacute;nico <b>${BL(w.correo)}</b>, en los cuales se podr&aacute; apreciar la informaci&oacute;n detallada de los conceptos y deducciones de pago, convini&eacute;ndose en que la recepci&oacute;n del recibo v&iacute;a correo electr&oacute;nico implicar&aacute; el finiquito total de las obligaciones de "EL PATR&Oacute;N" por el periodo correspondiente.</p>
   <p>No obstante, previa solicitud por escrito, "EL TRABAJADOR" podr&aacute; requerir de forma impresa el recibo de n&oacute;mina a "EL PATR&Oacute;N", quedando obligado a firmar estas constancias de pago.</p>
-  <p><b>SEXTA. -</b> La duraci&oacute;n de la jornada ser&aacute; de 48 horas a la semana, repartidas conforme a las necesidades de "EL PATR&Oacute;N" en t&eacute;rminos del art&iacute;culo 59 de la Ley Federal del Trabajo. Dicha jornada de trabajo podr&aacute; ajustarla "EL PATR&Oacute;N" de acuerdo con la carga de trabajo dentro de los m&aacute;ximos permitidos por la ley, notific&aacute;ndole a "EL TRABAJADOR" con debida anticipaci&oacute;n, quien manifiesta su entera conformidad para ello. "EL PATR&Oacute;N" queda en libertad de adecuar los sistemas de trabajo, horarios y la organizaci&oacute;n de las labores; "EL TRABAJADOR" est&aacute; obligado a obedecer cualquier orden relacionada con los nuevos sistemas de trabajo u organizaci&oacute;n y acudir a los eventos extraordinarios requeridos por "EL PATR&Oacute;N".</p>
+  <p><b>SEXTA. -</b> La duraci&oacute;n de la jornada ser&aacute; de ${jornadaTexto}, repartidas conforme a las necesidades de "EL PATR&Oacute;N" en t&eacute;rminos del art&iacute;culo 59 de la Ley Federal del Trabajo. Dicha jornada de trabajo podr&aacute; ajustarla "EL PATR&Oacute;N" de acuerdo con la carga de trabajo dentro de los m&aacute;ximos permitidos por la ley, notific&aacute;ndole a "EL TRABAJADOR" con debida anticipaci&oacute;n, quien manifiesta su entera conformidad para ello. "EL PATR&Oacute;N" queda en libertad de adecuar los sistemas de trabajo, horarios y la organizaci&oacute;n de las labores; "EL TRABAJADOR" est&aacute; obligado a obedecer cualquier orden relacionada con los nuevos sistemas de trabajo u organizaci&oacute;n y acudir a los eventos extraordinarios requeridos por "EL PATR&Oacute;N".</p>
   <p><b>S&Eacute;PTIMA. -</b> Cuando por circunstancias extraordinarias se aumente la jornada de trabajo, los servicios prestados durante el tiempo excedente se considerar&aacute;n como extraordinarios y se pagar&aacute;n a raz&oacute;n de ciento por ciento m&aacute;s del salario establecido para las horas de trabajo normal. Queda prohibido a "EL TRABAJADOR" que labore tiempo extra, a menos que reciba solicitud para ello de forma expresa y por escrito de "EL PATR&Oacute;N" o de sus representantes. Tales servicios nunca podr&aacute;n exceder de tres horas diarias ni de tres veces en una semana.</p>
   <p>En caso de que "EL TRABAJADOR" manifieste su aceptaci&oacute;n por escrito a "EL PATR&Oacute;N" de la solicitud de tiempo extraordinario, es precisamente "EL TRABAJADOR" quien se obliga a conservar dichas constancias, sin cuyo requisito no deber&aacute; prestar sus servicios en jornada extraordinaria, por lo que se obliga a exhibirlas para el cobro del tiempo extraordinario correspondiente.</p>
   <p><b>OCTAVA. -</b> "EL TRABAJADOR" est&aacute; obligado a registrar su asistencia en la forma y t&eacute;rminos que establezca "EL PATR&Oacute;N", a la entrada y salida de sus labores, por lo que el incumplimiento de esta condici&oacute;n conducir&aacute; a considerarse como falta injustificada a sus labores, para todos los efectos legales.</p>
@@ -360,9 +381,129 @@ async function generarContrato(id,opciones={}){
   if(opciones.devolverHTML)return html;
   const win=window.open('','_blank');
   if(!win){toast('Tu navegador bloqueó la ventana. Permite ventanas emergentes para este archivo.','err');return;}
+  if(guardaFicha){
+    // Primero se guarda el tipo en la ficha: si no se puede, no se imprime un contrato distinto al de la ficha.
+    win.document.write('<p style="font-family:Arial;padding:40px">Preparando el contrato…</p>');
+    markWrite();
+    const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({tipo_contrato:tipo,fecha_fin_contrato:fin||null,actualizado_por:USER.email}).eq('id',id));
+    if(fallo){win.close();toast('No se generó el contrato porque la ficha no se pudo actualizar: '+fallo,'err');return;}
+    win.document.open();
+  }
   win.document.write(html);win.document.close();
   closeModal();toast('Contrato generado: usa "Guardar como PDF" en el diálogo de impresión.','ok');
-  if(!soloLectura)await loadObraData(OBRA.id);
+  if(guardaFicha)await loadObraData(OBRA.id);
+}
+
+/* ---------- Sistema → Datos de la empresa (sólo administrador) ----------
+   Único lugar donde se cambian los datos legales de cada empresa. Pide confirmación y deja historial. */
+const DE_GENERALES=['razon','rfc','domicilio','representante','repCargo'];
+const DE_ESCRITURA=['instrumento','volumen','escritura_fecha','notario','notaria_num','notaria_ciudad','rppc','folio_mercantil','inscripcion_fecha'];
+const DE_PODER=Object.keys(PATRON_DATOS).filter(k=>k.startsWith('poder_'));
+let DE_DATOS=null;
+const deEtiqueta=k=>{const t=PATRON_DATOS[k]||(k==='fecha_fin_contrato'?'término de los contratos':'otro dato');return k==='rfc'?'RFC':t.charAt(0).toUpperCase()+t.slice(1);};
+async function openDatosEmpresa(empresa){
+  modal(`<div class="m-head"><h2>🏢 Datos de la empresa</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-body" id="de-cuerpo"><div class="empty"><span class="spin"></span> Consultando datos…</div></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+  const {data,error}=await sb.rpc('control_datos_empresa',{p_accion:'CONSULTAR',p:{}}).then(x=>x,e=>({error:e}));
+  if(!$('de-cuerpo'))return;
+  if(error||!Array.isArray(data)){$('de-cuerpo').innerHTML=`<div class="empty">${esc((typeof textoError==='function'?textoError(error):error?.message)||'No se pudieron leer los datos.')}</div>`;return;}
+  DE_DATOS=data;dePintar(data.some(x=>x.empresa===empresa)?empresa:(OBRA?empresaDeObra(OBRA):EMPRESA_ACTIVA));
+}
+function dePintar(empresa){
+  const d=DE_DATOS.find(x=>x.empresa===empresa)||DE_DATOS[0];if(!d)return;
+  const campo=(b,k,v)=>`<div${['razon','domicilio'].includes(k)?' class="c2" style="grid-column:1/-1"':''}><label for="de-${b}-${k}">${esc(deEtiqueta(k))}</label><input id="de-${b}-${k}" maxlength="300" value="${esc(v?.[k]??'')}" ${v?.[k]?'':'style="border-color:var(--amber)" placeholder="Sin capturar"'} autocomplete="off"></div>`;
+  const bloque=(b,titulo,nota,claves,v)=>`<div class="sect">${titulo}</div><p class="fhint" style="margin-bottom:10px">${nota}</p><div class="grid">${claves.map(k=>campo(b,k,v)).join('')}</div>
+    <div style="margin:10px 0 4px;text-align:right"><button class="btn dark" id="de-guardar-${b}" onclick="deGuardar('${esc(d.empresa)}','${b}')">Guardar ${b==='G'?'datos de la empresa':'datos del contrato'}</button></div>`;
+  const generales=d.contrato?DE_GENERALES:[...DE_GENERALES,...DE_ESCRITURA];
+  $('de-cuerpo').innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${DE_DATOS.map(x=>`<button class="btn${x===d?' dark':''}" aria-pressed="${x===d}" onclick="deCambiarEmpresa('${esc(x.empresa)}')">${esc(x.empresa)}</button>`).join('')}</div>
+    ${bloque('G','Datos generales · '+esc(d.empresa),'Se usan en contratos, constancias, cartas, convenios, actas y reportes. Los documentos ya emitidos no cambian.',generales,d.generales)}
+    ${d.contrato?bloque('C','Datos propios del contrato · '+esc(d.empresa),'Sólo salen en el contrato individual y ahí se usan en lugar de los generales. La fecha de término se cambia en Sistema → Contratos PLATINUM.',[...DE_GENERALES.filter(k=>k!=='rfc'),...DE_ESCRITURA,...DE_PODER],d.contrato):''}
+    <div class="sect">Registro patronal de cada centro</div><p class="fhint">Se cambia en Sistema → Editar centro seleccionado.</p>
+    ${ctrlTabla(['Centro','Registro patronal'],d.centros.map(c=>`<tr><td>${esc(c.nombre)}</td><td>${c.registro_patronal?esc(c.registro_patronal):'<b style="color:var(--red)">Sin capturar</b>'}</td></tr>`),'Sin centros')}
+    <div class="sect">Últimos cambios</div>
+    ${ctrlTabla(['Fecha','Quién','Qué cambió'],d.historial.map(h=>`<tr><td>${new Date(h.fecha).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'})}</td><td>${esc(h.quien||'')}</td><td>${h.cambios.map(c=>`${esc(deEtiqueta(c.campo))}${h.contrato?' (contrato)':''}: ${esc(c.antes||'vacío')} → <b>${esc(c.despues||'vacío')}</b>`).join('<br>')||'Sin diferencias'}</td></tr>`),'Todavía no hay cambios registrados')}`;
+}
+function deCambios(empresa,b){
+  const d=DE_DATOS.find(x=>x.empresa===empresa),v=(b==='G'?d.generales:d.contrato)||{},cambios={};
+  document.querySelectorAll(`#de-cuerpo input[id^="de-${b}-"]`).forEach(i=>{const k=i.id.slice(5),antes=String(v[k]??''),despues=i.value.replace(/\s+/g,' ').trim();if(antes.trim()!==despues)cambios[k]={antes,despues:k==='rfc'?despues.toUpperCase().replace(/\s/g,''):despues};});
+  return cambios;
+}
+function deCambiarEmpresa(empresa){
+  const actual=document.querySelector('#de-cuerpo [aria-pressed="true"]')?.textContent;
+  if(actual&&(Object.keys(deCambios(actual,'G')).length||Object.keys(deCambios(actual,'C')).length)&&!confirm('Hay cambios sin guardar. ¿Descartarlos?'))return;
+  dePintar(empresa);
+}
+async function deGuardar(empresa,b){
+  const cambios=deCambios(empresa,b),claves=Object.keys(cambios),btn=$('de-guardar-'+b);
+  if(!claves.length){toast('No hay cambios por guardar.');return;}
+  if(cambios.rfc&&!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(cambios.rfc.despues)){toast('El RFC de la empresa no tiene un formato válido. No se guardó nada.','err');$('de-G-rfc').focus();return;}
+  if(cambios.razon&&cambios.razon.despues.length<3){toast('La razón social no puede quedar vacía.','err');return;}
+  if(!confirm(`Vas a cambiar los datos de ${empresa}:\n\n${claves.map(k=>`${deEtiqueta(k)}: ${cambios[k].antes||'(vacío)'} → ${cambios[k].despues||'(vacío)'}`).join('\n')}\n\nSe usarán en todos los documentos que se hagan desde ahora.${cambios.rfc?' El RFC también se compara con los recibos de nómina y los comprobantes de esta empresa.':''} ¿Guardar?`))return;
+  if(btn.disabled)return;btn.disabled=true;
+  markWrite();
+  const {data,error}=await sb.rpc('control_datos_empresa',{p_accion:'GUARDAR',p:{confirmar:true,empresa,bloque:b==='G'?'GENERALES':'CONTRATO',cambios}}).then(x=>x,e=>({error:e}));
+  if(error){btn.disabled=false;toast('No se guardó: '+error.message,'err');return;}
+  CFGEMP[data.clave]=data.valor;
+  toast('Datos de '+empresa+' guardados. Quedó en el historial.','ok');
+  await openDatosEmpresa(empresa);
+}
+
+/* ---------- Sistema → Contratos PLATINUM (sólo administrador) ----------
+   Fecha de término común y renovación por centro. La fecha firmada de cada ficha sólo cambia con una renovación expresa. */
+async function contratosPlatinumRpc(accion,p={}){const {data,error}=await sb.rpc('control_contratos_platinum',{p_accion:accion,p});if(error)throw error;return data;}
+async function openContratosPlatinum(){
+  modal(`<div class="m-head"><h2>📄 Contratos PLATINUM</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-body" id="cfp-cuerpo"><div class="empty"><span class="spin"></span> Consultando contratos…</div></div>
+    <div class="m-foot" id="cfp-pie"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+  let d;try{d=await contratosPlatinumRpc('CONSULTAR');}catch(e){if($('cfp-cuerpo'))$('cfp-cuerpo').innerHTML=`<div class="empty">${esc(typeof textoError==='function'?textoError(e):e.message)}</div>`;return;}
+  if(!$('cfp-cuerpo'))return;
+  const vencida=!d.fecha_fin||d.fecha_fin<today();
+  $('cfp-cuerpo').innerHTML=`<div class="sect" style="margin-top:0">Fecha de término de los contratos</div>
+    <p class="fhint">La toman las altas, los reingresos y las renovaciones. Los contratos ya firmados conservan su fecha hasta que los renueves abajo.</p>
+    <div class="grid" style="align-items:end"><div><label>Término configurado</label><input type="date" id="cfp-fecha" value="${esc(d.fecha_fin||'')}" min="${today()}" ${d.administrador?'':'readonly'}></div>
+      ${d.administrador?`<div><button class="btn dark" id="cfp-guardar" onclick="cfpGuardarFecha('${esc(d.fecha_fin||'')}')">Guardar fecha</button></div>`:''}</div>
+    ${vencida?'<p class="fhint bad">La fecha configurada ya pasó: captura la nueva para poder generar contratos y renovar.</p>':''}
+    <p class="fhint">El contrato por tiempo determinado necesita una causa real; confirma la nueva fecha y la renovación con tu abogado.</p>
+    <div class="sect">Renovar por centro</div>
+    ${ctrlTabla(['Centro','Activos','Por renovar','Ya vencidos',''],d.centros.map(c=>`<tr><td><b>${esc(c.nombre)}</b></td><td>${c.activos}</td><td>${c.por_renovar}</td><td>${c.vencidos?`<span style="color:var(--red)">${c.vencidos}</span>`:0}</td>
+      <td>${d.administrador&&c.por_renovar?`<button class="btn" ${vencida?'disabled':''} onclick="cfpRenovar('${esc(c.obra_id)}')">Revisar y renovar</button>`:''}</td></tr>`),'No hay centros de PLATINUM con personal activo')}
+    <p class="fhint">«Por renovar» son las personas activas cuyo contrato termina antes de la fecha configurada.</p>`;
+}
+async function cfpGuardarFecha(anterior){
+  const fecha=$('cfp-fecha').value;
+  if(!fecha||fecha<today()){toast('Captura una fecha de término de hoy en adelante.','err');return;}
+  if(fecha===anterior){toast('Esa ya es la fecha configurada.');return;}
+  if(!confirm(`Los contratos de PLATINUM que se hagan desde ahora terminarán el ${fmtD(fecha)}${anterior?` (antes ${fmtD(anterior)})`:''}. Los contratos ya firmados no cambian. ¿Guardar?`))return;
+  $('cfp-guardar').disabled=true;
+  try{
+    const d=await contratosPlatinumRpc('GUARDAR_FECHA',{confirmar:true,anterior:anterior||null,fecha});
+    CFGEMP.contrato_empresa_PLATINUM={...CFGEMP.contrato_empresa_PLATINUM,tipo_contrato:'TIEMPO DETERMINADO',fecha_fin_contrato:d.fecha_fin};
+    toast('Fecha guardada.'+(d.fichas_completadas?` ${d.fichas_completadas} ficha(s) que estaban sin fecha quedaron completas.`:''),'ok');
+    if(OBRA)await loadObraData(OBRA.id);await openContratosPlatinum();
+  }catch(e){toast(e.message,'err');if($('cfp-guardar'))$('cfp-guardar').disabled=false;}
+}
+let CFP_VISTA=null;
+async function cfpRenovar(obra){
+  let d;try{d=await contratosPlatinumRpc('VISTA_RENOVACION',{obra_id:obra});}catch(e){toast(e.message,'err');return;}
+  CFP_VISTA={obra,fecha:d.fecha_fin};
+  const motivo={SIN_INGRESO:'Falta la fecha de alta: complétala en su ficha',INGRESO_POSTERIOR:'Ingresa después de la fecha de término configurada',AL_DIA:'Al día'};
+  $('cfp-cuerpo').innerHTML=`<div class="sect" style="margin-top:0">Vista previa · ${esc(OBRAS.find(o=>o.id===obra)?.nombre||'Centro')}</div>
+    <p class="fhint">Quita la marca a quien no se renueve. Al guardar sólo cambia la fecha de término de su ficha. Después imprime el contrato nuevo (desde la ficha o, por lote, con el usuario del portal de contratos) y recaba la firma; el anterior se conserva en el expediente.</p>
+    ${ctrlTabla(['','Número','Nombre','Puesto','Ingreso','Término actual','Término nuevo'],d.filas.map(f=>{const si=f.situacion==='POR_RENOVAR';
+      return `<tr><td>${si?`<input type="checkbox" class="cfp-persona" value="${esc(f.id)}" aria-label="Renovar a ${esc(f.nombre)}" checked onchange="cfpContar()">`:''}</td><td>${esc(f.no_trab??'')}</td><td>${esc(f.nombre)}</td><td>${esc(f.puesto||'')}</td><td>${fmtD(f.ingreso)}</td><td>${fmtD(f.actual)||'Sin fecha'}</td><td>${si?`<b>${fmtD(d.fecha_fin)}</b>`:`<span class="fhint">${motivo[f.situacion]||''}</span>`}</td></tr>`;}),'Sin personal activo')}`;
+  $('cfp-pie').innerHTML='<button class="btn" onclick="openContratosPlatinum()">Volver</button><button class="btn dark" id="cfp-renovar" onclick="cfpConfirmar()"></button>';cfpContar();
+}
+function cfpContar(){const n=document.querySelectorAll('.cfp-persona:checked').length,b=$('cfp-renovar');b.textContent=`Renovar ${n} contrato(s)`;b.disabled=!n;}
+async function cfpConfirmar(){
+  const ids=[...document.querySelectorAll('.cfp-persona:checked')].map(x=>x.value);if(!ids.length||!CFP_VISTA)return;
+  if(!confirm(`¿Renovar ${ids.length} contrato(s) con término ${fmtD(CFP_VISTA.fecha)}? Después debes imprimirlos y recabar la firma.`))return;
+  $('cfp-renovar').disabled=true;
+  try{
+    const d=await contratosPlatinumRpc('RENOVAR',{confirmar:true,obra_id:CFP_VISTA.obra,fecha:CFP_VISTA.fecha,ids});
+    toast(`${d.renovados} contrato(s) renovados hasta el ${fmtD(d.fecha_fin)}. Falta imprimirlos y firmarlos.`,'ok');
+    if(OBRA)await loadObraData(OBRA.id);await openContratosPlatinum();
+  }catch(e){toast(e.message,'err');cfpContar();}
 }
 
 /* ---------- CARTA DE RENUNCIA Y RECIBO DE FINIQUITO ---------- */
@@ -380,7 +521,7 @@ function numLetras(n){
     if(c)s+=C[c]+' ';
     if(r===0){}
     else if(r<=20)s+=U[r];
-    else if(r<30)s+='veinti'+U[r%10];
+    else if(r<30)s+={1:'veintiún',2:'veintidós',3:'veintitrés',6:'veintiséis'}[r%10]||'veinti'+U[r%10];
     else{s+=D[Math.floor(r/10)];if(r%10)s+=' y '+U[r%10];}
     return s.trim();
   }
@@ -393,9 +534,19 @@ function numLetras(n){
   L=L.trim()+(ent===1?' peso ':' pesos ')+String(cent).padStart(2,'0')+'/100 M.N.';
   return L.charAt(0).toUpperCase()+L.slice(1);
 }
-function cartaCfg(){
+/* Destinatario, tipo de sociedad y lugar de las cartas: se guardan por empresa. Sin destinatario propio se usa el representante
+   de esa empresa, nunca el de la otra. El tipo de sociedad no se repite si la razón social ya lo trae. */
+const RAZON_CON_TIPO=/\bSOCIEDAD\b|\bS\.?\s*(A\.?|C\.?|A\.?\s*S\.?|DE\s*R\.?\s*L\.?)(\s*(DE|P\.?\s*I\.?)\b.*)?\s*$/i;
+function cartaCfg(codigo='PLATINUM'){
+  const c=CFGEMP['carta_finiquito']||{},propia=codigo==='PLATINUM'?c:(c.porEmpresa||{})[codigo]||{},patron=datosPatron(codigo);
+  return {dest:String(propia.dest||'').trim()||patron.representante,
+    sufijo:propia.sufijo!=null&&(propia.sufijo!==''||codigo!=='PLATINUM')?propia.sufijo:RAZON_CON_TIPO.test(patron.razon)?'':'Sociedad Anónima de Capital Variable',
+    lugar:propia.lugar||c.lugar||'Pachuca de Soto, Hidalgo'};
+}
+/* Valor completo de la configuración con el cambio de una sola empresa. */
+function cartaCfgCon(codigo,cambio){
   const c=CFGEMP['carta_finiquito']||{};
-  return {dest:c.dest||'Licenciado Miguel Ángel Jiménez Alvarado', sufijo:c.sufijo||'Sociedad Anónima de Capital Variable', lugar:c.lugar||'Pachuca de Soto, Hidalgo'};
+  return codigo==='PLATINUM'?{...c,...cambio}:{...c,porEmpresa:{...(c.porEmpresa||{}),[codigo]:{...((c.porEmpresa||{})[codigo]||{}),...cambio}}};
 }
 /* ---------- Texto oficial de renuncia + recibo de finiquito (fuente ÚNICA) ---- */
 const RENUNCIA_CSS=`body{font-family:'Times New Roman',serif;font-size:13.5px;line-height:1.7;color:#111;margin:0}
@@ -410,19 +561,19 @@ h1{font-size:15px;text-align:center;letter-spacing:1px;margin-bottom:26px}
 @media print{.pg{page-break-after:always;min-height:auto}}`;
 function renunciaPagesHTML(w,o){
   const fmtL=d=>{const x=new Date((d||today())+'T12:00');return `${x.getDate()} de ${MES[x.getMonth()].toLowerCase()} del ${x.getFullYear()}`;};
-  const EMP=`&ldquo;<b>${esc(o.razon)}</b>&rdquo; ${esc(o.sufijo||'')}`;
+  const hueco='<span style="background:#fff3b0">____________________</span>',EMP=`&ldquo;<b>${o.razon?esc(o.razon):hueco}</b>&rdquo;${o.sufijo?' '+esc(o.sufijo):''}`;
   const nom=esc(fullName(w)), puesto=esc(puestoNombre(w)||'TRABAJADOR'), monto=Number(o.monto)||0;
-  return `<div class="pg">
+  return `<div class="pg">${o.falta||''}
     <h1>CARTA DE RENUNCIA</h1>
     <div class="fecha">${esc(o.lugar)} a ${fmtL(o.f1)}</div>
-    <p><b>${esc(o.dest)}</b><br>P R E S E N T E</p>
+    <p><b>${o.dest?esc(o.dest):hueco}</b><br>P R E S E N T E</p>
     <p>Por medio de este conducto presento mi renuncia con carácter de irrevocable a partir del día ${fmtL(o.f1)}, fecha en que dejo de prestar mis servicios como <b>${puesto}</b>, que venía desempeñando en la empresa ${EMP}, dando así por terminada de manera voluntaria la relación de trabajo que tenía celebrada con la presente empresa por convenir así a mis intereses.</p>
     <p>Asimismo, dejo asentado que no se me adeuda cantidad alguna, ya que mi sueldo y demás prestaciones me han sido totalmente liquidados, lo que hago plasmando mi firma, así como mi huella dactilar en el presente, ante 2 testigos.</p>
     <p>Agradezco a usted sus atenciones, sin más por el momento, quedo de usted.</p>
     <div class="firma"><b>ATENTAMENTE</b><br><br><br><br><div class="linea"><b>${nom}</b><br>FIRMA Y HUELLA</div></div>
     <div class="testigos"><div><br><br><div class="linea">TESTIGO</div></div><div><br><br><div class="linea">TESTIGO</div></div></div>
   </div>
-  <div class="pg">
+  <div class="pg">${o.falta||''}
     <h1>RECIBO FINIQUITO</h1>
     <div class="fecha">${esc(o.lugar)} a ${fmtL(o.f2)}</div>
     <p>Recibí de la empresa ${EMP}, la cantidad de: <b>$${money(monto)} (${numLetras(monto)})</b> por motivo de renuncia voluntaria con la misma.</p>
@@ -433,10 +584,9 @@ function renunciaPagesHTML(w,o){
   </div>`;
 }
 function renunciaOpts(w,monto,fecha){
-  const cc=cartaCfg();
-  const e=CFGEMP['empresa_'+empresaDeTrabajador(w)]||{razon:'COMERCIALIZADORA PLATINUM HIDALGUENSE'};
+  const codigo=empresaDeTrabajador(w),cc=cartaCfg(codigo),e=datosPatron(codigo);
   const f=fecha||w.fecha_baja||today();   // MISMA fecha en carta y recibo (sin fechas distintas)
-  return {razon:(e.razon||'').toUpperCase(),sufijo:cc.sufijo,dest:cc.dest,f1:f,f2:f,monto,lugar:cc.lugar};
+  return {razon:e.razon.toUpperCase(),sufijo:cc.sufijo,dest:cc.dest,f1:f,f2:f,monto,lugar:cc.lugar,falta:avisoPatronHTML(codigo,['razon'],e,cc.dest?[]:['a quién se dirige la carta (representante legal)'])};
 }
 /* Último día (domingo) de la semana de un cheque, según la fecha de inicio de la
    obra. Es la fecha con la que se llena el cheque y que DEBE salir igual en la

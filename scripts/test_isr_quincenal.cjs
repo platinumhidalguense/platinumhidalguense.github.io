@@ -2,11 +2,11 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
 const functions=(file,names)=>{const s=fs.readFileSync(file,'utf8');return acorn.parse(s,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>s.slice(n.start,n.end)).join('\n');};
 const fiscal=fs.readFileSync('frontend/modulos/27-fiscal-costos.js','utf8'),tarifa=fiscal.match(/const ISR_M=\[[\s\S]*?\];/)[0];
-const box={console,Date,Map,Set,Number,Math,Error,window:{},FISC:()=>({anio:2026,sm:315.04,uma:117.31}),rangoRetencion:()=>['2026-10-16','2026-10-31']};
+const box={console,Date,Map,Set,Number,Math,Error,window:{},fullName:w=>w.nombres||'PERSONA FICTICIA',today:()=>'2026-10-20',rangoRetencion:()=>['2026-10-16','2026-10-31']};
 box.CFGEMP={motores_nomina:{QUINCENAL:{por_obra:{OBRA:{codigo:'SINTETICO',dias_fiscales:15,divisor_isr:365/12,factor_falta:1,criterio_limite_inferior:'TARIFA_SAT'}}}}};
 vm.createContext(box);vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 vm.runInContext("const PERIODOS={SEMANAL:{cve:'SEMANAL',dias:7,lab:6,etiqueta:'semanal'},QUINCENAL:{cve:'QUINCENAL',dias:15,lab:15,etiqueta:'quincenal'}};"+tarifa+
- functions('frontend/modulos/08-retenciones-incidencias.js',['perDe','periodoPago'])+functions('frontend/modulos/27-fiscal-costos.js',['isrTarifa','factorISR','isrPeriodo','redondearCentavos'])+functions('frontend/modulos/29-bajas-creditos-motor.js',['nominaPeriodo'])+fs.readFileSync('frontend/modulos/48-isr-mensual-quincenal.js','utf8'),box);
+ functions('frontend/modulos/08-retenciones-incidencias.js',['perDe','periodoPago'])+functions('frontend/modulos/27-fiscal-costos.js',['FISC','isrTarifa','factorISR','isrPeriodo','redondearCentavos'])+functions('frontend/modulos/29-bajas-creditos-motor.js',['nominaPeriodo'])+functions('frontend/modulos/10-proyeccion-nomina.js',['proyOrdenRetencion','proyRepartirRetenciones','proySumarRetenciones'])+fs.readFileSync('frontend/modulos/48-isr-mensual-quincenal.js','utf8'),box);
 const input={desde:'2026-10-16',hasta:'2026-10-31',gravable_acumulado:10000,gravable_actual:10000,impuesto_local:0,isr_acumulado:1050,isr_ordinario:1000,dias_subsidio:30.4};
 let checks=0;const plain=x=>x===undefined?'__undefined__':JSON.parse(JSON.stringify(x));const eq=(a,b)=>{assert.deepEqual(plain(a),plain(b));checks++;};
 const bad=(f,re)=>{assert.throws(f,re);checks++;};

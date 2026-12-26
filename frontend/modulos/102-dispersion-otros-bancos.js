@@ -12,6 +12,7 @@
      lista y el conteo por banco se reducen a esa gente. */
 (function(root){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??'');
  const COLS='id,obra_id,no_trab,nombres,primer_apellido,segundo_apellido,contratista,banco,cuenta,clabe,forma_pago,estatus,eliminado';
  const SIN='SIN CONTRATISTA';
  const digitos=v=>String(v??'').replace(/\D/g,'');
@@ -76,7 +77,7 @@
   +'#db-root .db-et{display:block;font-size:11px;color:var(--mut,#697180);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}'
   +'#db-root button.db-chip{background:var(--card,#fff);color:inherit;cursor:pointer;font:inherit;font-size:12.5px;padding:4px 12px;min-height:30px;width:auto;margin:0}'
   +'#db-root button.db-chip:hover{background:var(--hover,#eef2f7)}#db-root button.db-chip[aria-pressed="true"]{background:var(--blue-bg,#eaf1f9);border-color:var(--blue,#2f6db0);color:var(--brand-txt,#1f3a5c);font-weight:600}'
-  +'#db-root .db-centro td{background:var(--head-bg,#fbfcfd);font-weight:600}#db-root .db-nota{color:var(--amber,#b7791f);font-size:11.5px}'
+  +'#db-root .db-centro td{background:var(--head-bg,#fbfcfd);font-weight:600}#db-root .db-copiar{padding:3px 8px;min-height:28px;margin-left:8px;vertical-align:middle}#db-root .db-nota{color:var(--amber,#b7791f);font-size:11.5px}'
   /* En celular cada persona es una tarjeta: la cuenta y la CLABE quedan a la vista sin desplazar la tabla. */
   +'@media (max-width:640px){#db-root thead{display:none}#db-root table,#db-root tbody,#db-root tr,#db-root td{display:block}'
   +'#db-root tbody tr{border-bottom:1px solid var(--border,#e4e8ed);padding:8px 0}#db-root td{border:0;padding:2px 0}#db-root td:first-child{font-weight:600}'
@@ -91,9 +92,13 @@
     <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:6px 0"><div><label for="db-alcance">Mostrar</label>
      <select id="db-alcance"><option value="CENTRO">Centro actual: ${escH(obra.nombre)}</option>${obrasVisibles().length>1?'<option value="TODOS">Todos mis centros</option>':''}</select></div></div>
     <p id="db-estado" role="status" aria-live="polite">Consultando el padrón…</p><div id="db-resumen"></div><div id="db-lista"></div></div>
-   <div class="m-foot"><button type="button" class="btn" id="db-recargar">Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+   <div class="m-foot">${typeof openProyeccion==='function'?'<button type="button" class="btn" id="db-excel" title="Abre la proyección de nómina; el Excel «Para dispersión» trae el neto y la CLABE de cada persona">Excel con importes…</button>':''}<button type="button" class="btn" id="db-recargar">Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
   el('db-alcance').onchange=e=>{st.alcance=e.target.value;return cargar();};
   el('db-recargar').onclick=()=>cargar();
+  if(el('db-excel'))el('db-excel').onclick=()=>{closeModal();openProyeccion();};
+  el('db-lista').onclick=async e=>{const b=e.target.closest?.('[data-copiar]');if(!b)return;
+   try{await navigator.clipboard.writeText(b.dataset.copiar);toast('Copiado: '+b.dataset.copiar,'ok');}
+   catch(_){toast('El navegador no permitió copiar. Selecciona el número y cópialo a mano.','err');}};
   el('db-resumen').onclick=e=>{
    const b=e.target.closest?.('button[data-contratista]');if(!b)return;
    st.filtro=b.dataset.contratista||null;pintarLista();
@@ -109,7 +114,7 @@
   try{
    const ws=await leer(obras.map(o=>o.id));if(!vivo())return;
    st.obras=obras;st.filas=lista(ws,obras);pintar(ws.length);
-  }catch(e){if(!vivo())return;el('db-estado').textContent='No se pudo consultar el padrón: '+e.message;el('db-estado').setAttribute('role','alert');}
+  }catch(e){if(!vivo())return;el('db-estado').textContent='No se pudo consultar el padrón: '+textoError(e);el('db-estado').setAttribute('role','alert');}
  }
  function pintar(activos){
   const filas=st.filas||[],todos=st.alcance==='TODOS',donde=todos?'tus centros':'este centro';
@@ -127,7 +132,7 @@
    <span class="db-et" id="db-et-b">Por banco${filtro?' · '+escH(filtro):''}</span>
    <div class="db-chips" role="group" aria-labelledby="db-et-b">${porBanco(filas).map(b=>`<span class="db-chip">${escH(b.banco)} · ${b.n}</span>`).join('')}</div>`;
   const fila=f=>`<tr><td>${escH(f.nombre)}${f.no_trab!=null?`<div class="fhint">#${escH(f.no_trab)}</div>`:''}</td><td data-k="Contratista">${escH(f.contratista)}</td>
-   <td data-k="Banco">${escH(f.banco)}${f.banco_ficha?`<div class="db-nota">La ficha dice ${escH(f.banco_ficha)}</div>`:''}</td><td class="db-num" data-k="Cuenta">${escH(f.cuenta)||'—'}</td><td class="db-num" data-k="CLABE">${escH(f.clabe)||'—'}</td></tr>`;
+   <td data-k="Banco">${escH(f.banco)}${f.banco_ficha?`<div class="db-nota">La ficha dice ${escH(f.banco_ficha)}</div>`:''}</td><td class="db-num" data-k="Cuenta">${escH(f.cuenta)||'—'}</td><td class="db-num" data-k="CLABE">${f.clabe?`${escH(f.clabe)}`:'—'}${f.clabe||f.cuenta?`<button type="button" class="btn db-copiar" data-copiar="${escH(f.clabe||f.cuenta)}" title="Copiar ${f.clabe?'CLABE':'cuenta'}" aria-label="Copiar la ${f.clabe?'CLABE':'cuenta'} de ${escH(f.nombre)}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>`:''}${f.clabe&&f.clabe.length!==18?'<div class="db-nota">CLABE incompleta: deben ser 18 dígitos</div>':''}</td></tr>`;
   let cuerpo='',centro=null;
   for(const f of filas){
    if(todos&&f.obra_id!==centro){centro=f.obra_id;cuerpo+=`<tr class="db-centro"><td colspan="5">${escH(f.centro||'Centro')}</td></tr>`;}

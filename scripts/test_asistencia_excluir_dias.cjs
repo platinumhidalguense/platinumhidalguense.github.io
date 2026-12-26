@@ -13,9 +13,10 @@ const gente=[1,2,3].map(i=>({id:'t'+i,no_trab:i,nombres:'PERSONA FICTICIA '+i,ns
 const tick=()=>new Promise(r=>setImmediate(r));
 const copia=x=>x==null?x:JSON.parse(JSON.stringify(x));
 // Base compartida (tabla config) y su cliente: cada respuesta llega en otro turno, como por la red.
-function baseConfig(){return {filas:new Map(),escrituras:0,intentos:0};}
+function baseConfig(){return {filas:new Map(),impresas:[],escrituras:0,intentos:0};}
 function cliente(db,perfil){
- return {from:t=>{assert.equal(t,'config','sólo se toca la tabla config');let clave=null;
+ return {from:t=>{if(t==='asistencia_listas_impresas')return {insert:async f=>{db.impresas.push(copia(f));return {error:null};}};
+  assert.equal(t,'config','sólo se toca la tabla config y la constancia de la lista impresa');let clave=null;
   const q={select:c=>{assert.equal(c,'valor');return q;},eq:(c,v)=>{assert.equal(c,'clave');clave=v;return q;},
    maybeSingle:async()=>{await tick();if(perfil.sinRed)return {data:null,error:{message:'sin red'}};const f=db.filas.get(clave);return {data:f?{valor:copia(f.valor)}:null,error:null};},
    upsert:async fila=>{db.intentos++;await tick();if(perfil.sinRed)return {error:{message:'sin red'}};
@@ -34,7 +35,7 @@ function pestana(nombre,{db,ls,rango=S39,escribe=true,sinRed=false}){
  const toasts=[],descargas=[],perfil={escribe,sinRed};
  const CFGEMP={};db.filas.forEach((f,k)=>{CFGEMP[k]=copia(f.valor);});
  const box={XLSX,Date,Math,String,Number,Array,Object,JSON,Set,Map,console,document,localStorage:ls,PLATINUM_JORNADA:JORNADA,
-  OBRA:{id:'o-'+nombre,nombre,ubicacion:'UBICACIÓN FICTICIA'},WORKERS:gente,ALTAS_CORTAS:[],CFGEMP,
+  OBRA:{id:'o-'+nombre,nombre,ubicacion:'UBICACIÓN FICTICIA'},WORKERS:gente,ALTAS_CORTAS:[],VAC:[],vacEsAjuste:()=>false,CFGEMP,
   sb:cliente(db,perfil),USER:{id:'u-'+nombre,email:'usuario.ficticio@ejemplo.test'},puedeEditarTrabajador:()=>perfil.escribe,
   $:id=>document.getElementById(id),esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
   fullName:w=>w.nombres,fmtD:f=>f,toast:(m,t)=>toasts.push([t,m]),dl:(wb,nom)=>descargas.push({wb,nom}),setTimeout:()=>0,

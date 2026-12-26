@@ -69,12 +69,12 @@ async function main(){
   c.fetchAllRows=async()=>({data:[],error:{message:'fallo de red'}});const cached=JSON.stringify(c.DOCSX);assert.equal(await c.refrescaDocsDe('w'),null);assert.equal(JSON.stringify(c.DOCSX),cached);
   const failed=await c.cargarAcusesTrabajadores(workers);assert.equal(failed.data.length,0);assert.equal(failed.error.message,'fallo de red');c.fetchAllRows=originalFetch;
   // Importar historia no debe sobrescribir la ficha de un reingreso nuevo.
-  vm.runInContext(fn('applyPdfImport'),c);
+  vm.runInContext(fn('applyPdfImport')+'\n'+fn('guardadoSinConfirmar'),c);
   const controls={'pdf-cat':{value:'ACUSE_IMSS'},'pdf-sub':{value:'ALTA'},'pdf-sem':{value:''},'pdf-fecha':{value:''},'pdf-btn':{}};
   Object.assign(c,{$:id=>controls[id],USER:{email:'prueba@example.test'},OBRA:{id:'obra'},Blob,confirm:()=>true,markWrite(){},closeModal(){},toast(){},loadObraData:async()=>{},fullName:()=> 'PRUEBA',SUBTIPO_ACUSE:t=>t==='BAJA'?'BAJA':t==='MODIFICACION SALARIAL'?'MODIFICACION SALARIAL':'ALTA',dmyISO:v=>v.split('/').reverse().join('-')});
   async function importCheck(worker,date,updatesExpected){
-    const updates=[];c.WORKERS=[{...worker,obra_id:'obra'}];c.PDFIMP=[{sel:true,ownerId:worker.id,name:'acuse.pdf',bytes:new Uint8Array([1,2]),hash:'h'}];controls['pdf-fecha'].value=date;
-    c.sb={storage:{from:()=>({upload:async()=>({error:null})})},from:table=>({insert:async()=>{assert.equal(table,'documentos');return {error:null};},update:change=>({eq:async()=>{updates.push(change);return {error:null};}})})};
+    const updates=[];c.WORKERS=[{...worker,obra_id:'obra'}];c.PDFIMP=[{sel:true,ownerId:worker.id,name:'acuse.pdf',bytes:new Uint8Array([1,2]),hash:'h'}];controls['pdf-fecha'].value=date;controls['pdf-btn']={};
+    c.sb={storage:{from:()=>({upload:async()=>({error:null})})},from:table=>({insert:async()=>{assert.equal(table,'documentos');return {error:null};},update:change=>({eq:()=>({select:async()=>{updates.push(change);return {data:[{id:worker.id}],error:null};}})})})};
     await c.applyPdfImport();assert.equal(updates.length,updatesExpected);return updates;
   }
   await importCheck({...w,fecha_reingreso:'2026-10-05',movimiento_imss:'BAJA CON ACUSE',fecha_mov_imss:'2026-09-28'},'2026-09-07',0);

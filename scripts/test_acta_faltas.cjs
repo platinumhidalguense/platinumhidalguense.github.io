@@ -7,7 +7,7 @@ const fuente=fs.readFileSync('frontend/modulos/105-acta-faltas.js','utf8'),actas
 const util=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8');
 let comprobaciones=0;const ok=(c,m)=>{assert(c,m);comprobaciones++;};const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)),m);comprobaciones++;};
 const linea=re=>{const m=util.match(re);assert(m,'no se encontró '+re);return m[0];};
-const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const fmtD=.*$/m,/^const today=.*$/m,/^const MES=.*$/m].map(linea).join('\n');
+const ayudas=[/^const \$=.*$/m,/^const esc=.*$/m,/^const fullName=.*$/m,/^const fechaMexico=.*$/m,/^const fmtD=.*$/m,/^const today=.*$/m,/^const MES=.*$/m].map(linea).join('\n');
 
 const OBRAS=[{id:'OBRA-P',nombre:'CENTRO PRUEBA UNO'},{id:'OBRA-J',nombre:'CENTRO PRUEBA DOS'}];
 const persona=(id,ap,nom,datos={})=>({id,obra_id:'OBRA-P',primer_apellido:ap,segundo_apellido:'FICTICIO',nombres:nom,estatus:'ACTIVO',eliminado:false,
@@ -28,7 +28,7 @@ function contexto({ACTAS=[]}={}){
  ctx.PLATINUM_FORMATOS_RH={es:a=>/^RH-/.test(a?.detalle?.formato||''),abrir:(...x)=>ctx.abiertos.push(x)};
  ctx.sb={from(t){throw Error('una reimpresión no consulta ni escribe: '+t);}};
  ctx.open=()=>{const w={html:'',document:{write(h){w.html+=h;},close(){}}};ctx.ventanas.push(w);return w;};
- vm.createContext(ctx);vm.runInContext(ayudas,ctx);vm.runInContext(actas,ctx);vm.runInContext(fuente,ctx);
+ vm.createContext(ctx);vm.runInContext(ayudas,ctx);require('./soporte_datos_patron.cjs').instalar(ctx,{carta:false});vm.runInContext(actas,ctx);vm.runInContext(fuente,ctx);
  return ctx;
 }
 const firmas=html=>[...html.matchAll(/<div><b>([^<]+)<\/b>/g)].map(m=>m[1]);
@@ -93,7 +93,7 @@ const acta=(id,trab,obra,falta,datos={},detalle={})=>({id,trabajador_id:trab,obr
  const mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
  ok(mods.indexOf('frontend/modulos/105-acta-faltas.js')>mods.indexOf('frontend/modulos/24-actas-nom035.js'),'módulo registrado');
  const resp=fs.readFileSync('frontend/modulos/93-respaldo-integral.js','utf8').match(/\{"clave":"actas"[^\n]*?\}/);
- ok(resp&&/\["detalle","jsonb"\]/.test(resp[0])&&/,detalle"\}/.test(resp[0]),'el respaldo incluye el detalle de las actas');
+ ok(resp&&/\["detalle","jsonb"\]/.test(resp[0])&&/,detalle[,"]/.test(resp[0]),'el respaldo incluye el detalle de las actas');
 
  console.log(`PASS acta por falta: ${comprobaciones} comprobaciones (actas ya guardadas idénticas por razón social, contenido legal, firmas; las nuevas pasan a RH-RES-02).`);
 })().catch(e=>{console.error(e);process.exit(1);});

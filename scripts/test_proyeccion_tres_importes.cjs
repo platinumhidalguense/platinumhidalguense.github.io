@@ -4,7 +4,10 @@ const fuente=fs.readFileSync('frontend/modulos/10-proyeccion-nomina.js','utf8'),
 const caja={window:{},XLSX,console,Date,Map,Set,Number,Math,OBRAS:[{id:'o',nombre:'Centro ficticio'}],redondearCentavos:n=>Math.round((n+Number.EPSILON)*100)/100,fullName:w=>w.nombres,money:n=>Number(n).toFixed(2),esc:x=>String(x??''),proyColumnaConcepto:()=>null};
 vm.createContext(caja);vm.runInContext(excel.slice(0,excel.indexOf('function dlPlain')),caja);
 vm.runInContext(fuente.slice(fuente.indexOf('function proySelector('),fuente.indexOf('function buildProyWS(')),caja);
-const preview=acorn.parse(fuente,{ecmaVersion:'latest'}).body.find(x=>x.id?.name==='pyPreview');vm.runInContext(fuente.slice(preview.start,preview.end),caja);
+const tomar=(src,nombres)=>{for(const x of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nombres.includes(x.id?.name))vm.runInContext(src.slice(x.start,x.end),caja);};
+tomar(fuente,['pyPreview','proyAvisoFechas','proyVistaBajasSinFiniquito','proyVistaDiferenciales','proyVistaIngresos','proyVistaNoAlcanzo']);
+tomar(fs.readFileSync('frontend/modulos/48-isr-mensual-quincenal.js','utf8'),['isrQVistaPendientes']);
+Object.assign(caja,{esVip:()=>false,asSinServicioSemana:()=>new Set(),semRange:()=>['2026-11-09','2026-11-15'],fmtD:x=>x,WORKERS:[]});
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};const round=caja.redondearCentavos;
 function fila(no,sueldo,prevision,inc=0,credito=0,otras=0,op={}){
  const w={id:'w'+no,obra_id:'o',no_trab:no,nombres:'PERSONA '+no,contratista:'MG',cuenta:'1234567890',banco:'BBVA',periodo_pago:'SEMANAL'};

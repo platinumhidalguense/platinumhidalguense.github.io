@@ -21,7 +21,7 @@ box.sb={functions:{invoke:(nombre,{body})=>{box.invocaciones.push({nombre,body})
 vm.createContext(box);
 vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  function fullName(w){return [w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' ');}
- function toast(m,t){toasts.push([m,t]);} function confirm(m){confirms.push(m);return confirmar;} function markWrite(){} function closeModal(){} function openDetail(){}
+ function toast(m,t){toasts.push([m,t]);} function confirm(m){confirms.push(m);return confirmar;} function markWrite(){} function closeModal(){} function openDetail(){} function exigeEdicion(){return true;} function puedeEditarTrabajador(){return true;}
  ${fns.ckInvoke}\n${fns.checkidConsulta}\n${fns.actualizarNssCheckid}\n${fns.nssDigitoOk}\n${fns.nssDeOtraPersona}`,box);
 const respuesta=nss=>({exitoso:true,resultado:{nss:{exitoso:true,nss},curp:{exitoso:true,curp:'XEXX021217HHGRLHA2',nombres:'PERSONA',primerApellido:'DOS'}}});
 const out=()=>document.getElementById('ck-out').innerHTML;

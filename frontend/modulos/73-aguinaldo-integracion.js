@@ -24,7 +24,7 @@ function aguinaldoLineaValida(l){
   const ok=['bruto','exento','gravado','isr','neto'].every(k=>Number.isFinite(n(k))&&n(k)>=0)&&n('bruto')>0
     &&r(n('exento')+n('gravado'))===r(n('bruto'))&&r(n('bruto')-n('isr'))===r(n('neto'))&&n('isr')<=n('gravado')
     &&/^\d{4}-\d\d-\d\d$/.test(l.periodo_desde||'')&&/^\d{4}-\d\d-\d\d$/.test(l.periodo_hasta||'');
-  if(!ok)throw Error('Aplicación de aguinaldo con importes inconsistentes ('+String(l.id||'').slice(0,8)+'). Revísala en Prestaciones → Aguinaldo antes de exportar.');
+  if(!ok)throw Error('Aplicación de aguinaldo con importes inconsistentes ('+String(l.id||'').slice(0,8)+'). Viene de una versión anterior de Aguinaldo: pide a administración que la revise antes de exportar.');
   return l;
 }
 /* Periodo de la línea según el calendario vigente del centro para la semana
@@ -39,11 +39,11 @@ function aguinaldoAplicarModelo(m,lineas){
   const xs=[...new Map((lineas||[]).filter(l=>l&&l.estado==='APLICADO').map(l=>[l.id,l])).values()].map(aguinaldoLineaValida);
   if(!xs.length||!m?.filas?.length)return m;
   for(const f of m.filas.filter(f=>f.fin))
-    if(xs.some(l=>aguinaldoEnPeriodo(l,f.w,m.sem)))throw Error(`#${f.w.no_trab} (${fullName(f.w)}) tiene aguinaldo aplicado en este periodo y ahora es finiquito: retira la aplicación en Prestaciones → Aguinaldo y concilia el aguinaldo dentro del finiquito.`);
+    if(xs.some(l=>aguinaldoEnPeriodo(l,f.w,m.semDe?.(f.w)||m.sem)))throw Error(`#${f.w.no_trab} (${fullName(f.w)}) tiene aguinaldo aplicado en este periodo y ahora es finiquito. Esa aplicación viene de una versión anterior de Aguinaldo: pide a administración que la retire para que el aguinaldo se pague dentro del finiquito.`);
   const r=redondearCentavos,s=(ls,k)=>r(ls.reduce((a,l)=>a+Number(l[k]),0));let toca=false;
   const filas=m.filas.map(f=>{
     if(f.fin||f.aguinaldo)return f;
-    const ls=xs.filter(l=>aguinaldoEnPeriodo(l,f.w,m.sem));
+    const ls=xs.filter(l=>aguinaldoEnPeriodo(l,f.w,m.semDe?.(f.w)||m.sem));
     if(!ls.length)return f;
     toca=true;
     const ag={lineas:ls.map(l=>l.id).sort(),ejercicio:ls[0].ejercicio,fecha_pago:ls[0].fecha_pago,periodo_desde:ls[0].periodo_desde,periodo_hasta:ls[0].periodo_hasta,
@@ -64,11 +64,11 @@ function aguinaldoSinFila(m,lineas,alcance){
   return (lineas||[]).filter(l=>l&&l.estado==='APLICADO'&&!enModelo.has(l.id)
     &&(!a.trabajadores||a.trabajadores.has(l.trabajador_id))
     &&(!a.periodo||a.periodo==='TODOS'||String(l.periodicidad).toUpperCase()===a.periodo)
-    &&(()=>{const p=calendarioNominaDe({periodo_pago:l.periodicidad},m.sem);return p.desde===l.periodo_desde&&p.hasta===l.periodo_hasta;})());
+    &&(()=>{const w={obra_id:l.obra_id,periodo_pago:l.periodicidad},p=calendarioNominaDe(w,m.semDe?.(w)||m.sem);return p.desde===l.periodo_desde&&p.hasta===l.periodo_hasta;})());
 }
 function aguinaldoExigirCompleto(m,lineas,alcance){
   const faltan=aguinaldoSinFila(m,lineas,alcance);
-  if(faltan.length)throw Error(`${faltan.length} aplicación(es) de aguinaldo de este periodo no tienen fila de nómina (baja, cambio de periodicidad o centro). Retíralas o corrígelas en Prestaciones → Aguinaldo; no se exporta una nómina incompleta.`);
+  if(faltan.length)throw Error(`${faltan.length} aplicación(es) de aguinaldo de este periodo no tienen fila de nómina (baja, cambio de periodicidad o centro). Vienen de una versión anterior de Aguinaldo: pide a administración que las retire. No se exporta una nómina incompleta.`);
   return m;
 }
 /* Columna de importe genérica para las hojas de proyección. Misma mecánica

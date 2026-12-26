@@ -1,3 +1,4 @@
+Object.assign(globalThis,require('./soporte_semana_operativa.cjs'));
 const assert=require('node:assert/strict'),{useConciliacionSemanal}=require('../frontend/modulos/61-conciliacion-semanal.js');
 let ctx={obra_id:'o',usuario_id:'u',visible:true},requests=[],states=[];
 const service=useConciliacionSemanal({context:()=>ctx,onChange:s=>states.push(s),rpc:(name,args)=>{let resolve;const p=new Promise(r=>resolve=r),r={name,args,resolve};requests.push(r);return{abortSignal:signal=>{r.signal=signal;return p;}};}});

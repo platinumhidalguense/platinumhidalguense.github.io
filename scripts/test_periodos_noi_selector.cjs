@@ -20,7 +20,7 @@ const calendarios={
  [PLA]:[]};
 // Código real: declaraciones de todos los módulos (excepto los que se ejecutan completos) y 98 completo.
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules,completos=['frontend/modulos/98-periodos-noi.js'];
-const constantes=['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','MOTIVOS_BAJA','PPF_TARIFA_2026','MES','MESES'];
+const constantes=['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','MOTIVOS_BAJA','PPF_TARIFA_2026','MES','MESES'];
 for(const p of mods){if(completos.includes(p))continue;const s=fs.readFileSync(p,'utf8');
  for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.id.type==='Identifier'&&x.init&&
   (constantes.includes(x.id.name)||['ArrowFunctionExpression','FunctionExpression'].includes(x.init.type)&&!['$','today'].includes(x.id.name))))code.push(s.slice(node.start,node.end));}
@@ -32,7 +32,7 @@ const sb={rpc:async(fn,a)=>{
  },from:()=>({select(){return this;},in(){return this;},eq(){return this;},order(){return this;}})};
 const W=(i,obra,per,extra={})=>({id:'w'+i,obra_id:obra,no_trab:i,nombres:'PERSONA',primer_apellido:'FICTICIA',segundo_apellido:String(i),contratista:'MG',estatus:'ACTIVO',
  sal_semanal:per==='QUINCENAL'?3500:2000,sd:500,periodo_pago:per,fecha_alta:'2026-01-05',cuenta:'12345678'+i,...extra});
-const box={window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,CustomEvent:win.CustomEvent,Event:win.Event,
+const box={window:null,document,console,ES_ADMIN:false,PUEDE_EDITAR_TRABAJADORES:true,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,CustomEvent:win.CustomEvent,Event:win.Event,
  OBRA:obras[0],OBRAS:obras,WORKERS:[W(1,ADM,'QUINCENAL'),W(2,ADM,'QUINCENAL'),W(3,BAN,'SEMANAL'),W(4,PLA,'SEMANAL')],USER:{id:'u'},EMPRESA_ACTIVA:'JIRE',
  EMPRESAS:{PLATINUM:{nombre:'PLATINUM',corto:'PLATINUM'},JIRE:{nombre:'JIRE',corto:'JIRE'}},CFGEMP:{fiscal:{anio:2026,sm:315.04,uma:117.31,umi:100.81,subsidio_pct:15.02,subsidio_tope_mensual:11492.66},motores_nomina:{QUINCENAL:{por_obra:{[ADM]:{codigo:'FICTICIO',dias_fiscales:15.21,divisor_isr:365/12,factor_falta:7/6,criterio_limite_inferior:'NOI_SUPERIOR_ANTERIOR'}}}}},
  DESC:[],DIFS:[],FINTRANS:[],ALTAS_CORTAS:[],RECALCINF:null,CUADS:[],CONTRATISTAS:[],ST:{},sb,structuredClone,setTimeout,clearTimeout,queueMicrotask};
@@ -51,7 +51,7 @@ vm.runInContext(`
  function closeModal(){document.querySelectorAll('.overlay').forEach(x=>x.remove());const m=document.getElementById('modals');if(m)m.innerHTML='';}
  globalThis._PY_AGUINALDOS=[];globalThis._PY_JORNADAS=[];
  window.PLATINUM_FLOWS={obtenerVersiones:async(o,sem)=>{__versiones.push([o.join(),sem]);return null;},filtrarAbiertos:(a,f)=>({act:a,fins:f}),versionarModelo:async m=>m};
-`,Object.assign(box,{__toasts:toasts,__descargas:descargas,__modelos:modelos,__versiones:versiones}));
+`,Object.assign(box,{ES_VIP:false,ES_ADMIN:false,__toasts:toasts,__descargas:descargas,__modelos:modelos,__versiones:versiones}));
 const $=id=>document.getElementById(id),tick=async(k=40)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r));};
 const cambiar=async(el,v,tipo='change')=>{el.value=v;el.dispatchEvent(new win.Event(tipo,{bubbles:true}));await tick();};
 const T=()=>$('py-prev')?.textContent||'';

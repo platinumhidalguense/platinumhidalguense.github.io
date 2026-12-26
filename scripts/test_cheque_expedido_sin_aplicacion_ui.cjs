@@ -28,7 +28,7 @@ const T=[];
 const b={window:null,document,console,Date,Number,String,Array,Object,Map,Set,Promise,Error,Math,JSON,setTimeout,clearTimeout,setImmediate,crypto:require('node:crypto'),
  sb:{rpc},USER:{id:'u-conta'},OBRA:{id:'o1',nombre:'CENTRO FICTICIO'},CHEQUES:[],$,esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money:x=>Number(x).toFixed(2),
  modal:h=>{$('modals').innerHTML=h;},modal2:h=>{$('modal2').innerHTML=h;},closeModal:()=>{$('modals').innerHTML='';},closeModal2:()=>{$('modal2').innerHTML='';},
- toast:(m,k)=>T.push([m,k]),markWrite:()=>{},puedeEditarTrabajador:()=>true,ctrlAuditar:async()=>{},openReunionEntrega:async()=>{}};
+ toast:(m,k)=>T.push([m,k]),markWrite:()=>{},puedeEditarTrabajador:()=>true,ctrlAuditar:async()=>{},openReunionEntrega:async()=>{},reActualizar:async()=>{}};
 b.window=b;vm.createContext(b);
 for(const f of ['89-cheques-preregistro.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
 vm.runInContext(funciones(leer('12-bloques-entregas.js'),['expedirChequeReunion']),b);

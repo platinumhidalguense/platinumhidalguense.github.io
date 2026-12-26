@@ -62,7 +62,7 @@ function entorno(usuario,puedeConciliar){
   ctrlTabla:(heads,rows,vacio)=>'<table><tbody>'+(rows.length?rows.join(''):'<tr><td>'+vacio+'</td></tr>')+'</tbody></table>',toast:(m,k)=>t.toasts.push([m,k]),markWrite:()=>{},confirm:x=>{t.preguntas.push(x);return true;},
   PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:api,parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{extract:'IA'},iaLlamar:async()=>({ok:false}),
   sha256Hex:async b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'),sb:{rpc,storage:{from:()=>({upload:async()=>({}),download:async()=>({error:{message:'no'}})})}}};
- box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
+ box.window=box;vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(fs.readFileSync(__dirname+'/../frontend/modulos/79-importacion-bancaria-interfaz.js','utf8'),box);
  return{t,box,document,q:s=>document.querySelector('#modals '+s)};
 }
 (async()=>{

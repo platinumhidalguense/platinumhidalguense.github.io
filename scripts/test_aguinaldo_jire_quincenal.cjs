@@ -13,7 +13,7 @@ const tick=async(k=6)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r)
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
 for(const p of mods){
  const s=fs.readFileSync(p,'utf8');
- for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));
+ for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ERRORES_CLAROS','ESTADOS_CLAROS','ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1'].includes(x.id.name)))code.push(s.slice(node.start,node.end));
 }
 // Centro sólo quincenal y centro semanal de la misma razón social con calendario NOI (estricto).
 const obras=[{id:'J',nombre:'ADMINISTRATIVOS FICTICIOS',fecha_inicio:'2025-01-01',empresa_codigo:'JIRE',activa:true},{id:'B',nombre:'OBRA FICTICIA SEMANAL',fecha_inicio:'2025-01-06',empresa_codigo:'JIRE',activa:true}];

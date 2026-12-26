@@ -1,3 +1,4 @@
+-- YA APLICADO. Se conserva como antecedente; no volver a ejecutar.
 -- Personal histórico a fecha. Respeta RLS de trabajadores, historial y obras.
 -- La fecha de vigencia de altas/bajas/reingresos es la efectiva, no el día de captura.
 create index if not exists idx_hist_trab_fecha_id_personal

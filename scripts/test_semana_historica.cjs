@@ -14,7 +14,8 @@ vm.runInContext(block('function asVigenteSemana(w,d1,d2){','/* Los mismos de arr
 vm.runInContext(block('function proyFiniquitosSemana(','/* La proyección usa importes'),box);
 vm.runInContext(block('function reqCandidatos(d1,d2,sem,incluirRezago){','function openRequisicion(){'),box);
 vm.runInContext(block('function descuentoCorrespondePeriodo(','function adaptarRetencionPeriodo('),box);
-vm.runInContext(block('function retFilasDe(semStr){','function buildRetDetalleWS('),box);
+vm.runInContext(block('function retFilasDe(semStr,periodicidad){','/* Periodos del calendario de retenciones'),box);
+box.periodoPago=w=>w.periodo_pago;box.rangoRetencion=(w,s)=>box._semRango(Number(s.slice(1)));
 vm.runInContext(block('function ctrlCierreDeSemana(sem){','function conciliaSemanaDatos(sem){'),box);
 const w=(id,alta,baja='',reingreso='',estatus='ACTIVO')=>({id:String(id),no_trab:id,fecha_alta:alta,fecha_baja:baja,fecha_reingreso:reingreso,estatus,periodo_pago:'SEMANAL',monto_finiquito:100});
 box.WORKERS=[
@@ -39,7 +40,10 @@ box.WORKERS.forEach(x=>x.cuenta='CREAR');
 assert.deepStrictEqual(ids(box.reqCandidatos('2026-09-21','2026-09-27',26,true).crear),[1,4,8,9]);
 assert.deepStrictEqual(ids(box.reqCandidatos('2026-09-21','2026-09-27',26,false).crear),[8]);
 box.DESC=[1,2,5].map(id=>({activo:true,recurrente:false,semana:'S26',trabajador_id:String(id),monto:50}));
-assert.deepStrictEqual(ids(box.retFilasDe('S26').map(x=>x.w)),[1]);
+assert.deepStrictEqual(ids(box.retFilasDe('S26').map(x=>x.w)),[1]);assert.deepStrictEqual(ids(box.retFilasDe('S26','QUINCENAL').map(x=>x.w)),[]);
+// Una baja posterior al periodo sigue en esa nómina; una baja del periodo no (va a finiquito).
+box.DESC=[4,5].map(id=>({activo:true,recurrente:false,semana:'S26',trabajador_id:String(id),monto:50}));box.ALTAS_CORTAS=[];
+assert.deepStrictEqual(Array.from(box.retFilasDe('S26','SEMANAL'),x=>[x.w.no_trab,x.enNomina]),[[4,true],[5,false]]);
 assert(!box.asVigenteSemana(box.WORKERS[1],'2026-09-21','2026-09-27'));
 assert(!box.asVigenteSemana(box.WORKERS[2],'2026-09-21','2026-09-27'));
 assert(source.includes('window._RF.paginas[i]?window._RF.paginas[i].gente:[]'));

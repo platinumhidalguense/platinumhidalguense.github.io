@@ -142,7 +142,7 @@
       "grupo": "Padrón y movimientos",
       "destino": "sbGo(openTransferencia,this)",
       "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
+      "permiso": "edicion",
       "id": null,
       "moduloNuevo": "Empleados",
       "grupoNuevo": "Cambios y adscripción",
@@ -275,7 +275,7 @@
       "contextuales": []
     },
     {
-      "etiqueta": "Incidencias de la semana",
+      "etiqueta": "Capturar incidencia",
       "modulo": "Asistencia, Calendarios e Incidencias",
       "grupo": "Ausencias e incidencias",
       "destino": "sbGo(openIncidencias,this)",
@@ -512,12 +512,24 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Conciliador de aguinaldo",
+      "modulo": "Conciliación y Comprobantes",
+      "grupo": "NOI y diferencias",
+      "destino": "sbGo(()=>PLATINUM_CONCILIADOR_AGUINALDO.abrir(),this)",
+      "carga": "Centro completo bajo demanda",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Pagos y conciliación",
+      "grupoNuevo": "Conciliación",
+      "contextuales": []
+    },
+    {
       "etiqueta": "Importar acuses IMSS",
       "modulo": "Conciliación y Comprobantes",
       "grupo": "Recibos y acuses",
       "destino": "sbGo(openPdfImport,this)",
       "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
+      "permiso": "edicion",
       "id": null,
       "moduloNuevo": "IMSS / INFONAVIT",
       "grupoNuevo": "IMSS, IDSE y SUA",
@@ -606,22 +618,10 @@
       ]
     },
     {
-      "etiqueta": "Respuesta del banco (.exp)",
+      "etiqueta": "Cargar respuesta del banco",
       "modulo": "Pagos, Bancos y Cheques",
       "grupo": "Cuentas y tarjetas",
       "destino": "sbGo(openImportExp,this)",
-      "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
-      "id": null,
-      "moduloNuevo": "Pagos y conciliación",
-      "grupoNuevo": "Cuentas y tarjetas",
-      "contextuales": []
-    },
-    {
-      "etiqueta": "Cuentas del banco (Excel)",
-      "modulo": "Pagos, Bancos y Cheques",
-      "grupo": "Cuentas y tarjetas",
-      "destino": "sbGo(openImport,this)",
       "carga": "Centro completo bajo demanda",
       "permiso": "Guardas de la herramienta",
       "id": null,
@@ -683,7 +683,7 @@
       "grupo": "Centros y contratistas",
       "destino": "sbGo(openEditContratistas,this)",
       "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
+      "permiso": "edicion",
       "id": null,
       "moduloNuevo": "Cuadrillas y contratistas",
       "grupoNuevo": "Contratistas y REPSE",
@@ -814,6 +814,58 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Valores fiscales",
+      "modulo": "Administración y Configuración",
+      "grupo": "Parámetros del año",
+      "destino": "sbGo(openValoresFiscales,this)",
+      "carga": "Lectura directa",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Sistema",
+      "grupoNuevo": "Parámetros del año",
+      "contextuales": [
+        "frontend/modulos/30-contratistas-alertas.js"
+      ]
+    },
+    {
+      "etiqueta": "Datos de la empresa",
+      "modulo": "Administración y Configuración",
+      "grupo": "Parámetros del año",
+      "destino": "sbGo(()=>openDatosEmpresa(),this)",
+      "carga": "Lectura directa",
+      "permiso": "admin",
+      "id": null,
+      "moduloNuevo": "Sistema",
+      "grupoNuevo": "Parámetros del año",
+      "contextuales": [
+        "frontend/modulos/31-documentos-laborales.js"
+      ]
+    },
+    {
+      "etiqueta": "Contratos PLATINUM",
+      "modulo": "Administración y Configuración",
+      "grupo": "Parámetros del año",
+      "destino": "sbGo(openContratosPlatinum,this)",
+      "carga": "Lectura directa",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Sistema",
+      "grupoNuevo": "Parámetros del año",
+      "contextuales": []
+    },
+    {
+      "etiqueta": "Usuarios y permisos",
+      "modulo": "Administración y Configuración",
+      "grupo": "Parámetros del año",
+      "destino": "sbGo(()=>PLATINUM_USUARIOS.abrir(),this,false)",
+      "carga": "Lectura directa",
+      "permiso": "admin",
+      "id": null,
+      "moduloNuevo": "Sistema",
+      "grupoNuevo": "Parámetros del año",
+      "contextuales": []
+    },
+    {
       "etiqueta": "Historial de cambios",
       "modulo": "Administración y Configuración",
       "grupo": "Mantenimiento y respaldos",
@@ -828,12 +880,24 @@
       ]
     },
     {
+      "etiqueta": "Descargas",
+      "modulo": "Administración y Configuración",
+      "grupo": "Mantenimiento y respaldos",
+      "destino": "sbGo(openDescargas,this)",
+      "carga": "Páginas de 50 con filtros en la base",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Sistema",
+      "grupoNuevo": "Historial y asistencia",
+      "contextuales": []
+    },
+    {
       "etiqueta": "Autorrellenar desde CURP",
       "modulo": "Administración y Configuración",
       "grupo": "Mantenimiento y respaldos",
       "destino": "sbGo(openAutorrellenar,this)",
       "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
+      "permiso": "edicion",
       "id": null,
       "moduloNuevo": "Sistema",
       "grupoNuevo": "Historial y asistencia",
@@ -852,23 +916,11 @@
       "contextuales": []
     },
     {
-      "etiqueta": "Exportar respaldo completo de trabajadores",
+      "etiqueta": "Respaldo en Excel",
       "modulo": "Administración y Configuración",
       "grupo": "Mantenimiento y respaldos",
-      "destino": "sbGo(()=>exportRespaldo(false),this)",
-      "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
-      "id": null,
-      "moduloNuevo": "Sistema",
-      "grupoNuevo": "Mantenimiento y respaldos",
-      "contextuales": []
-    },
-    {
-      "etiqueta": "Respaldo de trabajadores por correo",
-      "modulo": "Administración y Configuración",
-      "grupo": "Mantenimiento y respaldos",
-      "destino": "sbGo(()=>exportRespaldo(true),this)",
-      "carga": "Centro completo bajo demanda",
+      "destino": "sbGo(()=>exportRespaldo(),this)",
+      "carga": "Todos los centros accesibles, consulta propia",
       "permiso": "Guardas de la herramienta",
       "id": null,
       "moduloNuevo": "Sistema",

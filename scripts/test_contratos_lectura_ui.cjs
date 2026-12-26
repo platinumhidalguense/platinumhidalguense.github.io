@@ -1,12 +1,13 @@
 // VM/DOM sintético: no navegador, red, usuarios ni expedientes reales.
 const fs=require('fs'),vm=require('vm'),acorn=require('acorn'),assert=require('node:assert/strict'),{parseHTML}=require('linkedom');
 const texto=fs.readFileSync('frontend/modulos/31-documentos-laborales.js','utf8');
-const funciones=acorn.parse(texto,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&['datosEmpresaContrato','condicionesContrato','openContrato','generarContrato'].includes(n.id.name)).map(n=>texto.slice(n.start,n.end)).join('\n');
+const nombres=['PATRON_DATOS','CONTRATO_PATRON','avisoPatronModal','datosPatron','avisoPatron','avisoPatronHTML','patronContrato','datosEmpresaContrato','condicionesContrato','openContrato','generarContrato'];
+const funciones=acorn.parse(texto,{ecmaVersion:'latest'}).body.filter(n=>nombres.includes(n.type==='FunctionDeclaration'?n.id.name:n.declarations?.[0].id.name)).map(n=>texto.slice(n.start,n.end)).join('\n');
 let escrituras=0,impresiones=[],descargas=[],llamadas=[];
 const {document,window}=parseHTML('<html><body><div id="scr-app"></div><div id="scr-login"></div></body></html>');
 // linkedom no implementa la selección de formularios del navegador.
 Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this._value||this.querySelector('option')?.getAttribute('value')||'';},set(v){this._value=v;}});
-const w={id:'persona-ficticia',no_trab:1,empresa_codigo:'PLATINUM',obra_id:'obra-ficticia',obra_nombre:'OBRA FICTICIA',nombres:'PERSONA <script>alert(1)</script>',primer_apellido:'PRUEBA',fecha_alta:'2026-01-01',sd:300,periodo_pago:'SEMANAL',estatus:'ACTIVO',tipo_contrato:'OBRA DETERMINADA'},e={razon:'EMPRESA FICTICIA',rfc:'FIC010101AAA',representante:'REPRESENTANTE',domicilio:'DOMICILIO FICTICIO'};
+const w={id:'persona-ficticia',no_trab:1,empresa_codigo:'PLATINUM',obra_id:'obra-ficticia',obra_nombre:'OBRA FICTICIA',nombres:'PERSONA <script>alert(1)</script>',primer_apellido:'PRUEBA',fecha_alta:'2026-01-01',sd:300,periodo_pago:'SEMANAL',estatus:'ACTIVO',tipo_contrato:'OBRA DETERMINADA',fecha_fin_contrato:'2026-12-31'},e={razon:'EMPRESA FICTICIA',rfc:'FIC010101AAA',representante:'REPRESENTANTE',domicilio:'DOMICILIO FICTICIO'};
 const firma={razon:'EMPRESA FICTICIA, S.A. DE C.V.',representante:'APODERADO DE PRUEBA',repCargo:'APODERADO LEGAL',instrumento:'111',volumen:'222',escritura_fecha:'01/02/2020',notario:'NOTARIO DE PRUEBA',notaria_num:'1',notaria_ciudad:'CIUDAD A',rppc:'CIUDAD B',folio_mercantil:'FOLIO DE PRUEBA',inscripcion_fecha:'05/02/2020',poder_en_constitutiva:true};
 const box={window,document,SOLO_CONTRATOS:true,USER:{id:'legal-ficticio',email:'legal@prueba.test'},WORKERS:[w],OBRA:{nombre:w.obra_nombre},CFGEMP:{empresa_PLATINUM:e},MES:['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'],today:()=> '2026-01-01',fullName:x=>x.primer_apellido+' '+x.nombres,esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),puedeEditarTrabajador:()=>true,numLetras:()=> 'TRESCIENTOS',toast(){},markWrite(){escrituras++;},closeModal(){},loadObraData(){escrituras++;},doLogout(){},$:id=>document.getElementById(id),setTimeout(){},Blob,URL:{createObjectURL(){descargas.push(1);return 'blob:ficticio';},revokeObjectURL(){}},XLSX:require('xlsx-js-style'),JSZip:require('jszip'),sb:{from(){escrituras++;throw Error('No debe escribir');},rpc:async(name,p)=>{llamadas.push([name,p]);const a=p.p_accion;return{data:a==='INICIO'?{obras:[{id:w.obra_id,nombre:w.obra_nombre,empresa_codigo:w.empresa_codigo}],empresas:{PLATINUM:e}}:a==='LISTAR'?{filas:[w],total:1,hay_mas:false}:{filas:[]}};}}};
 box.money=x=>'$'+Number(x).toFixed(2);
@@ -35,6 +36,10 @@ const settle=()=>new Promise(r=>setImmediate(r));
  document.querySelector('[data-accion="formato"]').click();await settle();assert.equal(descargas.length,1);
  const sesion=fs.readFileSync('frontend/modulos/01-sesion-centros-sincronizacion.js','utf8'),entrada=acorn.parse(sesion,{ecmaVersion:'latest'}).body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='enterApp');
  const chip=document.createElement('div');chip.id='user-chip';document.body.appendChild(chip);box.cargaPermisos=async()=>{};vm.runInContext(sesion.slice(entrada.start,entrada.end),box);await box.enterApp();assert(document.getElementById('scr-app').classList.contains('hide'),'El perfil legal no inicializa el resto de la aplicación');
+ // Una búsqueda que falla no deja a la vista ni para exportar la lista anterior.
+ const antes=box.sb.rpc;box.sb.rpc=async()=>({data:null,error:{message:'sin respuesta'}});document.getElementById('legal-buscar').value='OTRA PERSONA';document.getElementById('legal-consultar').click();await settle();await settle();
+ assert(!document.getElementById('legal-tabla').textContent.includes('PERSONA')&&!document.querySelector('#legal-tabla [data-accion]'),'la lista anterior se retira');assert.match(document.getElementById('legal-mensaje').textContent,/sin respuesta/);
+ box.sb.rpc=antes;document.getElementById('legal-buscar').value='';
  document.getElementById('legal-archivados').click();await settle();assert(document.getElementById('legal-tabla').textContent.includes('No hay registros'));
  assert(llamadas.every(([name])=>name==='control_consulta_contratos'));assert.equal(escrituras,0);
  let guardado;
@@ -62,6 +67,7 @@ const settle=()=>new Promise(r=>setImmediate(r));
  const cp=require('node:child_process'),previo=cp.execFileSync('git',['show','HEAD:frontend/modulos/31-documentos-laborales.js'],{encoding:'utf8'});
  const original=box.generarContrato;vm.runInContext(acorn.parse(previo,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&n.id.name==='generarContrato').map(n=>previo.slice(n.start,n.end)).join('\n'),box);
  box.SOLO_CONTRATOS=true;const args={soloLectura:true,devolverHTML:true,trabajador:w,obra:box.OBRA,empresa:jire,datos:{emp:'JIRE',tipo:w.tipo_contrato,fecha:w.fecha_alta,razon:e.razon,rfc:e.rfc,rep:jire.representante,dom:e.domicilio}};
- const anterior=await box.generarContrato(w.id,args);box.generarContrato=original;assert.equal(await box.generarContrato(w.id,args),anterior,'JIRE byteidéntico');
+ const anterior=await box.generarContrato(w.id,args);box.generarContrato=original;const sinAviso=h=>h.replace(/<div class="falta-patron"[\s\S]*?<\/div>/,''),actual=await box.generarContrato(w.id,args);
+ assert.match(actual,/DOCUMENTO INCOMPLETO · Falta capturar de JIRE: volumen de la escritura,/);assert.equal(sinAviso(actual),sinAviso(anterior).replace(' 00/100 M.N.)',')'),'JIRE idéntico salvo los centavos que se repetían en el importe con letra');
  console.log('PASS contratos UI: portal exclusivo, escape HTML, contrato oficial individual/lote, archivos vacíos, sólo RPC acotada y cero escrituras.');
 })().catch(e=>{console.error(e.stack);process.exitCode=1;});

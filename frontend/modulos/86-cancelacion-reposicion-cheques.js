@@ -4,11 +4,13 @@
    se crea por el neto respaldado que informa el servidor (importe_reposicion). */
 (function(root){
  'use strict';
+ const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  fechaClara=v=>globalThis.fechaClara?.(v)??String(v??'');
  const FRASE={REPOSICION:'CANCELAR Y CREAR REPOSICION',SIN_REPOSICION:'CANCELAR SIN REPOSICION'},MOTIVO_MINIMO=10;
  const TITULO={REPOSICION:'Cancelar cheque y crear reposición',SIN_REPOSICION:'Cancelar cheque sin reposición',CANCELADO:'Reponer cheque cancelado'};
  function crear(dep){
   const claves=new Map(),enCurso=new Map();
-  async function llamar(a,p){const r=await dep.rpc('control_cancelar_reponer_cheque',{p_accion:a,p_datos:p});if(r.error)throw Error(r.error.message);if(!r.data?.estado)throw Error('La operación no devolvió confirmación. Reintenta el mismo cheque.');return r.data;}
+  async function llamar(a,p){const r=await dep.rpc('control_cancelar_reponer_cheque',{p_accion:a,p_datos:p});if(r.error)throw Error(textoError(r.error));if(!r.data?.estado)throw Error('La operación no devolvió confirmación. Reintenta el mismo cheque.');return r.data;}
   const ruta=(modo,paso)=>modo==='SIN_REPOSICION'?['CANCELAR_SIN_REPOSICION',{paso}]:[paso,{}];
   // La versión es la del servidor: el resumen trae `version`; la fila completa, updated_at.
   const version=q=>q.version??q.updated_at;
@@ -71,7 +73,7 @@
    if(!valido())return;
    if(r.estado==='BLOQUEADO_PAGO'||/^BLOQUEADO|PAGAD/.test(r.estado||'')){
     const ops=Array.isArray(r.operaciones)?r.operaciones:[];
-    texto.innerHTML=`<p><b>${r.estado==='BLOQUEADO_PAGO'?'Existe una operación de pago que debe resolverse antes de crear otro cheque.':'La obligación ya está pagada o el cheque ya fue liquidado.'}</b></p><p>${esc(r.motivo||'Una obligación pagada por banco o con un cheque liquidado no admite otro instrumento: concilia o revisa el pago existente.')}</p>`+ops.map(p=>`<p>Operación ${esc(p.pago_id||p.evidencia_id||'')} · folio ${esc(p.folio||'sin folio')} · ${esc(p.fecha||'sin fecha')} · $${money(p.importe)} · ${esc(p.estado||'aplicada')}<br>${esc(p.resolucion)}</p>`).join('');finalizar();return;
+    texto.innerHTML=`<p><b>${r.estado==='BLOQUEADO_PAGO'?'Existe una operación de pago que debe resolverse antes de crear otro cheque.':'La obligación ya está pagada o el cheque ya fue liquidado.'}</b></p><p>${esc(r.motivo||'Una obligación pagada por banco o con un cheque liquidado no admite otro instrumento: concilia o revisa el pago existente.')}</p>`+ops.map(p=>`<p>Operación ${esc(p.pago_id||p.evidencia_id||'')} · folio ${esc(p.folio||'sin folio')} · ${esc(fechaClara(p.fecha||'sin fecha'))} · $${money(p.importe)} · ${esc(p.estado||'aplicada')}<br>${esc(p.resolucion)}</p>`).join('');finalizar();return;
    }
    if(r.estado==='SUSTITUIDO_TRANSFERENCIA'){texto.textContent=r.motivo;finalizar();return;}
    if(!reponer&&['CANCELADO','YA_CANCELADO','COMPLETO'].includes(r.estado)){incorporar({original:r.original});texto.innerHTML=`<p><b>${r.estado==='YA_CANCELADO'||r.ya_aplicado||r.repetida?'Este cheque ya estaba cancelado.':'Cheque cancelado sin reposición.'}</b></p><p>Se conservaron sus folios e historial. ${obligacionTexto(r.obligacion)}</p>`;finalizar();return;}

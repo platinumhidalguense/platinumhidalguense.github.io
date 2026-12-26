@@ -18,7 +18,7 @@ lote independiente.
 | Integración | `73-aguinaldo-integracion.js` | `aguinaldoLeerLineas`, `aguinaldoAplicarModelo` (post-proceso), `aguinaldoSinFila`/`aguinaldoExigirCompleto`, columna `AGUINALDO BRUTO`, hoja `AGUINALDO`, campos de fotografía. |
 | Corrida | `74-aguinaldo-corrida.js` (`PLATINUM_AGUINALDO_UI`) | Interfaz de cuatro pasos, desglose individual, Excel para firmas, aplicación por lotes, retiro e historial. |
 | Ficha | `75-faltas-historicas.js` (`PLATINUM_FALTAS_HIST`) | Sección de la ficha, captura por fechas, total al corte, corrección versionada, reversión, soporte privado; panel informativo en el finiquito. |
-| Entrada | `26-prestaciones-anuales.js` | `openAguinaldo` abre la corrida; el cálculo simple anterior queda en `agAbrirSimple` sólo como consulta. PTU y `tramosEnAnio` sin cambios. |
+| Entrada | `26-prestaciones-anuales.js` | `openAguinaldo` abre la corrida; el cálculo simple anterior queda en `agAbrirSimple` sólo como consulta. `tramosEnAnio` sin cambios. El reparto de utilidades se describe en `PTU_REPARTO.md`. |
 | Proyección | `10`, `13`, `38`, `39` | Post-proceso en los cinco puntos de cálculo (vista previa, exportación por centro y por contratista, fotografía de cierre, vista RRHH). |
 | Ficha / finiquito | `71-ficha-personal.js`, `33-finiquitos.js` | Nueva sección; panel de fuente común junto al finiquito (fuera de `calcPrestaciones`). |
 | Servidor | Migración privada `*_aguinaldo_faltas_historicas.sql` (no se publica) | Tablas versionadas e inmutables, RPC `control_faltas_historicas` y `control_aguinaldo`, huella de fuentes del cierre y entradas rápidas con `aguinaldos` sólo cuando hay líneas. |
@@ -27,7 +27,7 @@ lote independiente.
 
 | Regla | Implementación | Fuente | Vigencia |
 |---|---|---|---|
-| Mínimo 15 días, pago antes del 20 de diciembre; proporcional al tiempo trabajado | Días pactados ≥ 15; más de 15 exige respaldo; aviso `FUERA_DE_PLAZO` | LFT art. 87 | Vigente |
+| Mínimo 15 días, pago antes del 20 de diciembre; proporcional al tiempo trabajado | Días pactados ≥ 15; más de 15 exige respaldo; aviso `FUERA_DE_PLAZO` desde el 20 de diciembre | LFT art. 87 | Vigente |
 | Bruto = salario base × días pactados × días computables ÷ días del ejercicio | Denominador 365 o 366; año completo sin faltas = días pactados exactos; redondeo sólo al final | LFT art. 87 (proporción) | Vigente |
 | Salario base | Salario diario fijo de la ficha a la fecha de pago; el servidor exige que no haya cambiado | LFT arts. 82, 84, 87 | Vigente |
 | Salario variable | Bloquea: requiere promedio de 30 días (art. 89) o regla del art. 289 | LFT arts. 89, 289 | Vigente (no hay campo de tipo de salario en la ficha: pendiente) |
