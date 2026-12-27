@@ -256,6 +256,8 @@ thead th:hover{color:var(--brand-txt)}
 tbody td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:var(--hover)}
+.tabla-cambios table{min-width:0}.tabla-cambios td{white-space:normal}.tabla-cambios tr{cursor:default}
+@media(max-width:760px){.tabla-cambios{max-height:none}.tabla-cambios thead{display:none}.tabla-cambios table,.tabla-cambios tbody{display:block}.tabla-cambios tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;padding:12px;border-bottom:1px solid var(--border)}.tabla-cambios td{border:0;padding:0;overflow-wrap:anywhere}.tabla-cambios td:first-child{display:none}.tabla-cambios td:nth-child(2),.tabla-cambios td:nth-child(6){grid-column:1/-1}.tabla-cambios td:nth-child(2){font-weight:600}.tabla-cambios td:nth-child(n+3)::before{content:attr(data-t);display:block;font-size:11px;color:var(--mut)}.tabla-cambios select{width:100%}}
 .altas-cortas-tabla table{min-width:0;table-layout:fixed;font-size:11px}
 .altas-cortas-tabla th,.altas-cortas-tabla td{white-space:normal;overflow-wrap:anywhere;padding:8px}
 .altas-cortas-tabla th:first-child{width:30%}
@@ -701,7 +703,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261224.4">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261226.1">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 <style>
 /* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */
@@ -1234,11 +1236,11 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 </div>
 
 <script src="platinum-sync.js?v=acad4e354e7d"></script>
-<script src="platinum-workflows.js?v=bfb794cc2cc2"></script>
+<script src="platinum-workflows.js?v=c77e55c7bfe4"></script>
 <script src="platinum-rrhh.js?v=536f49e79a9a"></script>
 <script src="platinum-pagos-sabado.js?v=176d4187cf73"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.b8c485a2ec40c634.js" integrity="sha384-L6owoZRIh/VYskSJH5XbBAdvRslAfens/RqKvUKEdFN1CZ077P60GVgwleGgRHQa" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.69594a0907d5abbf.js" integrity="sha384-z7qzPI+d74HJ0xQHsgd2vwLiJuD0ERQvvRbFMesfD08n8V+k5jV0PdskV3G3C3g6" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js?v=c1ba617acbf7"></script>
 </body>
 </html>

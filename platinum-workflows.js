@@ -6,7 +6,9 @@
   fechaClara=v=>globalThis.fechaClara?.(v)??String(v??''),
   textoEstado=v=>globalThis.textoEstado?.(v)??String(v??''),
   periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
- let cfg=null,state=null,lista=null,busy=false,permissions={admin:false,escritura:false,transferencia:false};
+ let cfg=null,state=null,lista=null,busy=false,permissions={admin:false,escritura:false,transferencia:false},permisosSol=null;
+ // Solicitudes de una semana terminada: el resto de la pantalla puede seguir en consulta.
+ const puedeSol=()=>permisosSol||permissions;
  const context=()=>{if(!cfg)throw Error('El flujo integrado no terminó de cargar. Recarga la plataforma.');return cfg.context();};
  const el=id=>cfg.$(id),esc=x=>cfg.esc(x),money=x=>cfg.money(x),round=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
  const canon=x=>x&&typeof x==='object'?Array.isArray(x)?x.map(canon):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canon(x[k])])):x;
@@ -34,7 +36,7 @@
  }
  const table=(headers,rows)=>cfg.table(headers,rows,'Sin registros para este alcance.');
  function ensureState(id){if(!state||state.id!==id||context().obra?.id!==state.obraId)throw Error('Cambió el contexto. Abre nuevamente el cierre.');return state;}
- async function loadPermissions(){permissions=await call('PERMISOS');return permissions;}
+ async function loadPermissions(){permissions=await call('PERMISOS');permisosSol=null;return permissions;}
  /* La frase se acepta con minúsculas, acentos o espacios de más; si no coincide se avisa y no se hace nada. */
  const plano=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toUpperCase();
  async function frase(texto,antes=''){
@@ -59,7 +61,7 @@
    if(p.aprobar_cierre){const ajuste=await call('APLICAR_CENTAVOS_APROBADOS',{cierre_id:id});if(ajuste.aplicado)cfg.toast(`Corrección histórica autorizada aplicada: ${ajuste.casos} incidencia(s). Salarios y pagos preservados.`,'ok');}
    const d=await call('DETALLE',{cierre_id:id});
    if(context().obra?.id!==initial||d.cierre.obra_id!==initial)throw Error('El centro cambió durante la carga. Abre nuevamente el cierre.');
-   permissions=p;state={id,obraId:initial,data:d,dirty:false};await renderCierre();
+   permissions=p;permisosSol=null;state={id,obraId:initial,data:d,dirty:false};await renderCierre();
   }catch(e){cfg.toast(e.message,'err');}
  }
  function saldosVigentes(d){return(d.saldos||[]).filter(x=>x.vigente&&x.cierre_id===d.cierre.id&&(!d.flujo?.version_id||x.version_id===d.flujo.version_id));}
@@ -68,31 +70,135 @@
  function filtrar(q){if(!state)return;const n=String(q||'').toLocaleUpperCase('es-MX');el('flow-saldos').innerHTML=renderSaldos(state.data.saldos.filter(o=>`${o.numero} ${o.nombre} ${o.contratista}`.toLocaleUpperCase('es-MX').includes(n)));}
  function avisarCambio(){if(state&&el('flow-change')){state.dirty=true;el('flow-change').textContent='Hay cambios compartidos. Actualiza esta vista antes de aprobar; tu captura no se ha borrado.';}}
  async function preparar(id){return operation(async()=>{
-  ensureState(id);if(!permissions.escritura)throw Error('Acceso de consulta.');
-  const d=await call('DETALLE',{cierre_id:id});
-  if(esLegadoSinPreparar(d)){
+  ensureState(id);if(!puedeSol().escritura)throw Error('Acceso de consulta.');
+  const d=await call('DETALLE',{cierre_id:id}),pasada=String(d.cierre.snapshot?.hasta||'9999')<today();
+  // Una fotografía antigua sin desglose se conserva tal cual si ya cuadra con NOI; con diferencias se corrige como las demás.
+  if(esLegadoSinPreparar(d)&&(!pasada||puedeSol().aprobar_cierre&&d.cierre.archivo_noi_sha256&&Number(d.diagnostico?.pendientes||0)===0&&Number(d.diagnostico?.fuera_snapshot||0)===0)){
    if(await prepararLegado(d)){cfg.toast('Fotografía histórica conciliada preparada; importes preservados.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);}return;
   }
-  const captured=await cfg.capture(d.cierre.semana,d.cierre.periodo);
-  const historical=captured.snapshot.hasta<today();
-  const reg=(d.solicitudes||[]).find(r=>r.tipo==='REGULARIZACION'&&r.estado==='APROBADO'&&!r.aplicado_en&&same(r.propuesta?.snapshot,captured.snapshot));
-  if(historical&&!same(captured.snapshot,d.cierre.snapshot)&&!d.flujo?.reapertura_id&&!reg){
-   state.proposal=captured;mostrarComparacion(d.cierre.snapshot,captured.snapshot,id);return;
+  const captured=await cfg.capture(d.cierre.semana,d.cierre.periodo,{revisar:pasada});
+  let cuerpo=captured;
+  if(captured.snapshot.hasta<today()){
+   const {cambios,iguales}=compararFotografias(d,captured.snapshot,captured.pendientes);
+   if(cambios.length){state.proposal={captura:captured,datos:d,cambios,iguales};mostrarComparacion(id);return;}
+   cuerpo=cfg.mezclar(captured,d.cierre.snapshot,[],iguales);
   }
-  await call('PREPARAR',{cierre_id:id,...captured,solicitud_id:reg?.id||null});cfg.toast('Fotografía actualizada. Revisa otra vez las diferencias NOI.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
+  await call('PREPARAR',{cierre_id:id,...envio(cuerpo),revision:d.cierre.snapshot_sha256,solicitud_id:null});cfg.toast('Fotografía actualizada. Revisa otra vez las diferencias NOI.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
  });}
+ const envio=({pendientes,...c})=>c;
  function esLegadoSinPreparar(d){return !d.flujo&&!d.cierre.snapshot?.modelo&&['BORRADOR','REVISADO'].includes(d.cierre.estado);}
  async function prepararLegado(d){
   await loadPermissions();if(!permissions.aprobar_cierre)throw Error('La preparación histórica requiere acceso VIP.');
   if(!root.confirm(`${periodoBreve(d.cierre.semana)}: ¿preparar esta fotografía histórica conservando sus importes?\n\nLa base comprobará que todo coincide con NOI y los comprobantes. No se recalculará con los trabajadores actuales ni se registrarán pagos.`))return false;
   await call('PREPARAR_LEGADO',{cierre_id:d.cierre.id,revision:d.cierre.snapshot_sha256,snapshot:d.cierre.snapshot,confirmacion:'PRESERVAR S'+d.cierre.semana});return true;
  }
- function mostrarComparacion(old,next,id){
-  const prev=new Map((old.items||[]).map(x=>[x.trabajador_id+'|'+x.tipo,x]));
-  const rows=(next.items||[]).map(x=>{const a=prev.get(x.trabajador_id+'|'+textoEstado(x.tipo));return `<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(textoEstado(x.tipo))}</td><td>${a?'$'+money(a.monto):'No figuraba'}</td><td>$${money(x.monto)}</td></tr>`;});
-  cfg.modal(head('Vista previa · regularización histórica',`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body"><p>No se ha cambiado el cierre. El administrador debe aprobar esta propuesta antes de aplicarla.</p>${table(['No.','Trabajador','Concepto','Anterior','Propuesto'],rows)}<label>Motivo de la regularización</label><textarea id="flow-reason" rows="3"></textarea></div><div class="m-foot"><button class="btn dark" onclick="PLATINUM_FLOWS.enviarPropuesta('${id}')">Solicitar aprobación de esta fotografía</button></div>`,'lg');
+ /* Semana terminada: sólo los renglones que cambian entre dos fotografías, con lo que pagó NOI.
+    Viene elegido el importe más cercano a NOI; así un aumento posterior no altera la semana vieja. */
+ const claveRenglon=x=>x.trabajador_id+'|'+(x.tipo||'NOMINA');
+ const fiscalRenglon=x=>x?round(Number(x.monto)-previsionRenglon(x)):null;
+ const previsionRenglon=x=>(x?.tipo||'NOMINA')==='NOMINA'?Math.min(Number(x?.prevision_social)||0,Number(x?.monto)||0):0;
+ const metodoRenglon=x=>x.metodo_pago||(x.tipo==='FINIQUITO'?'CHEQUE':'TRANSFERENCIA');
+ const iguales=(a,b,ks)=>ks.every(k=>round(Number(a?.[k])||0)===round(Number(b?.[k])||0));
+ // Lo aplicado se compara por captura, no por neto: un aumento posterior mueve centavos del ISR de las mismas horas extra.
+ const eventosFila=x=>[...(x?.fila?.jornada?.eventos||[]),...(x?.fila?.aguinaldo?.lineas||[])];
+ const mismasCapturas=(a,b)=>{const p=eventosFila(a),q=eventosFila(b);return p.length===q.length&&p.every(e=>q.includes(e));};
+ const mismosImportes=(a,b)=>iguales(a,b,['monto','prevision_social','retenciones'])&&metodoRenglon(a)===metodoRenglon(b);
+ const otroContratista=x=>!!x.antes?.fila&&!!x.ahora?.fila&&String(x.antes.fila.w?.contratista||'')!==String(x.ahora.fila.w?.contratista||'');
+ // Sin importes distintos también cuenta cambiar de contratista o de tipo de descuento: mueve costo de un lado a otro.
+ const mismoRenglon=(a,b)=>!!a&&!!b&&mismosImportes(a,b)&&(!b.fila||!!a.fila&&!otroContratista({antes:a,ahora:b})&&iguales(a.fila,b.fila,['sueldo','incidencias','creditos','otras']));
+ function renglonesFotografia(s){
+  const filas=new Map((s?.modelo?.filas||[]).map(f=>[f.w?.id+'|'+(f.fin?'FINIQUITO':'NOMINA'),f]));
+  return new Map((s?.items||[]).map(x=>[claveRenglon(x),{...x,fila:filas.get(claveRenglon(x))||null}]));
  }
- async function enviarPropuesta(id){return operation(async()=>{ensureState(id);if(!state.proposal)throw Error('Genera una vista previa nueva.');await call('SOLICITAR',{cierre_id:id,tipo:'REGULARIZACION',motivo:el('flow-reason').value,propuesta:state.proposal});cfg.toast('Propuesta enviada al administrador. No se aplicó ningún importe.','ok');await abrirCierre(id);});}
+ function sugerirAnterior(x){
+  if(!x.antes||x.obligado)return x.obligado==='antes';
+  const a=fiscalRenglon(x.antes),b=fiscalRenglon(x.ahora);
+  if(x.noi!=null){const da=round(Math.abs(a-x.noi)),db=x.ahora?round(Math.abs(b-x.noi)):Infinity;if(da!==db)return da<db;}
+  // NOI no distingue entre los dos: sólo se conserva el anterior si el pago fiscal no cambió y hoy no trae más previsión.
+  return !!x.ahora&&a===b&&metodoRenglon(x.antes)===metodoRenglon(x.ahora)&&previsionRenglon(x.ahora)<=previsionRenglon(x.antes);
+ }
+ // La nómina que se conserva y el finiquito nuevo de la misma persona van juntos: no se suman los dos sin que alguien lo decida.
+ function sugerir(cambios){
+  for(const x of cambios)x.conservar=sugerirAnterior(x);
+  for(const x of cambios)if(!x.antes&&x.noi==null&&cambios.some(y=>y!==x&&y.antes&&!y.ahora&&y.conservar&&y.antes.trabajador_id===x.ahora.trabajador_id))x.conservar=true;
+  return cambios;
+ }
+ function compararFotografias(d,next,pendientes=[]){
+  const antes=renglonesFotografia(d.cierre.snapshot),ahora=renglonesFotografia(next),falta=new Map((pendientes||[]).map(x=>[x.id+'|NOMINA',x])),deltaISR=f=>f?.isr_mensual?round(f.isr_mensual.delta_isr):null;
+  const noi=new Map((d.diagnostico?.filas||[]).filter(f=>f.noi!=null).map(f=>[f.trabajador_id+'|'+f.tipo,round(f.noi)])),igual=[],cambios=[];
+  // Quien está en el reporte y todavía no en la fotografía: NOI lo guardó sólo con su número.
+  const soloNOI=new Map((permisosSol?.solo_noi||[]).map(f=>[f.numero+'|'+f.tipo,round(f.noi)]));
+  for(const k of new Set([...antes.keys(),...ahora.keys()])){
+   const a=antes.get(k)||null,b=ahora.get(k)||null;
+   if(!falta.has(k)&&mismoRenglon(a,b)&&mismasCapturas(a,b)){if(a.fila)igual.push(k);continue;}
+   const n=noi.has(k)?noi.get(k):soloNOI.get((b||a).numero+'|'+(b||a).tipo)??null,x={clave:k,antes:a,ahora:b,noi:n,obligado:null,nota:''};
+   if(b&&falta.has(k)){
+    const p=falta.get(k);x.obligado='antes';x.nota=p.motivo.replace(/^./,c=>c.toUpperCase())+'.';
+    if(a?.fila&&p.delta!=null&&deltaISR(a.fila)!==round(p.delta))x.nota+=p.reservada?' Su ISR mensual se volvió a guardar: pide a administración que prepare esta corrección.':' Su ISR mensual ya se guardó con otro importe: corrígelo en «ISR mensual quincenal» antes de seguir.';
+   }
+   else if(a&&!a.fila&&next?.modelo){x.obligado='nuevo';x.nota='La fotografía anterior no guardó su desglose.';}
+   else if(a?.fila&&b?.fila&&deltaISR(a.fila)!==deltaISR(b.fila)){x.obligado='nuevo';x.nota='Su ISR mensual se volvió a guardar con otro importe; el anterior ya no se puede autorizar.';}
+   else if(eventosFila(b).some(e=>!eventosFila(a).includes(e))){x.obligado='nuevo';x.nota='Tiene horas extra, descansos o aguinaldo capturados o editados después de la fotografía anterior. Si no se pagaron, anúlalos en su ficha y vuelve a preparar.';}
+   else if(eventosFila(a).some(e=>!eventosFila(b).includes(e)))x.nota='El importe anterior incluye horas extra, descansos o aguinaldo que el de hoy no trae.';
+   cambios.push(x);
+  }
+  sugerir(cambios).sort((x,y)=>Number((x.ahora||x.antes).numero||0)-Number((y.ahora||y.antes).numero||0));
+  return{cambios,iguales:igual};
+ }
+ const cambiosFotografia=(d,next)=>compararFotografias(d,next).cambios;
+ // La previsión se muestra aparte: NOI sólo trae la parte fiscal.
+ const importeRenglon=x=>!x?'No figura':'$'+money(fiscalRenglon(x))+(round(Number(x.monto)-fiscalRenglon(x))>0?'<br><small>+ $'+money(Number(x.monto)-fiscalRenglon(x))+' previsión</small>':'');
+ // Lo que cambia además del importe, en la columna de hoy.
+ function detalleCambio(x){
+  const r=[];if(x.antes&&x.ahora){
+   if(metodoRenglon(x.ahora)!==metodoRenglon(x.antes))r.push('Pasa a '+textoEstado(metodoRenglon(x.ahora)));
+   if(otroContratista(x))r.push('Contratista: '+(x.antes.fila.w.contratista||'sin asignar')+' → '+(x.ahora.fila.w.contratista||'sin asignar'));
+   else if(mismosImportes(x.antes,x.ahora)&&x.antes.fila&&x.ahora.fila&&!iguales(x.antes.fila,x.ahora.fila,['sueldo','incidencias','creditos','otras']))r.push('Cambia el tipo de descuento; costo $'+money(x.antes.fila.costo)+' → $'+money(x.ahora.fila.costo));
+  }
+  return r.map(t=>'<br><small>'+esc(t)+'</small>').join('');
+ }
+ const noiRenglon=x=>x.noi==null?'—':'$'+money(x.noi)+(fiscalRenglon(x.antes)!==x.noi&&fiscalRenglon(x.ahora)!==x.noi?'<br><small>Ninguno coincide</small>':'');
+ function mostrarComparacion(id){
+  const p=state.proposal,sinNOI=p.cambios.every(x=>x.noi==null),guardado=!!p.datos.cierre.archivo_noi_sha256;
+  const rows=p.cambios.map((x,i)=>{const r=x.ahora||x.antes,quien=esc(r.nombre);return `<tr><td data-t="No.">${esc(r.numero)}</td><td>${quien}<br><small>${esc(textoEstado(r.tipo||'NOMINA'))}</small>${x.nota?'<br><small style="color:var(--red)">'+esc(x.nota)+'</small>':''}</td><td data-t="Antes">${importeRenglon(x.antes)}</td><td data-t="Con datos de hoy">${importeRenglon(x.ahora)}${detalleCambio(x)}</td><td data-t="NOI">${noiRenglon(x)}</td><td data-t="Se guarda"><select aria-label="Importe que se guarda de ${quien}" data-renglon="${i}" onchange="PLATINUM_FLOWS.elegirRenglon(${i},this.value)"><option value="nuevo" ${x.conservar?'':'selected'} ${x.obligado==='antes'?'disabled':''}>${x.ahora?'El de hoy':'Quitar'}</option><option value="antes" ${x.conservar?'selected':''} ${x.obligado==='nuevo'?'disabled':''}>${x.antes?'El anterior':'No agregar'}</option></select></td></tr>`;});
+  const guia=!sinNOI?'Viene elegido el importe más cercano a NOI.':guardado?'El reporte NOI guardado no trae importe para estos renglones.':'Aún no hay NOI con qué comparar estos renglones. Si primero guardas el reporte NOI, aquí verás qué importe coincide.';
+  const todos=rows.length>3?`<div class="cg-toolbar" role="group" aria-label="Elegir en todos los renglones"><span class="fhint">En todos:</span>${sinNOI?'':'<button type="button" class="btn" onclick="PLATINUM_FLOWS.elegirTodos(\'noi\')">El más cercano a NOI</button>'}<button type="button" class="btn" onclick="PLATINUM_FLOWS.elegirTodos('antes')">El anterior</button><button type="button" class="btn" onclick="PLATINUM_FLOWS.elegirTodos('nuevo')">El de hoy</button></div>`:'';
+  cfg.modal(head(periodoBreve(p.datos.cierre.semana)+' ya terminó · qué cambia',`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body"><p><b>Todavía no se guarda nada.</b> Se comparó la fotografía anterior con las fichas e incidencias de hoy. ${rows.length} renglón(es) cambian; los demás quedan igual.</p><p class="fhint">${guia}${guardado&&p.cambios.some(x=>!x.antes)?' Como alguien entra a la fotografía, al terminar pulsa «Volver a comparar el reporte guardado».':''} Si a alguien le cambió el sueldo o el contratista después de esa semana, elige «El anterior».</p>${todos}${cfg.table(['No.','Trabajador','Antes','Con datos de hoy','NOI','Se guarda'],rows,'','tabla-cambios')}<p id="flow-total" role="status" style="margin:12px 0"></p>${p.datos.flujo?.reapertura_id?'':'<div id="flow-motivo"><label for="flow-reason">Motivo de la corrección</label><textarea id="flow-reason" rows="2" placeholder="Ejemplo: se registró tarde una falta de esa semana"></textarea></div>'}</div><div class="m-foot"><button class="btn dark" id="flow-enviar" onclick="PLATINUM_FLOWS.enviarPropuesta('${id}')"></button></div>`,'lg');
+  totalPropuesta();
+ }
+ function elegirRenglon(i,valor){const x=state?.proposal?.cambios?.[i];if(!x)return;x.conservar=x.obligado?x.obligado==='antes':valor==='antes';totalPropuesta();}
+ function elegirTodos(modo){
+  const cs=state?.proposal?.cambios;if(!cs)return;
+  if(modo==='noi')sugerir(cs);else for(const x of cs)x.conservar=x.obligado?x.obligado==='antes':modo==='antes';
+  cs.forEach((x,i)=>{const s=root.document?.querySelector('[data-renglon="'+i+'"]');if(s)s.value=x.conservar?'antes':'nuevo';});totalPropuesta();
+ }
+ function totalPropuesta(){
+  const p=state?.proposal,e=el('flow-total');if(!p||!e)return;const total=xs=>round(xs.reduce((n,x)=>n+Number(x?.monto||0),0)),viejo=total(p.datos.cierre.snapshot.items||[]);
+  const cambian=p.cambios.filter(x=>!x.conservar),n=cambian.length,nuevo=round(viejo+cambian.reduce((n,x)=>n+Number(x.ahora?.monto||0)-Number(x.antes?.monto||0),0));
+  const lejos=p.cambios.filter(x=>x.noi!=null&&(fiscalRenglon(x.conservar?x.antes:x.ahora)??0)!==x.noi).length;
+  e.innerHTML=(n?`<b>Total de la semana:</b> $${money(viejo)} → <b>$${money(nuevo)}</b> · ${n} renglón(es) con cambio.`:'<b>Ningún importe cambia:</b> sólo se actualiza la fotografía.')+(lejos?` <span style="color:var(--red)">${lejos} de estos renglones no coincide(n) con NOI.</span>`:'');
+  if(el('flow-enviar'))el('flow-enviar').textContent=!n?'Actualizar fotografía':puedeSol().admin||p.datos.flujo?.reapertura_id?'Aplicar corrección':'Enviar al administrador para que la apruebe';if(el('flow-motivo'))el('flow-motivo').hidden=!n;
+ }
+ async function enviarPropuesta(id){return operation(async()=>{try{await guardarPropuesta(id);}catch(e){
+  // Otra persona guardó mientras se comparaba: la ventana ya no sirve; se avisa y se regresa al panel vigente.
+  if(!/Otra persona cambió la fotografía|fuentes cambiaron|Compara otra vez/i.test(e.message))throw e;
+  cfg.toast(e.message,'err');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
+ }});}
+ async function guardarPropuesta(id){
+  ensureState(id);const p=state.proposal;if(!p?.captura)throw Error('Otra persona cambió la fotografía mientras la comparabas. No se guardó nada: vuelve a pulsar «Preparar fotografía actual».');
+  const cambian=p.cambios.filter(x=>!x.conservar),motivo=String(el('flow-reason')?.value||'').trim(),revision=p.datos.cierre.snapshot_sha256;
+  const cuerpo=envio(cfg.mezclar(p.captura,p.datos.cierre.snapshot,p.cambios.filter(x=>x.conservar).map(x=>x.clave),p.iguales));
+  if(!cambian.length){await call('PREPARAR',{cierre_id:id,...cuerpo,revision,solicitud_id:null});cfg.toast('Fotografía actualizada; ningún importe cambió.','ok');}
+  else{
+   if(!p.datos.flujo?.reapertura_id&&motivo.length<10)throw Error('Escribe el motivo de la corrección (al menos 10 letras).');
+   const reabierta=!!p.datos.flujo?.reapertura_id;// la reapertura ya trae motivo y aprobación
+   if(reabierta||puedeSol().admin){
+    if(!root.confirm(`¿Aplicar la corrección de ${periodoBreve(p.datos.cierre.semana)}?\n\n${cambian.slice(0,10).map(x=>{const r=x.ahora||x.antes;return '#'+r.numero+' '+r.nombre+': '+(x.antes?'$'+money(x.antes.monto):'no figuraba')+' → '+(x.ahora?'$'+money(x.ahora.monto):'se quita');}).join('\n')}${cambian.length>10?'\n… y '+(cambian.length-10)+' más':''}\n\nLos pagos y cheques registrados no cambian. Después se concilia y se autoriza.`))return;
+    await(reabierta?call('PREPARAR',{cierre_id:id,...cuerpo,revision,solicitud_id:null}):call('REGULARIZAR',{cierre_id:id,...cuerpo,revision,motivo}));cfg.toast('Corrección aplicada. Revisa las diferencias con NOI y autoriza la semana.','ok');
+   }else{await call('SOLICITAR',{cierre_id:id,tipo:'REGULARIZACION',motivo,revision,propuesta:cuerpo});cfg.toast('Corrección enviada al administrador. Todavía no cambia ningún importe.','ok');}
+  }
+  if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
+ }
  async function importarNOI(st,c,op={}){return operation(async()=>{
   if(!st?.rows||!c?.id)throw Error('Vuelve a leer el archivo NOI.');
   const r=await call('IMPORTAR_NOI',{cierre_id:c.id,filas:st.rows,archivo:st.file.name,sha256:st.hash,revision:c.snapshot_sha256});
@@ -158,11 +264,11 @@
   recibosConError.set(id,result.failed);await abrirCierre(id,3);
  });}
  function solicitar(id,tipo){
-  if(!permissions.escritura){cfg.toast('Acceso de consulta.','err');return;}
+  if(!puedeSol().escritura){cfg.toast('Acceso de consulta.','err');return;}
   cfg.modal(head(tipo==='REAPERTURA'?'Solicitar reapertura':'Solicitar regularización',`PLATINUM_FLOWS.abrirCierre('${id}')`)+`<div class="m-body"><p>El cierre, sus versiones y comprobantes se conservan. La solicitud no cambia importes ni abre una semana por sí sola.</p><label>Motivo y cambios que se deben revisar</label><textarea id="flow-reason" rows="4"></textarea></div><div class="m-foot"><button class="btn dark" onclick="PLATINUM_FLOWS.enviarSolicitud('${id}','${tipo}')">Enviar solicitud</button></div>`,'md');
  }
  async function enviarSolicitud(id,tipo){return operation(async()=>{await call('SOLICITAR',{cierre_id:id,tipo,motivo:el('flow-reason').value});cfg.toast('Solicitud registrada. Espera la aprobación administrativa.','ok');await abrirCierre(id);});}
- function renderSolicitudes(rs,deLista=false){return table(['Tipo','Motivo','Estado','Decisión','Acción'],rs.map(r=>`<tr><td>${esc(textoEstado(r.tipo))}</td><td>${esc(r.motivo)}</td><td>${esc(textoEstado(r.estado))}</td><td>${esc(r.nota_decision||'—')}</td><td>${permissions.admin&&r.estado==='PENDIENTE'?`<button class="btn" onclick="PLATINUM_FLOWS.revisarSolicitud('${r.id}'${deLista?',true':''})">Revisar propuesta</button>`:''}${permissions.escritura&&r.estado==='APROBADO'&&!r.aplicado_en&&r.tipo!=='REAPERTURA'?`<button class="btn" onclick="PLATINUM_FLOWS.aplicarSolicitud('${r.id}')">Aplicar propuesta aprobada</button>`:''}</td></tr>`));}
+ function renderSolicitudes(rs,deLista=false){return table(['Tipo','Motivo','Estado','Decisión','Acción'],rs.map(r=>`<tr><td>${esc(textoEstado(r.tipo))}</td><td>${esc(r.motivo)}</td><td>${esc(textoEstado(r.estado))}</td><td>${esc(r.nota_decision||'—')}</td><td>${puedeSol().admin&&r.estado==='PENDIENTE'?`<button class="btn" onclick="PLATINUM_FLOWS.revisarSolicitud('${r.id}'${deLista?',true':''})">Revisar propuesta</button>`:''}${puedeSol().escritura&&r.estado==='APROBADO'&&!r.aplicado_en&&r.tipo!=='REAPERTURA'&&!(r.propuesta?.snapshot&&(!r.propuesta.base||r.vigente===false))?`<button class="btn" onclick="PLATINUM_FLOWS.aplicarSolicitud('${r.id}')">Aplicar propuesta aprobada</button>`:''}</td></tr>`));}
  function solicitudPorId(id){const r=lista?.solicitudes?.find(x=>x.id===id)||state?.data?.solicitudes?.find(x=>x.id===id);if(!r)throw Error('Actualiza las solicitudes.');return r;}
  // La propuesta se lee con persona, concepto e importe; los identificadores internos no se muestran.
  function textoPropuesta(r){
@@ -171,24 +277,35 @@
   const datos=Object.entries(p).filter(([k,v])=>v!=null&&typeof v!=='object'&&!/(^|_)id$|sha|clave|huella/.test(k)).map(([k,v])=>k.replace(/_/g,' ')+': '+v);
   return datos.join(' · ')||'La solicitud no trae un cambio de importes; decide con el motivo escrito arriba.';
  }
- function revisarSolicitud(id,deLista=false){try{
-  const r=solicitudPorId(id);if(!permissions.admin)throw Error('Sólo el administrador revisa esta decisión.');
+ async function revisarSolicitud(id,deLista=false){try{
+  const r=solicitudPorId(id);if(!puedeSol().admin)throw Error('Sólo el administrador revisa esta decisión.');
   const propuesta=r.propuesta?.snapshot;
-  const detail=propuesta?table(['No.','Nombre','Concepto','Neto propuesto'],(propuesta.items||[]).map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(textoEstado(x.tipo))}</td><td>$${money(x.monto)}</td></tr>`)):`<p class="fhint">${esc(r.tipo==='REAPERTURA'?'Se conserva la versión anterior; la nueva tendrá que prepararse y autorizarse.':textoPropuesta(r))}</p>`;
-  cfg.modal(head('Decisión administrativa',deLista&&lista?`PLATINUM_FLOWS.bandeja(${lista.consolidado},true)`:`PLATINUM_FLOWS.abrirCierre('${r.cierre_origen}')`)+`<div class="m-body"><b>${esc(textoEstado(r.tipo))}</b><p>${esc(r.motivo)}</p>${detail}<label>Fundamento de la decisión</label><textarea id="flow-decision" rows="3"></textarea></div><div class="m-foot"><button class="btn danger" onclick="PLATINUM_FLOWS.decidir('${id}',false)">Rechazar</button><button class="btn dark" onclick="PLATINUM_FLOWS.decidir('${id}',true)">Aprobar propuesta</button></div>`,'lg');
+  // Sólo los renglones que cambian y lo que pagó NOI, contra la fotografía completa y vigente (la del panel llega sin desglose).
+  const d=propuesta?await call('DETALLE',{cierre_id:r.cierre_origen}):null,cambios=propuesta?cambiosFotografia(d,propuesta):null;
+  // Si la semana ya cambió, compararla mostraría deshacer lo que otra persona aprobó: sólo queda rechazarla.
+  const vencida=!!propuesta&&(d.solicitudes||[]).find(x=>x.id===id)?.vigente===false;
+  const detail=vencida?'<p class="fhint"><b>La semana cambió después de esta propuesta, así que ya no se puede aprobar.</b> Recházala; si la corrección todavía hace falta, se prepara otra vez con los importes vigentes.</p>':cambios?(cambios.length?cfg.table(['No.','Trabajador','Antes','Propuesto','NOI'],cambios.map(x=>{const y=x.ahora||x.antes;return `<tr><td data-t="No.">${esc(y.numero)}</td><td>${esc(y.nombre)}<br><small>${esc(textoEstado(y.tipo||'NOMINA'))}</small></td><td data-t="Antes">${importeRenglon(x.antes)}</td><td data-t="Propuesto">${importeRenglon(x.ahora)}${detalleCambio(x)}</td><td data-t="NOI">${noiRenglon(x)}</td></tr>`;}),'','tabla-cambios'):'<p class="fhint">Ningún importe cambia respecto de la fotografía actual.</p>'):`<p class="fhint">${esc(r.tipo==='REAPERTURA'?'Se conserva la versión anterior; la nueva tendrá que prepararse y autorizarse.':textoPropuesta(r))}</p>`;
+  cfg.modal(head('Decisión administrativa',deLista&&lista?`PLATINUM_FLOWS.bandeja(${lista.consolidado},true)`:`PLATINUM_FLOWS.abrirCierre('${r.cierre_origen}')`)+`<div class="m-body"><b>${esc(textoEstado(r.tipo))}</b><p>${esc(r.motivo)}</p>${detail}<label>Fundamento de la decisión</label><textarea id="flow-decision" rows="3"></textarea></div><div class="m-foot"><button class="btn danger" onclick="PLATINUM_FLOWS.decidir('${id}',false)">Rechazar</button>${vencida?'':`<button class="btn dark" onclick="PLATINUM_FLOWS.decidir('${id}',true)">${propuesta?'Aprobar y aplicar':'Aprobar propuesta'}</button>`}</div>`,'lg');
  }catch(e){cfg.toast(e.message,'err');}}
  async function decidir(id,aprobar){return operation(async()=>{
-  const r=solicitudPorId(id);if(!root.confirm(aprobar?'¿Aprobar esta propuesta concreta?':'¿Rechazar esta solicitud?'))return;
+  const r=solicitudPorId(id),corrige=aprobar&&!!r.propuesta?.snapshot;if(!root.confirm(corrige?'¿Aprobar y aplicar esta corrección?':aprobar?'¿Aprobar esta propuesta concreta?':'¿Rechazar esta solicitud?'))return;
   if(!await frase('CONFIRMAR DECISION','Segunda confirmación. '))return;
-  await call('DECIDIR',{solicitud_id:id,aprobar,nota:el('flow-decision').value,confirmacion:'CONFIRMAR DECISION'});cfg.toast(aprobar?'Solicitud aprobada.':'Solicitud rechazada.','ok');
+  await call('DECIDIR',{solicitud_id:id,aprobar,nota:el('flow-decision').value,confirmacion:'CONFIRMAR DECISION'});
+  let aviso=aprobar?'Solicitud aprobada.':'Solicitud rechazada.',tono='ok';
+  if(corrige)try{await aplicarFotografia(r);aviso='Corrección aprobada y aplicada. Revisa las diferencias con NOI y autoriza la semana.';}
+  catch(e){aviso='La corrección quedó aprobada, pero todavía no se aplica: '+e.message+' Pulsa «Aplicar propuesta aprobada».';tono='err';}
+  cfg.toast(aviso,tono);
   await cfg.go(r.obra_id);await abrirCierre(r.cierre_origen);
  });}
+ // La fotografía aprobada es fija: se aplica con la marca vigente de las fuentes, aunque otra ficha del centro haya cambiado.
+ async function aplicarFotografia(r){const s=r.propuesta.snapshot,{fuente}=await call('FUENTE',{obra_id:s.obra_id,semana:s.semana});return call('PREPARAR',{cierre_id:r.cierre_origen,obra_id:s.obra_id,semana:s.semana,periodo:s.periodo,snapshot:s,fuente,solicitud_id:r.id});}
  async function aplicarSolicitud(id){return operation(async()=>{
   const r=solicitudPorId(id),p=r.propuesta||{};
   if(!root.confirm('¿Aplicar exactamente la propuesta aprobada?'))return;
-  if(p.snapshot)await call('PREPARAR',{cierre_id:r.cierre_origen,...p,solicitud_id:id});
+  if(p.snapshot)await aplicarFotografia(r);
   else if(p.obligacion_id)await call('APLICAR_PAGO',{...p,solicitud_id:id,clave_idempotencia:id,motivo:r.motivo});
   else throw Error('La propuesta no contiene un cambio aplicable.');
+  cfg.toast(p.snapshot?'Corrección aplicada. Revisa las diferencias con NOI y autoriza la semana.':'Pago aplicado a la obligación.','ok');
   await abrirCierre(r.cierre_origen);
  });}
  async function adoptar(id){return operation(async()=>{
@@ -377,6 +494,6 @@
    neto:round(filas.reduce((n,x)=>n+Number(x.neto),0)),costo:round(filas.reduce((n,x)=>n+Number(x.costo),0)),versiones:notas};
  }
  function manual(){cfg.modal(head('Guía breve · flujo integrado')+`<div class="m-body" style="line-height:1.65"><p><b>1. Preparar.</b> Registra movimientos, incidencias, créditos e incapacidades. El motor existente genera la fotografía del borrador. Una incidencia automática desactualizada debe revisarse antes de exportar.</p><p><b>2. Conciliar.</b> Usa NOI o el recibo individual verificable; si existen ambos deben coincidir. Las diferencias bloquean autorización y expedición.</p><p><b>3. Dispersar y subir comprobantes.</b> Con la conciliación NOI guardada ya puedes subir los comprobantes del banco: se aplican sin esperar la autorización ni el timbrado. Si el depósito incluye previsión social, se aplica completo al autorizar.</p><p><b>4. Autorizar.</b> Cualquier VIP con edición autoriza directamente, con confirmación. No hay etapa de revisión. Queda una versión fija; un cambio posterior exige reapertura.</p><p><b>5. Timbrado.</b> XML o PDF fiscal verificado de cada persona. Se validan folio, identidad, empresa, periodo e importe. Ambas representaciones del mismo folio no duplican el total. No se simula consulta de vigencia ante SAT.</p><p><b>6. Marcar pagado.</b> Otra persona VIP distinta de quien autorizó marca pagado, sólo al resolver los saldos. Los históricos requieren revisión administrativa. Una aplicación no dispersa dinero en el banco. Los cheques expedidos cuentan como pago registrado y su entrega se controla aparte.</p><p><b>7. Historia y excepciones.</b> Reabrir conserva versiones y comprobantes. Las regularizaciones se aprueban expresamente. Una excepción individual de efectivo no autoriza otras ni crea una transferencia ficticia.</p><p class="fhint">Todo se limita a tus empresas, centros y permisos. No se envían correos ni se realizan trámites ante autoridades desde este módulo.</p></div>`,'lg');}
- root.PLATINUM_FLOWS=Object.freeze({cargarContexto:(d,p)=>{if(d.cierre.obra_id!==context().obra?.id)throw Error('Cambió el centro');permissions=p;lista=null;d._recibos_errores=recibosConError.get(d.cierre.id)||[];state={id:d.cierre.id,obraId:d.cierre.obra_id,data:d,dirty:false};},tablaSolicitudes:()=>renderSolicitudes(state?.data?.solicitudes||[]),tablaSaldos:()=>renderSaldos(state?.data?.saldos||[]),configure,crearCierre,abrirCierre,filtrar,preparar,enviarPropuesta,importarNOI,transicion,leerRecibos,solicitar,enviarSolicitud,revisarSolicitud,decidir,aplicarSolicitud,adoptar,comprobantes,buscarComprobantes,aplicarComprobante,aplicaciones,retirar,transferencia,confirmarTransferencia,bandeja,abrirCentro,historicos,abrirHistorico,exportar,resolverNeto,obtenerVersiones,filtrarAbiertos,versionarModelo,pagosUnicos,avisarCambio,manual,call,revisarComprobantes,confirmarVinculos,
+ root.PLATINUM_FLOWS=Object.freeze({cargarContexto:(d,p,sol=null)=>{if(d.cierre.obra_id!==context().obra?.id)throw Error('Cambió el centro');permissions=p;permisosSol=sol;lista=null;d._recibos_errores=recibosConError.get(d.cierre.id)||[];const abierta=state?.id===d.cierre.id&&state.proposal?.datos?.cierre?.snapshot_sha256===d.cierre.snapshot_sha256&&el('flow-total')?state.proposal:undefined;state={id:d.cierre.id,obraId:d.cierre.obra_id,data:d,dirty:false,...(abierta?{proposal:abierta}:{})};},tablaSolicitudes:()=>renderSolicitudes(state?.data?.solicitudes||[]),tablaSaldos:()=>renderSaldos(state?.data?.saldos||[]),configure,crearCierre,abrirCierre,filtrar,preparar,elegirRenglon,elegirTodos,enviarPropuesta,importarNOI,transicion,leerRecibos,solicitar,enviarSolicitud,revisarSolicitud,decidir,aplicarSolicitud,adoptar,comprobantes,buscarComprobantes,aplicarComprobante,aplicaciones,retirar,transferencia,confirmarTransferencia,bandeja,abrirCentro,historicos,abrirHistorico,exportar,resolverNeto,obtenerVersiones,filtrarAbiertos,versionarModelo,pagosUnicos,avisarCambio,manual,call,revisarComprobantes,confirmarVinculos,
   _test:Object.freeze({canon,same,round})});
 })(typeof window==='undefined'?globalThis:window);

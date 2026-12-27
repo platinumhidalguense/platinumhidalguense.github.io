@@ -1,11 +1,11 @@
 {
-  "version": "2026-12-24.4",
-  "entry": "assets/platinum-app.b8c485a2ec40c634.js",
-  "sha256": "b8c485a2ec40c63485e871753c02a2b8262124b9fd7e747ae36f81243a09bedc",
-  "integrity": "sha384-L6owoZRIh/VYskSJH5XbBAdvRslAfens/RqKvUKEdFN1CZ077P60GVgwleGgRHQa",
+  "version": "2026-12-26.1",
+  "entry": "assets/platinum-app.69594a0907d5abbf.js",
+  "sha256": "69594a0907d5abbff071eebeb0f9d6bf794d84451a769be66a6fc448a11d1a76",
+  "integrity": "sha384-z7qzPI+d74HJ0xQHsgd2vwLiJuD0ERQvvRbFMesfD08n8V+k5jV0PdskV3G3C3g6",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
-    "platinum-workflows.js": "bfb794cc2cc24f0fac9cb21e78732d9a16792488a612b2f35b0289cb9163bae2",
+    "platinum-workflows.js": "c77e55c7bfe40994bf1466b81f38aa6ade72f395b700ece5bc5899ddc7c71228",
     "platinum-rrhh.js": "536f49e79a9a420c89942e5b76994ec0a645256d2e1538ade04a5f9563456670",
     "platinum-pagos-sabado.js": "176d4187cf7346c1da63ba86c9583d145369b6bbfb8d7251028520f1c5484928",
     "concentrado-contratistas.js": "c1ba617acbf73d2ed1348d409de879913e4744ec406c2ce44885bfe2c75e0da2"
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "f51dac929a3ff87b78ff6de6a527768853baa9120a7da110408c7930286a33b5"
+      "sha256": "404ef45d9e2d2ac72482afa3d010a35ec6b62b5d618ae7ea5a04797625b71c66"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "adc0e488ef42cd98fa430028fe305d0772521ea8ed90e37c66bdcf4f4f50f908"
+      "sha256": "ec0bc2c4c5c0759099cf669b78621fbc78be78c8b0566b7585bdaa1fb7cd1880"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -165,7 +165,7 @@
     },
     {
       "path": "frontend/modulos/38-adaptadores-arranque.js",
-      "sha256": "eb7e76beb0908b0bdd65e36ccc231f63015106b97e49ac5ec5318be09cf55e7e"
+      "sha256": "603b6f1377c2010e4c7cc6a7160feab1d2c4bfa16f88a2c247937fa4331028dd"
     },
     {
       "path": "frontend/modulos/39-rrhh-adaptadores.js",
@@ -205,7 +205,7 @@
     },
     {
       "path": "frontend/modulos/48-isr-mensual-quincenal.js",
-      "sha256": "df091fb7c6b681229ec97dd8904a0ec63962b2f6be237817f6fcaa9ab1f73da6"
+      "sha256": "2e6666c10558d832805f2939b1e70da5f1408f1e9cc0f61d564a4eb04ac0e751"
     },
     {
       "path": "frontend/modulos/49-chequeras-fisicas.js",
@@ -249,11 +249,11 @@
     },
     {
       "path": "frontend/modulos/59-conciliador-persistencia.js",
-      "sha256": "95b5fa44f21669fac52224bb6b73bf4587aff6e4b870f7ed0c14b9bfa1908c47"
+      "sha256": "f078e17416810cfd36b0e59bf76aa04bdf08b56295b7b8cbfe710ad5f4cf5f5c"
     },
     {
       "path": "frontend/modulos/60-conciliador-general-stepper.js",
-      "sha256": "66c7a3e843e9e078ba3f6740550d649ba50b4a742e4e2eca7107a0f5b217ca6b"
+      "sha256": "fe44d0203b0a2dfd828cba1dd79182a66fc3bbb0ca66ddef6bfdf14cab1263d0"
     },
     {
       "path": "frontend/modulos/61-conciliacion-semanal.js",
@@ -261,7 +261,7 @@
     },
     {
       "path": "frontend/modulos/62-conciliador-semanal-interfaz.js",
-      "sha256": "6d9f5ab4103770c085a9b25d5f7c2447f67124d7b5a8ed1c15697a5824dd3fe6"
+      "sha256": "d5c798f1b346f8c3ee61fed0f99fb70da6bd96b7ce1df1cc0b569198cc9f82dc"
     },
     {
       "path": "frontend/modulos/63-gestion-cheques.js",
@@ -385,7 +385,7 @@
     },
     {
       "path": "frontend/modulos/93-respaldo-integral.js",
-      "sha256": "80054f84a1199ca807fcb29b22d987eea2f57ec8c6f178b372650278fab0695c"
+      "sha256": "1b4d17e64878d4ca312e4045db7a17ed1afbd9fa32e0add5ab8652c2b59a080a"
     },
     {
       "path": "frontend/modulos/94-jornada-extra-core.js",
@@ -401,7 +401,7 @@
     },
     {
       "path": "frontend/modulos/97-conciliador-noi-guardado.js",
-      "sha256": "1e44c1d506708c3e44946bf6068f1b594bb39303fd7fad117f6bb46df1b1a5e1"
+      "sha256": "12efe8a1f553fea56085ebf45fbb8da0208f1187f06fc87507ebc3b301777a50"
     },
     {
       "path": "frontend/modulos/98-periodos-noi.js",
