@@ -6,15 +6,15 @@ const DIR=path.join(__dirname,'../frontend/modulos/');
 const tomar=(archivo,nombres)=>{const src=fs.readFileSync(DIR+archivo,'utf8'),r={};
  for(const nd of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nd.type==='FunctionDeclaration'&&nombres.includes(nd.id.name))r[nd.id.name]=src.slice(nd.start,nd.end);
  for(const k of nombres)assert(r[k],'falta '+k+' en '+archivo);return nombres.map(k=>r[k]).join('\n');};
-const box={console,Date,Math,Number,String,Object,Array,JSON,Map,Set,Error,RegExp,Promise,window:{},DIFS:[],WORKERS:[],OBRA:{id:'o'},
+const box={console,Date,Math,Number,String,Object,Array,JSON,Map,Set,Error,RegExp,Promise,window:{},today:()=>'2026-12-20',DIFS:[],WORKERS:[],OBRA:{id:'o'},
  esc:s=>String(s??''),argJs:v=>"'"+v+"'",fmtD:s=>String(s).split('-').reverse().join('/'),money:v=>Number(v||0).toFixed(2),fullName:w=>w.nombres,redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,
  puedeEditarTrabajador:()=>true,esVip:()=>false,motorNominaDe:()=>'FICTICIO',motorNominaConfiguracion:()=>null,finTransDe:()=>false,proyFiniquito:w=>({w,fin:true,costo:0,neto:0,items:[]}),
  difDe:()=>0,difSugerido:()=>null,asSinServicioSemana:()=>new Set(),retenciones:{},periodos:{}};
 box.globalThis=box;vm.createContext(box);
 box.proyRetenciones=w=>box.retenciones[w.id]||[];box.calendarioNominaDe=(w)=>box.periodos[w.periodo_pago||'SEMANAL'];
 vm.runInContext(tomar('08-retenciones-incidencias.js',['retFecha','periodoPago'])+'\n'+tomar('10-proyeccion-nomina.js',['proyModelo','proySueldoPeriodo','proyInicioVigencia','proyIngresoParcial','proyExigirIngresos','proyOrdenRetencion',
- 'proyRepartirRetenciones','proySumarRetenciones','proyVistaNoAlcanzo','proyVistaIngresos','proyIngresoCampos','proyQuincenasDeLaSemana','proyAvisoFechas','proyVistaBajasSinFiniquito'])
- +'\n'+tomar('48-isr-mensual-quincenal.js',['isrQAplicarModelo','isrQVistaPendientes']),box);
+ 'proyRepartirRetenciones','proySumarRetenciones','proyVistaNoAlcanzo','proyVistaIngresos','proyIngresoCampos','proyQuincenasDeLaSemana','proyQuincenaDeOtroCiclo','proyVistaQuincenasFuera','pyCandidatos','proyFiniquitosSemana','proyAvisoFechas','proyVistaBajasSinFiniquito'])
+ +'\n'+tomar('22-asistencia-directorio.js',['asVigenteSemana'])+'\n'+tomar('48-isr-mensual-quincenal.js',['isrQAplicarModelo','isrQVistaPendientes','isrQQuincena','isrQElegir','isrQLeer']),box);
 const w=(id,op={})=>({id,no_trab:Number(id.slice(1)),nombres:'PERSONA '+id,obra_id:'o',periodo_pago:'SEMANAL',sal_semanal:2000,sd:400,sdi:420,cuenta:'1234567890',forma_pago:'TRANSFERENCIA',estatus:'ACTIVO',...op});
 const ret=(x,tipo,clase,monto,motivo='')=>({w:x,tipo,clase,monto,motivo,estado:'NORMAL',origen:'FICTICIO'});
 box.periodos={SEMANAL:{desde:'2026-12-21',hasta:'2026-12-27'},QUINCENAL:{desde:'2026-12-16',hasta:'2026-12-31'}};
@@ -44,7 +44,15 @@ box.periodos={SEMANAL:{desde:'2026-12-21',hasta:'2026-12-27'},QUINCENAL:{desde:'
 // 4. «Todos»: la quincena sale sólo en la semana en que termina.
 {const a=w('w5'),q=w('w6',{periodo_pago:'QUINCENAL'});
  let r=box.proyQuincenasDeLaSemana([a,q],'S39','2026-12-21','2026-12-27');eq([r.act.map(x=>x.id),r.fuera.map(x=>x.w.id)],[['w5'],['w6']],'21–27 dic: la quincena termina el 31 y no entra');
- r=box.proyQuincenasDeLaSemana([a,q],'S40','2026-12-28','2027-01-03');eq([r.act.map(x=>x.id),r.fuera.length],[['w5','w6'],0],'28 dic–3 ene: entra una sola vez');}
+ r=box.proyQuincenasDeLaSemana([a,q],'S40','2026-12-28','2027-01-03');eq([r.act.map(x=>x.id),r.fuera.length],[['w5','w6'],0],'28 dic–3 ene: entra una sola vez');
+ // Entró, o reingresó, después de que terminó la quincena que paga esa semana: no se le paga; quien la trabajó completa, sí.
+ const xs=[w('w7',{periodo_pago:'QUINCENAL',fecha_alta:'2027-01-02'}),w('w8',{periodo_pago:'QUINCENAL',fecha_alta:'2024-01-02',fecha_baja:'2026-12-10',fecha_reingreso:'2027-01-02'}),w('w9',{periodo_pago:'QUINCENAL',fecha_alta:'2024-01-02',fecha_baja:'2026-12-20',fecha_reingreso:'2027-01-02'}),w('w10',{periodo_pago:'QUINCENAL',fecha_alta:'2024-01-02',fecha_baja:'2027-01-01',fecha_reingreso:'2027-01-03'}),w('w11',{periodo_pago:'QUINCENAL',fecha_alta:'2024-01-02',fecha_baja:'2026-10-01',fecha_reingreso:'2026-12-20'})];
+ r=box.proyQuincenasDeLaSemana(xs,'S40','2026-12-28','2027-01-03');eq([r.act.map(x=>x.id),r.fuera.map(x=>x.otro_ciclo)],[['w10','w11'],[true,true,true]]);const v=box.proyVistaQuincenasFuera([...r.fuera,{w:q,desde:'2026-12-16',hasta:'2026-12-31'}]);ok(/1 trabajador de quincena no entra en esta semana/.test(v)&&/#7 PERSONA w7, #8 PERSONA w8, #9 PERSONA w9 no entran: según su ficha ingresó después/.test(v));eq(box.proyVistaQuincenasFuera([]),'');}
+// Nómina quincenal: quien salió dentro de la quincena y reingresó después va sólo a finiquitos, igual que antes de reingresar; el resto no cambia.
+{const q=(id,x)=>w(id,{periodo_pago:'QUINCENAL',fecha_alta:'2024-01-02',...x}),sale={fecha_baja:'2026-12-20'};box._PY_FINIQUITOS_HISTORICOS=[{trabajador_id:'w20',obra_id:'o',periodo:'2026-12-20',monto_aplicado:9000,resultado:{}}];
+ const caso=(xs,per='QUINCENAL',d=['2026-12-16','2026-12-31'])=>{box.WORKERS=xs;const r=box.pyCandidatos(...d,per);return [r.act.map(x=>x.id),r.fins.map(x=>[x.id,x.monto_finiquito])];};
+ eq(caso([q('w20',{...sale,estatus:'BAJA',monto_finiquito:9000})]),[[],[['w20',9000]]],'antes de reingresar');eq(caso([q('w20',{...sale,fecha_reingreso:'2027-01-05'}),q('w21'),q('w22',{fecha_baja:'2027-01-03',fecha_reingreso:'2027-01-08'}),q('w23',{...sale,fecha_reingreso:'2026-12-28'})]),[['w21','w22','w23'],[['w20',9000]]],'ya reingresado: no se le paga dos veces');
+ box.WORKERS=[];box._PY_FINIQUITOS_HISTORICOS=[];}
 // 5. Avisos: fechas que no son las de la semana y bajas sin finiquito.
 box.semRange=()=>['2026-12-21','2026-12-27'];
 eq(box.proyAvisoFechas('S39','2026-12-21','2026-12-27','SEMANAL'),'','fechas de la semana: sin aviso');

@@ -14,7 +14,7 @@ Validación: 307 comprobaciones adicionales con archivos XLSX serializados y rel
 - **Sueldo que no alcanza.** El neto no baja de cero y sólo se retiene lo disponible, en este orden: tiempo no trabajado, pensión alimenticia, INFONAVIT, FONACOT, otros descuentos y préstamos de la empresa. La pantalla y la hoja RETENCIONES muestran lo solicitado, lo retenido y lo que faltó. No se arrastra solo al periodo siguiente. Decisión a confirmar con contador y abogado: el orden y cómo se recupera la diferencia.
 - **Todos los periodos.** Con «Todos», una quincena aparece únicamente en la semana en que termina, desde la segunda de octubre de 2026.
 - **Fechas y número.** El personal sale de las fechas y los descuentos del número de semana; si no corresponden, se avisa y un botón las iguala.
-- **ISR mensual.** Se listan todas las personas pendientes a la vez y se regresa al mismo periodo después de capturarlas.
+- **ISR de la quincena.** Se calcula solo y la vista previa resume cuánto se retiene y a quién le faltan los acumulados del año. Sólo queda pendiente quien cambió de datos después de terminada la quincena; se listan todos a la vez y se regresa al mismo periodo después de revisarlos.
 - **Diferenciales.** Se guardan sólo los renglones que cambiaron. Si otra persona movió el mismo renglón, se muestran los dos importes y se elige. Los sugeridos sin guardar se avisan únicamente a quien puede ver el control interno.
 
 Pruebas: `test_correccion_nomina_proyeccion.cjs`, `test_correccion_nomina_diferenciales.cjs` y `test_correccion_nomina_isr_tramos.cjs`.

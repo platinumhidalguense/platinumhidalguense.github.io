@@ -10,6 +10,10 @@ const {tomar,caja,base,correr,leer,plano,assert}=require('./soporte_correccion_c
   const r=plano(await correr(c,'IA_CALCULOS.proyeccion_semana.fn({semana:39})'));
   assert.deepEqual(pedidos,[[39,'SEMANAL']]);assert.deepEqual([r.semana,r.trabajadores_a_pagar,r.suma_sueldos,r.total_descuentos,r.prevision_social,r.finiquitos,r.total_a_dispersar],['S39',2,5000,150,500,{cuantos:1,importe:2000},7350]);
   assert(/autorizada/.test(r.version)&&r.datos_al);c.vip=false;assert.equal((await correr(c,'IA_CALCULOS.proyeccion_semana.fn({semana:39})')).prevision_social,undefined);
+  // Consultar no guarda ISR; un ISR pendiente sólo detiene si el renglón sigue abierto (en un cierre autorizado responde lo sellado).
+  {const ops=[],q=(id,o={})=>({w:{id},neto:100,...o}),filas=[q('a'),q('b')],m2={neto:200,filas};c.proySnapshotIntegrado=async(s,p,op)=>{ops.push(op);return {snapshot:{modelo:m2,desde:'x',hasta:'y'},pendientes:[{id:'a',quien:'#1 A',motivo:'falta su ajuste ISR mensual'}]};};
+   c.window.PLATINUM_FLOWS={versionarModelo:async m=>({...m,filas:[...m.filas.filter(f=>f.w.id!=='a'),q('a',{neto:90})]})};assert.equal((await correr(c,"proyModeloVigente(39,'QUINCENAL')")).modelo.filas.length,2);
+   c.window.PLATINUM_FLOWS={versionarModelo:async m=>({...m,filas:m.filas.slice()})};await assert.rejects(correr(c,"proyModeloVigente(39,'QUINCENAL')"),/#1 A: falta su ajuste ISR mensual.*ISR mensual quincenal/);assert(ops.every(o=>o.consulta===true&&!o.guardar));}
   // Folios: el mismo control por centro que la ventana.
   c.sb=base(()=>({data:{folios:['10','11','15'].map(x=>({consecutivo:x,num_cheque:x})),justificados:[{id:'j',numero:'12',motivo:'X',obra_id:'A'}]},error:null}));
   correr(c,tomar('16-control-pagos-folios.js',['CF_LEJANO','_cfNum','cfAnalizar','cfCargar','_cfPad','cfRango']));const f=plano(await correr(c,'IA_CALCULOS.folios_saltados.fn()'));

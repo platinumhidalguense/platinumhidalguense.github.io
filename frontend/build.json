@@ -1,11 +1,11 @@
 {
-  "version": "2026-12-28.1",
-  "entry": "assets/platinum-app.aa8918d43c95cc26.js",
-  "sha256": "aa8918d43c95cc266b479371c01a57d879271c8b7e891960f743a245f7ff1f04",
-  "integrity": "sha384-oQlHcnNYgBF/MO+0dcxqNjCZ97lceVx7E+iHGYPftjG0jtgI6hoP9tZ0r50WasfO",
+  "version": "2026-12-28.2",
+  "entry": "assets/platinum-app.5ac1f44c363b5dd2.js",
+  "sha256": "5ac1f44c363b5dd2d555eb5a64416c7006dea70238997451cd8eb4c1278d53bf",
+  "integrity": "sha384-oPv5PqwgR+kpLSfZ01ipfGws4eIhx7MIbqgn4/hXx1zUhnRO/kbZmNejnlfeWFuG",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
-    "platinum-workflows.js": "c77e55c7bfe40994bf1466b81f38aa6ade72f395b700ece5bc5899ddc7c71228",
+    "platinum-workflows.js": "a71b9efa1209973ec108e511a467632e4e96348f80cd1f3d64c2838382ef5142",
     "platinum-rrhh.js": "536f49e79a9a420c89942e5b76994ec0a645256d2e1538ade04a5f9563456670",
     "platinum-pagos-sabado.js": "176d4187cf7346c1da63ba86c9583d145369b6bbfb8d7251028520f1c5484928",
     "concentrado-contratistas.js": "c1ba617acbf73d2ed1348d409de879913e4744ec406c2ce44885bfe2c75e0da2"
@@ -17,11 +17,11 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "75cf7dc2f675a6510a1e11d098162ecc1feb7336e34cdb2ddb16f3bd37a70014"
+      "sha256": "c7f30d5481646ccf3b510f31ecacdb8632db0dbebd2a512f51eaa01d36f1d7c6"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
-      "sha256": "4e2779503c0cea34db20a2abc7dfa4dea47ea10dbd044fb7d217b1e376867dd8"
+      "sha256": "16a543a32bd5770d010b2aef507f737e54ca59882cfd351ed2fca293e00d3de4"
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "a4fa94d3eed6e65de587bb497d4db44d2d187b1bf92d6a569d14395ef5eca453"
+      "sha256": "2415fbeef9294aa5a9cc84228de8a6306da9ab6aad9675932c02787113f6e185"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -65,7 +65,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "720868eabc61c74acf60110f0430db96051605b2ec5deda8c94843646087eb96"
+      "sha256": "f8bbe9aadd8a902d8aaa3ab206d4a152d46db65834379c45dca34d710e9a3535"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -121,7 +121,7 @@
     },
     {
       "path": "frontend/modulos/27-fiscal-costos.js",
-      "sha256": "bffe0e1eabd9428648f867ff188186a6d5839e12298859e58d8c23dd339e0f33"
+      "sha256": "0977bc6c036ea6f4abb7f8c8cbd960d18d31ee2b37a36745fa91d1691539a88e"
     },
     {
       "path": "frontend/modulos/28-personal-historico-plantilla.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "ec0bc2c4c5c0759099cf669b78621fbc78be78c8b0566b7585bdaa1fb7cd1880"
+      "sha256": "884a0e436c879d8f6c295c97c000d6e4d91725cdf6cc9cbffbefeccca2d42477"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -165,7 +165,7 @@
     },
     {
       "path": "frontend/modulos/38-adaptadores-arranque.js",
-      "sha256": "603b6f1377c2010e4c7cc6a7160feab1d2c4bfa16f88a2c247937fa4331028dd"
+      "sha256": "7fa9ba5d1621ad60f3cb72aec92d3acccb94c2b4d190ecbc21e51cbefb4ae40b"
     },
     {
       "path": "frontend/modulos/39-rrhh-adaptadores.js",
@@ -205,7 +205,7 @@
     },
     {
       "path": "frontend/modulos/48-isr-mensual-quincenal.js",
-      "sha256": "2e6666c10558d832805f2939b1e70da5f1408f1e9cc0f61d564a4eb04ac0e751"
+      "sha256": "4f4a5258afe2f1ed00525d0e79295c11d7e0984fd736a00e351511272c8b2b24"
     },
     {
       "path": "frontend/modulos/49-chequeras-fisicas.js",
@@ -225,7 +225,7 @@
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
-      "sha256": "9e0dac04b8a0bcd4b8a96a83f1b3012999b163aadf3209aa01611d5989684122"
+      "sha256": "e1e29b8d859bf35f88f01ed1f26db3a0979faa2c116b97836219a87668e7fee3"
     },
     {
       "path": "frontend/modulos/54-asignacion-motores-nomina.js",

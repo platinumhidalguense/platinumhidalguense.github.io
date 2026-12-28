@@ -216,9 +216,12 @@ const IA_CALCULOS={
 /* Proyección de un periodo tal como la ven la pantalla y los cierres; una semana autorizada responde con su versión sellada. */
 function proyPeriodoCentro(){const q=new Set((WORKERS||[]).filter(w=>w.estatus==='ACTIVO').map(w=>periodoPago(w)));return q.size>1?'TODOS':q.has('QUINCENAL')?'QUINCENAL':'SEMANAL';}
 async function proyModeloVigente(sem,periodo=proyPeriodoCentro()){
-  const obra=OBRA,{snapshot}=await proySnapshotIntegrado(sem,periodo);
+  const obra=OBRA,{snapshot,pendientes}=await proySnapshotIntegrado(sem,periodo,{consulta:true});
   const modelo=window.PLATINUM_FLOWS?.versionarModelo?await window.PLATINUM_FLOWS.versionarModelo(snapshot.modelo,{obras:[obra.id],sem:'S'+sem,periodo,desde:snapshot.desde,hasta:snapshot.hasta}):snapshot.modelo;
   if(OBRA?.id!==obra.id)throw Error('Cambió el centro durante el cálculo.');
+  // Un ISR pendiente sólo detiene la consulta si el renglón sigue abierto; el de un cierre autorizado ya es el sellado.
+  const abiertos=(pendientes||[]).filter(p=>snapshot.modelo.filas.some(f=>!f.fin&&f.w.id===p.id&&modelo.filas.includes(f)));
+  if(abiertos.length)throw Error(abiertos.map(p=>p.quien+': '+p.motivo).join('; ')+'. Revísalo en «ISR mensual quincenal».');
   return {modelo,snapshot,periodo};
 }
 /* Momento de los datos: acompaña a cada cálculo para que la respuesta diga a qué hora corresponde. */

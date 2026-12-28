@@ -45,6 +45,8 @@ function pyCandidatos(d1,d2,periodo){
   let act=WORKERS.filter(w=>asVigenteSemana(w,d1,d2)&&!sinServicio.has(w.id)
     &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)));
   if(periodo!=='TODOS')act=act.filter(w=>(w.periodo_pago||'SEMANAL')===periodo);
+  // También en la quincena: quien salió dentro de ella y reingresó después va sólo a finiquitos, como antes de reingresar.
+  if(periodo==='QUINCENAL')act=act.filter(w=>!proyQuincenaDeOtroCiclo(w,{desde:d1,hasta:d2}));
   act.sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
   const actuales=new Map(WORKERS.map(w=>[w.id,w.obra_id]));
   const historicas=(globalThis._PY_BAJAS_HISTORICAS||[]).filter(w=>actuales.get(w.id)===w.obra_id);
@@ -195,7 +197,7 @@ async function pyPreview(){
       <div class="stat b" style="flex:1"><div class="n">$${money(tienePrevision?m.neto:destino==='CONTRATISTA'?m.costo:m.neto)}</div><div class="l">${tienePrevision?'Neto total a pagar':destino==='CONTRATISTA'?'Total para contratista · sin previsión social':'Total para dispersión · incluye previsión social aparte'}</div></div>
       ${ag.length?`<div class="stat g" style="flex:1"><div class="n">$${money(agBruto)}</div><div class="l">Aguinaldo bruto · ${ag.length} trabajador(es) · ISR $${money(agIsr)} · ${destino==='CONTRATISTA'?'columna aparte, no suma al costo':'neto incluido en el total'}</div></div>`:''}
       ${jo.length?`<div class="stat g" style="flex:1" data-py-jornada><div class="n">$${money(joBruto)}</div><div class="l">Horas extra y descansos laborados · ${jo.length} trabajador(es) · exento $${money(joExento)} · ISR $${money(joIsr)} · ${destino==='CONTRATISTA'?'columna aparte, no suma al costo':'neto incluido en el total'}</div></div>`:''}
-    </div>${avisos}${isrQVistaPendientes(m)}${proyVistaIngresos(m)}${proyVistaNoAlcanzo(m)}${avisoCero}${sirocVista.html}${proyVistaTresImportes(m)}${aguinaldoVistaComponentes(m)}${agFaltan.length?`<div class="fhint" style="color:var(--red);margin-top:8px">${agFaltan.length} aplicación(es) de aguinaldo, horas extra o descansos laborados de este periodo no tienen fila de nómina. Corrige las horas o descansos en el calendario de la ficha; si es aguinaldo aplicado en una versión anterior, pide a administración que lo retire.</div>`:''}`;
+    </div>${avisos}${isrQVistaPendientes(m)}${isrQVistaResumen(m)}${proyVistaIngresos(m)}${proyVistaNoAlcanzo(m)}${avisoCero}${sirocVista.html}${proyVistaTresImportes(m)}${aguinaldoVistaComponentes(m)}${agFaltan.length?`<div class="fhint" style="color:var(--red);margin-top:8px">${agFaltan.length} aplicación(es) de aguinaldo, horas extra o descansos laborados de este periodo no tienen fila de nómina. Corrige las horas o descansos en el calendario de la ficha; si es aguinaldo aplicado en una versión anterior, pide a administración que lo retire.</div>`:''}`;
     for(const id of ['py-btn','py-ambas'])if($(id))$(id).disabled=window._PROY_EXPORTANDO||!m.filas.length||agFaltan.length>0||!sirocVista.listo||!!m.isr_pendientes?.length||m.filas.some(f=>f.ingreso_por_confirmar);
   }catch(e){
     if(version!==window._PY_PREVIEW_VERSION||!$('py-prev'))return;
@@ -217,10 +219,10 @@ function proyVistaDiferenciales(act,sem){
   if(!xs.length)return '';
   return `<div class="fhint" data-py-diferenciales style="margin-top:8px;color:var(--txt)">Hay <b>${xs.length} diferencial${xs.length===1?'':'es'} sugerido${xs.length===1?'':'s'} sin guardar</b> por $${money(redondearCentavos(xs.reduce((s,w)=>s+difSugerido(w),0)))}; no se incluye${xs.length===1?'':'n'} en estos importes. <button type="button" class="btn" style="padding:3px 9px" onclick="openDiferenciales()">Revisar y guardar</button></div>`;
 }
-function proyVistaQuincenasFuera(fuera){
-  if(!fuera.length)return '';
-  const q=[...new Set(fuera.map(x=>`${fmtD(x.desde)} al ${fmtD(x.hasta)}`))].join(', ');
-  return `<div class="fhint" data-py-quincena-fuera style="margin-top:8px">${fuera.length} trabajador${fuera.length===1?'':'es'} de quincena no entra${fuera.length===1?'':'n'} en esta semana: su quincena (${q}) se paga en la semana en que termina.</div>`;
+function proyVistaQuincenasFuera(todos){
+  const fuera=todos.filter(x=>!x.otro_ciclo),otros=todos.filter(x=>x.otro_ciclo),fechas=xs=>[...new Set(xs.map(x=>`${fmtD(x.desde)} al ${fmtD(x.hasta)}`))].join(', ');
+  return (fuera.length?`<div class="fhint" data-py-quincena-fuera style="margin-top:8px">${fuera.length} trabajador${fuera.length===1?'':'es'} de quincena no entra${fuera.length===1?'':'n'} en esta semana: su quincena (${fechas(fuera)}) se paga en la semana en que termina.</div>`:'')
+    +(otros.length?`<div class="fhint" data-py-quincena-otro-ciclo style="margin-top:8px">${esc(otros.map(x=>`#${x.w.no_trab??'—'} ${fullName(x.w)}`).join(', '))} no entra${otros.length===1?'':'n'}: según su ficha ingresó después de terminar la quincena (${fechas(otros)}).</div>`:'');
 }
 /* ---------- v12: núcleo compartido de proyección (con fórmulas vivas) ---------- */
 /* Dos presentaciones de la MISMA instantánea. No recalculan salario, ISR,
@@ -373,13 +375,20 @@ async function proyIngresoGuardar(btn,id,opcion){
     toast(`Importe de #${w.no_trab??'—'} confirmado.`,'ok');await pyDatosFrescos();
   });
 }
+/* ¿La quincena no es de su ciclo de hoy? Entró después de que terminó, o salió dentro o antes de ella (eso lo paga su
+   finiquito) y reingresó cuando ya había terminado. */
+function proyQuincenaDeOtroCiclo(w,p){
+  const f=k=>String(w[k]||'').slice(0,10),baja=f('fecha_baja');
+  return f('fecha_alta')>p.hasta||f('fecha_reingreso')>p.hasta&&!!baja&&baja<=p.hasta;
+}
 /* Con «Todos», una persona de quincena sale únicamente en la semana en que termina su quincena. Antes la misma quincena
    aparecía completa en dos semanas seguidas y podía pagarse dos veces. */
 function proyQuincenasDeLaSemana(act,sem,d1,d2){
   const fuera=[],dentro=act.filter(w=>{
     if(String(w.periodo_pago||'SEMANAL').toUpperCase()!=='QUINCENAL')return true;
-    const p=calendarioNominaDe(w,sem);if(!p||p.desde<'2026-10-16'||p.hasta>=d1&&p.hasta<=d2)return true;
-    fuera.push({w,desde:p.desde,hasta:p.hasta});return false;
+    const p=calendarioNominaDe(w,sem);if(!p||p.desde<'2026-10-16')return true;
+    const paga=p.hasta>=d1&&p.hasta<=d2,otro=paga&&proyQuincenaDeOtroCiclo(w,p);if(paga&&!otro)return true;
+    fuera.push({w,desde:p.desde,hasta:p.hasta,...(otro?{otro_ciclo:true}:{})});return false;
   });
   return {act:dentro,fuera};
 }
@@ -714,7 +723,7 @@ function proyLibro(modelo,destino,meta){
   wb.__retencionesContratista=destino==='CONTRATISTA';
   XLSX.utils.book_append_sheet(wb,buildProyDestinoWS({...meta,modelo,destino,titulo:meta.titulo+' · '+label}),modelo.rotulo||`SEMANA ${String(modelo.sem).replace('S','')}`);
   XLSX.utils.book_append_sheet(wb,buildProyRetencionesWS(modelo,meta.colB,destino),'RETENCIONES');
-  if(modelo.filas.some(f=>f.isr_mensual))XLSX.utils.book_append_sheet(wb,isrQHoja(modelo),'ISR MENSUAL');
+  if(modelo.filas.some(f=>f.isr_mensual||f.isr_quincena))XLSX.utils.book_append_sheet(wb,isrQHoja(modelo),'ISR MENSUAL');
   if(modelo.filas.some(f=>f.aguinaldo))XLSX.utils.book_append_sheet(wb,aguinaldoHojaProyeccion(modelo,meta.colB),'AGUINALDO');
   if(modelo.filas.some(f=>f.jornada))XLSX.utils.book_append_sheet(wb,jornadaHojaProyeccion(modelo,meta.colB),'HORAS EXTRA');
   wb.__empresaPorHoja={};wb.SheetNames.forEach(n=>wb.__empresaPorHoja[n]=meta.codigo);wb.__auditObraIds=[...new Set(modelo.filas.map(x=>x.w.obra_id))];
@@ -727,7 +736,7 @@ function proyAuditoria(modelo,destinos){
       ...(x.no_alcanzo?{descuentos_que_no_alcanzaron:x.items.filter(i=>i.no_alcanzo>0).map(i=>({tipo:i.tipo,solicitado:i.solicitado,retenido:i.monto,no_alcanzo:i.no_alcanzo}))}:{}),...(x.vigencia?{vigencia:x.vigencia}:{}),
       ...(x.aguinaldo?{aguinaldo:{lineas:x.aguinaldo.lineas,bruto:x.aguinaldo.bruto,exento:x.aguinaldo.exento,gravado:x.aguinaldo.gravado,isr:x.aguinaldo.isr,neto:x.aguinaldo.neto,metodo_isr:x.aguinaldo.metodo_isr,...(x.aguinaldo.componentes?{componentes:x.aguinaldo.componentes}:{})}}:{}),
       ...(x.jornada?{jornada:{eventos:x.jornada.eventos,bruto:x.jornada.bruto,exento:x.jornada.exento,gravado:x.jornada.gravado,isr:x.jornada.isr,neto:x.jornada.neto,sbc_variable:x.jornada.sbc_variable,isr_detalle:x.jornada.isr_detalle}}:{})},
-    resultado:{importe_contratista:x.costo,neto:x.neto,forma_pago:x.pago,isr_mensual:x.isr_mensual||null},monto_modelo:x.neto,monto_aplicado:x.neto,ajuste_noi:0}));
+    resultado:{importe_contratista:x.costo,neto:x.neto,forma_pago:x.pago,isr_mensual:x.isr_mensual||x.isr_quincena||null},monto_modelo:x.neto,monto_aplicado:x.neto,ajuste_noi:0}));
 }
 function buildProyWS({titulo,sub,pie,act,fins,sem,colB}){
   /* MONTO TOTAL = SUELDO NÓMINA + PREVISIÓN SOCIAL − RETENCIONES.

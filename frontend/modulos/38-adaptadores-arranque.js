@@ -46,6 +46,8 @@ function proyMezclarFotografia(captura,anterior,conservar,iguales){
   return {...captura,snapshot:{...base,...proyResumenFotografia(filas),modelo,trazabilidad:{...nueva.trazabilidad,trabajadores},...(pedidas.size?{renglones_conservados:[...pedidas].sort()}:{})}};
 }
 // op.revisar (semana terminada): quien no tenga su ISR mensual vigente queda en «pendientes» para conservar su renglón anterior, en vez de detener a todo el centro.
+// op.guardar: conserva el ISR calculado; sólo lo piden crear y preparar (op.solo: el de esas personas). Consultar o comparar no escribe nada.
+// op.consulta: los pendientes se devuelven, porque pueden ser de un cierre autorizado que responde con su versión sellada.
 async function proySnapshotIntegrado(sem,periodo,op={}){
   const obra=OBRA;if(!obra)throw Error('Selecciona un centro.');
   const entradas=typeof leerEntradasNominaRapidas==='function'?await leerEntradasNominaRapidas(obra.id,sem):null;
@@ -79,7 +81,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
     trazabilidad=rrhhReferenciasModelo(live.filas,audits,'S'+sem,source.fuente);
   }
   finally{DESC=sources.DESC;}
-  if(live.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))live=await isrQAplicarModelo(live,op.revisar?{reunir:true,reservada:true}:{});
+  if(live.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))live=await isrQAplicarModelo(live,{guardar:op.guardar===true,...(op.solo?{solo:op.solo}:{}),...(op.revisar?{reunir:true,reservada:true}:op.consulta?{reunir:true}:{})});
   const pendientes=live.isr_pendientes||[];if(pendientes.length){live={...live};delete live.isr_pendientes;}
   // Aguinaldo aplicado: neto incluido; sueldo y previsión sin cambio. Las mismas líneas entran a la huella de fuentes.
   // Semana terminada: una baja o un traslado capturado después no detiene a todo el centro; se revisa al guardar lo elegido (proyExigirAplicado).
@@ -94,7 +96,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
   for(const f of live.filas)if(f.jornada&&trazabilidad.trabajadores[f.w.id])trazabilidad.trabajadores[f.w.id].jornada={eventos:f.jornada.eventos,bruto:f.jornada.bruto,exento:f.jornada.exento,gravado:f.jornada.gravado,isr:f.jornada.isr,neto:f.jornada.neto,sbc_variable:f.jornada.sbc_variable};
   // Sólo los campos necesarios para reproducir las exportaciones, no el expediente personal.
   const fields=['id','obra_id','no_trab','nombres','primer_apellido','segundo_apellido','contratista','puesto','periodo_pago','cuenta','clabe','banco','forma_pago','fecha_baja'];
-  const filas=live.filas.map(f=>{const w=Object.fromEntries(fields.map(k=>[k,f.w[k]??null]));return {...f,w,items:f.items.map(i=>({...i,w}))};});
+  const filas=live.filas.map(f=>{const w=Object.fromEntries(fields.map(k=>[k,f.w[k]??null]));const fila={...f,w,items:f.items.map(i=>({...i,w}))};delete fila.isr_quincena;return fila;}); // el ISR de la primera quincena sólo informa: el sueldo ya lo trae
   const modelo={...live,filas,items:filas.flatMap(f=>f.items),act:filas.filter(f=>!f.fin).map(f=>f.w),fins:filas.filter(f=>f.fin).map(f=>f.w)};
   const snapshot={obra_id:obra.id,empresa_codigo:empresaDeObra(obra),obra:obra.nombre,semana:sem,periodo,desde,hasta,formula_version:MOTOR_NOMINA_VERSION,...proyResumenFotografia(filas),total_neto:modelo.neto,modelo};
   snapshot.trazabilidad=trazabilidad;

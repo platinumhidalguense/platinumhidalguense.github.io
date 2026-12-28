@@ -25,11 +25,11 @@ const prov=box.FISC('2027-01-05');eq(prov.sm,315.04);eq(prov.provisional,['SM_GE
 falla(()=>box.FISC('2027-01-05',true).tarifa,/Falta capturar «Tarifa mensual de ISR» para el 05\/01\/2027.*terminó el 31\/12\/2026.*administrador.*Sistema → Valores fiscales/);
 falla(()=>box.PLATINUM_JORNADA.smVigente('2027-01-05'),/salario mínimo validado.*Valores fiscales/);falla(()=>box.PLATINUM_AGUINALDO.umaVigente('2027-02-01'),/UMA validada.*Valores fiscales/);
 eq(box.valoresFiscalesFaltantes('2026-11-15','2026-12-15'),[],'en noviembre todavía no avisa');
-const faltan=box.valoresFiscalesFaltantes('2026-12-23','2027-01-23');eq(faltan.length,9,'desde diciembre avisa lo que falta para enero');eq([...new Set(faltan.map(x=>x.desde))],['2027-01-01']);
+const faltan=box.valoresFiscalesFaltantes('2026-12-23','2027-01-23');eq(faltan.length,10,'desde diciembre avisa lo que falta para enero');eq([...new Set(faltan.map(x=>x.desde))],['2027-01-01']);
 ok(!faltan.some(x=>x.clave==='UMA'),'la UMA de 2026 sigue vigente en enero');eq(box.valoresFiscalesFaltantes('2027-01-15','2027-02-15').find(x=>x.clave==='UMA').desde,'2027-02-01');
 
 // 3) La tabla del servidor manda; 2026 no cambia al capturar 2027.
-const servidor=(extra=[])=>[...box.FISC.base.map((v,i)=>({...J(v),id:i+1,fuente:v.fuente||'FUENTE',protegido:true,valor:v.clave==='ISR_MENSUAL'?v.valor.map((t,k)=>[t[0],k===v.valor.length-1?null:t[1],t[2],t[3]]):v.valor})),...extra];
+const servidor=(extra=[])=>[...box.FISC.base.map((v,i)=>({...J(v),id:i+1,fuente:v.fuente||'FUENTE',protegido:true,valor:v.clave.startsWith('ISR_')?v.valor.map((t,k)=>[t[0],k===v.valor.length-1?null:t[1],t[2],t[3]]):v.valor})),...extra];
 const casos=[500,2100.5,4321.09,9999.99],antes=casos.map(x=>box.isrTarifa(x,7*12/365,false,'2026-12-18'));
 (async()=>{
  const tarifa27=servidor().find(v=>v.clave==='ISR_MENSUAL').valor.map((t,i,a)=>[i?box.redondearCentavos(a[i-1][1]*2)+.01:.01,t[1]==null?null:box.redondearCentavos(t[1]*2),t[2]*2,t[3]]);

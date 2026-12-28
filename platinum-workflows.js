@@ -51,7 +51,7 @@
   await loadPermissions();if(!permissions.escritura)throw Error('Tu cuenta es de consulta.');
   const sem=Number(directo?.semana??el('cc-sem')?.value),periodo=directo?.periodo||el('cc-per')?.value,obs=directo?'':el('cc-obs')?.value||'';
   if(!semanaValida(sem))throw Error('Semana inválida.');
-  const data=await cfg.capture(sem,periodo);const r=await call('CREAR',{...data,observaciones:obs});
+  const data=await cfg.capture(sem,periodo,{guardar:true});const r=await call('CREAR',{...data,observaciones:obs});
   cfg.toast('Borrador preparado: '+periodoBreve(sem)+' · '+periodo+'. Concilia NOI o recibos y autoriza con acceso VIP. Otra persona deberá marcar pagado.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(r.cierre_id);
  });}
  async function abrirCierre(id,paso){
@@ -76,16 +76,50 @@
   if(esLegadoSinPreparar(d)&&(!pasada||puedeSol().aprobar_cierre&&d.cierre.archivo_noi_sha256&&Number(d.diagnostico?.pendientes||0)===0&&Number(d.diagnostico?.fuera_snapshot||0)===0)){
    if(await prepararLegado(d)){cfg.toast('Fotografía histórica conciliada preparada; importes preservados.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);}return;
   }
-  const captured=await cfg.capture(d.cierre.semana,d.cierre.periodo,{revisar:pasada});
+  // Una semana terminada primero se compara: su ISR calculado se guarda al aplicar la corrección, no al consultarla.
+  const captured=await cfg.capture(d.cierre.semana,d.cierre.periodo,{revisar:pasada,guardar:!pasada});
   let cuerpo=captured;
   if(captured.snapshot.hasta<today()){
-   const {cambios,iguales}=compararFotografias(d,captured.snapshot,captured.pendientes);
-   if(cambios.length){state.proposal={captura:captured,datos:d,cambios,iguales};mostrarComparacion(id);return;}
-   cuerpo=cfg.mezclar(captured,d.cierre.snapshot,[],iguales);
+   const {cambios,iguales,respaldar}=compararFotografias(d,captured.snapshot,captured.pendientes);
+   if(cambios.length){state.proposal={captura:captured,datos:d,cambios,iguales,respaldar};mostrarComparacion(id);return;}
+   cuerpo=cfg.mezclar(await conISRGuardado(d,captured,iguales,respaldar),d.cierre.snapshot,[],iguales);
   }
   await call('PREPARAR',{cierre_id:id,...envio(cuerpo),revision:d.cierre.snapshot_sha256,solicitud_id:null});cfg.toast('Fotografía actualizada. Revisa otra vez las diferencias NOI.','ok');if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
  });}
  const envio=({pendientes,...c})=>c;
+ const deltaISR=f=>f?.isr_mensual?round(f.isr_mensual.delta_isr):null;
+ // La fotografía le hace el ajuste anual y después se marcó «No»: ese importe ya no se puede autorizar, aunque salga igual.
+ const yaSinAnual=(a,b)=>a?.isr_mensual?.metodo==='ANUAL'&&b?.isr_mensual?.motivo_sin_anual==='marcado sin ajuste anual';
+ // Calculado hoy y sin guardar, o importado de NOI con su respaldo por poner al día.
+ const isrSinRespaldo=f=>!!f?.isr_mensual&&(f.isr_mensual.fuente_id==null||f.isr_mensual.renovar===true);
+ // El que está guardado en la base: si el de hoy es un cálculo sin guardar, el anterior todavía se puede autorizar.
+ const isrGuardado=f=>f?.isr_mensual&&f.isr_mensual.fuente_id==null?(f.isr_mensual.delta_guardado==null?null:round(f.isr_mensual.delta_guardado)):deltaISR(f);
+ /* ISR quincenal calculado hoy y todavía sin guardar de los renglones que sí se van a usar (los que se conservan no lo ocupan,
+    salvo «respaldar»: el mismo importe de la fotografía cuando en la base quedó guardado otro).
+    Se guarda y se vuelve a tomar la fotografía, para que cada renglón lleve su respaldo; si algo cambió entretanto, no sigue. */
+ async function conISRGuardado(d,captura,conservados,respaldar=[]){
+  const quedan=new Set((conservados||[]).filter(k=>!respaldar.includes(k))),filas=captura.snapshot?.modelo?.filas||[],faltan=filas.filter(f=>!f.fin&&isrSinRespaldo(f)&&!quedan.has(f.w.id+'|NOMINA')).map(f=>f.w.id);
+  if(!faltan.length)return captura;
+  const nueva=await cfg.capture(d.cierre.semana,d.cierre.periodo,{revisar:true,guardar:true,solo:faltan}),antes=renglonesFotografia(captura.snapshot),hoy=renglonesFotografia(nueva.snapshot);
+  if(faltan.some(id=>{const f=hoy.get(id+'|NOMINA')?.fila;return !f?.isr_mensual||isrSinRespaldo(f);})||antes.size!==hoy.size||[...antes].some(([k,x])=>!mismoRenglon(x,hoy.get(k))))throw Error('Los datos cambiaron mientras se comparaba. Compara otra vez.');
+  return nueva;
+ }
+ /* Una propuesta aprobada lleva el ISR calculado al enviarla, que no se guardó hasta esta decisión. Se comprueba que hoy salga
+    el mismo y, con guardar, se conserva; si ya es otro, no se aplica y hay que comparar de nuevo. */
+ async function respaldarISR(s,guardar,cierre){
+  const filas=(s?.modelo?.filas||[]).filter(f=>!f.fin&&f.isr_mensual);if(!filas.length)return;
+  if(context().obra?.id!==s.obra_id)await cfg.go(s.obra_id);
+  const captura=await cfg.capture(s.semana,s.periodo,{revisar:true,guardar:false}),hoy=renglonesFotografia(captura.snapshot),faltan=[];
+  // Pendiente: hoy ya no sale su ISR y la base sólo acepta su renglón si es el mismo de la fotografía vigente. Si sólo es que esta cuenta no ve su previsión, basta el ISR guardado.
+  const pendientes=new Map((captura.pendientes||[]).map(p=>[p.id,p])),vigente=[...pendientes.values()].some(p=>!p.reservada)?renglonesFotografia((await call('DETALLE',{cierre_id:cierre})).cierre.snapshot):new Map(),limpia=({w,items,sinCuenta,...r})=>r,igualVigente=(k,f)=>!!vigente.get(k)?.fila&&same(limpia(vigente.get(k).fila),limpia(f));
+  for(const f of filas){
+   const k=f.w.id+'|NOMINA',h=hoy.get(k)?.fila,p=pendientes.get(f.w.id);
+   if(p?p.delta!=null&&round(p.delta)!==deltaISR(f)||!p.reservada&&!igualVigente(k,f)
+    :h?.isr_mensual&&(yaSinAnual(f,h)||!(isrSinRespaldo(h)&&deltaISR(h)===deltaISR(f))&&isrGuardado(h)!==deltaISR(f)))throw Error(`Esta propuesta ya no se puede aplicar: el ISR de #${f.w.no_trab} cambió después de enviarla. Compara otra vez la semana y envía una nueva.`);
+   if(!p&&isrSinRespaldo(h)&&deltaISR(h)===deltaISR(f))faltan.push(f.w.id); // quien ya no está en el centro lo comprueba la base
+  }
+  if(guardar&&faltan.length)await cfg.capture(s.semana,s.periodo,{revisar:true,guardar:true,solo:faltan});
+ }
  function esLegadoSinPreparar(d){return !d.flujo&&!d.cierre.snapshot?.modelo&&['BORRADOR','REVISADO'].includes(d.cierre.estado);}
  async function prepararLegado(d){
   await loadPermissions();if(!permissions.aprobar_cierre)throw Error('La preparación histórica requiere acceso VIP.');
@@ -124,26 +158,32 @@
   return cambios;
  }
  function compararFotografias(d,next,pendientes=[]){
-  const antes=renglonesFotografia(d.cierre.snapshot),ahora=renglonesFotografia(next),falta=new Map((pendientes||[]).map(x=>[x.id+'|NOMINA',x])),deltaISR=f=>f?.isr_mensual?round(f.isr_mensual.delta_isr):null;
+  const antes=renglonesFotografia(d.cierre.snapshot),ahora=renglonesFotografia(next),falta=new Map((pendientes||[]).map(x=>[x.id+'|NOMINA',x])),respaldar=[];
   const noi=new Map((d.diagnostico?.filas||[]).filter(f=>f.noi!=null).map(f=>[f.trabajador_id+'|'+f.tipo,round(f.noi)])),igual=[],cambios=[];
   // Quien está en el reporte y todavía no en la fotografía: NOI lo guardó sólo con su número.
   const soloNOI=new Map((permisosSol?.solo_noi||[]).map(f=>[f.numero+'|'+f.tipo,round(f.noi)]));
   for(const k of new Set([...antes.keys(),...ahora.keys()])){
    const a=antes.get(k)||null,b=ahora.get(k)||null;
-   if(!falta.has(k)&&mismoRenglon(a,b)&&mismasCapturas(a,b)){if(a.fila)igual.push(k);continue;}
+   if(!falta.has(k)&&mismoRenglon(a,b)&&mismasCapturas(a,b)&&deltaISR(a.fila)===deltaISR(b.fila)&&!yaSinAnual(a.fila,b.fila)){
+    // El importe es el mismo, pero en la base quedó otro ISR (por ejemplo, se importó el Anual y luego se marcó «No»): se vuelve a guardar el de la fotografía.
+    if(a.fila){igual.push(k);if(a.fila.isr_mensual&&isrGuardado(b.fila)!==deltaISR(a.fila))respaldar.push(k);}
+    continue;
+   }
    const n=noi.has(k)?noi.get(k):soloNOI.get((b||a).numero+'|'+(b||a).tipo)??null,x={clave:k,antes:a,ahora:b,noi:n,obligado:null,nota:''};
    if(b&&falta.has(k)){
     const p=falta.get(k);x.obligado='antes';x.nota=p.motivo.replace(/^./,c=>c.toUpperCase())+'.';
     if(a?.fila&&p.delta!=null&&deltaISR(a.fila)!==round(p.delta))x.nota+=p.reservada?' Su ISR mensual se volvió a guardar: pide a administración que prepare esta corrección.':' Su ISR mensual ya se guardó con otro importe: corrígelo en «ISR mensual quincenal» antes de seguir.';
    }
    else if(a&&!a.fila&&next?.modelo){x.obligado='nuevo';x.nota='La fotografía anterior no guardó su desglose.';}
-   else if(a?.fila&&b?.fila&&deltaISR(a.fila)!==deltaISR(b.fila)){x.obligado='nuevo';x.nota='Su ISR mensual se volvió a guardar con otro importe; el anterior ya no se puede autorizar.';}
+   else if(yaSinAnual(a?.fila,b?.fila)){x.obligado='nuevo';x.nota='Quedó marcado sin ajuste anual: el importe anterior ya no se puede autorizar.';}
+   else if(a?.fila&&b?.fila&&isrGuardado(b.fila)!==deltaISR(a.fila)){x.obligado='nuevo';x.nota='Su ISR mensual se volvió a guardar con otro importe; el anterior ya no se puede autorizar.';}
+   else if(a?.fila&&b?.fila&&deltaISR(a.fila)!==deltaISR(b.fila))x.nota='Con los datos de hoy cambia su ISR de la quincena; sólo se guarda si eliges «El de hoy».';
    else if(eventosFila(b).some(e=>!eventosFila(a).includes(e))){x.obligado='nuevo';x.nota='Tiene horas extra, descansos o aguinaldo capturados o editados después de la fotografía anterior. Si no se pagaron, anúlalos en su ficha y vuelve a preparar.';}
    else if(eventosFila(a).some(e=>!eventosFila(b).includes(e)))x.nota='El importe anterior incluye horas extra, descansos o aguinaldo que el de hoy no trae.';
    cambios.push(x);
   }
   sugerir(cambios).sort((x,y)=>Number((x.ahora||x.antes).numero||0)-Number((y.ahora||y.antes).numero||0));
-  return{cambios,iguales:igual};
+  return{cambios,iguales:igual,respaldar};
  }
  const cambiosFotografia=(d,next)=>compararFotografias(d,next).cambios;
  // La previsión se muestra aparte: NOI sólo trae la parte fiscal.
@@ -187,15 +227,18 @@
  async function guardarPropuesta(id){
   ensureState(id);const p=state.proposal;if(!p?.captura)throw Error('Otra persona cambió la fotografía mientras la comparabas. No se guardó nada: vuelve a pulsar «Preparar fotografía actual».');
   const cambian=p.cambios.filter(x=>!x.conservar),motivo=String(el('flow-reason')?.value||'').trim(),revision=p.datos.cierre.snapshot_sha256;
-  const cuerpo=envio(cfg.mezclar(p.captura,p.datos.cierre.snapshot,p.cambios.filter(x=>x.conservar).map(x=>x.clave),p.iguales));
-  if(!cambian.length){await call('PREPARAR',{cierre_id:id,...cuerpo,revision,solicitud_id:null});cfg.toast('Fotografía actualizada; ningún importe cambió.','ok');}
+  const elegidos=p.cambios.filter(x=>x.conservar).map(x=>x.clave),unir=c=>envio(cfg.mezclar(c,p.datos.cierre.snapshot,elegidos,p.iguales));
+  unir(p.captura); // si la combinación no se puede, lo dice antes de preguntar y sin guardar nada
+  const cuerpo=async()=>unir(await conISRGuardado(p.datos,p.captura,[...elegidos,...p.iguales],p.respaldar));
+  if(!cambian.length){await call('PREPARAR',{cierre_id:id,...await cuerpo(),revision,solicitud_id:null});cfg.toast('Fotografía actualizada; ningún importe cambió.','ok');}
   else{
    if(!p.datos.flujo?.reapertura_id&&motivo.length<10)throw Error('Escribe el motivo de la corrección (al menos 10 letras).');
    const reabierta=!!p.datos.flujo?.reapertura_id;// la reapertura ya trae motivo y aprobación
    if(reabierta||puedeSol().admin){
     if(!root.confirm(`¿Aplicar la corrección de ${periodoBreve(p.datos.cierre.semana)}?\n\n${cambian.slice(0,10).map(x=>{const r=x.ahora||x.antes;return '#'+r.numero+' '+r.nombre+': '+(x.antes?'$'+money(x.antes.monto):'no figuraba')+' → '+(x.ahora?'$'+money(x.ahora.monto):'se quita');}).join('\n')}${cambian.length>10?'\n… y '+(cambian.length-10)+' más':''}\n\nLos pagos y cheques registrados no cambian. Después se concilia y se autoriza.`))return;
-    await(reabierta?call('PREPARAR',{cierre_id:id,...cuerpo,revision,solicitud_id:null}):call('REGULARIZAR',{cierre_id:id,...cuerpo,revision,motivo}));cfg.toast('Corrección aplicada. Revisa las diferencias con NOI y autoriza la semana.','ok');
-   }else{await call('SOLICITAR',{cierre_id:id,tipo:'REGULARIZACION',motivo,revision,propuesta:cuerpo});cfg.toast('Corrección enviada al administrador. Todavía no cambia ningún importe.','ok');}
+    const listo=await cuerpo();await(reabierta?call('PREPARAR',{cierre_id:id,...listo,revision,solicitud_id:null}):call('REGULARIZAR',{cierre_id:id,...listo,revision,motivo}));cfg.toast('Corrección aplicada. Revisa las diferencias con NOI y autoriza la semana.','ok');
+   // Enviar no guarda el ISR calculado: lo hace la aprobación. Si se rechaza, la fotografía vigente sigue valiendo.
+   }else{await call('SOLICITAR',{cierre_id:id,tipo:'REGULARIZACION',motivo,revision,propuesta:unir(p.captura)});cfg.toast('Corrección enviada al administrador. Todavía no cambia ningún importe.','ok');}
   }
   if(!root.PLATINUM_CONCILIADOR_SEMANAL)await cfg.reload();await abrirCierre(id);
  }
@@ -290,7 +333,8 @@
  async function decidir(id,aprobar){return operation(async()=>{
   const r=solicitudPorId(id),corrige=aprobar&&!!r.propuesta?.snapshot;if(!root.confirm(corrige?'¿Aprobar y aplicar esta corrección?':aprobar?'¿Aprobar esta propuesta concreta?':'¿Rechazar esta solicitud?'))return;
   if(!await frase('CONFIRMAR DECISION','Segunda confirmación. '))return;
-  await call('DECIDIR',{solicitud_id:id,aprobar,nota:el('flow-decision').value,confirmacion:'CONFIRMAR DECISION'});
+  const nota=el('flow-decision').value;if(corrige)await respaldarISR(r.propuesta.snapshot,false,r.cierre_origen); // si ya no se podría aplicar, lo dice antes de aprobar
+  await call('DECIDIR',{solicitud_id:id,aprobar,nota,confirmacion:'CONFIRMAR DECISION'});
   let aviso=aprobar?'Solicitud aprobada.':'Solicitud rechazada.',tono='ok';
   if(corrige)try{await aplicarFotografia(r);aviso='Corrección aprobada y aplicada. Revisa las diferencias con NOI y autoriza la semana.';}
   catch(e){aviso='La corrección quedó aprobada, pero todavía no se aplica: '+e.message+' Pulsa «Aplicar propuesta aprobada».';tono='err';}
@@ -298,7 +342,7 @@
   await cfg.go(r.obra_id);await abrirCierre(r.cierre_origen);
  });}
  // La fotografía aprobada es fija: se aplica con la marca vigente de las fuentes, aunque otra ficha del centro haya cambiado.
- async function aplicarFotografia(r){const s=r.propuesta.snapshot,{fuente}=await call('FUENTE',{obra_id:s.obra_id,semana:s.semana});return call('PREPARAR',{cierre_id:r.cierre_origen,obra_id:s.obra_id,semana:s.semana,periodo:s.periodo,snapshot:s,fuente,solicitud_id:r.id});}
+ async function aplicarFotografia(r){const s=r.propuesta.snapshot;await respaldarISR(s,true,r.cierre_origen);const {fuente}=await call('FUENTE',{obra_id:s.obra_id,semana:s.semana});return call('PREPARAR',{cierre_id:r.cierre_origen,obra_id:s.obra_id,semana:s.semana,periodo:s.periodo,snapshot:s,fuente,solicitud_id:r.id});}
  async function aplicarSolicitud(id){return operation(async()=>{
   const r=solicitudPorId(id),p=r.propuesta||{};
   if(!root.confirm('¿Aplicar exactamente la propuesta aprobada?'))return;

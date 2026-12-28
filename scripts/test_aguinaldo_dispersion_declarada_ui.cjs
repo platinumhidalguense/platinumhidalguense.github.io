@@ -19,7 +19,7 @@ const C=W(u(22),3,{nombres:'CARLA',primer_apellido:'DÍAZ',segundo_apellido:'SOT
 const X=W(u(23),9,{obra_id:OTRA.id,nombres:'XIMENA',primer_apellido:'OTRA',cuenta:'0123459999'});
 // ---------- Código real ----------
 const code=[],mods=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).modules;
-for(const p of mods){const s=fs.readFileSync(p,'utf8');for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','BORD','ST'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
+for(const p of mods){const s=fs.readFileSync(p,'utf8');for(const node of acorn.parse(s,{ecmaVersion:'latest'}).body)if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration'&&node.declarations.every(x=>x.init&&['ISR_M','F_SEM','PERIODOS','ISR_TABLA','MOTOR_NOMINA_VERSION','SEMANA1','BORD','ST','ERRORES_CLAROS','ESTADOS_CLAROS'].includes(x.id.name)))code.push(s.slice(node.start,node.end));}
 const toasts=[];let uid=u(1),respuestas=[],confirma=true;
 const box={window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,setImmediate,TextDecoder,TextEncoder,Uint8Array,DOMParser:window.DOMParser,XLSX,
  crypto:require('node:crypto').webcrypto,OBRA,OBRAS:[OBRA,OTRA],WORKERS:[A,B,C,X],USER:{id:u(1),email:'admin@prueba.test'},EMPRESA_ACTIVA:'JIRE',EMPRESAS:{JIRE:{nombre:'JIRE'}},
@@ -305,12 +305,12 @@ const tr=w=>pr.filas.find(x=>x.w.id===w.id).total.transferir;
   ok(panel().includes('Comprobante general BBVA folio 999001')&&panel().includes('comprobante general sin detalle por persona')&&panel().includes('Declarada · comprobante general BBVA folio 999001'),'lista, pagos por persona y operaciones lo indican');
   // El resumen cargado como comprobante BBVA se orienta a la dispersión declarada (no se lee como lote vacío).
   await subirA('cag-banco',[archivo('OTRO_RESUMEN.pdf',enc(resumen({folio:'999003'})))]);await tick(20);
-  ok(/es el comprobante general .*Registrar dispersión declarada/.test(ultimo())&&!P.estado().banco,'en «Comprobantes BBVA» se avisa → '+ultimo());
+  ok(/es el comprobante general .*Registrar dispersión declarada/i.test(ultimo())&&!P.estado().banco,'en «Comprobantes BBVA» se avisa → '+ultimo());
   // R6-5 (d): un detalle sin «MXN» no se acepta como comprobante general ni se orienta a la dispersión declarada.
   const sinMxn=enc(resumen({folio:'999004',extra:'0123451111 PEREZ LOPEZ ANA 100.00 0123452222 DIAZ SOTO CARLA 100.00'}));
   await CA.abrirExpediente(E2,2);await tick();
   const n0=toasts.length;await subirA('cag-banco',[archivo('DETALLE_SIN_MXN.pdf',sinMxn)]);await tick(20);
-  ok(!toasts.slice(n0).some(x=>/es el comprobante general/.test(x.s)),'en «Comprobantes BBVA» un detalle sin MXN no se confunde con el resumen');}
+  ok(!toasts.slice(n0).some(x=>/es el comprobante general/i.test(x.s)),'en «Comprobantes BBVA» un detalle sin MXN no se confunde con el resumen');}
  // Cerrar avisa de los pagos declarados sin comprobante que queden.
  {const src=fs.readFileSync('frontend/modulos/88-conciliador-aguinaldo.js','utf8');ok(/son dispersión declarada sin comprobante bancario: al cerrar quedan así/.test(src),'el cierre avisa de pagos declarados vigentes');}
  // Finiquito: la referencia del aguinaldo acreditado indica la dispersión declarada.

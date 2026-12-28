@@ -38,7 +38,7 @@ function isrOrdinarioQuincenal(bruto,diasFiscales,perfil,fiscal){
   // El subsidio usa la UMA y el porcentaje del mes (enero de 2026 tuvo porcentaje transitorio).
   const cuota=v.subsidio_mensual;
   const subsidio=bruto>0&&base<=v.subsidio_tope_mensual?Math.min(impuesto,cuota*factor):0;
-  return {isrBruto:r(impuesto),subsidio:r(subsidio),isr:r(Math.max(0,impuesto-subsidio)),factor,limite_inferior:limite};
+  return {isrBruto:r(impuesto),subsidio:r(subsidio),subsidio_raw:subsidio,isr:r(Math.max(0,impuesto-subsidio)),factor,limite_inferior:limite};
 }
 function nominaQuincenal(w,opciones){
   if(periodoPago(w)!=='QUINCENAL')throw Error('El motor quincenal sólo admite periodicidad QUINCENAL.');
@@ -61,7 +61,7 @@ function nominaQuincenal(w,opciones){
     const fuente=o.fuenteISR;
     if(fuente.trabajador_id&&fuente.trabajador_id!==w.id||fuente.sd!=null&&Number(fuente.sd)!==sd||r(fuente.gravable_actual)!==bruto)throw Error('La fuente ISR no corresponde al trabajador o a su base quincenal vigente.');
     if(o.desde&&o.desde!==fuente.desde||o.hasta&&o.hasta!==fuente.hasta)throw Error('La fuente ISR pertenece a otra quincena.');
-    ajuste_mensual=isrQCalcular(fuente);if(ajuste_mensual.saldo_favor>0)throw Error('El saldo a favor ISR requiere revisión.');
+    ajuste_mensual=isrQCalcular(fuente); // con saldo a favor la retención de la quincena es cero
     isr=ajuste_mensual.isr_quincenal;
   }
   return {periodo:'QUINCENAL',dias:P.dias,etiqueta:'quincenal',faltas,incapacidadIMSS,diasPag:Math.round(diasPag*10000)/10000,diasCot,sd,sbc,bruto,

@@ -147,3 +147,6 @@ supabase/migrations/*_aguinaldo_dispersion_declarada*.sql
 
 # Pagos antes de timbrar: conciliación NOI guardada como obligación bancaria 23/12/2026 (privada)
 supabase/migrations/*_banco_noi_conciliado*.sql
+
+# ISR quincenal automático y opción de ajuste anual: SQL privado de producción.
+supabase/migrations/*_isr_quincenal_automatico*.sql

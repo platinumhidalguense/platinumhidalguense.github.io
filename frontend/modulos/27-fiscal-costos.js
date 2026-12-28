@@ -11,11 +11,12 @@ function FISC(fecha,exacto){
     ['SM_FRONTERA','2025-01-01','2025-12-31',419.88,'DOF 23/12/2024'],['SM_FRONTERA','2026-01-01','2026-12-31',440.87,'DOF 09/12/2025'],
     ['UMA','2025-02-01','2026-01-31',113.14,'INEGI, UMA 2025'],['UMA','2026-02-01','2027-01-31',117.31,'INEGI, UMA 2026'],
     ['UMI','2026-01-01','2026-12-31',100.81],['ISR_MENSUAL','2026-01-01','2026-12-31',typeof ISR_M==='undefined'?null:ISR_M,'Anexo 8 RMF 2026, DOF 28/12/2025'],
+    ['ISR_ANUAL','2026-01-01','2026-12-31',typeof ISR_A==='undefined'?null:ISR_A,'Anexo 8 RMF 2026, DOF 28/12/2025'],
     ['SUBSIDIO_PCT','2026-01-01','2026-01-31',15.59],['SUBSIDIO_PCT','2026-02-01','2026-12-31',15.02],['SUBSIDIO_TOPE','2026-01-01','2026-12-31',11492.66],
     ['CEAV','2026-01-01','2026-12-31',[[1,3.150],[1.5,3.68],[2.0,4.85],[2.5,5.56],[3.0,6.03],[3.5,6.36],[4.0,6.61],[99,7.51]]],
     ['SEGURO_DANOS','2026-01-01','2026-12-31',15],['ISN','2026-01-01','2026-12-31',3.0]
   ].map(([clave,desde,hasta,valor,fuente])=>({clave,desde,hasta,valor,fuente}));
-  const NOMBRES={SM_GENERAL:'Salario mínimo general',SM_FRONTERA:'Salario mínimo de la zona fronteriza',UMA:'UMA diaria',UMI:'UMI de INFONAVIT',ISR_MENSUAL:'Tarifa mensual de ISR',
+  const NOMBRES={SM_GENERAL:'Salario mínimo general',SM_FRONTERA:'Salario mínimo de la zona fronteriza',UMA:'UMA diaria',UMI:'UMI de INFONAVIT',ISR_MENSUAL:'Tarifa mensual de ISR',ISR_ANUAL:'Tarifa anual de ISR',
     SUBSIDIO_PCT:'Porcentaje del subsidio al empleo',SUBSIDIO_TOPE:'Ingreso máximo mensual para el subsidio al empleo',CEAV:'Cuota patronal de cesantía y vejez',SEGURO_DANOS:'Seguro de daños INFONAVIT',ISN:'Impuesto sobre nóminas'};
   if(fecha instanceof Date)fecha=[fecha.getFullYear(),fecha.getMonth()+1,fecha.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
   const dia=String(fecha||(typeof today==='function'?today():new Date().toISOString())).slice(0,10),filas=FISC.valores||FISC.base,faltan=[],dmy=f=>f.split('-').reverse().join('/');
@@ -30,19 +31,20 @@ function FISC(fecha,exacto){
   };
   const out={anio:Number(dia.slice(0,4)),fecha:dia,provisional:faltan},de=(k,f)=>Object.defineProperty(out,k,{enumerable:true,get:f});
   de('sm',()=>buscar('SM_GENERAL',dia));de('sm_frontera',()=>buscar('SM_FRONTERA',dia));de('uma',()=>buscar('UMA',motor));de('umi',()=>buscar('UMI',dia));
-  de('isn',()=>buscar('ISN',dia));de('seg',()=>buscar('SEGURO_DANOS',dia));de('ceav',()=>buscar('CEAV',dia));de('tarifa',()=>buscar('ISR_MENSUAL',dia));
+  de('isn',()=>buscar('ISN',dia));de('seg',()=>buscar('SEGURO_DANOS',dia));de('ceav',()=>buscar('CEAV',dia));de('tarifa',()=>buscar('ISR_MENSUAL',dia));de('tarifa_anual',()=>buscar('ISR_ANUAL',dia));
   de('subsidio_pct',()=>buscar('SUBSIDIO_PCT',motor));de('subsidio_tope_mensual',()=>buscar('SUBSIDIO_TOPE',dia));
   // Subsidio del mes: UMA mensual (diaria × 30.4, a centavos) por el porcentaje vigente en la fecha real.
   de('subsidio_mensual',()=>redondearCentavos(redondearCentavos(buscar('UMA',dia)*30.4)*buscar('SUBSIDIO_PCT',dia)/100));
   FISC.nombres=NOMBRES;
   return out;
 }
+function esTarifaIsr(clave){return clave==='ISR_MENSUAL'||clave==='ISR_ANUAL';}
 function valoresFiscalesDe(clave){if(!FISC.base)FISC();return (FISC.valores||FISC.base).filter(v=>v.clave===clave);}
 function vigenciaFiscal(clave,fecha){return valoresFiscalesDe(clave).find(v=>v.desde<=fecha&&fecha<=v.hasta)||null;} // null: falta capturarlo
 async function cargarValoresFiscales(){
   let data,error;try{({data,error}=await sb.rpc('control_valores_fiscales',{p_accion:'CONSULTAR',p:{}}));}catch(e){return null;}
   if(error||!Array.isArray(data?.valores)||!data.valores.length)return null; // se conservan los últimos leídos o el respaldo
-  FISC.valores=data.valores.map(v=>v.clave==='ISR_MENSUAL'?{...v,valor:v.valor.map(t=>[Number(t[0]),t[1]==null?1e12:Number(t[1]),Number(t[2]),Number(t[3])])}:v);
+  FISC.valores=data.valores.map(v=>esTarifaIsr(v.clave)?{...v,valor:v.valor.map(t=>[Number(t[0]),t[1]==null?1e12:Number(t[1]),Number(t[2]),Number(t[3])])}:v);
   return data;
 }
 /* Huecos de vigencia entre dos fechas: qué valor falta, desde cuándo y cuál fue el último. */
@@ -61,6 +63,8 @@ function catalogoPuestos(){
 }
 /* --- ISR 2026 (Anexo 8 RMF, DOF 28/12/2025): respaldo de la tarifa vigente; los cálculos la leen con FISC(fecha).tarifa --- */
 const ISR_M=[[0.01,844.59,0,1.92],[844.60,7168.51,16.22,6.40],[7168.52,12598.02,420.95,10.88],[12598.03,14644.64,1011.68,16.00],[14644.65,17533.64,1339.14,17.92],[17533.65,35362.83,1856.84,21.36],[35362.84,55736.68,5665.16,23.52],[55736.69,106410.50,10457.09,30.00],[106410.51,141880.66,25659.23,32.00],[141880.67,425641.99,37009.69,34.00],[425642.00,1e12,133488.54,35.00]];
+/* Tarifa del ejercicio 2026 (mismo anexo): ajuste anual de la segunda quincena de diciembre; se lee con FISC(fecha).tarifa_anual. */
+const ISR_A=[[0.01,10135.11,0,1.92],[10135.12,86022.11,194.59,6.40],[86022.12,151176.19,5051.37,10.88],[151176.20,175735.66,12140.13,16.00],[175735.67,210403.69,16069.64,17.92],[210403.70,424353.97,22282.14,21.36],[424353.98,668840.14,67981.92,23.52],[668840.15,1276925.98,125485.07,30.00],[1276925.99,1702567.97,307910.81,32.00],[1702567.98,5107703.92,444116.23,34.00],[5107703.93,1e12,1601862.46,35.00]];
 function isrTarifa(base,factor,raw,fecha){ // factor 1=mensual, 7*12/365=semanal
   // raw=true devuelve el ISR SIN redondear (para que el NETO del finiquito se
   // redondee una sola vez al final, como NOI). Por defecto (nómina semanal)
@@ -151,7 +155,7 @@ function cuotasSemana(w,prima,diasCot,diasPeriodo){
 let VF=null;
 function vfDia(f,n,anios=0){const d=new Date(f+'T12:00:00Z');d.setUTCFullYear(d.getUTCFullYear()+anios);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function vfTexto(clave,v){
-  if(clave==='ISR_MENSUAL')return `Tabla de ${v.length} renglones (${v[0][3]}% a ${v.at(-1)[3]}%)`;
+  if(esTarifaIsr(clave))return `Tabla de ${v.length} renglones (${v[0][3]}% a ${v.at(-1)[3]}%)`;
   if(clave==='CEAV')return `Tabla de ${v.length} renglones (${v[0][1]}% a ${v.at(-1)[1]}%)`;
   return ['SUBSIDIO_PCT','ISN'].includes(clave)?v+'%':'$'+money(v);
 }
@@ -177,8 +181,8 @@ function vfPintar(){
       <div class="fhint">Mientras falten: la nómina semanal y quincenal ordinaria se estima con el último valor registrado; bajas y finiquitos, aguinaldo, horas extra y el ISR de la segunda quincena se detienen con un aviso. Usa siempre la publicación oficial.</div></div>`
       :'<div style="background:var(--green-bg);border-radius:10px;padding:12px 14px;margin-top:10px">Los valores de los próximos dos meses están completos.</div>'}
     <div class="sect">Vigentes al ${fmtD(hoy)}</div>${ctrlTabla(['Valor','Importe','Vigencia','Fuente','Siguiente'],filas)}
-    <details style="margin-top:12px"><summary>Tarifa mensual de ISR y cuota de cesantía y vejez vigentes</summary>${vfTablaIsr(v.tarifa)}${ctrlTabla(['Salario base','Cuota patronal'],v.ceav.map((t,i)=>`<tr><td>${vfRangoCeav(v.ceav,i)}</td><td>${t[1]}%</td></tr>`))}
-      <p class="fhint">La tarifa semanal y quincenal se obtiene de la mensual por los días del periodo, como la publica el SAT.</p></details>
+    <details style="margin-top:12px"><summary>Tarifas de ISR y cuota de cesantía y vejez vigentes</summary><b>Tarifa mensual</b>${vfTablaIsr(v.tarifa)}<b>Tarifa anual</b>${vfTablaIsr(v.tarifa_anual)}${ctrlTabla(['Salario base','Cuota patronal'],v.ceav.map((t,i)=>`<tr><td>${vfRangoCeav(v.ceav,i)}</td><td>${t[1]}%</td></tr>`))}
+      <p class="fhint">La tarifa semanal y quincenal se obtiene de la mensual por los días del periodo, como la publica el SAT. La anual sólo se usa en el ajuste de la segunda quincena de diciembre.</p></details>
     <details style="margin-top:10px"><summary>Todas las vigencias registradas</summary>${ctrlTabla(['Valor','Importe','Vigencia','Fuente','Capturó',''],VF.valores.map(x=>`<tr><td>${esc(FISC.nombres[x.clave]||'')}</td><td>${vfTexto(x.clave,x.valor)}</td><td>${fmtD(x.desde)} al ${fmtD(x.hasta)}</td><td style="white-space:normal;min-width:150px">${esc(x.fuente)}</td><td>${esc(x.capturado_por||'Carga inicial')}</td>
       <td>${VF.administrador&&!x.protegido?`<button class="btn" onclick="vfAnular(${Number(x.id)})">Anular</button>`:x.protegido?'<span class="fhint">Ya usado en nóminas</span>':''}</td></tr>`))}</details>
     ${VF.administrador?`<details style="margin-top:10px"><summary>Historial de capturas</summary>${ctrlTabla(['Fecha','Acción','Valor','Detalle','Usuario'],(VF.historial||[]).map(h=>`<tr><td>${fmtD(h.created_at)}</td><td>${{CAPTURAR:'Captura',ANULAR:'Anulación',CAMBIAR_FECHA:'Cambio de fecha'}[h.accion]||esc(h.accion)}</td><td>${esc(FISC.nombres[h.clave]||'Contratos PLATINUM')}</td>
@@ -188,11 +192,11 @@ function vfPintar(){
 function vfCapturar(){
   const claves=Object.keys(FISC.nombres),ultimo=k=>valoresFiscalesDe(k).slice().sort((a,b)=>a.hasta<b.hasta?-1:1).at(-1);VF.captura={};
   const simple=k=>`<div><label>Valor nuevo ${['SUBSIDIO_PCT','ISN'].includes(k)?'(%)':'($)'}</label><input type="number" min="0.0001" step="0.0001" id="vf-${k}-valor"></div>`;
-  const tabla=(k,a)=>k==='ISR_MENSUAL'
+  const tabla=(k,a)=>esTarifaIsr(k)
     ?ctrlTabla(['Límite inferior','Cuota fija','% sobre el excedente'],a.valor.map((t,i)=>`<tr>${[0,2,3].map(j=>`<td><input type="number" step="0.01" min="0" aria-label="Renglón ${i+1}, ${['límite inferior','','cuota fija','porcentaje'][j]}" id="vf-${k}-${i}-${j}"></td>`).join('')}</tr>`))+'<p class="fhint">El límite superior de cada renglón se completa solo: es un centavo menos que el límite inferior siguiente.</p>'
     :ctrlTabla(['Salario base','Cuota patronal (%)'],a.valor.map((t,i)=>`<tr><td>${vfRangoCeav(a.valor,i)}</td><td><input type="number" step="0.001" min="0" aria-label="${vfRangoCeav(a.valor,i)}" id="vf-${k}-${i}-1"></td></tr>`));
   $('vf-cuerpo').innerHTML=`<div id="vf-form"><p class="fhint">Captura sólo lo que ya se publicó oficialmente; lo que dejes vacío no se guarda y puedes volver por ello después. No uses proyecciones ni valores no oficiales.</p>
-    ${claves.map(k=>{const a=ultimo(k),desde=vfDia(a.hasta,1),hasta=k==='UMA'?vfDia(desde,-1,1):desde.slice(0,4)+'-12-31',t=['ISR_MENSUAL','CEAV'].includes(k);
+    ${claves.map(k=>{const a=ultimo(k),desde=vfDia(a.hasta,1),hasta=k==='UMA'?vfDia(desde,-1,1):desde.slice(0,4)+'-12-31',t=esTarifaIsr(k)||k==='CEAV';
       return `<section style="border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${esc(FISC.nombres[k])}</b><span class="fhint" style="margin:0">Último: ${vfTexto(k,a.valor)} · ${fmtD(a.desde)} al ${fmtD(a.hasta)}</span><button class="btn" style="margin-left:auto" onclick="vfIgual('${k}')">Se publicó sin cambio</button></div>
         ${t?`<details id="vf-${k}-tabla" style="margin-top:8px"><summary>Capturar la tabla</summary>${tabla(k,a)}</details>`:''}
         <div class="grid" style="margin-top:8px">${t?'':simple(k)}<div><label>Vigente desde</label><input type="date" id="vf-${k}-desde" value="${desde}"></div><div><label>Hasta</label><input type="date" id="vf-${k}-hasta" value="${hasta}"></div>
@@ -204,7 +208,7 @@ function vfCapturar(){
 function vfPie(html){const p=$('vf-cuerpo').parentElement.querySelector('.m-foot');p.innerHTML=html;}
 function vfIgual(k){
   const v=valoresFiscalesDe(k).slice().sort((a,b)=>a.hasta<b.hasta?-1:1).at(-1).valor;
-  if(k==='ISR_MENSUAL')v.forEach((t,i)=>[0,2,3].forEach(j=>$(`vf-${k}-${i}-${j}`).value=t[j]));
+  if(esTarifaIsr(k))v.forEach((t,i)=>[0,2,3].forEach(j=>$(`vf-${k}-${i}-${j}`).value=t[j]));
   else if(k==='CEAV')v.forEach((t,i)=>$(`vf-${k}-${i}-1`).value=t[1]);
   else $(`vf-${k}-valor`).value=v;
   if($(`vf-${k}-tabla`))$(`vf-${k}-tabla`).open=true;
@@ -214,11 +218,11 @@ function vfLeer(){
   const out=[],numero=(x,n)=>{const v=Number(x);if(String(x).trim()===''||!Number.isFinite(v)||v<0)throw Error(n);return v;};
   for(const k of Object.keys(FISC.nombres)){
     const n=FISC.nombres[k],g=c=>String($(`vf-${k}-${c}`)?.value??'').trim(),a=valoresFiscalesDe(k).slice().sort((x,y)=>x.hasta<y.hasta?-1:1).at(-1);let valor;
-    if(k==='ISR_MENSUAL'||k==='CEAV'){
+    if(esTarifaIsr(k)||k==='CEAV'){
       const cols=k==='CEAV'?[1]:[0,2,3],celdas=a.valor.flatMap((t,i)=>cols.map(j=>g(i+'-'+j)));if(celdas.every(x=>x===''))continue;
       const malo=i=>`${n}: completa el renglón ${i+1}`;
       valor=k==='CEAV'?a.valor.map((t,i)=>[t[0],numero(g(i+'-1'),malo(i))]):a.valor.map((t,i)=>[numero(g(i+'-0'),malo(i)),null,numero(g(i+'-2'),malo(i)),numero(g(i+'-3'),malo(i))]);
-      if(k==='ISR_MENSUAL')valor.forEach((t,i)=>{if(i<valor.length-1)t[1]=redondearCentavos(valor[i+1][0]-.01);});
+      if(esTarifaIsr(k))valor.forEach((t,i)=>{if(i<valor.length-1)t[1]=redondearCentavos(valor[i+1][0]-.01);});
     }else{if(g('valor')==='')continue;valor=numero(g('valor'),`${n}: revisa el importe`);if(!valor)throw Error(`${n}: el valor debe ser mayor que cero`);}
     const desde=g('desde'),hasta=g('hasta'),fuente=g('fuente'),fecha_publicacion=g('publicacion');
     if(!desde||!hasta||hasta<desde)throw Error(`${n}: revisa las fechas de vigencia`);
@@ -231,14 +235,14 @@ function vfLeer(){
 }
 function vfPrevia(){
   let xs;try{xs=vfLeer();$('vf-error').textContent='';}catch(e){$('vf-error').textContent=e.message;toast(e.message,'err');return;}
-  VF.captura=xs;const tabla=k=>['ISR_MENSUAL','CEAV'].includes(k);
+  VF.captura=xs;const tabla=k=>esTarifaIsr(k)||k==='CEAV';
   const filas=xs.map(x=>{
     const t=tabla(x.clave),n=t?x.valor.filter((r,i)=>r.some((c,j)=>j!==(x.clave==='CEAV'?0:1)&&c!==x.anterior[i]?.[j])).length:0,pct=t?null:(x.valor/x.anterior-1)*100;
     const raro=!t&&(pct<0||pct>30);
     return `<tr><td><b>${esc(FISC.nombres[x.clave])}</b></td><td>${vfTexto(x.clave,x.anterior)}</td><td><b>${vfTexto(x.clave,x.valor)}</b></td><td>${t?(n?`${n} renglón(es) cambian`:'Sin cambio'):`<span ${raro?'style="color:var(--red)"':''}>${pct>0?'+':''}${pct.toFixed(2)}%${raro?' · revisa la cifra':''}</span>`}</td><td>${fmtD(x.desde)} al ${fmtD(x.hasta)}</td><td>${esc(x.fuente)} · publicado ${fmtD(x.fecha_publicacion)}</td></tr>`;});
-  const sm=xs.find(x=>x.clave==='SM_GENERAL'),cargado=typeof OBRA_CARGA_COMPLETA!=='undefined'&&OBRA_CARGA_COMPLETA,bajo=sm&&cargado?WORKERS.filter(w=>w.estatus==='ACTIVO'&&Number(w.sd)>0&&Number(w.sd)<sm.valor).length:0,isr=xs.find(x=>x.clave==='ISR_MENSUAL');
+  const sm=xs.find(x=>x.clave==='SM_GENERAL'),cargado=typeof OBRA_CARGA_COMPLETA!=='undefined'&&OBRA_CARGA_COMPLETA,bajo=sm&&cargado?WORKERS.filter(w=>w.estatus==='ACTIVO'&&Number(w.sd)>0&&Number(w.sd)<sm.valor).length:0,isr=xs.filter(x=>esTarifaIsr(x.clave));
   $('vf-previa').innerHTML=`<div class="sect">Vista previa · todavía no se guarda nada</div>${ctrlTabla(['Valor','Último','Nuevo','Cambio','Vigencia','Fuente'],filas)}
-    ${isr?`<details style="margin-top:10px"><summary>Tarifa mensual de ISR capturada</summary>${vfTablaIsr(isr.valor)}</details>`:''}
+    ${isr.map(x=>`<details style="margin-top:10px"><summary>${esc(FISC.nombres[x.clave])} capturada</summary>${vfTablaIsr(x.valor)}</details>`).join('')}
     ${sm?`<p class="fhint" style="margin-top:10px">${cargado?`En ${esc(OBRA?.nombre||'el centro abierto')}, ${bajo} trabajador(es) activo(s) tienen un salario diario menor al nuevo mínimo. `:''}Guardar aquí no cambia el sueldo de nadie: desde esa fecha, quien quede por debajo aparece en Alertas de su centro para actualizar su ficha.</p>`:''}
     <p class="fhint">Se aplicará sólo a cálculos con fecha dentro de cada vigencia. Queda registrado con tu usuario y no se puede editar; si hay un error se anula con motivo.</p>`;
   $('vf-form').hidden=true;$('vf-previa').hidden=false;$('vf-cuerpo').scrollTop=0;
