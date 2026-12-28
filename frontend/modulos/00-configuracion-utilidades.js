@@ -90,9 +90,10 @@ function esAdmin(){return !!USER&&ES_ADMIN;}
    sesión; el administrador siempre lo es. Solo sirve para MOSTRAR u ocultar: lo
    que de verdad protege los datos es la RLS. */
 function esVip(){return ES_VIP||esAdmin();}
+let PERMISOS_RECHAZADOS=false; // la base contestó que no: no es la conexión
 async function cargaPermisos(){
   SOLO_CONTRATOS=USER?.role==='contratos_lectura';
-  ES_VIP=false;ES_ADMIN=false;
+  ES_VIP=false;ES_ADMIN=false;PERMISOS_RECHAZADOS=false;
   PUEDE_EDITAR_TRABAJADORES=false;
   PUEDE_ELIMINAR_CHEQUES=false;PUEDE_CREAR_CHEQUES=false;
   // 2026-12-05: el permiso de eliminar cheques se consulta a la vez que el perfil (antes, después); su respuesta sólo
@@ -100,8 +101,10 @@ async function cargaPermisos(){
   const eliminar=SOLO_CONTRATOS?null:Promise.resolve().then(()=>sb.rpc('control_puede_eliminar_cheques')).catch(()=>({data:null,error:{message:'sin respuesta'}}));
   let leido=false;PUEDE_BORRAR=false;
   try{
-    const {data,error}=await sb.from('app_usuarios').select('full_access,activo,rol,puede_escribir,puede_eliminar,solo_contratos').eq('user_id',USER.id).limit(1);
-    leido=!error&&Array.isArray(data);
+    // La cuenta de sólo contratos únicamente puede leer estas columnas: con una más, la base rechaza toda la consulta y no entra.
+    const {data,error}=await sb.from('app_usuarios').select('full_access,activo,rol,puede_escribir,solo_contratos'+(SOLO_CONTRATOS?'':',puede_eliminar')).eq('user_id',USER.id).limit(1);
+    leido=!error&&Array.isArray(data);if(!leido)console.warn('Permisos de la cuenta: '+(error?.message||'sin respuesta'));
+    PERMISOS_RECHAZADOS=error?.code==='42501';
     const u=(data||[])[0];
     PUEDE_BORRAR=!!(u&&u.activo!==false&&u.puede_eliminar&&!u.solo_contratos&&!SOLO_CONTRATOS);
     SOLO_CONTRATOS=SOLO_CONTRATOS||!!(u&&u.activo!==false&&u.solo_contratos);

@@ -32,7 +32,7 @@ function entradaFallo(texto){
   $('fallo-texto').textContent=typeof textoError==='function'?textoError(texto):texto;f.classList.remove('hide');$('fallo-reintentar')?.focus();
 }
 async function reintentarEntrada(){
-  if(!sb||!USER){location.reload();return;}
+  if(!sb||!USER||PERMISOS_RECHAZADOS){location.reload();return;} // rechazo del servidor: puede ser una versión anterior de la página
   const b=$('fallo-reintentar');if(b){b.disabled=true;b.textContent='Reintentando…';}
   $('scr-fallo').classList.add('hide');
   try{await enterApp();}catch(e){entradaFallo('No se pudo abrir el sistema. '+String(e?.message||e));}
@@ -88,7 +88,7 @@ async function enterApp(){
   // Los permisos se vuelven a pedir si no hubo respuesta: sin ellos no se abre (parecería que la cuenta no puede editar).
   let permisos=await cargaPermisos(); // define si es VIP (control interno salarial)
   if(permisos===false){await new Promise(r=>setTimeout(r,800));permisos=await cargaPermisos();}
-  if(permisos===false)return entradaFallo('No se pudieron leer los permisos de tu cuenta. Revisa tu conexión y vuelve a intentar.');
+  if(permisos===false)return entradaFallo('No se pudieron leer los permisos de tu cuenta. '+(PERMISOS_RECHAZADOS?'Tu conexión está bien: avisa a quien administra el sistema.':'Revisa tu conexión y vuelve a intentar.'));
   if(SOLO_CONTRATOS){await window.PLATINUM_CONTRATOS_CONSULTA.abrir();return;}
   pintarLogo();renderCrumbs();initSidebar();iaMostrarFab();
   /* 2026-12-05: centros, configuración y contratistas son lecturas independientes; se piden juntas (antes, en cascada).
@@ -952,7 +952,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-28.2';
+const APP_VERSION='2026-12-28.3';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 /* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */

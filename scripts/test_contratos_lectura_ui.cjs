@@ -35,7 +35,21 @@ const settle=()=>new Promise(r=>setImmediate(r));
  assert(impresiones.every(h=>!h.includes('Machote JIRE_DA_RH-08')));
  document.querySelector('[data-accion="formato"]').click();await settle();assert.equal(descargas.length,1);
  const sesion=fs.readFileSync('frontend/modulos/01-sesion-centros-sincronizacion.js','utf8'),entrada=acorn.parse(sesion,{ecmaVersion:'latest'}).body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='enterApp');
- const chip=document.createElement('div');chip.id='user-chip';document.body.appendChild(chip);box.cargaPermisos=async()=>{};vm.runInContext(sesion.slice(entrada.start,entrada.end),box);await box.enterApp();assert(document.getElementById('scr-app').classList.contains('hide'),'El perfil legal no inicializa el resto de la aplicación');
+ const chip=document.createElement('div');chip.id='user-chip';document.body.appendChild(chip);vm.runInContext(sesion.slice(entrada.start,entrada.end),box);
+ // 28/12/2026: la entrada real, con el servidor como contesta a esta cuenta: sólo puede leer estas columnas de su ficha y
+ // una de más rechaza toda la consulta (permission denied). Antes se simulaba la lectura de permisos y no se vio el fallo.
+ const PERMITIDAS=['user_id','rol','activo','full_access','puede_escribir','solo_contratos'],util=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8'),pedidas=[],rechazo=[],otras=[];
+ vm.runInContext(acorn.parse(util,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&n.id.name==='cargaPermisos').map(n=>util.slice(n.start,n.end)).join('\n'),box);
+ const perfilServidor=columnas=>({from:tabla=>({select(c){pedidas.push([tabla,c]);return this;},eq(c){pedidas.push([tabla,c]);return this;},limit:async()=>{const pide=pedidas.filter(x=>x[0]===tabla).flatMap(x=>x[1].split(','));
+  return tabla==='app_usuarios'&&pide.every(c=>columnas.includes(c))?{data:[{full_access:false,activo:true,rol:'CONSULTA',puede_escribir:false,solo_contratos:true}],error:null}:{data:null,error:{code:'42501',message:'permission denied for table app_usuarios'}};}}),rpc:async(n,p)=>{otras.push(n);return n==='control_consulta_contratos'?box.rpcPortal(n,p):{data:false,error:null};}});
+ const sbPortal=box.sb;box.rpcPortal=(...a)=>sbPortal.rpc(...a);box.console={warn:m=>rechazo.push(m)};box.entradaFallo=m=>rechazo.push(m);box.PERMISOS_RECHAZADOS=false;box.setTimeout=f=>f();box.USER={...box.USER,role:'contratos_lectura'};
+ const entrar=async columnas=>{pedidas.length=rechazo.length=otras.length=0;document.getElementById('legal-portal')?.remove();box.sb=perfilServidor(columnas);await box.enterApp();};
+ await entrar(PERMITIDAS);assert.deepEqual(rechazo,[],'la cuenta de sólo contratos entra');assert(document.getElementById('legal-tabla').textContent.includes('PERSONA'));
+ assert(otras.every(n=>n==='control_consulta_contratos'),'no consulta permisos de cheques ni otra información');assert(box.SOLO_CONTRATOS===true&&!box.ES_VIP&&!box.ES_ADMIN&&!box.PUEDE_EDITAR_TRABAJADORES&&!box.PUEDE_BORRAR);
+ assert(document.getElementById('scr-app').classList.contains('hide'),'El perfil legal no inicializa el resto de la aplicación');
+ await entrar(['user_id']);assert(!document.getElementById('legal-portal'),'sin permisos leídos no se abre');assert.match(rechazo.at(-1),/Tu conexión está bien/,'un rechazo del servidor no se atribuye a la conexión');
+ pedidas.length=0;box.USER={...box.USER,role:'authenticated'};box.sb=perfilServidor([]);await box.cargaPermisos();assert(pedidas[0][1].split(',').includes('puede_eliminar'),'los demás usuarios conservan «Eliminar registros»');
+ box.USER={...box.USER,role:'contratos_lectura'};await entrar(PERMITIDAS);box.sb=sbPortal;box.setTimeout=()=>{};
  // Una búsqueda que falla no deja a la vista ni para exportar la lista anterior.
  const antes=box.sb.rpc;box.sb.rpc=async()=>({data:null,error:{message:'sin respuesta'}});document.getElementById('legal-buscar').value='OTRA PERSONA';document.getElementById('legal-consultar').click();await settle();await settle();
  assert(!document.getElementById('legal-tabla').textContent.includes('PERSONA')&&!document.querySelector('#legal-tabla [data-accion]'),'la lista anterior se retira');assert.match(document.getElementById('legal-mensaje').textContent,/sin respuesta/);
