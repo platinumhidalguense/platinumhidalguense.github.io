@@ -41876,7 +41876,8 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
  const entre=(r,f)=>!r?'—':r[0]===r[1]||f(r[0])===f(r[1])?f(r[0]):f(r[0]).replace(/ %$/,'')+' – '+f(r[1]);
  const plural=(n,uno,varios)=>n.toLocaleString('es-MX')+' '+(n===1?uno:varios);
  const guardados=()=>{const p=CFGEMP[CLAVE]?.puestos;return p&&typeof p==='object'&&!Array.isArray(p)?p:{};};
- const ponerGuardados=v=>{if(v)CFGEMP[CLAVE]=v;else delete CFGEMP[CLAVE];};
+ /* Una respuesta atrasada nunca sustituye a una revisión más nueva. */
+ const ponerGuardados=v=>{if((Number(v?.v)||0)<(Number(CFGEMP[CLAVE]?.v)||0))return;if(v)CFGEMP[CLAVE]=v;else delete CFGEMP[CLAVE];};
  const nombreEmpresa=c=>EMPRESAS[c]?.corto||c,centro=id=>OBRAS.find(o=>o.id===id);
  const vigente=t=>t===st.turno&&el('cmp-root')?.dataset.turno===String(t);
  const extraDe=id=>st.extra.get(id)||0;
@@ -41917,7 +41918,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   const [r,g]=await Promise.all([fetchAllRows(()=>sb.from('trabajadores').select('id,obra_id,no_trab,primer_apellido,segundo_apellido,nombres,puesto,sd,estatus').eq('eliminado',false).in('estatus',['ACTIVO','PENDIENTE']),'id'),leerOficios()]).catch(error=>[{error},{}]);
   if(!vigente(t))return;
   if(r.error||g.error){const e=el('cmp-estado');e.setAttribute('role','alert');e.innerHTML='No se pudo consultar: '+esc(textoError(r.error||g.error))+' <button type="button" class="btn" data-cmp="reintentar">Reintentar</button>';return;}
-  if((Number(g.data?.valor?.v)||0)>=(Number(CFGEMP[CLAVE]?.v)||0))ponerGuardados(g.data?.valor); // una lectura vieja no borra lo que se acaba de guardar aquí
+  ponerGuardados(g.data?.valor);
   const datos=r.data.map(w=>({id:w.id,obra_id:w.obra_id,no:w.no_trab,nombre:fullName(w),puesto:w.puesto,sd:w.sd,estatus:w.estatus,centro:centro(w.obra_id)?.nombre||'',empresa:empresaDeObra(centro(w.obra_id))}));
   st.personas=datos.filter(p=>p.estatus==='ACTIVO');st.pendientes=datos.filter(p=>p.estatus!=='ACTIVO');
   if(st.filtro&&!st.filtro.startsWith('E:')&&!centro(st.filtro))st.filtro='';
@@ -41931,11 +41932,13 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
  const puestosCatalogo=()=>[...catalogoPuestos(),...Object.keys(CFGEMP.tabulador||{})];
  /* Oficio elegido en esta pantalla que todavía no se guarda: los demás no lo ven. */
  const sinGuardar=f=>{if(!st.oficio.has(f.clave))return false;const a=oficioDe(f.clave,guardados());return a.dudoso||a.oficio.no!==f.oficio.no;};
+ /* Lo elegido que ya coincide con lo guardado deja de ser una elección propia. */
+ const limpiar=()=>{for(const [k,no] of [...st.oficio])if(k!==st.guardando&&!sinGuardar({clave:k,oficio:POR_NO.get(no)||GENERAL})){st.oficio.delete(k);st.visto.delete(k);}};
  const marcaDe=f=>f.dudoso?'por confirmar':sinGuardar(f)?'sin guardar':'';
  const sinDato=f=>f.n?f.sinSalario===f.n:!f.tabulador;
  function pintar(){
   const foco=document.activeElement?.dataset?.cmpFoco,caja=el('cmp-tabla'),y=caja.scrollTop;
-  st.res=comparacion(visibles());
+  limpiar();st.res=comparacion(visibles());
   const ids=[...visibles().map(p=>p.id),...st.res.filas.filter(f=>!f.n).map(f=>'p:'+f.clave)],usados=new Set(ids.map(extraDe));
   for(const r of document.querySelectorAll('input[name="cmp-extra"]'))r.checked=usados.size===1&&usados.has(Number(r.value));
   el('cmp-arriba').hidden=el('cmp-ayuda').hidden=st.vista!=='puestos';
@@ -41945,12 +41948,18 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   const control=k=>caja.querySelector(`[data-cmp-foco="${CSS.escape(k)}"]`);
   if(foco)(control(foco)||control(foco.replace(/^g:/,'o:')))?.focus({preventScroll:true}); // al guardar, el botón desaparece: queda en su lista
  }
- /* Al cambiar el oficio se rehace lo que depende de él, sin tocar la lista: así se puede teclear el número completo o dejarla abierta. */
- function pintarOficio(lista){
-  st.res=comparacion(visibles());
-  const f=fila(lista.dataset.clave),d=lista.closest('.cmp-detalle');
-  d.previousElementSibling.outerHTML=renglon(f);
-  d.querySelector('.cmp-guardar').innerHTML=botonGuardar(f);d.querySelector('.cmp-resto').innerHTML=personasHtml(f);
+ /* Con la lista de oficio en uso se rehace todo menos las listas: así se puede teclear el número completo o dejarla abierta. */
+ function refrescar(){
+  if(document.activeElement?.dataset?.cmp!=='oficio')return pintar();
+  limpiar();st.res=comparacion(visibles());
+  for(const b of document.querySelectorAll('#cmp-tabla button[data-cmp="abrir"]')){
+   const f=fila(b.dataset.clave),tr=b.closest('tr'),d=tr.nextElementSibling;
+   if(d?.matches('.cmp-detalle')){
+    const l=d.querySelector('[data-cmp="oficio"]'),v=String(f.oficio.no);if(l.value!==v)l.value=v;
+    d.querySelector('.cmp-guardar').innerHTML=botonGuardar(f);d.querySelector('.cmp-resto').innerHTML=personasHtml(f);
+   }
+   tr.outerHTML=renglon(f);
+  }
   document.querySelector('#cmp-tabla .cmp-notas').innerHTML=notas();
   pintarTotales();
  }
@@ -41976,7 +41985,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   if(dudosos.length)nota.push(`<strong>Por confirmar:</strong> ${esc(dudosos.map(f=>f.puesto+' ('+f.n+')').join(', '))}. Abre el puesto y elige su oficio.`);
   const propios=st.res.filas.filter(sinGuardar);if(propios.length)nota.push(`<strong>Oficio sin guardar:</strong> ${esc(propios.map(f=>f.puesto).join(', '))}. Sólo tú lo ves así.`);
   if(st.res.total.sinSalario)nota.push(plural(st.res.total.sinSalario,'empleado no tiene salario diario capturado y no entra','empleados no tienen salario diario capturado y no entran')+' en el cálculo.');
-  if(pend.length){const bajos=comparacion(pend).total,n=bajos.deben+bajos.porConfirmar;nota.push(`No se cuentan ${plural(pend.length,'alta pendiente','altas pendientes')}${n?'; '+plural(n,'entraría','entrarían')+' con menos de lo que marca la tabla '+NUEVO:''}.`);}
+  if(pend.length){const bajos=comparacion(pend).total,n=bajos.deben+bajos.porConfirmar;nota.push(`${pend.length===1?'No se cuenta':'No se cuentan'} ${plural(pend.length,'alta pendiente','altas pendientes')}${n?'; '+plural(n,'entraría','entrarían')+' con menos de lo que marca la tabla '+NUEVO:''}.`);}
   return nota.map(x=>'<p class="idse-nota">'+x+'</p>').join('');
  }
  const opcionesExtra=xs=>(xs.length>1?'<option value="" selected>Varios</option>':'')+EXTRAS.map(x=>`<option value="${x}"${xs.length===1&&xs[0]===x?' selected':''}>${x?'+$'+x:'Lo que marca'}</option>`).join('');
@@ -42029,7 +42038,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
   else if(d.cmp==='persona')poner([d.id],Number(x.value));
   else if(d.cmp==='oficio'){
    if(!st.oficio.has(d.clave))st.visto.set(d.clave,guardados()[d.clave]); // lo que había al elegir, para no pisar lo que otra persona guarde después
-   st.oficio.set(d.clave,Number(x.value));return pintarOficio(x);
+   st.oficio.set(d.clave,Number(x.value));return refrescar();
   }
   else return;
   pintar();
@@ -42060,7 +42069,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
    ponerGuardados(valor);if(st.oficio.get(clave)===no)st.oficio.delete(clave);else st.visto.set(clave,no);
    toast('Oficio guardado. No cambió ningún salario.','ok');
   }catch(x){toast(textoError(x),'err');}
-  st.guardando='';if(el('cmp-tabla')&&st.personas)pintar();
+  st.guardando='';if(el('cmp-tabla')&&st.personas)refrescar();
  }
 
  /* ---------- Excel ---------- */
