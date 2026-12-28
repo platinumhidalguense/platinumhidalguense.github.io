@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-26.1",
-  "entry": "assets/platinum-app.69594a0907d5abbf.js",
-  "sha256": "69594a0907d5abbff071eebeb0f9d6bf794d84451a769be66a6fc448a11d1a76",
-  "integrity": "sha384-z7qzPI+d74HJ0xQHsgd2vwLiJuD0ERQvvRbFMesfD08n8V+k5jV0PdskV3G3C3g6",
+  "version": "2026-12-28.1",
+  "entry": "assets/platinum-app.aa8918d43c95cc26.js",
+  "sha256": "aa8918d43c95cc266b479371c01a57d879271c8b7e891960f743a245f7ff1f04",
+  "integrity": "sha384-oQlHcnNYgBF/MO+0dcxqNjCZ97lceVx7E+iHGYPftjG0jtgI6hoP9tZ0r50WasfO",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "c77e55c7bfe40994bf1466b81f38aa6ade72f395b700ece5bc5899ddc7c71228",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "404ef45d9e2d2ac72482afa3d010a35ec6b62b5d618ae7ea5a04797625b71c66"
+      "sha256": "75cf7dc2f675a6510a1e11d098162ecc1feb7336e34cdb2ddb16f3bd37a70014"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -25,7 +25,7 @@
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
-      "sha256": "d4f0c7a704f802a6b1f4c20dfbd3a2c9bee97b65ad7c3d9e849a2e8db362f41e"
+      "sha256": "bc7dc8a689a9b178abea355c687bdefc1c3ca4a583d0c7c8c2e91a861eb00778"
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
@@ -458,6 +458,10 @@
     {
       "path": "frontend/modulos/111-dispmag-idse.js",
       "sha256": "13321e908c58ff6365ded92d1ec3e787d643eca7a68d483a5a525fe658f46234"
+    },
+    {
+      "path": "frontend/modulos/112-comparador-salarios.js",
+      "sha256": "7e3884a60972a04191ad9b2800bea6fdf8d67f1859984344313fca18b9ad4fc0"
     }
   ]
 }

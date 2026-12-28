@@ -703,7 +703,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261226.1">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261228.1">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 <style>
 /* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */
@@ -991,6 +991,7 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
   <h3 id="nav-grupo-reportes-0">Personal e históricos</h3>
   <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Plantilla a una fecha" onclick="sbGo(openPlantillaFecha,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-users" /></svg><span class="nav-action-label">Plantilla a una fecha</span></button>
     <button class="sb-item" type="button" data-nav-label="Personal histórico" onclick="sbGo(openPersonalHistorico,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calendar" /></svg><span class="nav-action-label">Personal histórico</span></button>
+    <button class="sb-item" type="button" data-nav-label="Comparador de salarios" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_COMPARADOR.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-chart" /></svg><span class="nav-action-label">Comparador de salarios</span></button>
     <button class="sb-item" type="button" data-nav-label="Correos creados" onclick="sbGo(openCorreos,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-users" /></svg><span class="nav-action-label">Correos creados</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Costos y exportación" aria-labelledby="nav-grupo-reportes-1">

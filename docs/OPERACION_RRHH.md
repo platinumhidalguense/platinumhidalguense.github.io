@@ -83,3 +83,15 @@ Para usar un número de la papelera, el administrador abre **🗑 Papelera** y p
 5. Sube la constancia de IDSE en **Importar acuses IMSS** para que esos movimientos dejen de proponerse. La fecha y el tipo se leen del PDF, también cuando trae un solo movimiento. Comprueba que cada documento los muestre; si no, elígelos en esa pantalla antes de guardar. Los acuses de un solo movimiento archivados hasta el 23/12/2026 pueden tener otra fecha u otro tipo: si se vuelve a proponer algo ya presentado, revisa su acuse.
 
 En bajas, la causa del IMSS se propone según el motivo de la ficha; «Mutuo acuerdo» no tiene equivalente y se elige. En salarios, se listan los cambios de SDI capturados en la semana con su fecha de captura: corrige la fecha si el aumento rige desde otro día. También puedes agregar a otra persona activa o a todo el personal. Esta pantalla no cambia salarios, fichas ni estados IMSS.
+
+## 9. Comparador de salarios
+
+**Reportes › Comparador de salarios** compara lo que se paga hoy en cada puesto con los salarios mínimos profesionales de CONASAMI y con el salario mínimo general, de 2026 a 2027 (zona del salario mínimo general). Es una simulación: no cambia salarios, SDI ni el tabulador.
+
+1. Elige todos los centros, una empresa o un centro. Sólo cuentan los activos; las altas pendientes se mencionan al final.
+2. En **Nuestros puestos** cada renglón muestra cuántos empleados hay, lo que se paga, la tabla de los dos años, cuánto sube la tabla, cuánto sube lo nuestro y a cuántos. Los ayudantes, limpieza, residentes y administrativos se comparan con el salario mínimo general, porque la tabla no trae su puesto. **Tabla CONASAMI** muestra los 61 oficios con nuestros empleados en cada uno.
+3. Elige cuánto pagar arriba de la tabla: lo que marca, $10, $20 o $30. Arriba se aplica a todos los que se ven; en el renglón, sólo a ese puesto; al abrir el puesto, sólo a esa persona. Quien ya gana más se queda igual.
+4. Los puestos **por confirmar** (fierreros, operadores, moldero, instaladores, impermeabilizante, vigilante y auxiliar administrativo) no aparecen con ese nombre en la tabla: se propone el oficio cuya definición oficial describe mejor el trabajo; por ejemplo, armar varilla está en Albañilería. Ábrelos para confirmarlo o elegir otro. Una cuenta con acceso total puede guardarlo para todos, que lo verán al abrir la pantalla; las demás sólo cambian lo que ven, y el renglón dice «sin guardar».
+5. **Excel** descarga el comparativo por puesto, el detalle por empleado y la tabla completa, con los montos elegidos.
+
+El costo por semana es sólo salario (siete días), sin cuotas del IMSS, INFONAVIT ni prestaciones. Los montos de esta pantalla son de consulta: la nómina toma el salario mínimo de **Sistema › Valores fiscales**, y la pantalla avisa si el de 2027 falta o no coincide. La tabla de cada año se agrega con una actualización de la plataforma.

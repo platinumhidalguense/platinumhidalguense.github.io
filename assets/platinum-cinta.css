@@ -598,3 +598,54 @@ table.idse tr.idse-fuera>td:not(.idse-marca,.idse-rev){opacity:.55}
   .idse-opciones{grid-template-columns:1fr 1fr}
   .idse-opciones :is(select,input),table.idse .idse-control :is(select,input),.idse-agregar :is(select,.btn){min-height:44px}
 }
+
+/* --- Comparador de salarios (112): usa los filtros, avisos y la tabla de IDSE --- */
+.cmp-filtros{grid-template-columns:minmax(200px,1fr) auto auto auto}
+.cmp-filtros legend{float:none}
+:is(.cmp-filtros .idse-filtro-semana,.cmp-oficio,.cmp-detalle) label,label.cmp-vacios{text-transform:none;letter-spacing:0}
+.cmp-filtros .idse-filtro-tipo label{padding:0 11px;white-space:nowrap}
+.cmp-filtros .idse-filtro-tipo[hidden]{display:none}
+.cmp-filtros .idse-generar{grid-column:-2/-1}
+.stats.cmp-stats{margin:0;gap:8px}
+.stats.cmp-stats:empty{display:none}
+.cmp-stats .stat{flex:1 1 130px;min-width:0;padding:8px 12px}
+.cmp-stats .stat .l{text-transform:none;letter-spacing:0;font-size:12px}
+.modal.idse-modal .cmp-pie{margin:0 auto 0 0;flex:1 1 300px;text-align:left}
+table.idse thead th.idse-num{text-align:right}
+@media(max-width:820px) and (min-width:761px){.cmp-filtros #cmp-arriba,.cmp-filtros .idse-generar{grid-column:1/-1}}
+#cmp-tabla{scroll-padding-top:62px}
+table.idse.cmp>thead th{white-space:normal;vertical-align:bottom}
+table.idse.cmp td small{display:block;color:var(--mut);font-size:12px}
+table.idse.cmp .cmp-celda{white-space:normal;min-width:210px}
+table.idse.cmp .cmp-dudoso>td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+table.idse.cmp .cmp-dudoso small b{color:var(--amber)}
+table.idse.cmp .cmp-sube{color:var(--blue);font-weight:700}
+table.idse.cmp .idse-control select{min-width:118px}
+table.idse.cmp .cmp-usado>td{background:var(--head-bg)}
+.cmp-puesto{display:inline-flex;align-items:center;gap:6px;padding:2px 0;border:0;background:none;color:var(--txt);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.cmp-puesto::before{content:"▸";color:var(--mut)}
+.cmp-puesto[aria-expanded="true"]::before{content:"▾"}
+.cmp-puesto:hover{text-decoration:underline}
+table.idse.cmp .cmp-detalle>td{background:var(--head-bg);padding:10px 14px 14px;white-space:normal}
+.cmp-oficio{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cmp-oficio label{font-size:12px;font-weight:700;color:var(--mut);margin:0}
+.cmp-oficio select{flex:1 1 280px;min-width:0;width:auto;max-width:560px;min-height:34px}
+.cmp-oficio .btn[aria-disabled="true"]{opacity:.55;cursor:default}
+.cmp-detalle .idse-nota{margin:6px 0 0}
+.cmp-detalle table.idse{margin-top:8px;background:var(--card)}
+.cmp-detalle table.idse thead th{position:static}
+.cmp-notas{display:grid;gap:4px;padding:0 10px 12px}
+.cmp-notas:empty{display:none}
+.cmp-vacios{display:flex;align-items:center;gap:8px;padding:10px;font-size:13px;color:var(--mut);cursor:pointer}
+.cmp-vacios input{width:18px;height:18px;margin:0;accent-color:var(--brand-txt,var(--txt))}
+@media(max-width:1120px) and (min-width:761px){
+  .cmp-filtros{grid-template-columns:1fr auto}
+}
+@media(max-width:760px){
+  .cmp-filtros{grid-template-columns:1fr}
+  .cmp-filtros .idse-generar{grid-column:auto}
+  .cmp-filtros .idse-filtro-tipo{flex-wrap:wrap}
+  .cmp-stats .stat{flex-basis:calc(50% - 8px)}
+  .cmp-oficio select,.cmp-puesto,.cmp-vacios{min-height:44px}
+  :is(.cmp-oficio,.cmp-notas,.cmp-detalle .idse-nota,.cmp-vacios){position:sticky;left:14px;width:calc(100vw - 76px)}
+}
