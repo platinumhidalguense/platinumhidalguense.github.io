@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-28.3",
-  "entry": "assets/platinum-app.96cc6717bcc9a6d1.js",
-  "sha256": "96cc6717bcc9a6d1c90cdc23b69f15f4c11abe4f3de9c5b29536c34b61d17874",
-  "integrity": "sha384-XGFkOxphthXX2asJQ5dgL1b39cIUZgdRBu5mZAYoXONBqvbWgmCGDj/gVzfbIOUu",
+  "version": "2026-12-28.4",
+  "entry": "assets/platinum-app.975e54915fa2836b.js",
+  "sha256": "975e54915fa2836b689f3d9cb2bae8822d4b6d7292e3c888de7d7aacc6b3fabe",
+  "integrity": "sha384-HL6ZwJSPQSmpZPNzSeU0AX65lhclK/6f9jyjvZFQl43Ajo0qrNGR7HASm77TOpmg",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "a71b9efa1209973ec108e511a467632e4e96348f80cd1f3d64c2838382ef5142",
@@ -13,11 +13,11 @@
   "modules": [
     {
       "path": "frontend/modulos/00-configuracion-utilidades.js",
-      "sha256": "f649acbdd7f7df4b1e0081dc921e842796ea408e06cb01c8162d824b20124965"
+      "sha256": "88ed62386797e886cb9ef04f26d1af30ff4031c360a714f0feb117d23811652b"
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "993029b6047579f56618af2a0cccad7d8723da0294dbd84b0158aba7e62156fc"
+      "sha256": "e917d12774352e5383981f8d99aeea371f0fdbc20b1ca0a1b5d76b7d6638a5bb"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -233,7 +233,7 @@
     },
     {
       "path": "frontend/modulos/55-contratos-consulta.js",
-      "sha256": "358373b3ed8a9a87d8f8beb9395785b8f5cd3fd3b36f5ac876bd766008ff846f"
+      "sha256": "1407d179e2fb16357e874d82d5f410d3d4d5cae85c6031524e69533fe60f52ab"
     },
     {
       "path": "frontend/modulos/56-calendario-core.js",
@@ -297,7 +297,7 @@
     },
     {
       "path": "frontend/modulos/71-ficha-personal.js",
-      "sha256": "324a79d0be05e7ed7c84cd946ef50c23cd7c5839939dd360e6459f337a3b4c4a"
+      "sha256": "4a6f0523cdc229c4ab7649ef2110ccc1401b5ffb98a38673d18ef41e93af4d95"
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
@@ -409,7 +409,7 @@
     },
     {
       "path": "frontend/modulos/99-recibos-lectura-hibrida.js",
-      "sha256": "eae76013300575721487687e7dcc4627c49641e2134542c26ad9bb485ed61a3b"
+      "sha256": "01e7a9ed8ac0864e5e9c4722965f76147440dd9c821c0407887a61fb4b91bc2a"
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",
@@ -462,6 +462,10 @@
     {
       "path": "frontend/modulos/112-comparador-salarios.js",
       "sha256": "7e3884a60972a04191ad9b2800bea6fdf8d67f1859984344313fca18b9ad4fc0"
+    },
+    {
+      "path": "frontend/modulos/113-contratos-firmados.js",
+      "sha256": "41a81850998d14e3f60d120e95b624cab2cdeb80effd64bcbd5fd666a6b66453"
     }
   ]
 }

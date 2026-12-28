@@ -410,6 +410,7 @@ function closeModal(force=false){
   if(!force&&window.PLATINUM_BAJA?.antesCerrar?.()===false)return;
   if(!force&&window.PLATINUM_FORMATOS_RH?.antesCerrar?.()===false)return;
   if(!force&&window.PLATINUM_ARCHIVO_LIBRE?.antesCerrar?.()===false)return;
+  if(!force&&window.PLATINUM_CONTRATOS_FIRMADOS?.antesCerrar?.()===false)return;
   if(!force&&$('ar-recibos')?.dataset.busy==='1')return;
   const formulario=$('worker-form-body');
   if(formulario&&!force){

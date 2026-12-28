@@ -54,7 +54,39 @@ const settle=()=>new Promise(r=>setImmediate(r));
  const antes=box.sb.rpc;box.sb.rpc=async()=>({data:null,error:{message:'sin respuesta'}});document.getElementById('legal-buscar').value='OTRA PERSONA';document.getElementById('legal-consultar').click();await settle();await settle();
  assert(!document.getElementById('legal-tabla').textContent.includes('PERSONA')&&!document.querySelector('#legal-tabla [data-accion]'),'la lista anterior se retira');assert.match(document.getElementById('legal-mensaje').textContent,/sin respuesta/);
  box.sb.rpc=antes;document.getElementById('legal-buscar').value='';
- document.getElementById('legal-archivados').click();await settle();assert(document.getElementById('legal-tabla').textContent.includes('No hay registros'));
+ document.getElementById('legal-archivados').click();await settle();await settle();assert.match(document.getElementById('legal-tabla').textContent,/Todavía no hay contratos firmados guardados/);
+ // 28/12/2026: los contratos firmados se ven, se abren y se descargan; nada se escribe.
+ {
+  const firmados=[{id:'d1',trabajador_id:w.id,obra_id:w.obra_id,archivo:'persona-ficticia/CONTRATO_FIRMADO/1.pdf',nombre_archivo:'CONTRATO_FIRMADO_1.pdf',fecha:'2026-01-02',nombre:'PRUEBA PERSONA',no_trab:1,obra_nombre:w.obra_nombre,empresa_codigo:'PLATINUM'},{id:'d2',trabajador_id:'otra-persona',obra_id:w.obra_id,archivo:'otra-persona/CONTRATO_FIRMADO/2.pdf',nombre_archivo:'RARO.html',fecha:'2026-01-03',nombre:'OTRA <b>PERSONA</b>',no_trab:2,obra_nombre:w.obra_nombre,empresa_codigo:'PLATINUM'}];
+  const rpcAntes=box.sb.rpc,pedidos=[],bajados=[],hojas=[];let blobs=[];
+  box.sb.rpc=async(n,p)=>p.p_accion==='ARCHIVOS'?(pedidos.push(p.p_datos),{data:{filas:firmados}}):rpcAntes(n,p);
+  box.sb.storage={from:c=>{assert.equal(c,'expedientes');return {download:async r=>{bajados.push(r);return{data:Object.assign(Uint8Array.from(Buffer.from('contenido')),{size:9,type:/2\.pdf$/.test(r)?'text/html':'application/pdf'}),error:null};}};}};
+  const urlAntes=box.URL;box.URL={createObjectURL(b){blobs.push(b.type);return 'blob:firmado';},revokeObjectURL(){}};const abrirAntes=window.open;window.open=()=>{const v={document:{write(){}},location:{href:''},cerrada:false,close(){this.cerrada=true;}};hojas.push(v);return v;};
+  document.getElementById('legal-actuales').click();await settle();await settle();
+  assert(pedidos.every(d=>Object.keys(d||{}).length===0),'la marca toma los firmados de todos los centros autorizados');assert.equal(document.getElementById('legal-archivados').textContent,'Contratos firmados (2)');
+  assert.match(document.getElementById('legal-tabla').textContent,/Contrato firmado · 02\/01\/2026|Contrato firmado · 2026-01-02/);
+  document.querySelector('[data-accion="firmado-ver"]').click();await settle();await settle();assert.equal(hojas[0].location.href,'blob:firmado');assert.deepEqual(bajados,['persona-ficticia/CONTRATO_FIRMADO/1.pdf']);assert.equal(blobs[0],'application/pdf');
+  const libros=[];box.XLSX={...require('xlsx-js-style'),writeFile:wb=>libros.push(wb)};document.querySelector('[data-export="excel"]').click();for(let i=0;i<4;i++)await settle();
+  const filasExcel=require('xlsx-js-style').utils.sheet_to_json(libros[0].Sheets.CONTRATOS);assert.equal(filasExcel[0]['Contrato firmado'],'Sí');assert.equal(filasExcel[0]['Fecha del firmado'],'2026-01-02');
+  document.getElementById('legal-archivados').click();await settle();await settle();const tabla=document.getElementById('legal-tabla');assert.equal(tabla.querySelectorAll('[data-accion="archivo"]').length,2);assert(tabla.innerHTML.includes('OTRA &lt;b&gt;PERSONA'),'el nombre se escapa');
+  document.querySelector('[data-accion="archivo-ver"][data-fila="1"]').click();await settle();await settle();assert(hojas.at(-1).cerrada&&!hojas.at(-1).location.href,'un archivo que no es PDF ni imagen no se abre en la plataforma');assert.match(document.getElementById('legal-mensaje').textContent,/Usa «Descargar»/);
+  window.JSZip=require('jszip');const antesZip=blobs.length;document.querySelector('[data-export="archivos-zip"]').click();for(let i=0;i<40&&!/descargados/.test(document.getElementById('legal-mensaje').textContent);i++)await new Promise(r=>setTimeout(r,20));
+  assert.match(document.getElementById('legal-mensaje').textContent,/2 contratos firmados descargados/);assert.equal(blobs.length,antesZip+1);assert.equal(escrituras,0,'ver y descargar firmados no escribe');
+  // Revisión del 28/12/2026. El servidor los manda por fecha de subida: se abre el de fecha más reciente.
+  const ESPERA=async(f,q)=>{for(let i=0;i<200;i++){if(f())return;await new Promise(r=>setTimeout(r,5));}assert.fail(q);},msj=()=>document.getElementById('legal-mensaje').textContent,viejo={...firmados[0],id:'d0',archivo:'persona-ficticia/CONTRATO_FIRMADO/0.pdf',fecha:'2025-01-02'};
+  let lista=[viejo,firmados[0]],caida=false;box.sb.rpc=async(n,p)=>p.p_accion==='ARCHIVOS'?(caida?{data:null,error:{message:'tardó demasiado'}}:{data:{filas:lista}}):rpcAntes(n,p);
+  document.getElementById('legal-actuales').click();await ESPERA(()=>/trabajadores ·/.test(msj()),'lista');document.querySelector('[data-accion="firmado-ver"]').click();await ESPERA(()=>/firmado listo/.test(msj()),'ver');assert.equal(bajados.at(-1),'persona-ficticia/CONTRATO_FIRMADO/1.pdf');
+  // Si no se puede consultar quién tiene firmado, los formatos siguen y el Excel no afirma «No».
+  caida=true;document.getElementById('legal-consultar').click();await ESPERA(()=>/No se pudo consultar quién/.test(msj()),'aviso');assert(document.querySelector('[data-accion="imprimir"]'),'los formatos siguen disponibles');const nExcel=libros.length;document.querySelector('[data-export="excel"]').click();await ESPERA(()=>/tardó demasiado/.test(msj()),'excel');assert.equal(libros.length,nExcel);
+  document.getElementById('legal-archivados').click();await ESPERA(()=>/tardó demasiado/.test(msj()),'firmados');assert(!/Todavía no hay/.test(document.getElementById('legal-tabla').textContent),'una falla no se presenta como que no hay');caida=false;
+  // Escribir en el buscador durante la consulta no deja la pantalla a medias con lo anterior.
+  document.getElementById('legal-actuales').click();document.getElementById('legal-buscar').value='A';await ESPERA(()=>/trabajadores ·/.test(msj()),'termina');assert(document.querySelector('[data-accion="firmado-ver"]'));document.getElementById('legal-buscar').value='';
+  // ZIP en partes: si no se registra una, se detiene sin culpar a un contrato ni seguir bajando.
+  lista=Array.from({length:6},(_,i)=>({...firmados[0],id:'z'+i,no_trab:i+1,archivo:`p/CONTRATO_FIRMADO/${i}0.pdf`}));box.sb.storage={from:()=>({download:async r=>{bajados.push(r);return{data:Object.assign(Uint8Array.from([1]),{size:80*1024*1024,type:'application/pdf'}),error:null};}})};const entregados=[],crear=document.createElement.bind(document);document.createElement=t=>{const e=crear(t);if(t==='a')e.click=()=>entregados.push(e.download);return e;};
+  document.getElementById('legal-archivados').click();await ESPERA(()=>/6 contratos firmados/.test(msj()),'seis');document.querySelector('[data-export="archivos-zip"]').click();await ESPERA(()=>/6 contratos firmados descargados/.test(msj()),'partes');assert.deepEqual(entregados,[1,2,3,4,5,6].map(i=>`CONTRATOS_FIRMADOS_parte_${i}.zip`));
+  let registros=0;box.registrarDescarga=async()=>{if(++registros>1)throw Error('sin registro');};entregados.length=0;const b0=bajados.length;document.querySelector('[data-export="archivos-zip"]').click();await ESPERA(()=>/sin registro/.test(msj()),'detenido');assert.deepEqual(entregados,['CONTRATOS_FIRMADOS_parte_1.zip']);assert.match(msj(),/Ya se descargaron 1 de 6/);assert.equal(bajados.length-b0,3);delete box.registrarDescarga;document.createElement=crear;
+  box.sb.rpc=rpcAntes;box.URL=urlAntes;window.open=abrirAntes;delete box.sb.storage;
+ }
  assert(llamadas.every(([name])=>name==='control_consulta_contratos'));assert.equal(escrituras,0);
  let guardado;
  box.CFGEMP.contrato_empresa_PLATINUM=firma;

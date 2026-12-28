@@ -74,6 +74,13 @@
   try{const r=await worker.recognize(imagen,{}, {text:true,blocks:true,tsv:true});return {text:r.data.text,confidence:r.data.confidence,words:(r.data.words||[]).map(w=>({text:w.text,bbox:w.bbox,confidence:w.confidence})),lines:(r.data.lines||[]).map(w=>({text:w.text,bbox:w.bbox,confidence:w.confidence})),tsv:r.data.tsv};}
   catch(e){throw Error('El OCR no completó la región: '+e.message);}finally{await worker.terminate();}
  });cola=tarea;return tarea;}
+ // Un solo lector para muchas hojas seguidas: abrirlo cuesta más que leer. Quien lo abre lo cierra.
+ async function abrirLector(){
+  const t=await cargarOCR(),listo=t.createWorker('eng',1,{workerPath:rutaOCR('worker.min.js'),corePath:rutaOCR(''),langPath:rutaOCR('')});let reloj;
+  // Si el navegador bloquea el lector, no contesta nunca: se avisa en lugar de esperar sin fin.
+  const worker=await Promise.race([listo,new Promise((_,no)=>{reloj=setTimeout(()=>no(Error('El lector de imágenes no respondió. Recarga la plataforma.')),45000);})]).finally(()=>clearTimeout(reloj));
+  return {leer:async imagen=>(await worker.recognize(imagen)).data.text||'',cerrar:()=>worker.terminate()};
+ }
  // Límites que también revisa el servidor: 5,000,000 de puntos y 2 MB por imagen.
  const PUNTOS=5000000,PESO=2097152;
  // Un escaneo con ruido pesa de más en PNG: 16 tonos de gris conservan el texto y quitan el ruido.
@@ -148,5 +155,5 @@
    avisar(aplicado.conflicto||'Lectura complementaria disponible; se cotejarán identidad, periodo e importes.');
   }catch(e){(f.lectura.avisos_hibridos??=[]).push(e.message);avisar(e.message);}
  }
- root.PLATINUM_LECTURA_HIBRIDA=Object.freeze({VERSION,normalizar,cotejar,agregar,aplicarVisual,respaldarXML,paginasOCR,ocr,renderizar,recuperar,pausaRestante:()=>Math.max(0,pausaVision-Date.now())});
+ root.PLATINUM_LECTURA_HIBRIDA=Object.freeze({VERSION,normalizar,cotejar,agregar,aplicarVisual,respaldarXML,paginasOCR,ocr,abrirLector,renderizar,recuperar,pausaRestante:()=>Math.max(0,pausaVision-Date.now())});
 })(typeof window==='undefined'?globalThis:window);

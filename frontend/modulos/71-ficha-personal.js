@@ -93,6 +93,8 @@
    podar(destino);
    leyenda(w);
    if(seccion==='expediente')conectarExpediente(s);
+   // Contrato firmado: arriba del expediente y al final de Contratación, donde se genera el formato. No detiene la ficha.
+   if(seccion==='expediente'||seccion==='contratacion')window.PLATINUM_CONTRATOS_FIRMADOS?.montarFicha?.(cuerpo,w,vigente,seccion==='expediente').catch(()=>{});
    if(seccion==='historial'&&$('ficha-historial'))await openHistorial(w.id,$('ficha-historial'));
    met.marca('secundarios');met.fin();
   }catch(error){

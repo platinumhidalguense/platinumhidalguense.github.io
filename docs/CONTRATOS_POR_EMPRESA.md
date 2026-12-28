@@ -9,3 +9,15 @@ En PLATINUM, modalidad y término se resuelven desde su configuración. El admin
 La precarga de altas y edición, la presentación de ficha y su exportación utilizan el mismo adaptador. El servidor determina la razón social mediante el centro real y aplica los valores también a importaciones y clientes antiguos. El default global se conserva para otras empresas.
 
 Los cambios masivos de fichas son transaccionales y reintentables; auditan los dos campos anteriores y comprueban la conservación de todos los demás, salvo la fecha técnica de actualización. Las migraciones y los datos de configuración permanecen privados. Pruebas: contratos individuales/lote/portal, existente/alta/reingreso, fechas incompatibles, JIRE sin cambios, PostgreSQL aislado y conservación de motores. La aceptación visual corresponde al propietario.
+
+## Contratos firmados
+
+El contrato con firma se guarda en el expediente del trabajador desde «Contratos firmados» (menú Expediente, uno o varios archivos a la vez) o desde su ficha (Contratación y Expediente). Se aceptan PDF, JPG y PNG de hasta 50 MB; las fotos de una misma persona se juntan en un solo PDF.
+
+La plataforma propone a quién pertenece cada archivo por NSS o CURP dentro del documento, por el nombre del archivo o por el nombre escrito en el contrato. Los escaneos se leen aunque el archivo tenga nombre. Si dos datos señalan a personas distintas, o el documento trae un NSS o CURP que no es de esa persona, no lo asigna: se elige a mano. Si el nombre trae palabras de más, o sólo coinciden un número y parte del nombre, lo propone sin marcarlo. El beneficiario, los testigos y quien representa a la empresa no se toman como la persona contratada. Nada se guarda hasta presionar «Guardar». Un archivo de seis hojas o más no se marca solo, porque puede traer varios contratos; «Trae varios contratos: separar» lo divide donde empieza cada uno.
+
+Se registra como documento de categoría `OTRO` y subtipo `CONTRATO_LABORAL`, que es lo que el servidor reconoce como contrato para la cuenta de sólo contratos. Archivar un firmado no cambia tipo, vigencia, sueldo ni ningún dato de la ficha. «Quitar» lo anula con motivo; el archivo se conserva.
+
+Un contrato fechado más de quince días antes del reingreso se señala como anterior: falta el nuevo.
+
+El portal de sólo contratos muestra los firmados en «Contratos firmados» y con «Ver firmado» junto a cada trabajador. Es consulta y descarga: esa cuenta no puede subir, cambiar ni quitar.

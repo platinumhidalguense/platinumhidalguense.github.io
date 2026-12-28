@@ -187,6 +187,20 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Contratos firmados",
+      "modulo": "Empleados y Expedientes",
+      "grupo": "Expedientes y documentos",
+      "destino": "sbGo(()=>PLATINUM_CONTRATOS_FIRMADOS.abrir(),this)",
+      "carga": "Centro completo bajo demanda",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Expediente",
+      "grupoNuevo": "Expedientes y documentos",
+      "contextuales": [
+        "frontend/modulos/113-contratos-firmados.js"
+      ]
+    },
+    {
       "etiqueta": "Documentos de Drive (sólo lectura)",
       "modulo": "Gestión de RRHH y Cumplimiento Interno",
       "grupo": "Expedientes y documentos",
