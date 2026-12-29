@@ -5,7 +5,7 @@ const caja={window:{},XLSX,console,Date,Map,Set,Number,Math,OBRAS:[{id:'o',nombr
 vm.createContext(caja);vm.runInContext(excel.slice(0,excel.indexOf('function dlPlain')),caja);
 vm.runInContext(fuente.slice(fuente.indexOf('function proySelector('),fuente.indexOf('function buildProyWS(')),caja);
 const tomar=(src,nombres)=>{for(const x of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nombres.includes(x.id?.name))vm.runInContext(src.slice(x.start,x.end),caja);};
-tomar(fuente,['pyPreview','proyAvisoFechas','proyVistaBajasSinFiniquito','proyVistaDiferenciales','proyVistaIngresos','proyVistaNoAlcanzo']);
+tomar(fuente,['pyPreview','proyAvisoFechas','proyVistaParametros','proyPeriodoParametros','proyVistaBajasSinFiniquito','proyVistaDiferenciales','proyVistaIngresos','proyVistaNoAlcanzo']);
 tomar(fs.readFileSync('frontend/modulos/48-isr-mensual-quincenal.js','utf8'),['isrQVistaPendientes','isrQVistaResumen']);
 Object.assign(caja,{esVip:()=>false,asSinServicioSemana:()=>new Set(),semRange:()=>['2026-11-09','2026-11-15'],fmtD:x=>x,WORKERS:[]});
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};const round=caja.redondearCentavos;

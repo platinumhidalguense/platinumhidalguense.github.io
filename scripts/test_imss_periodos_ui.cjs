@@ -13,7 +13,7 @@ const llamadas=[];const box={window:{_CTRLIMSS:[c]},WORKERS:[w],DESC:[],periodoP
 box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 vm.runInContext(funciones('frontend/modulos/08-retenciones-incidencias.js',['retFecha','retISO','retSumarDias','rangoRetencion']),box);
-vm.runInContext(funciones('frontend/modulos/36-imss-sin-servicio-st7.js',['ctrlFechasIMSS','ctrlImporteIMSSPeriodo','ctrlQuincenaIMSSAplicada'])+'\n'+funciones('frontend/modulos/08-retenciones-incidencias.js',['retencionCapturada','retencionEvaluada','descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo','descuentosDe']),box);
+vm.runInContext(funciones('frontend/modulos/36-imss-sin-servicio-st7.js',['ctrlFechasIMSS','ctrlImporteIMSSPeriodo','ctrlQuincenaIMSSAplicada'])+'\n'+funciones('frontend/modulos/08-retenciones-incidencias.js',['retencionCapturada','retencionEvaluada','descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesFueraDeCalendario','retencionesDePeriodo','descuentosDe']),box);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,28),7000);assert.equal(llamadas.length,0);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,30),7000);assert.equal(llamadas.length,0);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,31),7000);assert.equal(llamadas.length,0);

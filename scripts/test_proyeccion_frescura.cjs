@@ -26,6 +26,7 @@ let refreshed = 0;
 const box = {
   OBRA: { id: worker.obra_id }, WORKERS: [worker], DESC: [old], DIFS: [],
   perDe: () => ({ cve: 'SEMANAL', dias: 7 }),
+  perDePeriodo: () => ({ cve: 'SEMANAL', dias: 7 }), retencionesFueraDeCalendario: () => {},
   difDe: () => 0, redondearCentavos: n => Math.round((n + Number.EPSILON) * 100) / 100,
   fullName: () => 'PERSONA FICTICIA DE PRUEBA', empresaDeTrabajador: () => 'EMPRESA FICTICIA',
   OBRAS: [], ST: Object.fromEntries(['title','sub','head','cellC','cell','money','fin',

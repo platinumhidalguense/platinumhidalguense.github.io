@@ -16,7 +16,7 @@ function sesion(tabla,{borrar=true}={}){
    return {data:J(van),error:null};}).then(a,b)};return q;};
  const box={document,console,Number,Math,String,Object,Array,Map,Set,Date,Promise,Error,JSON,avisos,escrito,OBRA:{id:'o'},USER:{email:'prueba@ficticio.test'},DIFS:J(tabla),sb:{from},fetchAllRows:f=>f(),
   esc:s=>String(s??''),argJs:v=>"'"+v+"'",money:v=>Number(v||0).toFixed(2),fmtD:x=>x,fullName:w=>w.nombres,toast:(m,t)=>avisos.push([t,m]),markWrite(){},closeModal2(){box.cerrada=true;},
-  modal2:h=>{document.getElementById('m').innerHTML=h;},difSugerido:()=>null,sueldosInternosCarga:async()=>{},esVip:()=>false,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,pyPreview(){},
+  modal2:h=>{document.getElementById('m').innerHTML=h;},difSugerido:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),sueldosInternosCarga:async()=>{},esVip:()=>false,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,pyPreview(){},
   pyCandidatos:()=>({act:[...gente],fins:[baja]}),pySemanaSel:()=>39,conCentroCompleto:f=>f(),setTimeout:f=>f&&0};
  box.window=box;box.$=id=>document.getElementById(id);vm.createContext(box);
  box.difDe=(id,s)=>Number(box.DIFS.find(x=>x.trabajador_id===id&&String(x.semana)===String(s).replace(/\D/g,''))?.monto)||0;

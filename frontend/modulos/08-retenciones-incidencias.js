@@ -65,10 +65,27 @@ function montoDescuento(d,P,semStr,w){
   }
   const base=PERIODOS[String((d&&d.periodicidad)||'SEMANAL').toUpperCase()]||PERIODOS.SEMANAL;
   const m=Number(d&&d.monto)||0;
+  // Periodo con parámetros propios (año partido): el crédito se lleva a sus días; un préstamo u otro descuento fijo se
+  // cobra completo en cada nómina, como en NOI, salvo que los parámetros pidan repartirlo por días.
+  const esp=semStr&&w&&d?.recurrente!==false?calendarioConParametros(w,semStr):null;
+  if(esp){
+    const tipo=String(d?.tipo||'').toUpperCase();
+    if(tipo==='INFONAVIT'){const x=infonavitPeriodoParametros(d,w,esp);if(x!=null)return x;}
+    const completo=!['INFONAVIT','FONACOT'].includes(tipo)&&esp.parametros.prestamos!=='PROPORCIONAL';
+    P={...P,dias:completo?PERIODOS.SEMANAL.dias:esp.dias};
+  }
   if(base.dias===P.dias)return Math.round(m*100)/100;
   return Math.round(m*P.dias/base.dias*100)/100;
 }
 
+/* INFONAVIT por los días exactos del periodo (÷ días del bimestre de su último día). Sólo si el importe semanal guardado es
+   el que da el factor del aviso; un importe capturado a mano no se sustituye y se reparte por días. */
+function infonavitPeriodoParametros(d,w,c){
+  const exacto=retencionInfonavitDesdeAviso(d,w,c.dias,retFecha(c.hasta));
+  if(exacto==null)return null;
+  const base=PERIODOS[String(d.periodicidad||'SEMANAL').toUpperCase()]||PERIODOS.SEMANAL,m=Number(d.monto)||0;
+  return [c.hasta,retSumarDias(c.desde,-1),retSumarDias(c.hasta,7),today()].some(f=>Math.abs((retencionInfonavitDesdeAviso(d,w,base.dias,retFecha(f))??-9)-m)<=.02)?exacto:null;
+}
 function montoDobleDescuento(d,w,P,semStr){
   const normal=montoDescuento(d,P,semStr,w);
   if(String(d&&d.tipo||'').toUpperCase()==='INFONAVIT'){
@@ -79,7 +96,8 @@ function montoDobleDescuento(d,w,P,semStr){
       const cambio=d.infonavit_avisos_historial.some(x=>x.desde<=fin&&['factor','modalidad','monto','periodicidad'].some(k=>String(x.antes?.[k]??'')!==String(x.despues?.[k]??'')));
       if(cambio)fecha=new Date(fin+'T12:00');
     }
-    const exacto=retencionInfonavitDesdeAviso(d,w,P.dias*2,fecha);
+    const dias=(semStr&&w?calendarioConParametros(w,semStr)?.dias:0)||P.dias;
+    const exacto=retencionInfonavitDesdeAviso(d,w,dias*2,fecha);
     if(exacto!=null)return exacto;
   }
   return redondearCentavos(normal*2);
@@ -254,6 +272,7 @@ function retencionAplicadaPeriodo(d,w,semStr,P){
 }
 function retencionesDePeriodo(w,semStr,opts){
   const original=DESC;
+  retencionesFueraDeCalendario(w,semStr);
   try{DESC=original.map(d=>d.trabajador_id===w.id?adaptarRetencionPeriodo(d,w,semStr):d);
     if(typeof incAuditarCalculoGuardado==='function')for(const d of DESC){
       if(d.trabajador_id!==w.id||!d.activo||d.recurrente||d.semana!==semStr)continue;
@@ -263,19 +282,43 @@ function retencionesDePeriodo(w,semStr,opts){
     return descuentosDe(w,semStr,opts);}
   finally{DESC=original;}
 }
+/* Una falta capturada con las fechas de siete días no puede desaparecer porque el periodo cambió de días, ni una incapacidad
+   conservar el importe calculado con otros días: la nómina se detiene hasta volver a aplicarla. Al partir (o volver a unir)
+   la semana, el servidor marca las incapacidades movidas (_periodo_movido) y quita la marca cuando se aplican de nuevo. */
+function retencionesFueraDeCalendario(w,semStr){
+  const especial=calendarioConParametros(w,semStr);
+  for(const d of DESC){
+    if(especial&&d.trabajador_id===w.id&&d.activo&&d.recurrente){
+      // Una suspensión, doble o ajuste con los días anteriores tampoco se pasa por alto: se cobraría lo normal sin aviso.
+      const r=retencionCapturada(d,w,semStr),vieja=(clave,p)=>clave===''&&p?.desde<=especial.hasta&&p?.hasta>=especial.desde?p:null;
+      const p=d.excepciones?.[semStr]&&vieja(r.claveEx,d.excepciones._fechas?.[semStr])||vieja(r.claveAj,d.ajustes_semana?.[semStr]?.periodo);
+      if(p)throw Error(`#${w.no_trab} · ${semStr} (${fmtD(especial.desde)} al ${fmtD(especial.hasta)}): el crédito ${d.tipo} tiene una suspensión, retención doble o ajuste capturado con las fechas ${fmtD(p.desde)} al ${fmtD(p.hasta)}. El periodo cambió de días en Parámetros de nómina: abre su ficha y vuelve a capturarlo.`);
+    }
+    if(d.trabajador_id!==w.id||!d.activo||d.recurrente||d.semana!==semStr||d.obra_id&&w.obra_id&&d.obra_id!==w.obra_id)continue; // cada centro numera sus semanas
+    const p=d.ajustes_semana?._periodo_nomina,movido=!!d.ajustes_semana?._periodo_movido;if(!especial&&!movido)continue;
+    const c=especial||calendarioNominaDe(w,semStr),quien=`#${w.no_trab} · ${semStr} (${fmtD(c.desde)} al ${fmtD(c.hasta)})`;
+    // El mismo número con otras fechas es otra nómina, ya cobrada: sólo detiene la que se cruza con ésta.
+    if(p&&(p.desde!==c.desde||p.hasta!==c.hasta)){if(p.desde>c.hasta||p.hasta<c.desde||d.periodicidad==='QUINCENAL'||d.ajustes_semana._calculo_incidencia?.motor_nomina==='QUINCENAL_V1')continue;throw Error(`${quien}: hay una captura de $${money(d.monto)} hecha con las fechas ${fmtD(p.desde)} al ${fmtD(p.hasta)}. El periodo cambió de días en Parámetros de nómina: vuelve a aplicarla antes de calcular.`);}
+    const imss=d.ajustes_semana?._imss_certificados;if(!Array.isArray(imss)||!movido&&!(especial?.fecha_pago>=today()))continue;
+    const dias=new Set(imss.flatMap(x=>x.dias||[]).filter(x=>['IMSS','SIN_PAGO'].includes(x.pagador)&&x.fecha>=c.desde&&x.fecha<=c.hasta).map(x=>x.fecha)).size;
+    // Sin mover días también cambia: tarifa o subsidio capturados después, otro salario. Se revisa hasta el día del pago.
+    if(!movido&&Math.abs((dias?descuentoFaltasNOI(w,0,0,undefined,dias,contextoIncidenciaNomina(w,semStr,{desde:c.desde,hasta:c.hasta})).monto:0)-Number(d.monto))<0.015)continue;
+    if(dias||Number(d.monto))throw Error(`${quien}: la incapacidad IMSS está guardada por $${money(d.monto)}, calculada con los parámetros anteriores del periodo. Abre Casos IMSS, revisa su calendario y vuelve a guardarlo para recalcularla.${DESC.some(x=>x!==d&&x.trabajador_id===w.id&&x.activo&&!x.recurrente&&x.semana===semStr&&x.obra_id===d.obra_id&&['FALTA','INCIDENCIA'].includes(x.tipo)&&!x.ajustes_semana?._imss_certificados)?' En esta nómina también hay una falta: retírala antes en su calendario, con importe validado, y regístrala de nuevo al terminar.':''}`);
+  }
+}
 // No infiere días de notas libres ni recalcula importes manuales. Reutiliza el motor.
 function incAuditarCalculoGuardado(d,w,dias){
   if(d.recurrente||!['FALTA','INCIDENCIA'].includes(d.tipo))return null;
   const meta=d.ajustes_semana?._calculo_incidencia;
   if(meta&&!['AUTOMATICO','INCREMENTAL_IMSS'].includes(meta.modo))return null;
   const contexto=contextoIncidenciaNomina(w,d.semana,d.ajustes_semana?._periodo_nomina);
-  if(periodoPago(w)==='QUINCENAL')dias=contexto.dias;
+  if(periodoPago(w)==='QUINCENAL'||contexto.parametros)dias=contexto.dias;
   let faltas,incap,premios;
   if(meta?.modo==='INCREMENTAL_IMSS'){
     const base=DESC.find(x=>x.id===meta.descuento_base_id&&x.activo&&!x.recurrente&&x.tipo==='INCIDENCIA'
       &&x.trabajador_id===d.trabajador_id&&x.obra_id===d.obra_id&&x.semana===d.semana);
     const f=meta.faltas,i=meta.incapacidad_imss,p=meta.premios;
-    if(!Number.isInteger(f)||f<=0||!Number.isInteger(i)||i<=0||f+i>perDe(w,dias).dias||!Number.isFinite(p)||p<0)
+    if(!Number.isInteger(f)||f<=0||!Number.isInteger(i)||i<=0||f+i>(contexto.parametros?dias:perDe(w,dias).dias)||!Number.isFinite(p)||p<0)
       throw Error('La incidencia combinada con IMSS tiene días inválidos; revisa su desglose.');
     const imss=descuentoFaltasNOI(w,0,p,dias,i,contexto),completo=descuentoFaltasNOI(w,f,p,dias,i,contexto);
     const monto=redondearCentavos(completo.monto-imss.monto);
@@ -291,12 +334,12 @@ function incAuditarCalculoGuardado(d,w,dias){
     if(d.recalculo_auto!==true||!m||d.tipo!=='FALTA')return null;
     faltas=Number(m[1]);incap=0;premios=0;
   }
-  if(!Number.isInteger(faltas)||!Number.isInteger(incap)||faltas<0||incap<0||faltas+incap>perDe(w,dias).dias||!Number.isFinite(premios)||premios<0)return null;
+  if(!Number.isInteger(faltas)||!Number.isInteger(incap)||faltas<0||incap<0||faltas+incap>(contexto.parametros?dias:perDe(w,dias).dias)||!Number.isFinite(premios)||premios<0)return null;
   const r=descuentoFaltasNOI(w,faltas,premios,dias,incap,contexto);
   return {monto:r.monto,desactualizado:Math.round(Number(d.monto)*100)!==Math.round(r.monto*100),resultado:r};
 }
 function descuentosDe(w,semStr,opts){
-  const P=perDe(w,(opts||{}).dias);
+  const P=(opts||{}).dias?perDe(w,opts.dias):perDePeriodo(w,semStr);
   const ds=DESC.filter(d=>d.trabajador_id===w.id&&d.activo&&(d.recurrente||d.semana===semStr)&&descuentoVigenteSemana(d,semStr,w));
   let total=0; const parts=[];
   ds.forEach(d=>{
@@ -511,7 +554,7 @@ function incCalc(i){
   const incap=Number($('inc-i-'+i).value)||0;
   const premio=parseFloat(($('inc-p-'+i)||{}).value)||0;
   const contexto=contextoIncidenciaNomina(w,'S'+($('inc-sem')?.value||window._INCSEM||isoWeek()));
-  const P=perDe(w,contexto.dias);
+  const P=contexto.parametros?perDePeriodo(w,contexto.semana):perDe(w,contexto.dias);
   if(!Number.isInteger(f)||!Number.isInteger(incap)||f<0||incap<0||f+incap>P.dias){
     $('inc-m-'+i).value='';$('inc-x-'+i).value='';
     toast(`Las ausencias de ${fullName(w)} deben sumar entre 0 y ${P.dias} días.`,'err');return;

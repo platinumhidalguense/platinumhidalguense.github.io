@@ -44,6 +44,13 @@ function ppfModelo(e){
  if(aplicado>bruto||d001>brutoNOI||Math.abs(ppfRed(d001)-d001)>1e-8)throw Error('ISR mayor al bruto o D001 con más de dos decimales');
  return {version:'PAPEL_2026_V1',aguinaldo_causado_raw:causado,aguinaldo_acreditado:acreditado,aguinaldo_raw:ag,vacaciones_raw:vac,prima_raw:pv,aguinaldo:ppfRed(ag),vacaciones:ppfRed(vac),prima:ppfRed(pv),salarios:ppfRed(sp),uma,exento_ag:exag,exento_pv:expv,gravado:grav,limite_inferior:t[0],tasa:t[3],cuota_fija:t[2],isr_calculado:isr,isr_precision:aplicado,d001,d001_propuesto:ppfRed(brutoNOI-neto),bruto,bruto_noi:ppfRed(brutoNOI),neto_papel:neto,neto_noi:ppfRed(brutoNOI-d001),credito,neto_con_credito:Math.max(0,ppfRed(brutoNOI-d001-credito))};
 }
+/* Días de INFONAVIT sin retener en una baja de lunes: el del lunes, o los transcurridos desde que empezó la nómina vigente si
+   está partida (Parámetros de nómina). En otro día los cubre la última nómina. Lo usan el cálculo individual y el papel. */
+function diasInfonavitBaja(w,fecha){
+  const fin=new Date(fecha+'T12:00');if(fin.getDay()!==1)return 0;
+  const p=periodoPago(w)!=='QUINCENAL'&&typeof window!=='undefined'?window.PLATINUM_PERIODOS?.resolver?.(w.obra_id,{fecha,periodicidad:'SEMANAL'}):null;
+  return p?.parametros?Math.round((fin-new Date(p.desde+'T12:00'))/86400000)+1:1;
+}
 function ppfEntradas(w,fecha,audit=null,validacion=null){
  const fuente=window.PLATINUM_PRESTACIONES_FUENTES?.obtener(w,fecha);
  if(!fuente)throw Error('Espera la fuente común de prestaciones de esta fecha');
@@ -53,7 +60,7 @@ function ppfEntradas(w,fecha,audit=null,validacion=null){
  const diasAgBase=Math.round((ppfDia(fecha)-desde)/86400000),faltas=Math.min(diasAgBase,faltasAguinaldo(w,fecha));
  const a=audit?.entradas||{},r=audit?.resultado||{},vFuente=validacion||a.validacion_noi,val=vFuente&&vFuente.fecha_antiguedad===alta&&Number(vFuente.sd)===Number(w.sd)?vFuente:null;
  let info=0,infoDias=0;const credito=creditoInfonavitActivo(w,fecha);
- if(credito){infoDias=ppfDia(fecha).getUTCDay()===1?1:0;if(infoDias){
+ if(credito){infoDias=diasInfonavitBaja(w,fecha);if(infoDias){
    // Mismo prorrateo ya utilizado por el cálculo individual; no crea crédito.
    const exacta=retencionInfonavitDesdeAviso(credito,w,infoDias,new Date(fecha+'T12:00'));
    const periodo=perDe(w);info=exacta==null?montoDescuento(credito,periodo)/periodo.dias*infoDias:exacta;

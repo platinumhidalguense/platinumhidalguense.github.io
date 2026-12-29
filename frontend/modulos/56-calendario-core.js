@@ -33,7 +33,7 @@
   if(i){const imss=calcular(calculado,0,0,undefined,i,contexto);if(cent(imss.monto)!==cent(base.monto))throw Error('La incidencia IMSS cambió; actualiza su calendario antes de combinar faltas');total=cent(r.monto-imss.monto);}
   // La falta se resta del sueldo registrado para que lo pagado sea el neto de NOI con la falta; si la ficha tiene menos que ese neto, el dato está atrasado y no se inventa un descuento.
   if(f&&total<0)throw Error(`El sueldo registrado en la ficha ($${pesos(calculado.sal_semanal)}) es menor que el neto que corresponde aun con la falta ($${pesos(r.conFaltas?.neto)}). Actualiza el sueldo registrado en la ficha antes de continuar.`);
-  const complemento=!q.retroactivo&&w.periodo_pago!=='QUINCENAL'&&f&&r.normal?Math.max(0,cent(Number(calculado.sal_semanal)-r.normal.neto)):0;
+  const complemento=!q.retroactivo&&w.periodo_pago!=='QUINCENAL'&&f&&r.normal?Math.max(0,cent(Number(r.sueldo??calculado.sal_semanal)-r.normal.neto)):0;
   const meta={version:1,motor_nomina:w.periodo_pago==='QUINCENAL'?'QUINCENAL_V1':'SEMANAL_V1',modo:i&&f?'INCREMENTAL_IMSS':'AUTOMATICO',faltas:f,incapacidad_imss:i&&f?i:0,premios:0,sd:Number(calculado.sd),sdi:Number(calculado.sdi),sueldo_registrado:Number(calculado.sal_semanal),dias:contexto.dias};if(i&&f)meta.descuento_base_id=base.id;
   return{monto:q.retroactivo?total:Math.abs(cent(total-anterior)),monto_grupo:total,contrato:contrato(meta),resultado:r,complemento};
  }

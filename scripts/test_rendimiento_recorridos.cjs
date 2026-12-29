@@ -67,7 +67,9 @@ const limite=setTimeout(()=>{console.error('test_rendimiento_recorridos: tiempo 
 
   // 4) Primera herramienta en frío (carga completa del centro).
   r=await tramo('primera_herramienta',async()=>{await page.evaluate(()=>navVista('vac'));await esperar(()=>VIEW==='vac'&&OBRA_CARGA_COMPLETA);});
-  const fr=S.resumenSolicitudes(r);
+  // Los calendarios de los demás centros (29/12/2026: deciden los días de cada nómina) se leen en segundo plano, uno por centro y una sola vez.
+  const cal=r.filter(x=>x.t==='rpc:control_periodos_nomina');ok(cal.length<=datos.obras.length&&cal.reduce((a,x)=>a+x.bytes,0)<=.2*MB,'Calendarios: a lo sumo uno por centro ('+cal.length+')');
+  const fr=S.resumenSolicitudes(r.filter(x=>!cal.includes(x)));
   ok(fr.solicitudes<=60,'Primera herramienta: ≤ 60 solicitudes ('+fr.solicitudes+')');
   ok(fr.bytes<=20*MB,'Primera herramienta: ≤ 20 MB ('+(fr.bytes/MB).toFixed(1)+' MB)');
   ok(!r.some(x=>x.t==='control_cierres_nomina'&&x.select==='*'),'Sin fotografías completas en la carga del centro');

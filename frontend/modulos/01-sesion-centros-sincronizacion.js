@@ -507,6 +507,8 @@ async function selectObra(id){
     NAV_BUSY=false;
     setView('trab');
     activarPadronProgramado(id).catch(e=>{if(OBRA?.id===id)toast(e.message,'err');});
+    // Los calendarios de los demás centros se leen después, sin detener la pantalla.
+    if(window.PLATINUM_PERIODOS?.precargar)setTimeout(()=>window.PLATINUM_PERIODOS.precargar(OBRAS.filter(o=>o.activa!==false).map(o=>o.id)),3000);
   }catch(e){if(!revertido)revertir();toast('No se pudo abrir el centro: '+e.message,'err');}
   finally{NAV_BUSY=false;$('nav-loading').classList.add('hide');renderObraBar();if(typeof window!=='undefined'&&window._PLATINUM_RT)window._PLATINUM_RT.resume();}
 }
@@ -952,7 +954,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-28.4';
+const APP_VERSION='2026-12-29.1';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 /* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */

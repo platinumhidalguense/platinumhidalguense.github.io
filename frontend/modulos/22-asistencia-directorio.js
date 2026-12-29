@@ -40,6 +40,19 @@ function asFaltantes(lst,d1,d2){
   return (WORKERS||[]).filter(w=>w.estatus==='ACTIVO'&&!sinServicio.has(w.id)&&asVigenteSemana(w,d1,d2)&&!dentro.has(w.id));
 }
 /* La lista y su folio llevan el número de semana: si se cambia la fecha a mano, el número la sigue. */
+/* La lista se firma por semana de lunes a domingo aunque la nómina de esos días se haya partido (Parámetros de nómina):
+   cada falta entra sola a la nómina de su fecha. Primera parte: su lunes; segunda: la semana en que termina. */
+function asSemanaNatural(fecha,p){
+  const f=p?.parametros?(String(p.parametros.parte)==='2'?p.hasta:p.desde):fecha,d=new Date(f+'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const lunes=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);
+  return [lunes,d.toISOString().slice(0,10)];
+}
+/* Al elegir un número de semana o un periodo de NOI. */
+function asPeriodoElegido(){
+  const p=typeof window!=='undefined'?window.PLATINUM_PERIODOS?.resolver?.(OBRA?.id,{semana:Number($('as-sem')?.value),periodicidad:'SEMANAL'}):null;
+  if(p?.parametros)[$('as-d1').value,$('as-d2').value]=asSemanaNatural(null,p);
+  asUpdateStat();
+}
 function asSemanaDeFecha(){
   const e=$('as-sem'),d=$('as-d1')?.value;if(!d||e?.type!=='number')return;
   const n=isoWeekDe(OBRA,new Date(d+'T12:00'));if(semanaValida(n))e.value=n;
@@ -59,14 +72,16 @@ function asUpdateStat(){
     Todo trabajador vigente en esa semana debe salir en la lista. Avísale a quien lleva el sistema.</span></div>`;
 }
 function openAsistencia(){
-  const [d1,d2]=weekBounds();
+  const [d1,d2]=asSemanaNatural(today());
   const lst=asActivosSemana(d1,d2);
+  // El número es el de la nómina en que empieza la lista: con la semana partida por el año, del 1 al 3 de enero sigue siendo la del lunes.
+  const semLista=window.PLATINUM_PERIODOS?.estricto(OBRA)?null:isoWeekDe(OBRA,new Date(d1+'T12:00')),partida=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:d1,periodicidad:'SEMANAL'})?.parametros;
   modal(`
     <div class="m-head"><h2>📝 Listas de asistencia · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);margin-bottom:14px">Genera el Excel con hojas ajustadas a cada cuadrilla (hasta 11 trabajadores), más las hojas de <b>NUEVO INGRESO</b> en blanco que pidas, y el <b>directorio alfabético para vigilancia</b>. Incluye solo a quienes tuvieron vigencia en la semana elegida, incluso pendientes que ya ingresaron; excluye altas y reingresos de semanas futuras y casos confirmados sin servicio. Cada hoja va <b>ordenada por número de trabajador</b> dentro de su cuadrilla. Los días que marques en <b>Excluir días</b> (p. ej. un descanso obligatorio) no llevan columna de firma.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
-        ${window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.campo('as',{obra:OBRA,cb:'asUpdateStat'}):`<div><label>No. de semana</label><input id="as-sem" type="number" value="${semObra()}" oninput="semSincroniza('as-sem','as-d1','as-d2');asUpdateStat()"></div>`}
+        ${window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.campo('as',{obra:OBRA,cb:'asPeriodoElegido',...(partida?{fecha:d1}:{})}):`<div><label>No. de semana</label><input id="as-sem" type="number" value="${semanaValida(semLista)?semLista:semObra()}" oninput="semSincroniza('as-sem','as-d1','as-d2');asPeriodoElegido()"></div>`}
         <div><label>Del (lunes)</label><input id="as-d1" type="date" value="${d1}" onchange="asSemanaDeFecha();asUpdateStat()"></div>
         <div><label>Al (domingo)</label><input id="as-d2" type="date" value="${d2}" onchange="asUpdateStat()"></div>
         <div><label>Hojas NUEVO INGRESO</label><input id="as-extra" type="number" min="0" value="3"></div>
@@ -144,11 +159,11 @@ function asAncho(valores,min,max,holgura){
    diciembre, descanso obligatorio) tampoco llevan columna; los demás días del
    rango conservan su nombre y su horario. */
 function asIso(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
-function asDiasRango(d1,d2,excluir){
+function asDiasRango(d1,d2,excluir,max=6){ // las hojas llevan seis columnas; el lote de faltas pide todos los días de su nómina
   const out=[];if(!/^\d{4}-\d\d-\d\d$/.test(d1||''))return out;
   const fuera=new Set(excluir||[]);
   const base=new Date(d1+'T12:00'),fin=/^\d{4}-\d\d-\d\d$/.test(d2||'')?new Date(d2+'T12:00'):null;
-  for(let i=0;i<7&&out.length<6;i++){
+  for(let i=0;i<(max>6?13:7)&&out.length<max;i++){
     const d=new Date(base);d.setDate(base.getDate()+i);
     if(fin?d>fin:i>5)break;
     if(d.getDay()!==0&&!fuera.has(asIso(d)))out.push(d);
@@ -284,9 +299,9 @@ function asRecargarExcluidos(){
   return paso.then(ok=>{if(ok)asRefrescarNotaExcluir(true);return ok;});
 }
 /* Fechas excluidas que caen en el rango (sólo lunes a sábado: el domingo nunca tuvo columna). */
-function asExcluidosEn(d1,d2){
+function asExcluidosEn(d1,d2,max){
   const s=asExcluidosTodos();
-  return asDiasRango(d1,d2).map(asIso).filter(f=>s.has(f));
+  return asDiasRango(d1,d2,null,max).map(asIso).filter(f=>s.has(f));
 }
 /* Casillas «Excluir días» del generador: una por día del rango (lunes a sábado).
    Se vuelven a pintar sólo cuando cambia el rango, para no perder el foco al marcar;
@@ -585,7 +600,7 @@ function exportDirectorioExcel(){
    Las celdas de firma salen EN BLANCO en la plantilla (los horarios impresos
    solo van en el encabezado), por eso cualquier trazo dentro = firma. */
 function openRevisarFirmas(){
-  const d1=$('as-d1')?$('as-d1').value:weekBounds()[0],d2=$('as-d2')?$('as-d2').value:weekBounds()[1];
+  const [l1,l2]=asSemanaNatural(today()),d1=$('as-d1')?$('as-d1').value:l1,d2=$('as-d2')?$('as-d2').value:l2;
   const paginas=asPaginas(asGruposCuadrilla(asActivosSemana(d1,d2)));
   const act=paginas.flatMap(p=>p.gente);
   // Mismos días que la hoja impresa: sin domingo ni los días excluidos.
@@ -757,5 +772,9 @@ function rfPasarHtml(conFechas){
 function rfPasarFaltas(){
   const h=[...window._RF.revisadas.values()],[y,mo,d]=window._RF.d1.split('-').map(Number),l=new Date(Date.UTC(y,mo-1,d));
   l.setUTCDate(l.getUTCDate()-(l.getUTCDay()+6)%7);
-  return window.PLATINUM_CALENDARIO.faltasSemana({desde:l.toISOString().slice(0,10),propuestas:h.flatMap(x=>x.faltas),dudas:h.flatMap(x=>x.dudas)});
+  const desde=l.toISOString().slice(0,10),propuestas=h.flatMap(x=>x.faltas),dudas=h.flatMap(x=>x.dudas);
+  // Hoja con días de dos nóminas (semana partida): se abre la primera y se avisa cuáles van en la otra.
+  const p=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:desde,periodicidad:'SEMANAL'}),fuera=p?.parametros?[...new Set([...propuestas,...dudas].map(x=>x.fecha).filter(f=>f>p.hasta))].sort():[];
+  if(fuera.length)toast(`Esta hoja también tiene marcas del ${fuera.map(fmtD).join(', ')}: van en la nómina siguiente. Guarda éstas y márcalas ahí con la flecha ›.`);
+  return window.PLATINUM_CALENDARIO.faltasSemana({desde,propuestas,dudas});
 }

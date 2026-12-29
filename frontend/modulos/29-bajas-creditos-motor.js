@@ -447,7 +447,7 @@ function nominaPeriodo(w,opts){
 /* Diferencia de NETO entre semana normal y semana con faltas — esto es lo que se descuenta
    en la proyección para cuadrar AL CENTAVO con el neto de NOI. */
 function descuentoFaltasNOI(w,faltas,premios,dias,incapacidadIMSS,contexto){
-  return periodoPago(w)==='QUINCENAL'?descuentoFaltasQuincenal(w,faltas,premios,dias,incapacidadIMSS,contexto):descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contexto);
+  return periodoPago(w)==='QUINCENAL'?descuentoFaltasQuincenal(w,faltas,premios,dias,incapacidadIMSS,contexto):descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contextoSemanalExacto(w,contexto));
 }
 
 /* ---------- v11: EXPORT ALTAS PARA CONTADORA (NOI + SUA + TXT) ---------- */

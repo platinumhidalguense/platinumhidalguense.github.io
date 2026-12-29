@@ -27,6 +27,43 @@ Las proyecciones siguen componiendo salarios y retenciones registrados, más el
 ISR de la quincena. Sus fotografías nuevas incluyen el motor y el perfil
 utilizados como metadatos. Las fotografías históricas permanecen intactas.
 
+## Parámetros de nómina: periodos semanales de otros días
+
+`114-parametros-nomina.js` (Nómina → Parámetros de nómina) fija, por centro, los
+días y la fecha de pago de dos nóminas seguidas. Sirve para el cambio de año: la
+semana que lo cruza se paga en dos partes (por ejemplo, 4 y 10 días) en lugar de
+dos semanas de 7. Sin parámetros guardados, todo se calcula en siete días como
+siempre, al centavo.
+
+| Concepto | Regla en un periodo de N días |
+| --- | --- |
+| Sueldo, IMSS e ISR | N días. El ISR eleva el gravable al mes con N × 12 ÷ 365, como en la semana. |
+| Subsidio para el empleo | UMA mensual × porcentaje ÷ 30.4 × N, con el tope de ingreso mensual llevado a N días. |
+| Valores fiscales | Los vigentes en la fecha de pago. Si falta alguno, la pantalla y la proyección lo dicen; no se inventan. |
+| Faltas | Cada una descuenta 7/6 de día con seis días laborables; nunca más que los días del periodo. |
+| INFONAVIT y FONACOT | En proporción a los días. |
+| Préstamos y descuentos fijos | Completos, o en proporción si así se elige. |
+| Neto registrado a mano | Su diferencia con el cálculo se paga en proporción a los días. |
+
+- La numeración de semanas no cambia: las dos partes ocupan las semanas que ya
+  tenían, con otras fechas.
+- El calendario guardado es la única fuente de los días. Proyección, faltas,
+  incapacidades, créditos, banco y conciliación lo consultan; ninguna pantalla
+  recalcula por su cuenta de lunes a domingo.
+- Lo capturado con las fechas anteriores (incapacidades, suspensiones y ajustes de
+  crédito) no se aplica en silencio: se mueve con su nómina o la detiene con un
+  aviso de qué volver a guardar.
+- Los días de un certificado IMSS van a la nómina de su fecha. Si ésta no tenía
+  esa incapacidad se crea ahí, pendiente de recalcular, y si la otra se queda sin
+  días se retira: ningún día sin salario se pierde al partir ni al volver a siete.
+- El importe de una incapacidad semanal usa los valores fiscales del día de pago
+  de su nómina, igual que el sueldo, y no los del día en que se captura.
+- Una fecha de pago documentada en Calendario NOI es informativa: sólo la que se
+  captura en Parámetros de nómina cambia los valores fiscales del periodo.
+- No se puede cambiar una semana con cierre autorizado, faltas, horas extra o
+  aguinaldo ya aplicados con los días anteriores: primero se anulan. Los pagos
+  bancarios y los diferenciales guardados sólo se avisan.
+
 ## ISR de cada quincena
 
 La plataforma lo calcula sola con las tarifas oficiales vigentes (Anexo 8 de la

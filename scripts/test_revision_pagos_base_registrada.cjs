@@ -1,7 +1,7 @@
 // Revisión bancaria en VM: base registrada y retenciones del periodo consultado.
 // Datos sintéticos; no abre navegador ni escribe en la base.
 const fs=require('node:fs'),vm=require('node:vm'),acorn=require('acorn'),assert=require('node:assert/strict');
-const names=new Set(['_semRango','ctrlCierreDeSemana','finTransDe','ctrlEsperadosPagoSemana','conciliaSemanaDatos','nominaEsperada','ctrlSincronizarChequesCierre','conciliarSemana','concFila','exportConciliacionSemana','descuentosDe','descuentoVigenteSemana','adaptarRetencionPeriodo','descuentoCorrespondePeriodo','retencionesDePeriodo']);
+const names=new Set(['_semRango','ctrlCierreDeSemana','finTransDe','ctrlEsperadosPagoSemana','conciliaSemanaDatos','nominaEsperada','ctrlSincronizarChequesCierre','conciliarSemana','concFila','exportConciliacionSemana','descuentosDe','descuentoVigenteSemana','adaptarRetencionPeriodo','descuentoCorrespondePeriodo','retencionesFueraDeCalendario','retencionesDePeriodo']);
 let source='';
 for(const file of ['15-banca-conciliacion','08-retenciones-incidencias']){
  const s=fs.readFileSync('frontend/modulos/'+file+'.js','utf8');
@@ -10,7 +10,7 @@ for(const file of ['15-banca-conciliacion','08-retenciones-incidencias']){
 function context(){
  const box={Date,Math,Number,Set,console,SEMANA1:'2026-03-30',OBRA:{id:'centro-sintetico',nombre:'CENTRO SINTÉTICO'},CIERRES:[],CTRLNOI:[],FINTRANS:[],WORKERS:[],PAGOS:[],CHEQUES:[],DESC:[],DIFS:[],
   normSem:x=>String(x??'').replace(/^S/i,''),redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,
-  money:x=>Number(x).toFixed(2),esc:x=>String(x??''),fullName:w=>w.nombre||w.id,perDe:()=>({cve:'SEMANAL',dias:7}),
+  money:x=>Number(x).toFixed(2),esc:x=>String(x??''),fullName:w=>w.nombre||w.id,perDe:()=>({cve:'SEMANAL',dias:7}),perDePeriodo:()=>({cve:'SEMANAL',dias:7}),calendarioConParametros:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal)||0,
   metodoPagoPredeterminado:()=> 'TRANSFERENCIA',asSinServicioSemana:()=>new Set(),
   asVigenteSemana:(w,a,b)=>w.fecha_alta<=b&&(!w.fecha_baja||w.fecha_baja>=a),semRange:()=>['2026-10-26','2026-11-01'],
   nominaPeriodo:()=>{throw Error('La revisión bancaria no debe recalcular impuestos');},

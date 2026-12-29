@@ -628,7 +628,7 @@ function nominaEsperada(w,sem){
     throw Error(`No se pudo verificar el sueldo registrado de #${w.no_trab??'—'} para ${sem}.`);
   const retenciones=Number(retencionesDePeriodo(w,'S'+n).total);
   if(!Number.isFinite(retenciones)||retenciones<0)throw Error(`Retenciones inválidas de #${w.no_trab??'—'} para S${n}.`);
-  return redondearCentavos(Math.max(0,sueldo-retenciones));
+  return redondearCentavos(Math.max(0,(periodoPago(w)==='QUINCENAL'?sueldo:sueldoDelPeriodo(w,'S'+n))-retenciones));
 }
 async function ctrlSincronizarChequesCierre(sem){
   // Abrir una revisión ya no escribe ni regenera cheques. NOI los prepara atómicamente.
@@ -1248,7 +1248,7 @@ async function pagoCancelarCheque(id){
   if((c.num_cheque||c.consecutivo)&&(!String(c.num_cheque||'').trim()||!String(c.consecutivo||'').trim())){toast('Completa el número y consecutivo del cheque físico antes de revisarlo.','err');return;}
   if(!window.PLATINUM_IMPORTACION_BANCARIA){toast('Recarga la plataforma para conciliar la transferencia.','err');return;}
   // Esta ruta proviene de un comprobante bancario: nunca crea una reposición pendiente.
-  return window.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:c.obra_id,semana:Number(normSem(c.semana)),anio:Number((c.created_at?fechaMexico(c.created_at):today()).slice(0,4))});
+  return window.PLATINUM_IMPORTACION_BANCARIA.abrir({obra_id:c.obra_id,semana:Number(normSem(c.semana))}); // el año sale de la semana, no del día en que se hizo el cheque
 }
 
 /* ============ CORREGIR A QUIÉN PERTENECE UNA TRANSFERENCIA ============
