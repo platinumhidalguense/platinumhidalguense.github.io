@@ -145,6 +145,8 @@ if(!tableroPrivate||!respaldoPrivate)console.log('ALCANCE PÚBLICO TABLERO/RESPA
 suites.push('test_exportacion_faltas_noi','test_vacaciones_noi','test_numeros_trabajador','test_dispmag_idse');
 // Comparador de salarios con la tabla CONASAMI (28/12/2026).
 suites.push('test_comparador_salarios');
+// Ajuste de salarios y ventana única de archivos para NOI, IDSE y SUA (29/12/2026).
+suites.push('test_ajuste_salarios','test_archivos_noi_idse');
 // Rendimiento y timeouts (05/12/2026): recorridos medidos con presupuesto (navegador), lotes de aguinaldo, sondeo de pagos y
 // pruebas PostgreSQL de las migraciones privadas *_rendimiento_* (se omiten con exit 0 sin el paquete privado).
 suites.push('test_rendimiento_aguinaldo_lotes','test_rendimiento_pagos_sabado_sondeo','test_rendimiento_realtime','test_rendimiento_recorridos');

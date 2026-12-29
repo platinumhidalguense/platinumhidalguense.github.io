@@ -703,7 +703,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261229.10">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261229.11">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 <style>
 /* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */
@@ -877,6 +877,7 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 <section class="nav-group" data-nav-section="Cambios y adscripción" aria-labelledby="nav-grupo-empleados-1">
   <h3 id="nav-grupo-empleados-1">Cambios y adscripción</h3>
   <div class="nav-tools"><button class="sb-item" type="button" data-nav-label="Control de cambios de salario" onclick="sbGo(openControlSalarios,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-swap" /></svg><span class="nav-action-label">Control de cambios de salario</span></button>
+    <button class="sb-item" type="button" data-nav-label="Ajuste de salarios" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_AJUSTE.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-wallet" /></svg><span class="nav-action-label">Ajuste de salarios</span></button>
     <button class="sb-item" type="button" data-nav-label="Transferir de obra" data-nav-permiso="edicion" onclick="sbGo(openTransferencia,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-swap" /></svg><span class="nav-action-label">Transferir de obra</span></button></div>
 </section>
 </section>
@@ -933,8 +934,7 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 <section class="nav-group" data-nav-section="IMSS, IDSE y SUA" aria-labelledby="nav-grupo-seguridad-0">
   <h3 id="nav-grupo-seguridad-0">IMSS, IDSE y SUA</h3>
   <div class="nav-tools"><button type="button" class="sb-item" data-nav-label="Movimientos afiliatorios" onclick="sbGo(()=>openCtrlMovimientos(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Movimientos afiliatorios</span></button>
-    <button type="button" class="sb-item" data-nav-label="DISPMAG para IDSE" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_DISPMAG.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">DISPMAG para IDSE</span></button>
-    <button type="button" class="sb-item" data-nav-label="Faltas y vacaciones para NOI" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Faltas y vacaciones para NOI</span></button>
+    <button type="button" class="sb-item" data-nav-label="Archivos para NOI, IDSE y SUA" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_ARCHIVOS.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-download" /></svg><span class="nav-action-label">Archivos para NOI, IDSE y SUA</span></button>
     <button type="button" class="sb-item" data-nav-label="Incidentes, incapacidades y ST-7" data-nav-lectura="directa" onclick="sbGo(()=>openCtrlIncidentes(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Incidentes, incapacidades y ST-7</span></button>
     <button type="button" class="sb-item" data-nav-label="Altas y bajas sin servicio" onclick="sbGo(()=>openCtrlAltasCortas(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-shield" /></svg><span class="nav-action-label">Altas y bajas sin servicio</span></button>
     <button class="sb-item" type="button" data-nav-label="Importar acuses IMSS" onclick="sbGo(openPdfImport,this)" data-nav-permiso="edicion"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-list" /></svg><span class="nav-action-label">Importar acuses IMSS</span></button></div>
@@ -997,10 +997,9 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
     <button class="sb-item" type="button" data-nav-label="Comparador de salarios" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_COMPARADOR.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-chart" /></svg><span class="nav-action-label">Comparador de salarios</span></button>
     <button class="sb-item" type="button" data-nav-label="Correos creados" onclick="sbGo(openCorreos,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-users" /></svg><span class="nav-action-label">Correos creados</span></button></div>
 </section>
-<section class="nav-group" data-nav-section="Costos y exportación" aria-labelledby="nav-grupo-reportes-1">
-  <h3 id="nav-grupo-reportes-1">Costos y exportación</h3>
-  <div class="nav-tools"><button type="button" class="sb-item" data-nav-label="Costo real de obra" onclick="sbGo(()=>openCtrlCostos(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-chart" /></svg><span class="nav-action-label">Costo real de obra</span></button>
-    <button class="sb-item" type="button" data-nav-label="Exports contables · IMSS/IDSE" onclick="sbGo(openExports,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-download" /></svg><span class="nav-action-label">Exports contables · IMSS/IDSE</span></button></div>
+<section class="nav-group" data-nav-section="Costos" aria-labelledby="nav-grupo-reportes-1">
+  <h3 id="nav-grupo-reportes-1">Costos</h3>
+  <div class="nav-tools"><button type="button" class="sb-item" data-nav-label="Costo real de obra" onclick="sbGo(()=>openCtrlCostos(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-chart" /></svg><span class="nav-action-label">Costo real de obra</span></button></div>
 </section>
 </section>
 <section id="nav-panel-sistema" class="nav-module sb-module" role="tabpanel" aria-labelledby="nav-tab-sistema" data-nav-module="sistema" data-nav-title="Sistema" hidden>
@@ -1244,7 +1243,7 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 <script src="platinum-rrhh.js?v=536f49e79a9a"></script>
 <script src="platinum-pagos-sabado.js?v=176d4187cf73"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.bfcdee1c563cf567.js" integrity="sha384-cUPUZTY3/5fKp4ccHLwPSsU+mxwXyzSkmExkVd1cgpHFRfBEtum/iKcGZQNeB5KQ" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.bfe600e8c4271b95.js" integrity="sha384-MraK5BjXeCJS9eO5qdNxqhchkjPr20TuIpoUao74WAHX7nDA+NR4oZi3s2MOJwyu" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js?v=c1ba617acbf7"></script>
 </body>
 </html>

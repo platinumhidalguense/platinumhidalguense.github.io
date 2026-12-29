@@ -565,6 +565,7 @@ table.idse .idse-falta{background:var(--amber-bg);box-shadow:inset 3px 0 0 var(-
 .idse-excepciones{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:8px 12px}
 .idse-excepciones summary{cursor:pointer;font-weight:700;min-height:24px}
 .idse-excepciones table.idse :is(th,td){white-space:normal}
+.idse-excepciones ol{margin:6px 0 0;padding-left:20px}
 .idse-tabla-exc{max-height:40vh;margin-top:6px}
 .idse-generar{display:flex;flex-wrap:wrap;gap:6px}
 .idse-filtros-dispmag{grid-template-columns:minmax(180px,1fr) minmax(240px,1.4fr) auto}
@@ -648,4 +649,74 @@ table.idse.cmp .cmp-detalle>td{background:var(--head-bg);padding:10px 14px 14px;
   .cmp-stats .stat{flex-basis:calc(50% - 8px)}
   .cmp-oficio select,.cmp-puesto,.cmp-vacios{min-height:44px}
   :is(.cmp-oficio,.cmp-notas,.cmp-detalle .idse-nota,.cmp-vacios){position:sticky;left:14px;width:calc(100vw - 76px)}
+}
+
+/* --- Archivos para NOI, IDSE y SUA (117): programa y archivo, con el mismo aspecto en las dos filas --- */
+.arch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+:is(.arch-sistemas,.arch-archivos,.arch-ligas){display:flex;flex-wrap:wrap;gap:6px}
+.arch-sistemas{padding:3px;gap:3px;border-radius:10px;background:var(--head-bg)}
+.arch-ligas{margin-left:auto}
+.arch-op{min-height:36px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--txt);font:inherit;font-size:13.5px;cursor:pointer}
+.arch-sistemas .arch-op{min-height:32px;border-color:transparent;background:none;font-weight:700;color:var(--mut)}
+.arch-op[aria-current="true"]{border-color:var(--brand-txt,var(--txt));box-shadow:inset 0 0 0 1px var(--brand-txt,var(--txt));font-weight:750}
+.arch-sistemas .arch-op[aria-current="true"]{background:var(--card);color:var(--txt)}
+.arch-op:hover{border-color:var(--brand-txt,var(--txt))}
+.arch-op:focus-visible{outline:2px solid var(--brand-txt,var(--txt));outline-offset:2px}
+.arch .idse-filtro-tipo{flex-wrap:wrap}
+.arch .idse-filtro-tipo legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.arch .idse-filtro-tipo label{margin:0;font-weight:400}
+.arch .idse-filtro-tipo label[hidden]{display:none}
+.arch-altas{grid-template-columns:minmax(200px,1fr) auto auto auto}
+.arch-altas input{min-height:36px}
+
+/* --- Ajuste de salarios (116) --- */
+.aj-filtros{grid-template-columns:minmax(190px,1.2fr) auto minmax(180px,1.4fr) minmax(170px,1fr)}
+.aj-varios{grid-template-columns:minmax(240px,1fr) 130px auto}
+.aj-varios[hidden],.aj-varios>[hidden]{display:none}
+:is(.aj-filtros,.aj-varios,.arch-altas) label{text-transform:none;letter-spacing:0}
+:is(.aj-filtros,.aj-varios) :is(input,select){width:100%;min-height:36px}
+details.idse-aviso summary{cursor:pointer;font-weight:700;min-height:24px}
+details.idse-aviso p{margin:6px 0 0}
+.idse-aviso .btn{margin-left:6px;min-height:28px;padding:2px 10px;font-size:12.5px}
+#aj-tabla{scroll-padding:44px 0 0}
+table.idse.aj .idse-control input{min-width:0;width:92px;text-align:right;font-variant-numeric:tabular-nums}
+table.idse.aj .idse-control input::placeholder{color:var(--mut);opacity:.75}
+table.idse.aj .idse-control input:disabled{background:none;border-color:transparent}
+table.idse.aj .aj-mal{display:none}
+table.idse.aj tr.aj-sube>td:first-child{box-shadow:inset 3px 0 0 var(--blue)}
+table.idse.aj tr.aj-falta>td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+table.idse.aj tr.idse-mal>td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+.aj-pie{flex-wrap:wrap}
+#aj-botones{display:contents}
+.aj-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.aj-chica{max-height:44vh;overflow:auto}
+.aj-chica table.idse{min-width:0}
+.aj-chica table.idse .idse-control{text-align:right}
+.aj-chica table.idse .idse-control input{min-width:0;width:96px;text-align:right;font-variant-numeric:tabular-nums}
+#aj-avisos{display:contents}
+#aj-bajo[hidden],#aj-botones[hidden]{display:none}
+#ajn-iguales{margin-top:10px}
+.aj-sub{margin:10px 0 6px;font-size:13.5px}
+.aj-previo{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--amber);border-radius:8px;background:var(--amber-bg)}
+.aj-previo[hidden],#ajn-parte[hidden]{display:none}
+#ajn-parte{display:grid;gap:4px;max-height:30vh;overflow:auto}
+#ajn-parte label{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.aj-previo legend{margin-bottom:8px;color:var(--txt)}
+@media(max-width:1120px) and (min-width:761px){
+  .aj-filtros{grid-template-columns:1fr 1fr}
+}
+@media(max-width:760px){
+  .arch-ligas{margin-left:0}
+  .arch-op,.arch-sistemas .arch-op,.arch-ligas .btn,.aj-pie .btn,.idse-aviso .btn{min-height:44px}
+  .arch-ligas .btn{display:inline-flex;align-items:center}
+  .aj-filtros,.aj-varios,.arch-altas{grid-template-columns:1fr}
+  /* La tabla se recorre hacia los lados: el nombre se queda a la vista, con lo que haya que corregir. */
+  table.idse.aj :is(th,td):nth-child(3){position:sticky;left:0;z-index:1;width:124px;min-width:124px;max-width:124px;white-space:normal;background:var(--card);box-shadow:1px 0 0 var(--border)}
+  table.idse.aj tr.idse-mal>td:nth-child(3){background:linear-gradient(var(--amber-bg),var(--amber-bg)),var(--card)}
+  table.idse.aj thead th:nth-child(3){z-index:3;background:var(--head-bg)}
+  .aj-chica table.idse :is(th,td){padding-left:7px;padding-right:7px}
+  .aj-chica table.idse td:nth-child(2){white-space:normal;min-width:92px}
+  .aj-chica table.idse .idse-control input{width:78px;min-height:44px}
+  table.idse.aj .aj-mal{display:block;color:var(--red);font-weight:650}
+  :is(.aj-filtros,.aj-varios,.arch-altas) :is(input,select),table.idse.aj .idse-control input{min-height:44px}
 }

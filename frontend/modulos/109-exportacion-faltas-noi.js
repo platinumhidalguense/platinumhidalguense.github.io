@@ -221,20 +221,21 @@
   const P=root.PLATINUM_PERSONAL;
   return t===st.turno&&el('fnoi-root')?.dataset.obra===String(obra.id)&&(!P||P.vigente(c))&&obraActual()?.id===obra.id;
  }
- function abrir(){
-  const obra=obraActual(),I=root.PLATINUM_IDSE;
+ /* desde: abre en la nómina de esa fecha (null = la de hoy). Sin él, al reabrir el mismo centro se conserva la elegida. */
+ function abrir(desde){
+  const obra=obraActual(),I=root.PLATINUM_IDSE,A=root.PLATINUM_ARCHIVOS;
   if(!obra){aviso('Selecciona un centro de trabajo.','err');return;}
   if(!I||!root.PLATINUM_VACACIONES_NOI){aviso('No cargó el calendario del centro. Recarga la plataforma.','err');return;}
-  Object.assign(st,{obra,semanas:[],semana:st.obra?.id===obra.id?st.semana:null,datos:null,resultado:null,vacaciones:null,recibos:null});
+  Object.assign(st,{obra,semanas:[],semana:desde===undefined&&st.obra?.id===obra.id?st.semana:null,desde,datos:null,resultado:null,vacaciones:null,recibos:null});
   const empresa=typeof razonSocialEmpresa==='function'&&typeof empresaDeObra==='function'?razonSocialEmpresa(empresaDeObra(obra)):obra.empresa_codigo||'';
   const modos='<li>Compara la vista preliminar con esta tabla y presiona <b>Iniciar</b>.</li>\n     <li>Si ya habías importado esta nómina, importa el archivo nuevo dos veces: primero con <b>Actualizar información</b>, que corrige los días que NOI ya tiene (los nuevos los marca «registro no existente»), y después con <b>Agregar información</b>, que sólo debe sumar los nuevos.</li>';
   modal(`<div class="m-head"><h2 id="fnoi-titulo">Faltas y vacaciones para NOI</h2><span class="idse-contexto">${escH(obra.nombre)}${empresa?' · '+escH(empresa):''}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="fnoi-root" data-obra="${escH(obra.id)}">
+    ${A?A.barra('NOI','FALTAS'):''}
     <p class="idse-nota">Archivos con las plantillas oficiales de NOI 11 para importar en un paso las faltas, incapacidades y vacaciones de la nómina. No cambia nada en la plataforma.</p>
-    <div class="idse-filtros">
+    <div class="idse-filtros${A?' idse-filtros-dispmag':''}">${A?A.centro():''}
      <div class="idse-filtro-semana"><label for="fnoi-semana">Nómina</label><select id="fnoi-semana" disabled><option>Consultando calendario…</option></select></div>
-     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel" disabled>Excel de faltas</button></div>
-     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel-vac" disabled>Excel de vacaciones</button></div>
+     <div class="idse-generar"><button type="button" class="btn dark" id="fnoi-excel" disabled>Excel de faltas</button> <button type="button" class="btn dark" id="fnoi-excel-vac" disabled>Excel de vacaciones</button></div>
     </div>
     <p id="fnoi-estado" class="idse-estado" role="status" aria-live="polite">Consultando faltas y vacaciones del centro…</p>
     <div id="fnoi-avisos" class="idse-avisos"></div>
@@ -254,11 +255,25 @@
      <li>Si después quitas un día aquí, o le capturas baja, falta o incapacidad, bórralo también en NOI: importar de nuevo no lo borra.</li></ol></details>
    </div>
    <div class="m-foot"><button type="button" class="btn" id="fnoi-recargar" disabled>Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg idse-modal');
-  el('fnoi-semana').onchange=e=>{st.semana=st.semanas.find(s=>s.id===e.target.value)||null;return cargar(obra);};
+  el('fnoi-semana').onchange=e=>{st.semana=st.semanas.find(s=>s.id===e.target.value)||null;st.sinFechas=false;return cargar(obra);};
   el('fnoi-excel').onclick=()=>generar('FALTAS');
   el('fnoi-excel-vac').onclick=()=>generar('VACACIONES');
   el('fnoi-recargar').onclick=()=>cargar(obra);
   return cargar(obra);
+ }
+ /* Nóminas del centro y la que contiene la fecha (hoy, si no se indica). semanales: sin las quincenas, que se enciman con ellas. */
+ async function calendario(obra,fecha){
+  const P=root.PLATINUM_PERIODOS,I=root.PLATINUM_IDSE,cal=await P.cargar(obra.id);
+  const estricto=!!P.estricto(obra),base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
+  const periodos=cal?.periodos||[],hoy=P.fechaLocal?P.fechaLocal(new Date()):today(),f=fecha||hoy;
+  // La numeración semanal sigue corriendo (54, 55…): se ofrece hasta tres meses después de hoy, como en DISPMAG para IDSE.
+  const semanales=I.semanasCentro({periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:dia(hoy,91)});
+  // Un centro PLATINUM que paga por quincena (ADMON QUINCENAL) tiene documentadas sus quincenas: se ofrecen y abre en ellas.
+  const quincenas=estricto?[]:I.semanasCentro({periodos:periodos.filter(p=>p?.periodicidad==='QUINCENAL'),estricto:true});
+  const semanas=[...semanales,...quincenas].sort((a,b)=>a.desde.localeCompare(b.desde)||a.hasta.localeCompare(b.hasta));
+  if(!semanas.length)throw Error('El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.');
+  const deFecha=(quincenas.length?quincenas:semanas).filter(s=>s.desde<=f&&s.hasta>=f);
+  return {semanas,semanales,sinQuincena:!!quincenas.length&&!quincenas.some(s=>s.desde<=hoy&&s.hasta>=hoy),sinFechas:!!fecha&&!deFecha.length,actual:deFecha.find(s=>s.periodicidad==='SEMANAL')||deFecha[0]||I.semanaInicial(quincenas.length?quincenas:semanas,f)};
  }
  async function cargar(obra){
   const t=++st.turno,c=root.PLATINUM_PERSONAL?.contexto(),I=root.PLATINUM_IDSE;
@@ -266,19 +281,8 @@
   el('fnoi-estado').setAttribute('role','status');el('fnoi-estado').textContent='Consultando faltas y vacaciones del centro…';el('fnoi-avisos').innerHTML='';el('fnoi-tabla').innerHTML='';el('fnoi-vac').hidden=el('fnoi-excluidas').hidden=true;
   try{
    if(!st.semanas.length){
-    const cal=await root.PLATINUM_PERIODOS.cargar(obra.id);if(!vigente(t,c,obra))return;
-    const estricto=!!root.PLATINUM_PERIODOS.estricto(obra),base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
-    const periodos=cal?.periodos||[];
-    const hoy=root.PLATINUM_PERIODOS.fechaLocal?root.PLATINUM_PERIODOS.fechaLocal(new Date()):today();
-    // La numeración semanal sigue corriendo (54, 55…): se ofrece hasta tres meses después de hoy, como en DISPMAG para IDSE.
-    st.semanas=I.semanasCentro({periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:dia(hoy,91)});
-    // Un centro PLATINUM que paga por quincena (ADMON QUINCENAL) tiene documentadas sus quincenas: se ofrecen y abre en ellas.
-    const quincenas=estricto?[]:I.semanasCentro({periodos:periodos.filter(p=>p?.periodicidad==='QUINCENAL'),estricto:true});
-    st.semanas=[...st.semanas,...quincenas].sort((a,b)=>a.desde.localeCompare(b.desde)||a.hasta.localeCompare(b.hasta));
-    if(!st.semanas.length)throw Error('El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.');
-    const deHoy=(quincenas.length?quincenas:st.semanas).filter(s=>s.desde<=hoy&&s.hasta>=hoy);
-    st.sinQuincena=!!quincenas.length&&!deHoy.length;
-    st.semana=st.semanas.find(s=>s.id===st.semana?.id)||deHoy.find(s=>s.periodicidad==='SEMANAL')||deHoy[0]||I.semanaInicial(quincenas.length?quincenas:st.semanas,hoy);
+    const cal=await calendario(obra,st.desde);if(!vigente(t,c,obra))return;
+    st.semanas=cal.semanas;st.sinQuincena=cal.sinQuincena;st.sinFechas=cal.sinFechas;st.semana=st.semanas.find(s=>s.id===st.semana?.id)||cal.actual;
     const sel=el('fnoi-semana');
     sel.innerHTML=st.semanas.slice().reverse().map(s=>`<option value="${escH(s.id)}"${s.id===st.semana.id?' selected':''}>${escH(I.etiquetaSemana(s))}</option>`).join('');
     sel.disabled=false;
@@ -334,6 +338,7 @@
    if(!d.permiso.salud)que.push('Las incapacidades no se revisaron.');
    av.push('El '+momento(d.noi.cargado)+' ya se cargó el reporte de NOI de esta semana ('+d.noi.archivo+'). '+que.join(' '));
   }
+  if(st.sinFechas)av.push('Este centro no tiene una nómina con las fechas que elegiste ('+ddmm(st.desde)+'): se muestra otra.');
   if(st.sinQuincena)av.push('La quincena vigente no está documentada. Incorpórala en Recibos PDF y XML → Calendario NOI.');
   if(d.sinCierres)av.push('No se pudo revisar si esta semana ya tiene reporte de NOI cargado.');
   if(!d.permiso.salud)av.push(d.permiso.error?'No se pudo comprobar tu permiso para ver incapacidades. Presiona «Actualizar» antes de generar.':'Tu usuario no ve incapacidades: alguna de estas faltas o vacaciones puede tener certificado. Pide a un ADMIN o CONTADOR que genere el archivo.');
@@ -405,5 +410,5 @@
    aviso('Excel generado: '+plural(filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Agregar información»; si ya habías importado esta nómina, primero con «Actualizar información».','ok');
   }catch(e){aviso('No se pudo generar el Excel: '+(root.textoError?.(e)??e.message),'err');}
  }
- root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,HOJA,COLUMNAS,MOTIVOS,contratado,nombreDe,impedimento,FICHA,separarRepetidas,ocupados,hoja,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
+ root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,calendario,HOJA,COLUMNAS,MOTIVOS,contratado,nombreDe,impedimento,FICHA,separarRepetidas,ocupados,hoja,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

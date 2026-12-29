@@ -44,7 +44,7 @@ La importación del control de vacaciones muestra primero, persona por persona, 
 
 ## Faltas, incapacidades y vacaciones para NOI
 
-En **IMSS / INFONAVIT › Faltas y vacaciones para NOI** (también en **Exports contables**) se elige la nómina del centro y se generan dos Excel con las plantillas oficiales de Aspel NOI 11: **Excel de faltas** y **Excel de vacaciones**. El de faltas lleva un renglón por día de falta y uno por certificado del IMSS, recortado a esa nómina. Una semana completa de faltas lleva también el domingo; el descanso obligatorio se deja libre. La pantalla avisa a quién le falta el domingo y si hay faltas en un descanso obligatorio; en quincena revisa las semanas de lunes a domingo que caben completas en ella. Es sólo lectura: no cambia faltas, casos, descuentos, sueldos ni cierres.
+En **IMSS / INFONAVIT › Archivos para NOI, IDSE y SUA › NOI › Faltas y vacaciones** se elige la nómina del centro y se generan dos Excel con las plantillas oficiales de Aspel NOI 11: **Excel de faltas** y **Excel de vacaciones**. El de faltas lleva un renglón por día de falta y uno por certificado del IMSS, recortado a esa nómina. Una semana completa de faltas lleva también el domingo; el descanso obligatorio se deja libre. La pantalla avisa a quién le falta el domingo y si hay faltas en un descanso obligatorio; en quincena revisa las semanas de lunes a domingo que caben completas en ella. Es sólo lectura: no cambia faltas, casos, descuentos, sueldos ni cierres.
 
 En NOI, con la nómina de esas fechas abierta: **Nómina › Faltas › Importar faltas**; tipo Excel, hoja **Faltas**, **Agregar información**, asociación **Automática** y **La primera fila con nombres de campo** marcada. Se compara la vista preliminar con la tabla de la plataforma y, si coincide, se presiona **Iniciar**. **Agregar información** registra los días nuevos; **Actualizar información** cambia sólo los que NOI ya tiene. Si la vista preliminar dice «registro no existente», esos días son nuevos y se importan con **Agregar información**. Si esa nómina ya se había importado, el archivo nuevo se importa dos veces: primero con **Actualizar información** y después con **Agregar información**, que sólo debe sumar los días nuevos. Ese orden importa en vacaciones: al agregar un día, la prima del año puede pasar de un renglón a otro. Ninguna de las dos borra: una falta anulada en la plataforma, o sustituida después por un certificado, se quita a mano en NOI, igual que un certificado descartado; la pantalla lista cuáles. Si a un certificado se le cambia la fecha de inicio, el anterior también se quita en NOI: ese caso no se detecta.
 
@@ -74,7 +74,7 @@ Para usar un número de la papelera, el administrador abre **🗑 Papelera** y p
 
 ## 8. DISPMAG para IDSE
 
-**IMSS / INFONAVIT › DISPMAG para IDSE** genera el TXT que se sube en IDSE con «Cargar archivo DISPMAG». Sustituye al Excel de altas y bajas.
+**IMSS / INFONAVIT › Archivos para NOI, IDSE y SUA › IDSE** genera el TXT que se sube en IDSE con «Cargar archivo DISPMAG». Sustituye al Excel de altas y bajas.
 
 1. Elige el centro (puede ser otro que el abierto), la semana y el movimiento: altas y reingresos juntos o por separado, bajas o modificaciones de salario. Cada centro numera sus semanas con su propio calendario.
 2. Elige una vez el tipo de trabajador, de salario y la jornada: la ficha no los guarda y se recuerdan en este navegador por registro patronal. UMF y guía son opcionales; vacías van en blanco.
@@ -107,3 +107,47 @@ Al elegir el puesto en un alta se proponen sus funciones, tenga o no sueldo en e
 5. Es un solo párrafo, sin punto final. Al guardar pasa a mayúsculas y se quitan los saltos de línea.
 
 Se guardan en `config`, clave `funciones_puestos`: `{v, puestos:{claveNOI: texto}}`. No requiere migración; la bitácora de configuración conserva el valor anterior. Las demás sesiones abiertas toman un texto nuevo al recargar la página.
+
+## 11. Archivos para NOI, IDSE y SUA
+
+**IMSS / INFONAVIT › Archivos para NOI, IDSE y SUA** reúne todos los archivos. Primero se elige el programa y después el movimiento; el centro y la semana se conservan al cambiar.
+
+| Programa | Movimiento | Archivo |
+|---|---|---|
+| NOI | Altas | Excel «Trabajadores NUEVOS» |
+| NOI | Bajas | Lista de apoyo en Excel; se capturan en NOI |
+| NOI | Faltas y vacaciones | Dos Excel (`.xls`) |
+| NOI | Salarios | TXT de incremento de salarios |
+| IDSE | Altas, reingresos, bajas, salario y ajuste de salarios | TXT DISPMAG |
+| SUA | Altas | TXT de trabajadores |
+
+**Bajas en NOI.** NOI 11 no importa bajas: su plantilla de trabajadores no trae estatus ni fecha de baja. La pantalla lista las de la semana con clave, NSS, fecha y motivo para capturarlas en **Procesos de nómina**, donde NOI también calcula el finiquito. Aparte aparecen quienes **pasaron a otro centro sin baja**, con el número que tenían aquí: en NOI pueden seguir activos con ese número. Quien ya regresó sólo aparece si volvió con otro número.
+
+**Los demás movimientos de SUA.** NOI genera las bajas, cambios de salario, reingresos y ausentismos para SUA en **Fiscales › Enlace SUA**. Por eso aquí sólo está el archivo de altas.
+
+## 12. Ajuste de salarios
+
+**Empleados › Cambios y adscripción › Ajuste de salarios** prepara el salario nuevo de cada persona de un centro. Nada cambia en las fichas hasta que se aplica.
+
+1. Elige el centro y desde cuándo rige. En noviembre y diciembre se propone el 1 de enero.
+2. Escribe los **pesos de más** sobre el mínimo de su puesto, o el **salario nuevo**. Con Enter se pasa a la persona siguiente. Para varias, marca a las personas (o filtra la lista) y usa **Cambiar a varios**: subir al mínimo, al mínimo más pesos, sumar pesos a lo que ganan, subir un porcentaje, poner un mismo salario o quitar del ajuste. Las acciones a varios nunca bajan a nadie: quien ya gana más se queda igual. Si alguien ya tiene el aumento en su ficha, sumar pesos o porcentaje pregunta antes, porque sería un segundo aumento.
+3. El SDI se calcula con la antigüedad que tendrá en esa fecha y se puede escribir a mano. La columna **Revisión** dice qué falta; lo que dice que se corrija no entra a ningún archivo ni a su ficha.
+4. **Guardar ajuste** lo deja para todos los que usan la plataforma. Si dos personas trabajan el mismo centro, se conservan los cambios de ambas; si tocaron a la misma persona, se avisa.
+5. **TXT para NOI.** En NOI: **Herramientas › Movimientos a la nómina › Incremento de salarios**. El archivo no lleva el salario nuevo, sino los pesos que NOI **le suma** al que tiene.
+   - La primera vez, marca a una persona: el archivo sale sólo con ella. Impórtalo, comprueba su salario en NOI y descarga el resto; la que ya se probó no se repite.
+   - Al volver a abrirlo, la pantalla pregunta si el TXT anterior ya se importó: **No** (bórralo: el de ahora lo sustituye), **Sí** (también si lo capturaste a mano en NOI) o **Sí, pero algunas siguen con su salario anterior** (se marcan). Con esa respuesta, el siguiente archivo lleva sólo lo que falta.
+   - Si no se sabe cuánto tiene NOI de alguien (cambiaron su ficha por otro lado, aunque después se haya vuelto a capturar aquí; viene de otro centro; salió con otro número, o es un alta reciente sin recibo de antes de cambiar su ficha), esa persona no va hasta que se escribe su salario en **En NOI hoy**. Para las altas recientes hay un botón que lo confirma de una vez. **Guardar respuesta** guarda lo contestado sin descargar otro archivo.
+   - Si otra persona guarda en ese centro mientras contestas, la lista se actualiza y se conserva lo que escribiste, salvo lo de quien haya cambiado. Si esa persona descargó otro TXT, se vuelve a preguntar todo.
+   - Si la fecha cae a media nómina, NOI sólo la respeta con el parámetro **Incrementar sueldos a mitad de nómina**; sin él aplica el aumento a la nómina completa. La ventana dice cuál es la nómina.
+   - Si NOI ya tiene más de lo que se decidió aquí, se corrige en NOI: este archivo sólo aumenta.
+6. **DISPMAG para IDSE** abre las modificaciones de salario (movimiento 07) del ajuste. IDSE las acepta desde el día en que rigen; el plazo es de cinco días hábiles. Queda anotado con qué SDI y fecha salió cada quien: si después cambia su importe o la fecha del ajuste, su acuse no se toma por el del salario nuevo y la fila explica qué comparar. Para que quede anotado, el TXT lo descarga una cuenta con acceso total; si lo descarga otra, se avisa y después hay que comparar cada importe con su acuse. Quien llegó de otro registro patronal cuando el aumento ya regía lo lleva en su alta. Si un aumento ya presentado se deshace en la ficha, en **IDSE › Salario** aparece la modificación para regresarlo. Si después tiene un acuse con fecha posterior a la del aumento, la fila lo dice: en el IMSS rige el de fecha más reciente y el aumento se marca con una fecha posterior.
+7. **Aplicar a las fichas** cambia salario diario, SDI y neto a partir de la fecha en que rige, no antes. Primero se autorizan las nóminas anteriores: una nómina sin autorizar se calcularía con el salario nuevo. Conviene capturar antes los valores del año en **Sistema › Valores fiscales**, porque el neto depende de ellos; si se capturan después, la misma ventana permite recalcular SDI y neto de quienes ya tienen su salario nuevo.
+8. **Vaciar** empieza otro ajuste. Pide antes contestar el último TXT y que NOI tenga los aumentos que ya están en las fichas. No cambia las fichas, conserva lo que NOI tiene de cada quien y recuerda desde cuándo rige cada aumento, para que IDSE lo presente con esa fecha.
+
+Un aumento posterior con otra fecha se captura **después de vaciar**: mientras el anterior no esté en NOI, los dos saldrían con la fecha del primero. La pantalla lo avisa.
+
+Si alguien tiene un sueldo pactado, aplica el ajuste y después escribe en su ficha el neto pactado.
+
+Con aumentos ya puestos en las fichas, **Rige desde** no se puede cambiar. Quien ingresa ese día o después no entra al ajuste: su salario se corrige en su ficha y va en su alta.
+
+El mínimo de cada puesto sale del **Comparador de salarios** (sección 9), con los oficios que ahí se hayan confirmado. Guardar el ajuste requiere una cuenta con acceso total.
