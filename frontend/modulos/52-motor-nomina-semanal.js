@@ -40,12 +40,25 @@ function perfilNominaSemanal(w,fecha){
   const o=w?.obra_id||(typeof OBRA!=='undefined'?OBRA?.id:null),x=typeof CFGEMP==='object'?CFGEMP?.motores_nomina?.SEMANAL?.por_obra?.[o]:null,d=Number(x?.dias_mes);
   return {dias_mes:d>=30&&d<=31&&!(x.desde&&fecha&&fecha<x.desde)?d:null};
 }
-/* ISR y subsidio ordinarios de un ingreso de esos días. Con diasMes se aplica el subsidio mensual en la misma proporción, como NOI. */
+/* Primer pago con la cuenta exacta de NOI. Los anteriores ya se pagaron y conservan el redondeo con el que se hicieron. */
+function isrSemanalExacto(fecha){return String(fecha||'')>='2026-12-28';}
+/* ISR y subsidio ordinarios de un ingreso de esos días. NOI lleva el ingreso al mes, aplica la tarifa y el subsidio mensual en la misma
+   proporción y redondea una sola vez, al final. Antes se redondeaban por separado el subsidio de cada día y el impuesto: en siete días de
+   2026 casi siempre daba lo mismo, pero en una nómina de cuatro o diez días, o con el subsidio de 2027, salían centavos de diferencia.
+   op.diasMes: centro cuyo NOI usa otro mes. op.exacta: la cuenta de NOI también en un pago anterior (lo que NOI de verdad retuvo). */
 function isrOrdinarioSemanal(bruto,dias,f,op={}){
   if(op.diasMes){
     const factor=dias/op.diasMes,raw=isrTarifa(bruto,factor,true,f.fecha),sub=!op.sinSubsidio&&bruto/factor<=Number(f.subsidio_tope_mensual)?Math.min(raw,f.subsidio_mensual*factor):0;
     const isrBruto=redondearCentavos(raw),isr=redondearCentavos(raw-sub);
     return {isrBruto,subsidio:redondearCentavos(isrBruto-isr),isr};
+  }
+  if(op.exacta||isrSemanalExacto(f.fecha)){
+    const factor=factorISR(dias),base=bruto/factor,t=f.tarifa.filter(x=>base>=x[0]).at(-1);
+    // El excedente se mide desde el límite superior del renglón anterior: un centavo menos que el límite inferior.
+    const raw=t?(t[2]+(base-(t[0]>.01?redondearCentavos(t[0]-.01):t[0]))*t[3]/100)*factor:0;
+    const sub=!op.sinSubsidio&&base<=Number(f.subsidio_tope_mensual)?Math.min(raw,f.subsidio_mensual*factor):0;
+    const subsidio=redondearCentavos(sub),isr=redondearCentavos(raw-sub);
+    return {isrBruto:redondearCentavos(isr+subsidio),subsidio,isr};
   }
   const isrBrutoRaw=isrPeriodo(bruto,dias,true,f.fecha);
   const isrBruto=redondearCentavos(isrBrutoRaw);

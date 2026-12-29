@@ -11,7 +11,7 @@ const MIN={ALBANIL:401.6,GENERAL:348.12},SDI0=379.8521;
 
 (async()=>{
  const b=await S.navegador('AJUSTE DE SALARIOS');
- try{const r=await Promise.allSettled([nucleo,simulacion,pantalla,teclado,detalles,noi,noiDudas,altasNuevas,noiMas,compartido,fecha,fichas,fichasLentas,otros,ventanas,pantallaMas].map(f=>f(b))),mal=r.filter(x=>x.reason);for(const x of mal)console.error(x.reason);if(mal.length)throw Error(mal.length+' partes con falla');}finally{await b.close();S.cerrarLocal();}
+ try{const r=await Promise.allSettled([nucleo,simulacion,pantalla,teclado,detalles,noi,noiDudas,altasNuevas,noiMas,noiRonda,compartido,fecha,fichas,fichasLentas,otros,ventanas,pantallaMas].map(f=>f(b))),mal=r.filter(x=>x.reason);for(const x of mal)console.error(x.reason);if(mal.length)throw Error(mal.length+' partes con falla');}finally{await b.close();S.cerrarLocal();}
  clearTimeout(limite);console.log('PASS ajuste de salarios: '+n+' comprobaciones · mínimos por puesto, uno, varios y todos, dos personas a la vez, TXT de NOI sin aumentos dobles ni perdidos, DISPMAG 07, fichas con nóminas y permisos. Base simulada.');
 })().catch(e=>{console.error(e);process.exit(1);});
 
@@ -61,7 +61,7 @@ async function nucleo(b){
  ok(/captúralo ahí/.test(r.nadie[0][0])&&/Ingresa el 10\/01\/2027/.test(r.despues[0][0])&&/SDI no puede ser menos/.test(r.sdiBajo[0][0])&&/SDI escrito a mano; por ley serían \$421\.40/.test(r.sdiMano[1].join()),'sin salario, ingreso posterior y SDI a mano');
  ok(r.sinPerfil[0].length===0&&/No se puede aplicar a su ficha porque falta su neto\. Falta configurar/.test(r.sinPerfil[1].join())&&r.sinPerfil[2]==='REVISAR','sin neto sí va a NOI e IDSE, pero no a su ficha, y se dice por qué');ok(/distinto del neto que da su salario/.test(r.pactado[1].join()),'sueldo pactado: se avisa');
  eq([r.aplicada[0],r.aplicada[2]],[[],'EN_FICHA'],'ficha ya aplicada');ok(/Es menos que los \$401\.60 que gana/.test(r.bajar[0][0]),'después de aplicar, lo que gana es lo de su ficha');
- eq(r.poner.map(sinT),[{sd:401.6,de:362,sdi_de:SDI0},null,null,{sd:410,de:380,sdi_de:400}],'el aumento parte de lo que gana hoy');
+ eq(r.poner.map(sinT),[{sd:401.6,de:362,sdi_de:SDI0},null,null,{sd:410,de:380,sdi_de:400,q:true}],'el aumento parte de lo que gana hoy');
  {const a={sd:401.6,de:362,sdi_de:SDI0};eq(r.ciclo.map(sinT),[{sd:410,de:401.6,sdi_de:421.4049,a},{sd:415,de:401.6,sdi_de:421.4049,a},a,a],'otro aumento después de aplicar parte de la ficha; al quitarlo vuelve el anterior');}
  eq(r.acciones,['MINIMO','MAS','SUMAR','PORCENTAJE','FIJO','QUITAR'],'acciones a varios');eq(r.numeros,[1435.5,401.6,null,null,null,null,.5,5,null,1234567,null],'la coma sólo separa miles: «10,50» no se convierte en 1050');
  const v=x=>[x.filas.map(f=>[f.clave,f.base,f.cantidad]),x.excluidas.map(f=>f.causa),x.iguales.length];
@@ -300,6 +300,38 @@ async function noiMas(b){
   eq(await p.isDisabled('#aj-fecha'),true,'fecha cerrada');await poner(p,'ana','nuevo','');eq((await valores(p,'ana')).slice(1,2),['401.60'],'en blanco vuelve el primero');await abreNoi(p);eq(await enTxt(p),['101+$39.60'],'y va solo');eq(errores,[],'segundo aumento sin errores');await cerrar();}
 }
 /* Clics y teclas que antes guardaban de más o de menos. */
+async function noiRonda(b){
+ const t='2026-12-29T17:00:00Z',p0={de:362,sdi_de:SDI0},cfg=v=>({clave:'salarios_plan_A',valor:{v:1,vigencia:'2027-01-01',personas:{},noi:{},txt:null,...v}});
+ {// La ficha cambió a mano, sin «Aplicar a las fichas», y se capturó otro aumento encima: no se sabe si NOI tiene el primero.
+  const {p,errores,texto,cerrar}=await S.abrir(b,{gente:gente(),hoy:'2027-01-05T18:00:00Z'});await abre(p);await poner(p,'ana','nuevo','401.60');await poner(p,'beto','nuevo','430');await guarda(p);
+  await p.evaluate(()=>{for(const [id,sd] of [['ana',401.6],['beto',401.6]]){const w=_T.trabajadores.find(w=>w.id===id);Object.assign(w,{sd,sdi:421.4049,updated_at:'otro'+id});}});await abre(p);await poner(p,'ana','nuevo','410');await poner(p,'beto','nuevo','430');await abreNoi(p);
+  eq([await enTxt(p),/101 [^$]*Su ficha ya decía \$401\.60 sin aplicarse desde aquí/.test(await texto('#ajn-lista')),/102 [^$]*Su ficha ya decía \$401\.60 sin aplicarse desde aquí/.test(await texto('#ajn-lista'))],[[],true,true],'se pregunta cuánto tiene NOI en vez de sumar de menos');
+  await p.fill('[data-ajn-id="ana"]','362');await p.keyboard.press('Tab');await rehecha(p);eq(await enTxt(p),['101+$48.00'],'con el salario de NOI va completo');await cierraNoi(p);
+  // Al aplicarlo a su ficha tampoco se da por sabido.
+  await abreFichas(p);await p.click('#ajf-ya');await p.waitForSelector('#ajf',{state:'detached'});eq((await plan(p)).noi.ana.s,null,'aplicado: se sigue preguntando');eq(errores,[],'cambio a mano sin errores');await cerrar();}
+ {// Sin calendario del centro también se sabe quién acaba de llegar.
+  const g=gente();g.find(w=>w.id==='ana').sd=401.6;const {p,errores,texto,cerrar}=await S.abrir(b,{gente:g,hoy:'2027-01-06T18:00:00Z',tablas:{historial:[{id:1,obra_id:'A',trabajador_id:'ana',accion:'MODIFICACION',fecha:'2026-12-28T18:00:00Z',datos_antes:{obra_id:'B'},datos_despues:{obra_id:'A'}}],config:[cfg({personas:{ana:{...p0,sd:401.6}},noi:{ana:{s:362,f:[401.6],ap:'2027-01-04',t}}})]}});
+  await p.evaluate(()=>{PLATINUM_FALTAS_NOI.calendario=async()=>{throw Error('sin calendario');};});await abre(p);await abreNoi(p);eq([await enTxt(p),/101 [^$]*Llegó a este centro el 28\/12\/2026/.test(await texto('#ajn-lista')),/No se pudo comprobar en los recibos/.test(await texto('#ajn-avisos'))],[[],true,true],'llegada reciente sin calendario: se pregunta');eq(errores,[],'sin calendario, sin errores');await cerrar();}
+ {// Otra persona guarda mientras se contesta (o baja el DISPMAG): lo escrito se conserva, menos lo de quien cambió.
+  const txt={f:t,por:'otra@example.invalid',x:{dina:[330,348.12,330,104],efra:[362,401.6,362,105]}},{p,errores,texto,baja,cerrar}=await S.abrir(b,{gente:gente(),tablas:{config:[cfg({personas:{ana:{...p0,sd:401.6},beto:{...p0,sd:401.6},dina:{de:330,sdi_de:346.274,sd:348.12},efra:{...p0,sd:401.6}},txt})]}});await abre(p);await abreNoi(p);
+  await p.check('input[name="ajn-imp"][value="parte"]');await p.check('[data-ajn-no="dina"]');for(const [id,v] of [['ana','350'],['beto','355']]){await p.fill(`[data-ajn-id="${id}"]`,v);await p.keyboard.press('Tab');await rehecha(p);}
+  const otra=x=>p.evaluate(x=>{const c=_T.config[0];c.valor={...c.valor,v:c.valor.v+1,...x,noi:{...c.valor.noi,...x.noi}};},x),va=['101+$51.60','102+$46.60','104+$18.12'];eq(await enTxt(p),va,'contestado');
+  await otra({idse:{ana:[{sdi:421.4,fecha:'2027-01-01',t}]},noi:{beto:{s:360,f:[362],i:1,t:'2026-12-29T18:30:00Z'}}});await p.click('#ajn-bajar');await p.waitForFunction(()=>/102[^]*\$41\.60/.test(document.getElementById('ajn-lista')?.textContent||''));
+  eq([await enTxt(p),await p.isChecked('input[name="ajn-imp"][value="parte"]'),await p.isChecked('[data-ajn-no="dina"]'),await p.isChecked('[data-ajn-no="efra"]'),await p.isVisible('#ajn-parte'),/Se conserva lo que escribiste/.test(await toast(p))],[['101+$51.60','102+$41.60','104+$18.12'],true,true,false,true,true],'se conserva la respuesta; de quien cambió vale lo nuevo');
+  // Ya le importó a una su aumento, y otro centro anotó otra cosa de la otra: lo escrito antes ya no vale para ellas.
+  await p.fill('[data-ajn-id="beto"]','350');await p.keyboard.press('Tab');await rehecha(p);await p.evaluate(()=>{_T.config.push({clave:'salarios_plan_B',valor:{v:1,personas:{},noi:{beto:{s:390,f:[390],t:'2026-12-29T18:35:00Z'}},txt:null}});});await otra({noi:{ana:{s:401.6,f:[362],i:1,c:101,t:'2026-12-29T18:35:00Z'}}});await p.click('#ajn-bajar');await p.waitForFunction(()=>/tiene el salario nuevo de 2 personas/.test(document.getElementById('ajn-lista')?.textContent||''));
+  eq([await enTxt(p),/102 [^$]*quedó anotado que en NOI tiene \$390\.00/.test(await texto('#ajn-lista'))],[['104+$18.12'],true],'a quien ya se le sumó no se le vuelve a sumar');
+  // Si además ya descargó otro TXT, se vuelve a preguntar todo.
+  await otra({txt:{...txt,f:'2026-12-29T18:40:00Z'}});await p.click('#ajn-bajar');await p.waitForFunction(()=>/Contesta la pregunta/.test(document.getElementById('ajn-estado')?.textContent||''));eq(await p.locator('input[name="ajn-imp"]:checked').count(),0,'otro TXT: se contesta de nuevo');
+  await p.check('input[name="ajn-imp"][value="no"]');const d=await baja(()=>p.click('#ajn-bajar'));eq(lineas(d).map(x=>[x[0],x[2]]),[['104','18.12'],['105','39.6']],'y sale completo');eq(errores,[],'dos personas sin errores');await cerrar();}
+ {// Clic instantáneo (panel táctil o equipo lento) en Descargar con el último importe mal escrito; Enter en el último campo.
+  const {p,errores,cerrar}=await S.abrir(b,{gente:gente()});await abre(p);await poner(p,'ana','nuevo','420');await poner(p,'beto','nuevo','420');await abreNoi(p);let bajo=0;p.on('download',()=>bajo++);
+  await p.click('[data-ajn-id="ana"]');await p.keyboard.press('Control+A');await p.keyboard.type('401,60');const c=await p.locator('#ajn-bajar').boundingBox();await p.mouse.move(c.x+c.width/2,c.y+c.height/2);await p.mouse.down();await p.mouse.up();await rehecha(p);await p.waitForTimeout(150);
+  eq([bajo,await p.locator('#ajn').count(),(await plan(p)).txt,await p.isDisabled('#ajn-bajar')],[0,1,null,true],'clic de 0 ms: no hay archivo con el importe viejo');
+  await p.fill('[data-ajn-id="ana"]','401.6');await p.keyboard.press('Enter');await rehecha(p);eq(await p.evaluate(()=>document.activeElement.dataset.ajnId),'beto','Enter pasa al siguiente');
+  await p.fill('[data-ajn-id="beto"]','4o0');await p.keyboard.press('Enter');await p.waitForFunction(()=>document.activeElement?.getAttribute('aria-invalid')==='true');eq([await p.evaluate(()=>document.activeElement.dataset.ajnId),await p.isDisabled('#ajn-bajar')],['beto',true],'mal escrito en el último: Enter regresa a él');
+  await p.keyboard.press('Control+A');await p.keyboard.type('400');await p.keyboard.press('Enter');await p.waitForFunction(()=>document.activeElement?.id==='ajn-bajar');eq([await enTxt(p),bajo],[['101+$18.40','102+$20.00'],0],'corregido: Enter lo toma y pasa a Descargar');eq(errores,[],'teclado de NOI sin errores');await cerrar();}
+}
 async function pantallaMas(b){
  const golpe=async(p,s)=>{const c=await p.locator(s).first().boundingBox();await p.mouse.move(c.x+c.width/2,c.y+c.height/2);await p.mouse.down();await p.waitForTimeout(60);await p.mouse.up();await rehecha(p);};
  const {p,errores,texto,cerrar}=await S.abrir(b,{gente:gente(),hoy:'2027-01-04T18:00:00Z'});await abre(p);await poner(p,'ana','mas','6');

@@ -96,7 +96,19 @@ En bajas, la causa del IMSS se propone según el motivo de la ficha; «Mutuo acu
 
 El costo por semana es sólo salario (siete días), sin cuotas del IMSS, INFONAVIT ni prestaciones. Los montos de esta pantalla son de consulta: la nómina toma el salario mínimo de **Sistema › Valores fiscales**, y la pantalla avisa si el de 2027 falta o no coincide. La tabla de cada año se agrega con una actualización de la plataforma.
 
-## 10. Archivos para NOI, IDSE y SUA
+## 10. Funciones por puesto
+
+Al elegir el puesto en un alta se proponen sus funciones, tenga o no sueldo en el tabulador. Son las que salen en la cláusula PRIMERA del contrato.
+
+1. Lo que se escribe a mano se conserva aunque cambie el puesto; el enlace **Usar el texto del puesto** lo reemplaza. Si el puesto nuevo no tiene texto, sólo se quita la sugerencia anterior.
+2. Abrir una ficha no cambia sus funciones. Al cambiarle el puesto se conservan las guardadas y se ofrece el texto del puesto nuevo.
+3. Los textos se editan en el **Catálogo central de puestos NOI**, con el enlace **Textos por puesto** junto al campo Funciones o desde **Altas para contadora › Catálogo y equivalencias**. Sólo una cuenta con acceso total puede cambiarlos. No modifica fichas ni contratos existentes.
+4. Cada texto pertenece a una clave NOI y lo comparten todas sus variantes: «CARPINTERO» y «OFICIAL CARPINTERO» usan el mismo. Un puesto sin clave NOI no tiene sugerencia.
+5. Es un solo párrafo, sin punto final. Al guardar pasa a mayúsculas y se quitan los saltos de línea.
+
+Se guardan en `config`, clave `funciones_puestos`: `{v, puestos:{claveNOI: texto}}`. No requiere migración; la bitácora de configuración conserva el valor anterior. Las demás sesiones abiertas toman un texto nuevo al recargar la página.
+
+## 11. Archivos para NOI, IDSE y SUA
 
 **IMSS / INFONAVIT › Archivos para NOI, IDSE y SUA** reúne todos los archivos. Primero se elige el programa y después el movimiento; el centro y la semana se conservan al cambiar.
 
@@ -113,7 +125,7 @@ El costo por semana es sólo salario (siete días), sin cuotas del IMSS, INFONAV
 
 **Los demás movimientos de SUA.** NOI genera las bajas, cambios de salario, reingresos y ausentismos para SUA en **Fiscales › Enlace SUA**. Por eso aquí sólo está el archivo de altas.
 
-## 11. Ajuste de salarios
+## 12. Ajuste de salarios
 
 **Empleados › Cambios y adscripción › Ajuste de salarios** prepara el salario nuevo de cada persona de un centro. Nada cambia en las fichas hasta que se aplica.
 
@@ -124,10 +136,11 @@ El costo por semana es sólo salario (siete días), sin cuotas del IMSS, INFONAV
 5. **TXT para NOI.** En NOI: **Herramientas › Movimientos a la nómina › Incremento de salarios**. El archivo no lleva el salario nuevo, sino los pesos que NOI **le suma** al que tiene.
    - La primera vez, marca a una persona: el archivo sale sólo con ella. Impórtalo, comprueba su salario en NOI y descarga el resto; la que ya se probó no se repite.
    - Al volver a abrirlo, la pantalla pregunta si el TXT anterior ya se importó: **No** (bórralo: el de ahora lo sustituye), **Sí** (también si lo capturaste a mano en NOI) o **Sí, pero algunas siguen con su salario anterior** (se marcan). Con esa respuesta, el siguiente archivo lleva sólo lo que falta.
-   - Si no se sabe cuánto tiene NOI de alguien (cambiaron su ficha por otro lado, viene de otro centro, salió con otro número o es un alta reciente sin recibo de antes de cambiar su ficha), esa persona no va hasta que se escribe su salario en **En NOI hoy**. Para las altas recientes hay un botón que lo confirma de una vez. **Guardar respuesta** guarda lo contestado sin descargar otro archivo.
+   - Si no se sabe cuánto tiene NOI de alguien (cambiaron su ficha por otro lado, aunque después se haya vuelto a capturar aquí; viene de otro centro; salió con otro número, o es un alta reciente sin recibo de antes de cambiar su ficha), esa persona no va hasta que se escribe su salario en **En NOI hoy**. Para las altas recientes hay un botón que lo confirma de una vez. **Guardar respuesta** guarda lo contestado sin descargar otro archivo.
+   - Si otra persona guarda en ese centro mientras contestas, la lista se actualiza y se conserva lo que escribiste, salvo lo de quien haya cambiado. Si esa persona descargó otro TXT, se vuelve a preguntar todo.
    - Si la fecha cae a media nómina, NOI sólo la respeta con el parámetro **Incrementar sueldos a mitad de nómina**; sin él aplica el aumento a la nómina completa. La ventana dice cuál es la nómina.
    - Si NOI ya tiene más de lo que se decidió aquí, se corrige en NOI: este archivo sólo aumenta.
-6. **DISPMAG para IDSE** abre las modificaciones de salario (movimiento 07) del ajuste. IDSE las acepta desde el día en que rigen; el plazo es de cinco días hábiles. Queda anotado con qué SDI y fecha salió cada quien: si después cambia su importe o la fecha del ajuste, su acuse no se toma por el del salario nuevo y la fila explica qué comparar. Quien llegó de otro registro patronal cuando el aumento ya regía lo lleva en su alta.
+6. **DISPMAG para IDSE** abre las modificaciones de salario (movimiento 07) del ajuste. IDSE las acepta desde el día en que rigen; el plazo es de cinco días hábiles. Queda anotado con qué SDI y fecha salió cada quien: si después cambia su importe o la fecha del ajuste, su acuse no se toma por el del salario nuevo y la fila explica qué comparar. Para que quede anotado, el TXT lo descarga una cuenta con acceso total; si lo descarga otra, se avisa y después hay que comparar cada importe con su acuse. Quien llegó de otro registro patronal cuando el aumento ya regía lo lleva en su alta. Si un aumento ya presentado se deshace en la ficha, en **IDSE › Salario** aparece la modificación para regresarlo.
 7. **Aplicar a las fichas** cambia salario diario, SDI y neto a partir de la fecha en que rige, no antes. Primero se autorizan las nóminas anteriores: una nómina sin autorizar se calcularía con el salario nuevo. Conviene capturar antes los valores del año en **Sistema › Valores fiscales**, porque el neto depende de ellos; si se capturan después, la misma ventana permite recalcular SDI y neto de quienes ya tienen su salario nuevo.
 8. **Vaciar** empieza otro ajuste. Pide antes contestar el último TXT y que NOI tenga los aumentos que ya están en las fichas. No cambia las fichas, conserva lo que NOI tiene de cada quien y recuerda desde cuándo rige cada aumento, para que IDSE lo presente con esa fecha.
 

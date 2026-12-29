@@ -41,9 +41,9 @@ const abrir=async()=>{const p=P.abrir();if(!nativo())conClic();await p;await tur
  eq([q('#pn-dias').getAttribute('value'),texto('#pn-dias2')],['7','7'],'abre en la semana actual, normal');
  await pulsar('[data-pn="anio"]');eq(rpcs.at(-1),['PREVER',{obras:['o1','o2'],fecha:'2026-12-28',corte:'2026-12-31',primera:{fecha_pago:'2026-12-30',dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO'},segunda:{fecha_pago:'2027-01-08',dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO'}}],'los datos exactos que se envían');
  eq([q('#pn-dias').getAttribute('value'),texto('#pn-dias2')],['4','10']);
- const form=texto('#pn-form');ok(/15\.02% de la UMA: \$17\.61 por día, \$70\.44 por 4 días/.test(form),'subsidio de diciembre');ok(/17\.82% de la UMA: \$20\.90 por día, \$209\.00 por 10 días/.test(form),'subsidio de enero');ok(/\$348\.12/.test(form)&&/× 10 × 12 ÷ 365 falta capturar/.test(form),'dice qué falta de 2027');
+ const form=texto('#pn-form');ok(/15\.02% de la UMA: \$17\.61 por día, \$70\.44 por 4 días/.test(form),'subsidio de diciembre');ok(/17\.82% de la UMA: \$20\.89 por día, \$208\.93 por 10 días/.test(form),'subsidio de enero');ok(/\$348\.12/.test(form)&&/× 10 × 12 ÷ 365 falta capturar/.test(form),'dice qué falta de 2027');
  const pre=texto('#pn-previa');ok(/Para el pago del 08\/01\/2027 falta capturar: Tarifa mensual de ISR/.test(pre));ok(!/Para el pago del 30\/12\/2026/.test(pre));
- ok(/#1 \(4 y 8 días\)/.test(pre),'incapacidad repartida');ok(/1 persona tiene un neto capturado a mano/.test(pre));ok(/\$1,371\.58/.test(pre)&&/\$3,461\.84/.test(pre),'importes de 4 y de 10 días');ok(!/PERSONA 4/.test(pre),'los quincenales no entran');
+ ok(/#1 \(4 y 8 días\)/.test(pre),'incapacidad repartida');ok(/1 persona tiene un neto capturado a mano/.test(pre));ok(/\$1,371\.58/.test(pre)&&/\$3,461\.77/.test(pre),'importes de 4 y de 10 días');ok(!/PERSONA 4/.test(pre),'los quincenales no entran');
  ok(/Días de pago 4, Periodicidad Semanal, fecha de pago 30\/12\/2026/.test(pre)&&/Generar corte anual/.test(pre),'qué capturar en NOI');
  ok(!q('#pn-previa i')&&!q('#pn-previa td b b')&&/Aviso <i>de prueba<\/i>/.test(pre),'los textos se escapan');
 

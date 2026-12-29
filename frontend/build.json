@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.6",
-  "entry": "assets/platinum-app.6faf59a82131f0ca.js",
-  "sha256": "6faf59a82131f0ca343e6b150cfe300c6a5d5e0f17a3e5de49f0be5efa9d8500",
-  "integrity": "sha384-74NiVATAb1aBaqylSHIO8079el53DTxNboVMFANWZXTUi/AorjKMtllQb0wClhmv",
+  "version": "2026-12-29.10",
+  "entry": "assets/platinum-app.3be7b5a233fe8eb2.js",
+  "sha256": "3be7b5a233fe8eb254a4fee1bff8c5ffb369b3f2c721d9309890fb409915e677",
+  "integrity": "sha384-RQ5wOmhISKU9AGa54BarITbaPS38pn1Sj0zH/jMbSAR1Aj7QvJwksB9YKi9J3JCD",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "414508b23d8859997ce5be5f229d8131461a5bf4d49c5ad273b24d33942c7d4b"
+      "sha256": "0b3df10805370a3970e29dbce5ea391ae80e94b7d66ce3056cb711e9befa3b75"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "2fa8b661ca149a86943ac4a3378627f14e9227806bb45d229193750df34d1e22"
+      "sha256": "75716840530218cbd4a96021ee75bb18ec1497dc2dc4b2d71e10ad52b1a9e689"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -221,7 +221,7 @@
     },
     {
       "path": "frontend/modulos/52-motor-nomina-semanal.js",
-      "sha256": "248e4f1fd05ccd843b3daff92b55d9f06546dde6a3ffc7f4a58e27461c565b24"
+      "sha256": "1fe09283826d0920030f2e8c94a64af5c1070ade69480ae07c50013d9044a585"
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
@@ -301,7 +301,7 @@
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
-      "sha256": "879311d994e63a97a24701d3b16d954d05d5297ae9b7a8df795c47efd2907e4d"
+      "sha256": "08fa4614a319411a68aa1d033fdf5423b756ad632584e523134906dafbfc2e36"
     },
     {
       "path": "frontend/modulos/73-aguinaldo-integracion.js",
@@ -341,7 +341,7 @@
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
-      "sha256": "3e9c1df2cee4937b1c59761ed2b02629d3c7ad483acc150d2dd61cab8367ba60"
+      "sha256": "c8d07069854a4a5f29cb917e6e6211fa6708759e6b22634f76d554caff667bb5"
     },
     {
       "path": "frontend/modulos/81-prestaciones-fuentes.js",
@@ -413,7 +413,7 @@
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",
-      "sha256": "8e3a969333dc29c4ca42f0951e1fdf061588ed2a1066a826f0414c860de58f55"
+      "sha256": "ec96b0631d8ff1516058061561d672e8f7d2b04031ba7abd9992151cc1915be7"
     },
     {
       "path": "frontend/modulos/101-personal-semana.js",
@@ -457,7 +457,7 @@
     },
     {
       "path": "frontend/modulos/111-dispmag-idse.js",
-      "sha256": "f43916454b5f6224d45e5fd32e955df1cf9826d27ad98afc2177463995782883"
+      "sha256": "a954d799c01ff85ba56ed5f0597813bbc2fc9cd609fba533524fe37f8bbead18"
     },
     {
       "path": "frontend/modulos/112-comparador-salarios.js",
@@ -469,19 +469,19 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "d841fe041a2f741d796c59cc4a2674cf2b32ef881788082feea34d88bfe1d21c"
+      "sha256": "76550c7dcc36f942fdd8ee2393f2a847e48699def97904c50bf6d4b1c42f888f"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",
-      "sha256": "c19b546824233b5efdd670b5924de8b3bfb760563230628abf5ef4efbb1f95e3"
+      "sha256": "e66c8fa38cb2b171564470f6a700a0d0a80ce300c853e4b1dab5f5bc2a0236b2"
     },
     {
       "path": "frontend/modulos/117-isr-mes-semanal.js",
-      "sha256": "fb851cce2ba1ce3aed9e216ba567387c96f63cabd6a0e46ca8122aa7e2e044cb"
+      "sha256": "6d1b65bfaba0e3986b93368b90ce1ee1f6ca3c4802d30c4f7570a7958c171f8d"
     },
     {
       "path": "frontend/modulos/116-ajuste-salarios.js",
-      "sha256": "e24670397269b71b42a80fd051cb34a43f12fbe0b1e092605741f6352271e54c"
+      "sha256": "f190e9f6be29448d6f32fa9d11d15ecac8448d830d926ffb99d5b27f3893a8e0"
     },
     {
       "path": "frontend/modulos/118-archivos-noi-idse.js",

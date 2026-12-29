@@ -250,13 +250,16 @@
    ultimo=['ALTA','BAJA','REACTIVACION'].includes(h.accion)?importeSDI(h.sdi):importeSDI(h.sdi)??previo;
    if(h.accion!=='MODIFICACION'||h.obra_id!==obraId||h.est==='BAJA')continue;
    const antes=previo,sdi=importeSDI(h.sdi);
-   if(!sdi||antes===sdi)continue;const suyo=delAjuste(h,hs,aplicados);if(!antes&&!suyo)continue;
+   if(!sdi||antes===sdi)continue;
+   // Se deshizo la misma semana en que se aplicó y se vuelve a aplicar antes de un mes: es el mismo aumento, con la fecha en que rige.
+   const g=rige&&grupos.get(rige.k),suyo=delAjuste(h,hs,aplicados)||(g&&g.sdi===g.sdi_previo&&llegaA(rige.x,h)&&Date.parse(h.fecha)-Date.parse(g.capturado)<=31*864e5?rige.x:null);if(!antes&&!suyo)continue;
    const fecha=diaMexico(h.fecha),s=semanaDe(semanas,fecha),en_ingreso=delIngreso.has(String(h.id)),k0=(s.semana?.id||s.motivo+fecha)+'|'+en_ingreso,x=en_ingreso?null:suyo,otro=h.sd!==h.a_sd&&Number(h.sd)!==Number(h.a_sd)&&Number(h.sd)!==rige?.sd0;
-   if(x||rige?.k0!==k0||otro)rige=x&&{k0,desde:x.desde,sd0:rige?.k0===k0&&rige.desde===x.desde?rige.sd0:Number(h.a_sd)};
-   const k=k0+'|'+(rige?.desde||'');
-   grupos.set(k,{sdi_previo:grupos.get(k)?.sdi_previo??antes,sdi,fecha:rige?.desde||fecha,en_ingreso,semana:s.semana||null,motivo:s.motivo,evento:'s'+h.id,historial_id:h.id,capturado:h.fecha,...(rige?{ajuste:true,programado:true,escrito:x?.t||h.fecha}:{})});
+   if(x||rige?.k0!==k0||otro)rige=x&&{k0,x,desde:x.desde,sd0:rige?.k0===k0&&rige.desde===x.desde?rige.sd0:Number(h.a_sd)};
+   const k=k0+'|'+(rige?.desde||'');if(rige)rige.k=k;
+   grupos.set(k,{sdi_previo:grupos.get(k)?.sdi_previo??antes,sdi,fecha:rige?.desde||fecha,en_ingreso,semana:s.semana||null,motivo:s.motivo,evento:'s'+h.id,historial_id:h.id,capturado:h.fecha,...(rige?{ajuste:true,programado:true,escrito:x?.t||h.fecha,alto:x?sdi:grupos.get(k)?.alto}:{})});
   }
-  return [...grupos.values()].filter(g=>g.sdi!==g.sdi_previo);
+  // deshecho: el aumento se puso y se quitó la misma semana; sólo hay algo que presentar si ya se había presentado (111).
+  return [...grupos.values()].flatMap(({alto,...g})=>g.sdi!==g.sdi_previo?[g]:alto&&g.semana?[{...g,sdi_previo:alto,fecha:diaMexico(g.capturado),ajuste:false,programado:false,escrito:null,deshecho:g.fecha}]:[]);
  }
  const MOTIVOS={
   FECHA_INVALIDA:'Fecha efectiva vacía o inválida',

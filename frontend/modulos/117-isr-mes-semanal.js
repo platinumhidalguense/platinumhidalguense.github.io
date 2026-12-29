@@ -30,8 +30,8 @@ function isrMSemanas(obra_id,u){
   return out;
 }
 /* Gravable e ISR retenido de cada persona en esas nóminas, con las faltas y sueldos registrados. El ISR se lleva al mes con los días de NOI en
-   este centro (los de la última nómina), que es como se timbraron. Va persona por persona: lo que impide calcular a una no detiene a las demás.
-   sin: personas que no hace falta calcular (las que llevan el anual). */
+   este centro (los de la última nómina) y con su cuenta exacta, que es como se timbraron. Va persona por persona: lo que impide calcular a una
+   no detiene a las demás. sin: personas que no hace falta calcular (las que llevan el anual). */
 function isrMAcumular(obra_id,u,sin=new Set()){
   const inicio=u.fecha_pago.slice(0,4)+'-12-01',r4=v=>Math.round(v*1e4)/1e4,out=new Map();
   for(const c of isrMSemanas(obra_id,u)){
@@ -41,7 +41,7 @@ function isrMAcumular(obra_id,u,sin=new Set()){
       try{
         const f=proyModelo([w],[],sem,[]).filas[0];if(!f)continue;
         if(f.vigencia||f.ingreso_por_confirmar)x.motivos.push('entró en diciembre');
-        const b=isrABase(f.w,c,f.sueldo,redondearCentavos(f.sueldo-f.incidencias)),isr=b.gravable>0?isrOrdinarioSemanal(b.gravable,c.dias,FISC(c.fecha_pago),{sinSubsidio:c.parametros?.subsidio==='NO',diasMes:perfilNominaSemanal(f.w,u.fecha_pago).dias_mes}):{isr:0,subsidio:0};
+        const b=isrABase(f.w,c,f.sueldo,redondearCentavos(f.sueldo-f.incidencias)),isr=b.gravable>0?isrOrdinarioSemanal(b.gravable,c.dias,FISC(c.fecha_pago),{sinSubsidio:c.parametros?.subsidio==='NO',diasMes:perfilNominaSemanal(f.w,u.fecha_pago).dias_mes,exacta:true}):{isr:0,subsidio:0};
         x.gravable=r4(x.gravable+b.gravable*parte);x.isr=r4(x.isr+isr.isr*parte);x.dias+=dias;if(isr.subsidio>0)x.subsidio=true;
         if(b.sin_pago)x.notas.push(sem+' sin pago');else if(b.ausencias)x.notas.push(sem+' con faltas u otros descuentos');
       }catch(e){x.motivos.push(/incidencia automática guardada/.test(e.message)?`${sem}: su falta se guardó con otro salario o SDI`:sem+': '+e.message.replace(/\.$/,''));}
@@ -103,10 +103,77 @@ function isrMLeerHoja(rows,fechas){
   if(new Set(filas.map(f=>f.no_trab)).size!==filas.length)throw Error('El desglose trae trabajadores repetidos.');
   return {tipo:'AJUSTADO',desde:fechas[0],hasta:fechas[1],filas};
 }
+/* «Desglose de ISR» de una persona (reporte vertical de NOI), en Excel o PDF. Cada celda o texto llega con su lugar: x a la derecha, y hacia
+   abajo en renglones. NOI no pone el dato a la altura exacta de su rótulo, así que se emparejan por orden dentro de su columna y la cuenta de
+   la propia hoja confirma que cada dato es el de su rótulo. */
+function isrMPieza(texto,x,y,n){
+  const t=String(texto??'').replace(/\s+/g,' ').trim(),m=t.match(/^(trabajador|n[oó]mina|d[ií]as de pago|salario diario)\s*:?\s*([^\s:].*)$/i);if(!t)return [];
+  if(m)return [...isrMPieza(m[1],x,y),...isrMPieza(m[2],x+.1,y)];
+  let f=null;try{f=isrQFechasNOI(t)[0]||null;}catch(e){}
+  return [{t,k:isrQNormalizar(t),x,y,f,n:n??(/^-?[\d,]*\.?\d+$/.test(t)?Number(t.replace(/,/g,'')):null)}];
+}
+function isrMCeldas(ws){
+  return Object.keys(ws||{}).filter(a=>a[0]!=='!').flatMap(a=>{
+    const c=ws[a],p=XLSX.utils.decode_cell(a);if(c?.v==null||c.t==='e')return [];
+    return isrMPieza(c.v,p.c,p.r,c.t==='n'?c.v:null);
+  });
+}
+function isrMEsPDF(bytes){return String.fromCharCode(...new Uint8Array(bytes).slice(0,1024)).includes('%PDF-');}
+async function isrMLeerPDF(bytes){
+  if(!pdfjsListo())throw Error('No cargó el lector de PDF. Recarga la página.');
+  let doc=null;const paginas=[];
+  try{doc=await pdfjsLib.getDocument({data:new Uint8Array(bytes).slice()}).promise;}catch(e){throw Error('No se pudo abrir el PDF. Usa el que genera NOI, sin contraseña.');}
+  try{
+    if(doc.numPages>200)throw Error('El PDF supera 200 páginas. Impórtalo por partes.');
+    for(let p=1;p<=doc.numPages;p++)paginas.push((await(await doc.getPage(p)).getTextContent()).items.flatMap(i=>isrMPieza(i.str,i.transform[4],-i.transform[5]/13)));
+  }finally{await doc.destroy();}
+  if(!paginas.some(p=>p.length))throw Error('El PDF no trae texto. Usa el que genera NOI, no una foto ni un escaneo.');
+  const d=isrMLeerIndividual(paginas);
+  if(!d)throw Error('En PDF sólo se lee el «Desglose de ISR» de NOI de una persona por hoja. El que trae a todos en una lista se importa en Excel.');
+  return d;
+}
+/* Nada si no es ese reporte. */
+function isrMLeerIndividual(paginas){
+  const tipos=[...new Set(paginas.flat().map(p=>p.k.match(/TIPODECALCULO(MENSUAL|AJUSTADO|ANUAL)$/)?.[1]).filter(Boolean))],filas=[];
+  if(!tipos.length||!paginas.flat().some(p=>p.k==='TRABAJADOR'))return null;
+  if(tipos.length>1||tipos[0]!=='AJUSTADO')throw Error(`Este desglose de una persona es de cálculo «${tipos.join(' y ').toLowerCase()}». El de una persona sólo se importa con tipo de cálculo Ajustado; para el ajuste anual genera en NOI el de todos los trabajadores.`);
+  for(const pagina of paginas){
+    const inicio=pagina.filter(p=>p.k==='TRABAJADOR').map(p=>p.y).sort((a,b)=>a-b);
+    inicio.forEach((y,i)=>filas.push(isrMLeerPersona(pagina.filter(p=>p.y>y-.5&&!(p.y>inicio[i+1]-.5)))));
+  }
+  if(new Set(filas.map(f=>f.no_trab)).size!==filas.length)throw Error('El desglose trae trabajadores repetidos.');
+  if(new Set(filas.map(f=>f.hasta)).size!==1)throw Error('El archivo trae hojas de nóminas distintas. Impórtalas por separado.');
+  return {tipo:'AJUSTADO',individual:true,hasta:filas[0].hasta,filas};
+}
+function isrMLeerPersona(piezas){
+  const orden=xs=>[...xs].sort((a,b)=>a.y-b.y||a.x-b.x),mal=(que,quien='')=>Error(`No se pudo leer completo el desglose${quien}: ${que}. Usa el archivo que genera NOI, sin modificarlo.`);
+  const alto=piezas.find(p=>p.k==='TRABAJADOR').y,corte=piezas.find(p=>p.k==='BASEGRAVABLEMENSUAL')?.y;if(corte==null)throw mal('falta «Base gravable mensual»');
+  // Encabezado: número y nombre, fecha final de la nómina, días de pago y salario diario, en ese orden.
+  const cab=orden(piezas.filter(p=>p.y<corte-.5&&!['TRABAJADOR','NOMINA','DIASDEPAGO','SALARIODIARIO'].includes(p.k))).flatMap(p=>{
+    if(Number.isInteger(p.n)&&p.n>40000&&p.n<60000&&p.y>alto+.5)return [{...p,n:null,f:new Date(Date.UTC(1899,11,30)+p.n*864e5).toISOString().slice(0,10)}]; // fecha guardada como número de Excel
+    const m=p.t.match(/^(\d{1,6}) (\D.*)$/);return m&&!p.f?[...isrMPieza(m[1],p.x,p.y),...isrMPieza(m[2],p.x+.1,p.y)]:[p];});
+  const [no,dias,sd,...otros]=cab.filter(p=>p.n!=null).map(p=>p.n),nombre=cab.filter(p=>p.n==null&&!p.f&&/[A-Z]/.test(p.k)).map(p=>p.t).join(' '),fechas=cab.filter(p=>p.f).map(p=>p.f);
+  if(!Number.isInteger(no)||!(no>0)||!nombre)throw mal('falta el número o el nombre del trabajador');
+  const quien=` de #${no} ${nombre}`;if(fechas.length!==1)throw mal('falta la fecha de la nómina',quien);if(otros.length||!(dias>=0)||!(sd>0))throw mal('faltan los días de pago o el salario diario',quien);
+  // Columna izquierda: cada rótulo con su importe. Los títulos de sección se llaman igual que su último renglón.
+  const margen=piezas.some(p=>p.k==='GRAVABLEACUMULADO')?Math.min(...piezas.filter(p=>p.n!=null&&p.y>corte-.5).map(p=>p.x)):null,der=Math.min(...piezas.filter(p=>p.y>corte-.5&&p.x>margen&&/^SUBS|^SEDETERMINADO|^NUMERODELATABLADELSUBS/.test(p.k)).map(p=>p.x)),izq=orden(piezas.filter(p=>p.y>corte-.5&&p.x<der)),fin=izq.filter(p=>p.k==='ISRDELANOMINA').at(-1)?.y;
+  let rot=izq.filter(p=>p.n==null&&!p.f&&p.k&&p.k!=='BASEGRAVABLEMENSUAL'&&p.y<=fin);for(const k of ['IMPUESTODETERMINADOART113','ISRDELANOMINA']){const xs=rot.filter(p=>p.k===k);if(xs.length>1)rot=rot.filter(p=>p!==xs[0]);}
+  const nums=izq.filter(p=>p.n!=null&&p.y<fin+1.5);if(nums.length!==rot.length)throw mal(margen==null||fin==null?'faltan renglones del cálculo':'no hay un importe por cada renglón',quien);
+  const v=(k,t,i=0)=>{const j=rot.map((p,j)=>k.test(p.k)?j:-1).filter(j=>j>=0)[i];if(j==null||!nums[j])throw mal('falta '+t,quien);return nums[j].n;};
+  const previo=v(/^GRAVABLEACUMULADO$/,'el gravable acumulado'),actual=v(/^GRAVABLEDELPERIODO$/,'el gravable del periodo'),mes=v(/^GRAVABLEMENSUAL$/,'el gravable mensual'),base=v(/^GRAVABLEMENSUAL$/,'el gravable mensual',1),limite=v(/^LIMI?TEINFERIOR$/,'el límite inferior'),exc=v(/^EXC/,'el excedente'),tasa=v(/^PORCENTAJE$/,'el porcentaje'),marginal=v(/^IMPMARGINAL$/,'el impuesto marginal'),cuota=v(/^CUOTAFIJA$/,'la cuota fija'),det=v(/^IMPUESTODETERMINADO/,'el impuesto determinado'),total=v(/^ISRDETERMINADO$/,'el ISR determinado'),isr_acumulado=v(/^ISRACUMULADO$/,'el ISR acumulado'),isr_noi_raw=v(/^ISRDELANOMINA$/,'el ISR de la nómina'),local=rot.some(p=>/IMPUESTOLOCAL/.test(p.k))?v(/IMPUESTOLOCAL/,'el impuesto local'):0;
+  // Con ISR o retención en cero la tarifa no descubre un dato corrido: ahí también se exige la resta. El subsidio puede venir ya restado en
+  // «ISR determinado», en su propio renglón o sólo a la derecha.
+  const rs=orden(piezas.filter(p=>p.k==='SUBSEDETERMINADOARTOCTAVO')).at(-1),junto=rs&&piezas.filter(p=>p.n!=null&&p.x>rs.x).sort((a,b)=>Math.abs(a.y-rs.y)-Math.abs(b.y-rs.y))[0],subsidios=[0,rot.some(p=>/^SUBS/.test(p.k))?v(/^SUBS/,'el subsidio'):0,junto?.n||0];
+  const igual=(a,b)=>Math.abs(a-b)<=.0051,resta=s=>{const v=total-s-isr_acumulado;return igual(v,isr_noi_raw)||isr_noi_raw===0&&v<=0;};
+  if(!igual(previo+actual,mes)&&!igual(previo+actual-local,mes)||!igual(previo+actual-local,base)||!igual(base-limite,exc)||!igual(exc*tasa/100,marginal)||!igual(marginal+cuota,det)||previo<0||actual<0||local<0||total<0||isr_acumulado<0||(isr_noi_raw<=0||isr_acumulado===0)&&!subsidios.some(resta))throw mal('sus importes no suman entre sí',quien);
+  return {no_trab:no,nombre,sd,dias,hasta:fechas[0],gravable_acumulado:previo,gravable_actual:actual,impuesto_local:local,isr_acumulado,isr_noi_raw};
+}
 function isrMProponerNOI(d,data,modelo){
   const u=data.ultima,r=redondearCentavos,r4=v=>Math.round(v*1e4)/1e4,filas=[],omitidas=[],anuales=[];
   if(!u)throw Error(`Este centro no tiene en su calendario la última nómina semanal de ${data.ejercicio}.`);
-  if(d.desde!==u.desde||d.hasta!==u.hasta)throw Error(`El archivo es de la nómina del ${isrQFecha(d.desde)} al ${isrQFecha(d.hasta)}; la última del año en este centro es del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)}.`);
+  // El de una persona sólo dice cuándo termina la nómina y cuántos días le paga.
+  const dias=(Date.parse(u.hasta)-Date.parse(u.desde))/864e5+1;
+  if(!d.individual&&d.desde!==u.desde||d.hasta!==u.hasta)throw Error(`El archivo es de la nómina ${d.individual?'que termina el':`del ${isrQFecha(d.desde)} al`} ${isrQFecha(d.hasta)}; la última del año en este centro es del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)}.`);
   isrMExigirDiciembre(u);
   for(const x of d.filas){
     const quien=`#${x.no_trab} ${x.nombre}`,fuera=motivo=>omitidas.push({quien,motivo});
@@ -116,9 +183,11 @@ function isrMProponerNOI(d,data,modelo){
     const anual=data.filas.find(z=>z.trabajador_id===f.w.id&&!isrMEs(z.entradas));if(anual?.vigente){anuales.push('#'+x.no_trab);continue;}
     if(anual){fuera('tiene un ajuste anual importado para otros días: impórtalo otra vez o quítalo');continue;}
     if(Number(f.w.sd)!==x.sd){fuera(`su salario diario es $${money(x.sd)} en NOI y $${money(f.w.sd)} en PLATINUM`);continue;}
+    if(x.dias===0){fuera('NOI no le paga días en esta nómina');continue;}
+    if(x.dias>dias){fuera(`NOI le paga ${x.dias} días y esta nómina tiene ${dias}`);continue;}
     try{
       const c=isrAPeriodo(f.w,'S'+u.semana);if(!c||c.desde!==u.desde||c.hasta!==u.hasta)throw Error('los días de esta nómina no están cargados: recarga la plataforma');
-      const b=isrABase(f.w,c,sueldoDelPeriodo(f.w,'S'+u.semana),r(f.sueldo-f.incidencias)),e={metodo:'MES',origen:'NOI',no_trab:x.no_trab,nombre:x.nombre,sd:x.sd,gravable_acumulado:r4(x.gravable_acumulado),impuesto_local:x.impuesto_local,isr_acumulado:r4(x.isr_acumulado),isr_noi_raw:x.isr_noi_raw,gravable_total:r4(x.gravable_acumulado+x.gravable_actual)},noi=r(Math.max(0,x.isr_noi_raw));
+      const b=isrABase(f.w,c,sueldoDelPeriodo(f.w,'S'+u.semana),r(f.sueldo-f.incidencias)),e={metodo:'MES',origen:'NOI',no_trab:x.no_trab,nombre:x.nombre,sd:x.sd,gravable_acumulado:r4(x.gravable_acumulado),impuesto_local:x.impuesto_local,isr_acumulado:r4(x.isr_acumulado),isr_noi_raw:x.isr_noi_raw,gravable_total:r4(x.gravable_acumulado+x.gravable_actual)},noi=isrQCentavos(Math.max(0,x.isr_noi_raw));
       const z=['NOI_SUPERIOR_ANTERIOR','TARIFA_SAT'].map(k=>[k,isrMCalcular({...e,criterio_limite_inferior:k},x.gravable_actual,u.fecha_pago)]),bien=z.find(([,a])=>Math.abs(a.isr_periodo-noi)<=.0101);
       if(!bien){fuera(`NOI retiene $${money(noi)} y con la tarifa mensual oficial salen $${money(z[0][1].isr_periodo)}`);continue;}
       e.criterio_limite_inferior=bien[0];const fila=isrAAplicarFila(f,{entradas:e},c,'S'+u.semana),notas=[...(fila.isr_anual.notas||[])];

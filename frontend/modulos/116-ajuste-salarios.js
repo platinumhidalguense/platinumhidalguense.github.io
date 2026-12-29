@@ -3,8 +3,9 @@
    escrito a mano; a una persona, a las marcadas o a toda la lista. De aquí salen el TXT de incremento de salarios de NOI, las
    modificaciones de salario de IDSE (111) y, cuando ya rige, el cambio en las fichas.
    El ajuste es un borrador compartido: config «salarios_plan_<centro>» = {v, vigencia, personas, noi, txt, aplicados, idse, fechas}.
-     personas[id]={sd,de,sdi_de,sdi?,t,a?} sd: salario nuevo; de/sdi_de: los de su ficha antes del cambio; sdi: sólo si se escribió a
-                                         mano; t: cuándo se escribió; a: el aumento anterior de este ajuste, ya en su ficha
+     personas[id]={sd,de,sdi_de,sdi?,t,a?,q?} sd: salario nuevo; de/sdi_de: los de su ficha antes del cambio; sdi: sólo si se escribió a
+                                         mano; t: cuándo se escribió; a: el aumento anterior de este ajuste, ya en su ficha;
+                                         q: su ficha cambió por otro lado mientras se ajustaba
      noi[id]={s,f,t,d?,i?,ap?,no?,c?}       s: salario que tiene NOI mientras su ficha diga s o alguno de f (null: no se sabe); t: cuándo
                                          se anotó; d: cuándo se descargó el TXT que se contestó; i: lo confirmó alguien; ap: día en que la ficha cambió sin que NOI lo tuviera;
                                          no: número con que salió, si ya era otro al contestar; c: número al que NOI se lo sumó
@@ -46,10 +47,10 @@
  /* Salario nuevo de una persona, a partir de lo que gana hoy. null = queda fuera del ajuste. Si su ficha ya tiene el aumento de este
     ajuste, otro empieza desde ahí y «a» guarda el anterior, por si se quita. */
  function poner(p,w,sd){
-  const ficha=cent(w.sd),ya=enFicha(p,ficha),sigue=p&&igual(p.de,ficha),a=ya?{sd:p.sd,de:p.de,sdi_de:p.sdi_de,...(p.sdi!=null?{sdi:p.sdi}:{}),t:p.t}:sigue?p.a:null;
+  const ficha=cent(w.sd),ya=enFicha(p,ficha),sigue=p&&igual(p.de,ficha),q=!!p&&(!!p.q||!vale(p,ficha)),a=ya?{sd:p.sd,de:p.de,sdi_de:p.sdi_de,...(p.sdi!=null?{sdi:p.sdi}:{}),t:p.t}:sigue?p.a:null;
   if(sigue&&igual(cent(sd),p.sd))return p; // el mismo salario: conserva su SDI escrito a mano
   if(igual(cent(sd),ficha))return ya?p:p?.a&&igual(p.a.sd,ficha)?p.a:null;
-  return {sd:cent(sd),de:ficha,sdi_de:sigue?p.sdi_de:Number(w.sdi)||null,t:new Date().toISOString(),...(a?{a}:{})};
+  return {sd:cent(sd),de:ficha,sdi_de:sigue?p.sdi_de:Number(w.sdi)||null,t:new Date().toISOString(),...(a?{a}:{}),...(q?{q}:{})};
  }
  /* Lo que NOI tiene se sabe mientras la ficha no cambie por otro lado. */
  const ahora=()=>new Date().toISOString(),conoce=(e,ficha)=>e.s!=null&&[e.s,...e.f].some(v=>igual(v,ficha)),distintos=xs=>[...new Set(xs.filter(v=>v!=null).map(cent))];
@@ -91,7 +92,7 @@
   const n={...noi};
   for(const r of van)if(!igual(r.ficha,r.nuevo)){
    const {e,otro}=enNoi(r.id,r.ficha,noi,r.o);if(otro)continue;
-   if(e&&!conoce(e,r.ficha)){n[r.id]={s:null,f:[],t,...(e.no!=null?{no:e.no}:{})};continue;}
+   if(e?!conoce(e,r.ficha):r.ajena){n[r.id]={s:null,f:[],t,...(e?.no!=null?{no:e.no}:{})};continue;}
    const {d,...antes}=e||{s:r.de};n[r.id]={...antes,f:distintos([r.ficha,r.nuevo]),t,ap:e?.ap&&!igual(e.s,r.ficha)?e.ap:hoy};
   }
   return n;
@@ -125,7 +126,7 @@
   const ve=!!p&&vale(p,ficha),ok=!p||ve||!!e&&conoce(e,ficha),de=ve?p.de:ficha,nuevo=p?p.sd:ficha,sube=!!p&&!igual(nuevo,de),fechaNeto=[x.hoy,x.vigencia].sort()[1];
   const r={w,p,id:w.id,no:w.no_trab,nombre:fullName(w),puesto:w.puesto||'SIN PUESTO',...m,ficha,de,nuevo,sube,vencido:!ok,aumento:de==null?null:cent(nuevo-de),pct:de>0?(nuevo/de-1)*100:null,errores,avisos,o,otro};
   // encima: ya tiene otro aumento de este ajuste en su ficha y se capturó uno más. faltaNoi: NOI no tiene (o no se sabe) lo que dice su ficha.
-  r.encima=!!p?.a&&igual(p.a.sd,ficha);r.faltaNoi=!!otro||!e||!conoce(e,ficha)||otroNumero(e,w.no_trab)||e.s<ficha-.004;
+  r.encima=!!p?.a&&igual(p.a.sd,ficha);r.ajena=r.encima||!!p?.q;r.faltaNoi=!!otro||!e||!conoce(e,ficha)||otroNumero(e,w.no_trab)||e.s<ficha-.004;
   r.sdiAntes=ve?p.sdi_de:Number(w.sdi)||null;
   // Ya aplicado, manda el SDI de su ficha si alguien lo corrigió ahí, salvo que después se haya escrito otro aquí.
   const suyo=!p?r.sdiAntes:p.sdi??sdiLey(w,nuevo,x.vigencia),h=(x.aplicados?.[w.id]||[]).at(-1);
@@ -174,14 +175,14 @@
   const van=[],no=[],iguales=[],numeros=new Map();for(const r of todas)if(r.no!=null)numeros.set(Number(r.no),(numeros.get(Number(r.no))||0)+1);
   for(const r of filas){
    const {e,otro}=enNoi(r.id,r.ficha,noi,r.o),sabe=!!e&&conoce(e,r.ficha)&&!otroNumero(e,r.no);if(!r.p&&!e&&!otro)continue;
-   const base=sabe?e.s:e||otro?null:r.de,x={trabajador_id:r.id,clave:Number(r.no),no:r.no,nombre:r.nombre,desde:'',ficha:r.ficha,nuevo:r.nuevo,base,enFicha:r.estado==='EN_FICHA',confirmado:!!e?.i,ap:sabe&&!igual(base,r.ficha)&&e.ap||''};
+   const base=sabe?e.s:e||otro||r.ajena?null:r.de,x={trabajador_id:r.id,clave:Number(r.no),no:r.no,nombre:r.nombre,desde:'',ficha:r.ficha,nuevo:r.nuevo,base,enFicha:r.estado==='EN_FICHA',confirmado:!!e?.i,ap:sabe&&!igual(base,r.ficha)&&e.ap||''};
    x.cantidad=base==null?0:cent(x.nuevo-base);
    if(!r.p&&(sabe?!x.cantidad:r.ficha==null))continue;
    const fuera=(c,pide=true)=>no.push({...x,causa:c,pide});
    if(r.p&&r.errores.length)fuera(r.errores[0],false);
    else if(otro)fuera(textoOtro(otro));
    else if(e&&!sabe)fuera(e.no!=null||otroNumero(e,r.no)?textoNumero(e.no??e.c,r.no):e.s==null?'Su ficha cambió por otro lado antes de aplicarle este aumento':'Su ficha cambió a '+mxn(r.ficha)+' por otro lado');
-   else if(!e&&x.enFicha)fuera('Su ficha ya decía '+mxn(r.ficha)+' sin aplicarse desde aquí: puede que NOI también lo tenga');
+   else if(!e&&(x.enFicha||r.ajena))fuera('Su ficha ya decía '+mxn(r.ficha)+' sin aplicarse desde aquí: puede que NOI también lo tenga');
    else if(!x.cantidad)iguales.push(x);
    else if(x.cantidad<0)fuera('NOI ya tiene '+mxn(base)+' y aquí queda en '+mxn(x.nuevo)+': corrígelo allá y escribe aquí cómo quedó');
    else if(!Number.isInteger(x.clave)||x.clave<1||x.clave>999999999)fuera('No tiene número de trabajador: captúralo en su ficha');
@@ -554,7 +555,7 @@
   new MutationObserver((_,o)=>{if(d.isConnected)return;o.disconnect();const b=el('aj-botones')?.querySelector(`[data-aj="${boton}"]`);if(b)(b.disabled?el('aj-tabla'):b).focus();}).observe(capas,{childList:true});
  }
  const cuando=f=>{const d=new Date(f);return Number.isFinite(d.getTime())?d.toLocaleString('es-MX',{timeZone:'America/Mexico_City',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'}):'';};
- async function abrirNoi(){
+ async function abrirNoi(lo){
   if(!await alDia())return;
   const t=st.turno,previo=st.txt,xs=Object.entries(previo?.x||{}),quien=id=>{const w=st.fichas.find(x=>x.id===id)||st.idos.find(x=>x.id===id);return w?persona(w):'Alguien que ya no está en este centro';};
   const marcadas=st.filas.filter(r=>st.marcadas.has(r.id)&&(r.p||st.noi[r.id]||r.otro)),numeros=new Map(st.filas.map(r=>[r.id,Number(r.no)])),otroNumero=xs.filter(([id,x])=>x[3]!=null&&numeros.has(id)&&numeros.get(id)!==x[3]),dichos=new Map(),malos=new Map(),rechazadas=new Set();let ev=null,error='',llegadas=new Map(),respuesta=previo?null:'nada',datos=null,solo=marcadas.length>0,listo=false,abreIguales=false;
@@ -572,6 +573,14 @@
     <li>NOI calcula el SDI: compáralo con el de esta pantalla antes de presentar en IDSE.</li></ol></details>
   </div><div class="m-foot"><button type="button" class="btn" onclick="closeModal2()">Cerrar</button><button type="button" class="btn" id="ajn-guardar" hidden>Guardar respuesta</button><button type="button" class="btn dark" id="ajn-bajar" disabled>Descargar TXT</button></div>`,'noi');
   const raiz=el('ajn'),abierto=()=>vigente(t)&&el('ajn')===raiz,V=root.PLATINUM_VACACIONES_NOI;
+  // Otra persona guardó mientras se contestaba: queda lo escrito, menos lo de quien cambió (pudo importarse ya: se le sumaría dos veces). Si el TXT pendiente es otro, se pregunta todo.
+  const vio=id=>JSON.stringify([st.filas.find(r=>r.id===id)?.ficha,st.noi[id],st.otros[id]]),escrito=()=>({f:previo?.f,respuesta,rechazadas,solo,dichos:[...dichos].map(([id,n])=>[id,n,vio(id)])});
+  if(lo)toast('Otra persona cambió este ajuste mientras tanto: revisa otra vez la lista.'+(lo.f===previo?.f?' Se conserva lo que escribiste, salvo lo de quien haya cambiado.':''),'err');
+  if(lo&&lo.f===previo?.f){
+   respuesta=lo.respuesta;solo=solo&&lo.solo;for(const id of lo.rechazadas)rechazadas.add(id);for(const [id,n,v] of lo.dichos)if(v===vio(id))dichos.set(id,n);
+   for(const x of raiz.querySelectorAll('[name="ajn-imp"],[data-ajn-no],#ajn-solo'))x.checked=x.name?x.value===respuesta:x.dataset.ajnNo?rechazadas.has(x.dataset.ajnNo):solo;
+   if(el('ajn-parte'))el('ajn-parte').hidden=respuesta!=='parte';
+  }
   /* Se mide contra el día en que cambió su ficha: con el tiempo la duda no se aclara sola. */
   const entrada=id=>[ingresoDe(st.filas.find(r=>r.id===id).w),llegadas?.get(id)||''].sort()[1];
   const reciente=x=>{const f=entrada(x.trabajador_id);return f<retSumarDias(x.ap||today(),datos.comprobado?-90:-45)?'':f===llegadas?.get(x.trabajador_id)&&f>ingresoDe(st.filas.find(r=>r.id===x.trabajador_id).w)?'Llegó a este centro el '+dmy(f):'Alta reciente';};
@@ -630,14 +639,17 @@
    if(!e.target.dataset?.ajnId)return;
    if(e.key==='Escape'&&e.target.value!==e.target.defaultValue){e.preventDefault();e.stopPropagation();e.target.value=e.target.defaultValue;return;}
    if(e.key!=='Enter')return;
-   e.preventDefault();const ys=[...raiz.querySelectorAll('[data-ajn-id]')],y=ys[ys.indexOf(e.target)+1];(y||el('ajn-bajar')).focus();
+   e.preventDefault();const id=e.target.dataset.ajnId,ys=()=>[...raiz.querySelectorAll('[data-ajn-id]')],y=ys()[ys().indexOf(e.target)+1];y?.focus();if(document.activeElement!==e.target)return;
+   // En el último (o si el siguiente está en la lista plegada) el botón puede estar apagado y no toma el foco: primero se toma el importe.
+   e.target.blur();setTimeout(()=>{if(!abierto())return;const b=el('ajn-bajar');(b.disabled?ys().find(x=>x.dataset.ajnId===id):b)?.focus();});
   };
-  const seguro=f=>()=>{if(datos&&!raiz.querySelector('[data-ajn-id][aria-invalid]'))return f();};
-  el('ajn-bajar').onclick=seguro(()=>descargarNoi(datos));el('ajn-guardar').onclick=seguro(()=>descargarNoi({...datos,filas:[]}));
+  // La lista se repinta después del clic: manda lo que ya se sabe de cada campo, no cómo se ve.
+  const seguro=f=>()=>{if(datos&&![...raiz.querySelectorAll('[data-ajn-id]')].some(x=>malos.has(x.dataset.ajnId)))return f();};
+  el('ajn-bajar').onclick=seguro(()=>descargarNoi(datos,escrito()));el('ajn-guardar').onclick=seguro(()=>descargarNoi({...datos,filas:[]},escrito()));
   try{
+   if(abierto())llegadas=await leerLlegadas(st.obra.id,new Map(st.filas.map(r=>[r.id,ingresoDe(r.w)]))).catch(()=>null);
    const c=await root.PLATINUM_FALTAS_NOI.calendario(st.obra),personas=st.filas.filter(r=>r.p||st.noi[r.id]||r.otro).map(r=>r.w),v=st.plan.vigencia,s=c.semanas.filter(x=>x.desde<=v&&x.hasta>=v).sort((a,b)=>b.desde.localeCompare(a.desde))[0];
    if(s&&abierto())el('ajn-nomina').textContent='Respalda NOI y abre la nómina del '+dmy(s.desde)+' al '+dmy(s.hasta)+', con la anterior ya cerrada.'+(s.desde<v?' El aumento rige a media nómina: NOI sólo lo aplica desde el '+dmy(v)+' si tiene activo el parámetro «Incrementar sueldos a mitad de nómina».':'');
-   if(abierto())llegadas=await leerLlegadas(st.obra.id,new Map(st.filas.map(r=>[r.id,ingresoDe(r.w)]))).catch(()=>null);
    // De quien es alta reciente y ya cambió su ficha hace falta un recibo de antes de ese día: se leen más nóminas, si hay.
    const cambio=id=>st.noi[id]?.ap,falta=de=>personas.some(w=>cambio(w.id)&&entrada(w.id)>=retSumarDias(cambio(w.id),-90)&&!(primero(de,w.id)&&primero(de,w.id)<retSumarDias(cambio(w.id),-7)));
    ev=abierto()?await V.leerRecibos(st.obra,c.semanas,c.actual,personas,()=>abierto(),falta):null;
@@ -653,7 +665,7 @@
   for(const r of rs){if(r.error)throw r.error;for(const h of r.data){const f=fechaMexico(new Date(h.fecha));if((h.accion!=='ALTA'||ingreso.get(h.trabajador_id)<retSumarDias(f,-45))&&!(n.get(h.trabajador_id)>f))n.set(h.trabajador_id,f);}}
   return n;
  }
- async function descargarNoi(d){
+ async function descargarNoi(d,lo){
   const ventana=el('ajn'),bs=[el('ajn-bajar'),el('ajn-guardar')];if(!d||ventana.dataset.bajando)return;ventana.dataset.bajando='1';for(const b of bs)b.disabled=true;
   const D=root.PLATINUM_DISPMAG,I=root.PLATINUM_IDSE,t=st.turno,obra=st.obra,vigencia=st.plan.vigencia,nombre=['NOI_INCREMENTO_SALARIO',I.limpiar(obra.empresa_codigo),I.limpiar(obra.nombre),vigencia].filter(Boolean).join('_')+'.txt';
   const recibe=v=>{if(vigente(t)&&!sucio()){recibirPlan(v);recalcular();repintar();}};
@@ -661,7 +673,7 @@
   const txt=d.filas.length?{f:new Date().toISOString(),por:USER.email,x:Object.fromEntries(d.filas.map(x=>[x.trabajador_id,[x.base,x.nuevo,x.ficha,x.clave]]))}:null;let valor;
   try{valor=await escribir(obra.id,()=>({noi:d.noi,txt}),st.v);}catch(e){toast(textoError(e),'err');delete ventana.dataset.bajando;for(const b of bs)b.disabled=false;return;} // sigue abierta: no se pierde lo escrito
   if(!vigente(t))return;
-  if(!valor){toast('Otra persona cambió este ajuste mientras tanto: revisa otra vez la lista.','err');closeModal2();return abrirNoi();}
+  if(!valor){closeModal2();return abrirNoi(lo);}
   recibe(valor);
   if(!txt){toast('Respuesta guardada.','ok');return closeModal2();}
   try{await registrarDescarga(nombre,{tipo:'OTRO',centros:[obra.id],renglones:d.filas.length,contiene:['SUELDOS']});}
@@ -687,7 +699,7 @@
   const x={vigencia:d.plan.vigencia,hoy:today(),guardados:d.guardados,noi:d.plan.noi,otros:d.otros,aplicados:d.plan.aplicados},rs=d.fichas.filter(w=>w.estatus==='ACTIVO'&&d.plan.personas[w.id]).map(w=>renglon(w,d.plan.personas[w.id],x)).filter(r=>r.sube||r.errores.length);
   return {aplicados,idse,ajuste:{vigencia:x.vigencia,fechas:d.plan.fechas||[],movimientos:rs.filter(r=>!r.errores.length).map(r=>({trabajador_id:r.id,sdi:r.sdi,sdi_previo:r.sdiAntes,escrito:r.p.t||null,de_ficha:r.sdiFicha})),fuera:rs.filter(r=>r.errores.length).length}};
  }
- /* xs: [{id,sdi,fecha}] que salieron en un DISPMAG. Devuelve lo anotado, o null si este usuario no puede escribir el ajuste. */
+ /* xs: [{id,sdi,fecha}] que salieron en un DISPMAG. Devuelve lo anotado, o null si este usuario no puede escribir el ajuste (el servidor pide acceso total). */
  async function anotarIdse(obraId,xs){
   if(!xs.length||!puede())return null;
   const t=ahora(),lim=new Date(Date.parse(t)-183*864e5).toISOString();
