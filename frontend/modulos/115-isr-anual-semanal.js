@@ -112,7 +112,7 @@ async function openISRAnualSemanal(volver){
   if(!OBRA)return;
   modal(ctrlNav('🧮 '+ISRA_NOMBRE)+`<div class="m-body">${volver?.semana?'<p><button type="button" class="btn" onclick="openProyeccion(window._ISRA?.volver)">← Volver a la proyección</button></p>':''}
     <p style="margin-bottom:12px">En la última nómina semanal del año se compara el impuesto de todo el año con lo ya retenido, sólo a las personas que vienen en el «Desglose de ISR» <b>Anual</b> de NOI. A quien no trabajó el año completo le toca el <b>ajuste del mes</b> de diciembre, que puedes calcular aquí. Los demás llevan su retención normal.</p>
-    ${puedeEditarTrabajador()?'<div class="grid"><div><label for="ia-file">Importar «Desglose de ISR» de NOI (Anual o Ajustado)</label><input type="file" id="ia-file" accept=".xls,.xlsx" onchange="isrALeerArchivo()"></div></div>':''}<div id="ia-out"></div></div>`,'lg');
+    ${puedeEditarTrabajador()?'<div class="grid"><div><label for="ia-file">Importar «Desglose de ISR» de NOI (Anual o Ajustado)</label><input type="file" id="ia-file" accept=".xls,.xlsx,.pdf" onchange="isrALeerArchivo()"><div class="fhint">En Excel, o en PDF si es el «Ajustado» de una sola persona.</div></div></div>':''}<div id="ia-out"></div></div>`,'lg');
   window._ISRA={obra:OBRA.id,volver:volver?.semana?volver:null};await isrACargar();
 }
 function isrAEjercicio(hoy){const a=Number(hoy.slice(0,4));return hoy.slice(5)<'07-01'?a-1:a;}
@@ -130,7 +130,7 @@ async function isrACargar(){
     const p=await isrAPreparar(st),m=p.modelo?await isrMRevisarCambios(await isrAAplicarModelo(p.modelo,{reunir:true})):null;
     if(OBRA?.id!==st.obra||window._ISRA!==st||st.turno!==turno||!$('ia-out'))return;
     st.data=p.data;st.modelo=p.modelo;$('ia-out').innerHTML=isrATabla(p.data,m);
-  }catch(e){if(st.turno===turno&&$('ia-out'))$('ia-out').textContent=textoError(e);}
+  }catch(e){if(window._ISRA===st&&st.turno===turno&&$('ia-out'))$('ia-out').textContent=textoError(e);}
 }
 function isrATitulo(u){return `Nómina del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)} · pago ${isrQFecha(u.fecha_pago)}${u.numero_noi?' · NOI '+u.numero_noi:''}`;}
 function isrATabla(data,m){
@@ -166,7 +166,7 @@ async function isrAQuitar(btn,id){
 /* «Desglose de ISR» Anual: 3 gravable del año con esta nómina, 4 impuesto local, 9 límite inferior, 11 porcentaje, 13 cuota fija, 19 subsidio
    aplicado, 23 ISR retenido y 24 ISR del periodo. */
 function isrALeerLibro(wb){
-  const out=[];
+  const solo=isrMLeerIndividual(wb.SheetNames.map(n=>isrMCeldas(wb.Sheets[n]))),out=[];if(solo)return solo;
   for(const nombre of wb.SheetNames){
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,defval:''}),linea=t=>String(rows.find(x=>isrQNormalizar(x[0]).startsWith(t))?.[0]||''),tipo=isrQNormalizar(linea('TIPODECALCULODEISR')).replace('TIPODECALCULODEISR','');
     if(!tipo)continue;
@@ -222,16 +222,19 @@ function isrAProponer(d,data,modelo){
   }
   return {filas,omitidas,faltan:modelo.filas.filter(f=>!vienen.has(f.w.id)),tabla:filas.some(x=>x.entrada.tabla_noi),ultima:u,previos:data.filas.filter(x=>!filas.some(y=>y.entrada.trabajador_id===x.trabajador_id))};
 }
+function isrAAbrirLibro(bytes){
+  try{return XLSX.read(bytes,{type:'array'});}catch(e){throw Error('No se pudo abrir el archivo de Excel. Usa el que genera NOI, sin modificarlo.');}
+}
 async function isrALeerArchivo(){
   const st=window._ISRA,file=$('ia-file')?.files?.[0];if(!st||!file||!puedeEditarTrabajador())return;
   const turno=st.turno=(st.turno||0)+1;delete st.propuesta;delete st.mes;$('ia-out').innerHTML='<div class="empty"><span class="spin"></span> Leyendo…</div>';
   try{
-    const bytes=await file.arrayBuffer(),hash=await sha256Hex(new Uint8Array(bytes)),d=isrALeerLibro(XLSX.read(bytes,{type:'array'})),p=await isrAPreparar(st);
+    const bytes=await file.arrayBuffer(),hash=await sha256Hex(new Uint8Array(bytes)),d=isrMEsPDF(bytes)?await isrMLeerPDF(bytes):isrALeerLibro(isrAAbrirLibro(bytes)),p=await isrAPreparar(st);
     if(OBRA?.id!==st.obra||window._ISRA!==st||st.turno!==turno||!$('ia-out'))return;
     st.data=p.data;st.modelo=p.modelo;
     if(d.tipo==='AJUSTADO'){if(!p.modelo)throw Error('Este centro no tiene en su calendario la última nómina semanal del año.');st.mes={...isrMProponerNOI(d,p.data,p.modelo),archivo_nombre:file.name,archivo_sha256:hash};$('ia-out').innerHTML=isrMVistaPropuesta(st.mes);return;}
     st.propuesta={...isrAProponer(d,p.data,p.modelo),archivo_nombre:file.name,archivo_sha256:hash};$('ia-out').innerHTML=isrAVistaPropuesta(st.propuesta);
-  }catch(e){if(st.turno===turno&&$('ia-out'))$('ia-out').innerHTML=`<p style="color:var(--red);margin-top:12px">${esc(textoError(e))}</p><p><button type="button" class="btn" onclick="isrACargar()">Volver</button></p>`;}
+  }catch(e){if(window._ISRA===st&&st.turno===turno&&$('ia-out'))$('ia-out').innerHTML=`<p style="color:var(--red);margin-top:12px">${esc(textoError(e))}</p><p><button type="button" class="btn" onclick="isrACargar()">Volver</button></p>`;}
   finally{if($('ia-file'))$('ia-file').value='';}
 }
 function isrAVistaPropuesta(p){
