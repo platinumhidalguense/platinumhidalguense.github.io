@@ -425,7 +425,7 @@ async function exportProyContratista(eleccion){
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
     previo={DESC,DIFS,FINTRANS,INGRESOS:globalThis._PY_INGRESOS_PARCIALES};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;globalThis._PY_INGRESOS_PARCIALES=datos.ingresos;
-    const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[];
+    const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[],otraFoto=[];
     // Cada trabajador con la semana de SU centro para las fechas elegidas (diferenciales, incidencias y créditos).
     const semDe=w=>pcSemanaTrabajador(w,sem,d1);
     const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits,semDe)}));
@@ -448,10 +448,12 @@ async function exportProyContratista(eleccion){
       const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${numeros.length>1?'':rotulo+' · '}${rangoTexto(d1,d2)}`,
         sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}${detalle}`,
         pie:`${numeros.length>1?'':rotulo.replace(/^SEMANA/,'Semana')+' · '}${fmtD(d1)} – ${fmtD(d2)} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
+      for(const f of m.filas){const a=f.isr_compensacion;if(a?.con_datos_de_hoy!=null)otraFoto.push(`#${f.w.no_trab} ${fullName(f.w)}: $${money(a.importe)} en la fotografía, $${money(a.con_datos_de_hoy)} hoy`);}
       for(const d of destinos)libros.push({wb:proyLibro(m,d,meta),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rotulo.replace(/\s+/g,'_').replace(/^SEMANA_/,'SEMANA').replace(/^NOI_/,'NOI')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
       registros.push(...proyAuditoria(m,destinos));
     }
     if(!libros.length)throw Error('No hay personal para esos contratistas y fechas.');
+    if(otraFoto.length&&!confirm(`Con los datos de hoy cambia el saldo a favor de ISR que se compensa a:\n\n${otraFoto.slice(0,10).join('\n')}${otraFoto.length>10?`\n… y ${otraFoto.length-10} más`:''}\n\nEstos archivos llevan lo que trae la fotografía de la nómina. Para que lleven lo de hoy, prepárala otra vez en Conciliador General y genera los archivos después.\n\n¿Generarlos así?`))return;
     // Restaurar ANTES de las operaciones asíncronas de auditoría/descarga.
     await registrarBitacoraNomina(registros,{silencioso:false});
     for(const x of libros)await dl(x.wb,x.nombre);

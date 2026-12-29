@@ -36,7 +36,7 @@ async function rrhhVistaActual(id,sem,permisos){
   const f=modelo.filas[0];
   if(!f)throw Error('Este trabajador no es candidato a nómina o finiquito de esa semana según las fuentes actuales. No se inventará un importe.');
   const referencias=rrhhReferenciasModelo(modelo.filas,audits,'S'+sem,before.fuente).trabajadores[id];
-  for(const k of ['isr_mensual','isr_anual'])if(f[k])referencias[k]=f[k];
+  for(const k of ['isr_mensual','isr_anual','isr_compensacion'])if(f[k])referencias[k]=f[k];
   const after=await window.PLATINUM_FLOWS.call('FUENTE',{obra_id:obra.id,semana:sem});
   if(OBRA?.id!==obra.id||before.fuente!==after.fuente)throw Error('Una fuente cambió durante la lectura. Actualiza antes de revisar.');
   if(!permisos.vip)delete referencias.prevision;if(!permisos.salud)delete referencias.finiquito_detalle;

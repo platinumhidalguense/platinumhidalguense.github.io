@@ -8,7 +8,7 @@ const tomar=(src,nombres)=>{for(const x of acorn.parse(src,{ecmaVersion:'latest'
 tomar(fuente,['pyPreview','proyAvisoFechas','proyVistaParametros','proyVistaFiscales','proyPeriodoParametros','proyVistaBajasSinFiniquito','proyVistaDiferenciales','proyVistaIngresos','proyVistaNoAlcanzo']);
 tomar(fs.readFileSync('frontend/modulos/27-fiscal-costos.js','utf8'),['clavesDelNeto']);
 tomar(fs.readFileSync('frontend/modulos/48-isr-mensual-quincenal.js','utf8'),['isrQVistaPendientes','isrQVistaResumen']);
-tomar(fs.readFileSync('frontend/modulos/115-isr-anual-semanal.js','utf8'),['isrAVistaPendientes','isrAVistaResumen']);tomar(fs.readFileSync('frontend/modulos/117-isr-mes-semanal.js','utf8'),['isrMEs','isrMVistaResumen','isrMSinAjuste']);caja.isrAplicarAjustes=async m=>m;
+tomar(fs.readFileSync('frontend/modulos/115-isr-anual-semanal.js','utf8'),['isrAVistaPendientes','isrAVistaResumen']);tomar(fs.readFileSync('frontend/modulos/117-isr-mes-semanal.js','utf8'),['isrMEs','isrMVistaResumen','isrMSinAjuste']);tomar(fs.readFileSync('frontend/modulos/119-isr-saldo-favor.js','utf8'),['isrSVistaResumen']);caja.isrAplicarAjustes=async m=>m;
 Object.assign(caja,{esVip:()=>false,asSinServicioSemana:()=>new Set(),semRange:()=>['2026-11-09','2026-11-15'],fmtD:x=>x,WORKERS:[]});
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};const round=caja.redondearCentavos;
 function fila(no,sueldo,prevision,inc=0,credito=0,otras=0,op={}){

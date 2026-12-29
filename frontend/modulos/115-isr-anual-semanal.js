@@ -20,10 +20,11 @@ function isrAPeriodo(w,sem){
   let c=null;try{c=calendarioNominaDe(w,sem);}catch(e){return null;}
   return c?.fecha_pago?.slice(5,7)==='12'&&c.fecha_pago.slice(8)>='22'?c:null;
 }
-/* Los dos ajustes de ISR de una nómina: el de la quincena y, en la última semana del año, el anual semanal. */
+/* Los ajustes de ISR de una nómina: el de la quincena; en la última semana del año, el anual semanal, y en las del año siguiente, lo que se
+   compensa del saldo a favor que dejó. */
 async function isrAplicarAjustes(modelo,op={}){
   if(modelo.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))modelo=await isrQAplicarModelo(modelo,op);
-  modelo=await isrAAplicarModelo(modelo,op);return op.vista?isrMRevisarCambios(modelo):modelo;
+  modelo=await isrSAplicarModelo(await isrAAplicarModelo(modelo,op),op);return op.vista?isrMRevisarCambios(modelo):modelo;
 }
 async function isrALeer(obra_id,ejercicio){
   const {data,error}=await sb.rpc('control_isr_anual_semanal',{p_accion:'LEER',p_datos:{obra_id,ejercicio}});
@@ -37,13 +38,23 @@ function isrABase(w,c,completo,pagado){
   if(!(pagado>0))return {gravable:0,isr_ordinario:0,sin_pago:true,notas:['no cobra esta nómina: no hay de dónde hacer el ajuste']};
   if(menos>0)for(let n=1;n<=c.dias;n++)for(let k=n;k>=0;k--){
     const F=nominaSemanal(w,{...op,faltas:k,incapacidadIMSS:n-k});
-    if(Math.abs(F.neto-pagado)<=.02||Math.abs(r(N.neto-F.neto)-menos)<=.02)return {gravable:F.bruto,isr_ordinario:F.isr,ausencias:true,notas};
+    if(Math.abs(F.neto-pagado)<=.02||Math.abs(r(N.neto-F.neto)-menos)<=.02)return {gravable:F.bruto,isr_ordinario:F.isr,ausencias:true,dias:{faltas:k,incapacidadIMSS:n-k},notas};
   }
   // Descuento o percepción que no equivale a días completos: gravable que deja exactamente ese neto.
   const f=FISC(c.fecha_pago),imss=N.sd>0?N.obrDia/N.sd:0,isrDe=b=>isrOrdinarioSemanal(b,c.dias,f,{sinSubsidio:c.parametros?.subsidio==='NO',diasMes:perfilNominaSemanal(w,c.fecha_pago).dias_mes}).isr;
   let lo=0,hi=N.bruto+Math.max(0,-menos)*2;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(m*(1-imss)-isrDe(m)>pagado)hi=m;else lo=m;}
   notas.push(`${menos>0?'descuento':'percepción'} de $${money(Math.abs(menos))} que no corresponde a días completos: gravable según lo pagado`);
   return {gravable:r(hi),isr_ordinario:isrDe(r(hi)),ausencias:true,notas};
+}
+/* Gravable de esa nómina con el salario que la persona tenía entonces y las ausencias capturadas hoy. La captura puede traer el importe de hoy
+   o el de entonces; si no equivale a días completos con ninguno, vale el gravable que deja ese neto, como en isrABase. */
+function isrAGravableDeEntonces(f,c,sem,sd){
+  const r=redondearCentavos,w={...f.w,sd,sdi:r(Number(f.w.sdi)*sd/Number(f.w.sd))},op={faltas:0,dias:c.dias,fecha:c.fecha_pago,...(c.parametros?{parametros:c.parametros}:{})},N=nominaSemanal(w,op),completo=sueldoDelPeriodo(f.w,sem),pagado=r(f.sueldo-f.incidencias),menos=r(completo-pagado),hoy=isrABase(f.w,c,completo,pagado);
+  if(hoy.sin_pago)return {gravable:0,ausencias:true};
+  if(!hoy.ausencias)return {gravable:N.bruto};
+  if(hoy.dias)return {gravable:nominaSemanal(w,{...op,...hoy.dias}).bruto,ausencias:true};
+  for(const t of [N.neto,completo]){const b=isrABase(w,c,t,r(t-menos));if(b.dias)return {gravable:b.gravable,ausencias:true};}
+  return {gravable:isrABase(w,c,N.neto,r(N.neto-menos)).gravable,ausencias:true};
 }
 /* Cambia el ISR normal que ya trae el sueldo por el del ajuste anual. s: renglón guardado (o la propuesta de un archivo). */
 function isrAAplicarFila(f,s,c,sem){
@@ -58,6 +69,13 @@ function isrAAplicarFila(f,s,c,sem){
   if(Number(s.entradas.sd)!==Number(f.w.sd))notas.push(`su salario diario cambió después de ${mes?'guardar el ajuste':'importarlo'} ($${money(s.entradas.sd)} ${mes?'entonces':'en el archivo'})`);
   return proyRepartirRetenciones({...f,sueldo,costo:r(Math.max(0,sueldo-f.incidencias)),neto:r(Math.max(0,sueldo+f.prevision-f.incidencias-f.creditos-f.otras)),
     isr_anual:{...comun,...a,gravable_actual:b.gravable,isr_ordinario:b.isr_ordinario,delta_isr:delta,...(b.ausencias?{ausencias:true}:{}),notas}});
+}
+/* Ajuste anual importado otra vez cuando esa nómina ya tenía fotografía: si con lo que ésta trae el ISR de la nómina sale igual, su renglón se
+   puede conservar (el salario pudo subir después) y sólo cambia la referencia al ajuste vigente. Si no, nada. */
+function isrAConservable(p,n){
+  const a=p?.isr_anual,b=n?.isr_anual;if(!a?.fuente_id||!b?.fuente_id||isrMEs(a)||isrMEs(b)||a.sin_pago||b.sin_pago)return null;
+  const z=['NOI_SUPERIOR_ANTERIOR','TARIFA_SAT'].map(criterio_limite_inferior=>isrACalcular({gravable_acumulado:redondearCentavos(b.base_anual-b.gravable_actual),subsidio_acumulado:b.subsidio_anual,isr_acumulado:b.isr_acumulado,criterio_limite_inferior},a.gravable_actual,a.fecha_pago)).find(z=>z.isr_periodo===a.isr_periodo);
+  return z?{...a,...z,fuente_id:b.fuente_id,revision:b.revision,archivo_nombre:b.archivo_nombre,notas:z.saldo_favor>0?[`ya se le retuvo de más en el año: ISR de esta nómina $0.00 y saldo a favor de $${money(z.saldo_favor)}, por compensar en las siguientes nóminas`]:[]}:null;
 }
 /* Aplica al modelo los ajustes guardados. Sin op.reunir se detiene y nombra a quien no se pudo calcular: nunca sale un archivo con el ISR normal
    de quien lleva el anual. op.vista deja en el modelo el periodo, para el aviso de la proyección. */
@@ -120,22 +138,26 @@ function isrAEjercicio(hoy){const a=Number(hoy.slice(0,4));return hoy.slice(5)<'
 async function isrAPreparar(st){
   const data=await isrALeer(st.obra,isrAEjercicio(today()));if(!data.ultima)return {data};
   if(!await pyDatosFrescos()||OBRA?.id!==st.obra)throw Error('No se pudieron leer los datos actuales del centro. Vuelve a abrir esta ventana.');
-  const u=data.ultima,{act}=pyCandidatos(u.desde,u.hasta,'SEMANAL'),modelo=proyModelo(act,[],'S'+u.semana,[]);
-  return {data,modelo};
+  const u=data.ultima,sem='S'+u.semana,{act}=pyCandidatos(u.desde,u.hasta,'SEMANAL'),sin_calcular=[];
+  try{return {data,modelo:{...proyModelo(act,[],sem,[]),sin_calcular}};}catch(e){}
+  // Lo que impide calcular a una persona (una falta guardada con otro salario) no detiene a las demás.
+  const listas=act.filter(w=>{try{proyModelo([w],[],sem,[]);return true;}catch(e){sin_calcular.push({w,motivo:e.message.replace(/\.$/,'')});return false;}});
+  return {data,modelo:{...proyModelo(listas,[],sem,[]),sin_calcular}};
 }
 async function isrACargar(){
   const st=window._ISRA;if(!st||OBRA?.id!==st.obra||!$('ia-out'))return;
   delete st.propuesta;delete st.mes;const turno=st.turno=(st.turno||0)+1;$('ia-out').innerHTML='<div class="empty"><span class="spin"></span> Calculando…</div>';
   try{
-    const p=await isrAPreparar(st),m=p.modelo?await isrMRevisarCambios(await isrAAplicarModelo(p.modelo,{reunir:true})):null;
+    const [p,d]=await Promise.all([isrAPreparar(st).catch(error=>({error})),isrSLeerPantalla(st.obra,isrAEjercicio(today())).catch(error=>({error}))]),saldos=d.error?`<p class="fhint" style="color:var(--amber)">${esc(textoError(d.error))}</p>`:isrSVistaSaldos(d),m=p.modelo?isrSNotasFotografia(await isrMRevisarCambios(await isrAAplicarModelo(p.modelo,{reunir:true})),d):null;
     if(OBRA?.id!==st.obra||window._ISRA!==st||st.turno!==turno||!$('ia-out'))return;
-    st.data=p.data;st.modelo=p.modelo;$('ia-out').innerHTML=isrATabla(p.data,m);
+    if(p.error){$('ia-out').innerHTML=`<p style="color:var(--red);margin-top:12px">${esc(textoError(p.error))}</p>`+saldos;return;}
+    st.data=p.data;st.modelo=p.modelo;$('ia-out').innerHTML=isrATabla(p.data,m)+saldos;
   }catch(e){if(window._ISRA===st&&st.turno===turno&&$('ia-out'))$('ia-out').textContent=textoError(e);}
 }
 function isrATitulo(u){return `Nómina del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)} · pago ${isrQFecha(u.fecha_pago)}${u.numero_noi?' · NOI '+u.numero_noi:''}`;}
 function isrATabla(data,m){
   if(!data.ultima)return `<div class="empty">Este centro no tiene en su calendario la última nómina semanal de ${esc(data.ejercicio)}. Agrégala en Calendario NOI.</div>`;
-  if(!m.filas.length)return '<div class="empty">Sin personal semanal en esa nómina.</div>';
+  const sinCalcular=m.sin_calcular||[],todos=m.filas.length+sinCalcular.length;if(!todos)return '<div class="empty">Sin personal semanal en esa nómina.</div>';
   const editar=puedeEditarTrabajador(),r=redondearCentavos,pend=new Map((m.isr_pendientes||[]).map(p=>[p.id,p.motivo])),con=new Map(data.filas.map(x=>[x.trabajador_id,isrMEs(x.entradas)?'Del mes':'Anual'])),anuales=[...con.values()].filter(x=>x==='Anual').length,mes=con.size-anuales,tot={isr_periodo:0,isr_ordinario:0,delta_isr:0};
   const quitar=id=>editar?` <button type="button" class="btn" style="padding:3px 9px" onclick="isrAQuitar(this,${argJs(id)})">Quitar</button>`:'';
   const filas=[...m.filas].sort((x,y)=>Number(con.has(y.w.id))-Number(con.has(x.w.id))||(x.w.no_trab||9e9)-(y.w.no_trab||9e9)).map(f=>{
@@ -146,14 +168,15 @@ function isrATabla(data,m){
     const n=v=>v==null?'—':'$'+money(v);
     return `<tr>${quien}<td>${isrMEs(a)?'Del mes':'Anual'}${quitar(f.w.id)}</td><td>${n(isrMEs(a)?a.base_mes:a.base_anual)}</td><td>${n(isrMEs(a)?a.isr_mes:a.isr_anual)}</td><td>${n(a.isr_acumulado)}</td><td><b>${n(a.isr_periodo)}</b></td><td>${n(a.isr_ordinario)}</td><td>${n(a.delta_isr)}</td><td></td><td>${n(a.neto_sin_ajuste)}</td><td><b>${n(f.neto)}</b></td><td style="white-space:normal;min-width:260px">${esc((a.notas||[]).join('; '))}</td></tr>`;
   });
-  return `<p style="margin-top:12px"><b>${esc(isrATitulo(data.ultima))}</b> · ${con.size?`${anuales} de ${m.filas.length} con ajuste anual${mes?` y ${mes} con ajuste del mes`:''}`:`${m.filas.length} personas, ninguna con ajuste anual todavía`}</p>`
+  for(const {w,motivo} of sinCalcular)filas.push(`<tr><td>${esc(w.no_trab)}</td><td>${esc(fullName(w))}</td><td>${con.has(w.id)?con.get(w.id)+quitar(w.id):'No'}</td><td colspan="8" style="color:var(--red);white-space:normal">${esc(motivo)}</td><td>—</td><td></td></tr>`);
+  return `<p style="margin-top:12px"><b>${esc(isrATitulo(data.ultima))}</b> · ${con.size?`${anuales} de ${todos} con ajuste anual${mes?` y ${mes} con ajuste del mes`:''}`:`${todos} personas, ninguna con ajuste anual todavía`}</p>`
     +isrATablaHtml([...filas,...(con.size?[`<tr><td></td><td><b>Total</b></td><td colspan="4"></td><td><b>$${money(tot.isr_periodo)}</b></td><td>$${money(tot.isr_ordinario)}</td><td>$${money(tot.delta_isr)}</td><td colspan="2"></td><td><b>$${money(m.neto)}</b></td><td></td></tr>`]:[])])
     +'<p class="fhint">El neto ya incluye faltas, créditos y previsión de esa nómina. Si capturas aquí una falta que NOI no traía al generar el archivo, el ajuste se recalcula solo; si ya la traía, importa el archivo otra vez. Al terminar, genera otra vez la proyección.</p>'
     +isrMVistaOpcion(data,m);
 }
 function isrATablaHtml(filas){return ctrlTabla(['No.','Trabajador','Ajuste','Gravable del año o del mes','ISR del año o del mes','Ya retenido','ISR de esta nómina','ISR normal','Diferencia','','Neto sin ajuste','Neto a pagar','Notas'],filas,'Ninguna persona se puede guardar.');}
 async function isrAQuitar(btn,id){
-  const st=window._ISRA,f=st?.modelo?.filas.find(x=>x.w.id===id);if(!f||OBRA?.id!==st.obra)return;
+  const st=window._ISRA,f=[...(st?.modelo?.filas||[]),...(st?.modelo?.sin_calcular||[])].find(x=>x.w.id===id);if(!f||OBRA?.id!==st.obra)return;
   const mes=isrMEs(st.data.filas.find(x=>x.trabajador_id===id)?.entradas),cual=mes?'del mes':'anual';
   if(!confirm(`¿Quitar el ajuste ${cual} de #${f.w.no_trab} ${fullName(f.w)}? Llevará la retención normal de la semana.`))return;
   return unaVez(btn,async()=>{
@@ -203,11 +226,12 @@ function isrAProponer(d,data,modelo){
   for(const x of d.filas){
     const quien=`#${x.no_trab} ${x.nombre}`,fuera=motivo=>omitidas.push({quien,motivo});
     const f=modelo.filas.find(f=>Number(f.w.no_trab)===x.no_trab&&isrQPalabras(fullName(f.w))===isrQPalabras(x.nombre));
-    if(!f){fuera('su número y nombre no corresponden a una persona semanal de esta nómina en este centro');continue;}
-    vienen.add(f.w.id);if(Number(f.w.sd)!==x.sd){fuera(`su salario diario es $${money(x.sd)} en NOI y $${money(f.w.sd)} en PLATINUM`);continue;}
+    if(!f){fuera((modelo.sin_calcular||[]).find(s=>Number(s.w.no_trab)===x.no_trab&&isrQPalabras(fullName(s.w))===isrQPalabras(x.nombre))?.motivo||'su número y nombre no corresponden a una persona semanal de esta nómina en este centro');continue;}
+    // Desglose corregido después de un aumento: vale el salario que ya tenía guardado para esta nómina, con el gravable de entonces.
+    vienen.add(f.w.id);const antes=Number(f.w.sd)===x.sd||u.fecha_pago>today()?null:data.filas.find(q=>q.trabajador_id===f.w.id&&q.vigente===true&&Number(q.entradas.sd)===x.sd);if(Number(f.w.sd)!==x.sd&&!antes){fuera(`su salario diario es $${money(x.sd)} en NOI y $${money(f.w.sd)} en PLATINUM`);continue;}
     try{
       const c=isrAPeriodo(f.w,sem);if(!c||c.desde!==u.desde||c.hasta!==u.hasta||c.fecha_pago!==u.fecha_pago)throw Error('los días de esta nómina no están cargados: recarga la plataforma');
-      const b=isrABase(f.w,c,sueldoDelPeriodo(f.w,sem),r(f.sueldo-f.incidencias)),previo=r(x.gravable_total-b.gravable);if(previo<0){fuera('su gravable del año es menor que el de esta nómina');continue;}
+      const b=antes?isrAGravableDeEntonces(f,c,sem,x.sd):isrABase(f.w,c,sueldoDelPeriodo(f.w,sem),r(f.sueldo-f.incidencias)),previo=r(x.gravable_total-b.gravable);if(previo<0){fuera('su gravable del año es menor que el de esta nómina');continue;}
       const e={no_trab:x.no_trab,nombre:x.nombre,sd:x.sd,gravable_total:x.gravable_total,gravable_acumulado:previo,impuesto_local:x.impuesto_local,subsidio_acumulado:x.subsidio_acumulado,isr_acumulado:x.isr_acumulado,isr_noi_raw:x.isr_noi_raw},noi=r(Math.max(0,x.isr_noi_raw));
       let a=null;for(const criterio of ['NOI_SUPERIOR_ANTERIOR','TARIFA_SAT']){const z=isrACalcular({...e,criterio_limite_inferior:criterio},b.gravable,u.fecha_pago);if(!a||Math.abs(z.isr_periodo-noi)<=.0101){a=z;e.criterio_limite_inferior=criterio;if(Math.abs(z.isr_periodo-noi)<=.0101)break;}}
       if(Math.abs(a.isr_periodo-noi)>.0101){
@@ -215,6 +239,7 @@ function isrAProponer(d,data,modelo){
         if(esOficial||Math.abs(isrACuentaNOI(x)-noi)>.0101){fuera(`NOI retiene $${money(noi)} y con la tarifa oficial salen $${money(a.isr_periodo)}`);continue;}
         e.criterio_limite_inferior='NOI_SUPERIOR_ANTERIOR';e.tabla_noi=x.tabla;
       }
+      if(antes){filas.push({entrada:{trabajador_id:f.w.id,...e},noi,fila:{...f,neto:null,isr_anual:{...a,isr_ordinario:null,neto_sin_ajuste:null}},notas:[`su salario diario subió después de esta nómina: se corrige con el de entonces ($${money(x.sd)})`,...(b.ausencias?['tiene faltas u otros ajustes capturados en esta nómina: confirma que NOI ya los traía al generar el archivo']:[])]});continue;}
       const listo=isrAAplicarFila(f,{entradas:e},c,sem),notas=(listo.isr_anual.notas||[]).filter(n=>!n.startsWith('NOI le calculó'));
       if(b.ausencias||b.sin_pago)notas.push('tiene faltas u otros ajustes capturados en esta nómina: confirma que NOI ya los traía al generar el archivo');
       filas.push({entrada:{trabajador_id:f.w.id,...e},noi,fila:listo,notas});
@@ -238,7 +263,7 @@ async function isrALeerArchivo(){
   finally{if($('ia-file'))$('ia-file').value='';}
 }
 function isrAVistaPropuesta(p){
-  const anio=p.ultima.fecha_pago.slice(0,4),r=redondearCentavos,n=v=>'$'+money(v),dif=r(p.filas.reduce((s,x)=>s+x.noi-x.fila.isr_anual.isr_periodo,0)),t=p.filas.find(x=>x.entrada.tabla_noi&&!x.fila.isr_anual.sin_pago);
+  const anio=p.ultima.fecha_pago.slice(0,4),r=redondearCentavos,n=v=>v==null?'—':'$'+money(v),dif=r(p.filas.reduce((s,x)=>s+x.noi-x.fila.isr_anual.isr_periodo,0)),t=p.filas.find(x=>x.entrada.tabla_noi&&!x.fila.isr_anual.sin_pago);
   return `<section data-isra-propuesta style="margin-top:12px"><b>${esc(isrATitulo(p.ultima))}</b> <span class="fhint">${esc(p.archivo_nombre)}</span>
     ${p.tabla?`<div role="alert" data-isra-tabla style="background:var(--amber-bg);border-radius:10px;padding:10px 12px;margin-top:10px"><b>NOI calculó este ajuste con una tarifa anual que no es la de ${esc(anio)}.</b> ${t?`Por ejemplo, en #${esc(t.entrada.no_trab)} usó el límite ${n(t.entrada.tabla_noi.limite)} y la cuota ${n(t.entrada.tabla_noi.cuota)}; en la oficial de ${esc(anio)} son ${n(t.fila.isr_anual.limite_inferior)} y ${n(t.fila.isr_anual.cuota_fija)}. `:''}Con la suya retiene ${n(Math.abs(dif))} ${dif<0?'de menos':'de más'} en total. Aquí se aplica la oficial. Actualiza la tabla de impuesto anual en NOI y vuelve a calcular su nómina antes de timbrar: así los dos dan lo mismo.</div>`
       :`<p class="fhint">${p.filas.length} persona${p.filas.length===1?'':'s'} con el mismo ISR en NOI y en la tarifa oficial.</p>`}

@@ -31,7 +31,7 @@ const box={console,Date,Number,Math,Error,Set,Map,Uint8Array,window:{},DESC:ds,D
  dl:async(wb,name)=>{box.downloads.push({wb,name});},downloads:[],registrarBitacoraNomina:async rs=>{box.audits.push(rs);return true;},audits:[],
  buildSheet:(rows,styles,widths,merges,hs)=>{const ws={'!rows':hs,'!cols':widths.map(w=>({wch:w})),'!merges':merges,_rows:rows};rows.forEach((row,r)=>row.forEach((v,c)=>ws[String.fromCharCode(65+c)+(r+1)]={t:typeof v==='number'?'n':'s',v,s:Array.isArray(styles[r])?styles[r][c]:styles[r]}));return ws;},
  fetchAllRows:async()=>({data:[audit],error:null}),sb:{from:()=>({select(){return this;},in(){return this;},eq(){return this;},order(){return this;}})},
- asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true,isrAplicarAjustes:async m=>m};
+ asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true,isrAplicarAjustes:async m=>m,isrSHoja:()=>null};
 box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 box.periodoPago=w=>w.periodo_pago||'SEMANAL';
@@ -196,6 +196,9 @@ console.log('OK colores INFONAVIT/FONACOT, doble crédito, ambas empresas/alcanc
  box.window._PCEMP='PLATINUM';box.window._PCCT=['MG'];box.pcDatosFrescos=async()=>({all:[...workers,{...workers[0],id:'fuera',obra_id:'otra',no_trab:99}],desc:ds,difs:[],altas:[],fintrans:[]});
  const prev=box.DESC;await box.exportProyContratista('AMBAS');assert.equal(box.downloads.length,4);assert.equal(box.audits.length,2);assert.equal(box.DESC,prev);
  assert.equal(box.audits[1].length,3);assert(!box.audits[1].some(x=>x.trabajador_id==='fuera'));
+ /* La fotografía compensa otra cosa que lo de hoy: aquí no hay vista previa, así que se pregunta antes de generar. */
+ {const aplicar=box.isrAplicarAjustes,preguntas=[];let si=false;const p0=box.confirm;box.confirm=m=>{preguntas.push(m);return si;};box.isrAplicarAjustes=async m=>({...m,filas:m.filas.map((f,i)=>i?f:{...f,isr_compensacion:{importe:0,con_datos_de_hoy:317.11}})});
+  await box.exportProyContratista('AMBAS');assert.equal(box.downloads.length,4,'cancelar no genera');assert.equal(box.DESC,prev);assert(/\$0\.00 en la fotografía, \$317\.11 hoy/.test(preguntas[0]),preguntas[0]);const ya=box.downloads.length;si=true;await box.exportProyContratista('AMBAS');assert.equal(box.downloads.length,ya+2);box.downloads.length=4;box.audits.length=2;box.confirm=p0;box.isrAplicarAjustes=aplicar;}
  box.pcDatosFrescos=async()=>{throw Error('Fallo de red de prueba');};await box.exportProyContratista('AMBAS');assert.equal(box.downloads.length,4);assert.equal(box.DESC,prev);assert(!elements['pc-btn'].disabled);
  console.log('OK botones generar/ambas, obra actual, instantánea compartida, auditoría única, restauración y bloqueo por fallo de datos');
  // Exportes de comprobación con la MISMA librería que usa la plataforma.
