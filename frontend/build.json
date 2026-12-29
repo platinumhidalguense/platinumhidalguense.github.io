@@ -1,8 +1,8 @@
 {
   "version": "2026-12-29.12",
-  "entry": "assets/platinum-app.55b1b97409e0740b.js",
-  "sha256": "55b1b97409e0740be264db0f22114eb3c750432effb0569fbb367e2660e3bdc6",
-  "integrity": "sha384-PC2OhRsesL+HnePH0pyG0bvF6Qi2CSt1Ydwpaq1F2KznA/v1eHdb+DsTjF924u2X",
+  "entry": "assets/platinum-app.05f8cda7469a58e9.js",
+  "sha256": "05f8cda7469a58e920ae008368eda2294b922d248427c5214534c599f844949c",
+  "integrity": "sha384-jOG5LExisR5NkXiehr8WUXFoIwYjs+PpbiNcX8WevsY8gPABVP3+D16mYawq1bQU",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "32a8a5a964c2e47588cd317f18ea8cbc8034e25b03e31ae71c345bf36672aec4",
@@ -476,6 +476,14 @@
       "sha256": "e66c8fa38cb2b171564470f6a700a0d0a80ce300c853e4b1dab5f5bc2a0236b2"
     },
     {
+      "path": "frontend/modulos/121-guardado-confirmado.js",
+      "sha256": "2a8e327c3f39a686e225eff6a350f6447bdaf912b5cb96037a0c49ad9febd27b"
+    },
+    {
+      "path": "frontend/modulos/122-contexto-archivo-noi.js",
+      "sha256": "3e9865ffdae41c048e3dc431c0df6cddbb150c8ed372b61dcdda73ef77f634c0"
+    },
+    {
       "path": "frontend/modulos/117-isr-mes-semanal.js",
       "sha256": "6d1b65bfaba0e3986b93368b90ce1ee1f6ca3c4802d30c4f7570a7958c171f8d"
     },
@@ -486,14 +494,6 @@
     {
       "path": "frontend/modulos/118-archivos-noi-idse.js",
       "sha256": "65b27c6191d771dac9f317106326c8e09fd2d2bcc4685a1e8ef5d1605e597a24"
-    },
-    {
-      "path": "frontend/modulos/121-guardado-confirmado.js",
-      "sha256": "2a8e327c3f39a686e225eff6a350f6447bdaf912b5cb96037a0c49ad9febd27b"
-    },
-    {
-      "path": "frontend/modulos/122-contexto-archivo-noi.js",
-      "sha256": "3e9865ffdae41c048e3dc431c0df6cddbb150c8ed372b61dcdda73ef77f634c0"
     }
   ]
 }

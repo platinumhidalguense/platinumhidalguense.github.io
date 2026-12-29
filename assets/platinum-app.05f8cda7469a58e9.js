@@ -46383,6 +46383,115 @@ async function isrAConfirmar(btn){
     toast(`Ajuste anual guardado para ${data.guardados} persona${data.guardados===1?'':'s'}. Genera otra vez la proyección de esa nómina.`,'ok');await isrACargar();
   });
 }
+/* GUARDAR SIN REPETIR. Un corte de internet puede llegar cuando el servidor ya guardó y sólo se perdió la respuesta. Por eso:
+   - un registro nuevo lleva su id desde el primer intento (nuevaOperacion): repetir el guardado nunca crea otro;
+   - sin respuesta clara se relee el registro antes de decir que no se guardó o que lo cambió otra persona;
+   - lo que se corrigió entre un intento y otro sí queda guardado.
+   guardarNuevo y guardarCambio devuelven {data,error,repetido,corregido,ajeno,dudoso}; error.message ya viene en claro. */
+/* true si no se sabe qué pasó en el servidor. Un error con código de la base o de la interfaz sí es una respuesta: no se guardó. */
+function sinRespuesta(e){
+  return !!e&&!String(e.code||'')&&/failed to fetch|fetch failed|networkerror|network request failed|load failed|no hay conexi[oó]n con el servidor|request timeout|gateway time-?out|bad gateway|service unavailable|\babort|<!doctype html|<html[\s>]/i.test(String(e.message??e));
+}
+function avisoDudoso(que='el cambio'){return `Se cortó la conexión y no sabemos si ${que} ${/^los /.test(que)?'quedaron guardados':/^las /.test(que)?'quedaron guardadas':/^(la|esa|una) /.test(que)?'quedó guardada':'quedó guardado'}. Actualiza y revisa antes de repetirlo.`;}
+/* Texto para un guardado que falló: con respuesta del servidor lleva el prefijo; sin respuesta no afirma que no se guardó. */
+function textoNoGuardado(e,prefijo='No se guardó: ',que='el cambio'){return sinRespuesta(e)?avisoDudoso(que):prefijo+textoError(e);}
+/* Una por ventana de captura, no por clic. */
+function nuevaOperacion(){return {id:_uuid(),enviados:[]};}
+function mismoValor(a,b){
+  if(a===''||a===undefined)a=null;if(b===''||b===undefined)b=null;
+  if(a===b)return true;if(a===null||b===null)return false;
+  if(typeof a==='object'||typeof b==='object'){
+    if(typeof a!==typeof b||Array.isArray(a)!==Array.isArray(b))return false;
+    return [...new Set([...Object.keys(a),...Object.keys(b)])].every(k=>mismoValor(a[k],b[k]));
+  }
+  const x=String(a).trim(),y=String(b).trim();if(x===y)return true;
+  if(x&&y&&!/^0\d/.test(x)&&!/^0\d/.test(y)&&Number.isFinite(Number(x))&&Number.isFinite(Number(y)))return Number(x)===Number(y);
+  const fecha=/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;return fecha.test(x)&&fecha.test(y)&&Date.parse(x.replace(' ','T'))===Date.parse(y.replace(' ','T'));
+}
+/* ¿La fila guardada ya tiene todo lo que se envió? Las marcas de autor y hora no cuentan. */
+function mismoDato(guardado,enviado,ignorar=[]){
+  const fuera=new Set(['updated_at','created_at','creado_por','creado_por_email','actualizado_por',...ignorar]);
+  return !!guardado&&Object.keys(enviado).every(k=>fuera.has(k)||mismoValor(guardado[k],enviado[k]));
+}
+async function guardarNuevo(tabla,fila,op,{que='el registro',ignorar=[]}={}){
+  const envio={...fila,id:op.id};op.enviados.push(fila);
+  const r=await sb.from(tabla).insert(envio).select();
+  if(!r?.error)return {data:r?.data||[]};
+  if(r.error.code!=='23505'&&!sinRespuesta(r.error))return {error:r.error};
+  const q=await sb.from(tabla).select('*').eq('id',op.id).maybeSingle();
+  if(q?.error)return {error:{message:avisoDudoso(que)},dudoso:true};
+  if(!q?.data)return {error:sinRespuesta(r.error)?{message:'No se guardó porque se cortó la conexión. Vuelve a guardar: no se va a repetir.'}:r.error};
+  if(mismoDato(q.data,fila,ignorar))return {data:[q.data],repetido:true};
+  // Quedó un intento anterior con otros datos: se corrige con los de ahora. Si no es de un intento propio, no se toca.
+  if(!op.enviados.some(x=>mismoDato(q.data,x,ignorar)))return {error:{message:'Otra persona cambió este registro después de que lo guardaste. Actualiza y revísalo antes de corregirlo.'},ajeno:true};
+  const c=await guardarCambio(tabla,op.id,fila,q.data.updated_at,{que,ignorar});
+  return c.error?c:{...c,corregido:true};
+}
+/* version: updated_at que se leyó al abrir. Con ella un cambio de otra persona nunca se pisa; sin ella se guarda como antes. */
+async function guardarCambio(tabla,id,cambio,version,{que='el cambio',ignorar=[],filtro=null}={}){
+  let q=sb.from(tabla).update(cambio).eq('id',id);if(version)q=q.eq('updated_at',version);if(filtro)q=filtro(q);
+  const r=await q.select();
+  if(!r?.error&&r?.data?.length)return {data:r.data};
+  if(r?.error&&!sinRespuesta(r.error))return {error:r.error};
+  const l=await sb.from(tabla).select('*').eq('id',id).maybeSingle();
+  if(l?.error)return {error:{message:avisoDudoso(que)},dudoso:true};
+  if(l?.data&&mismoDato(l.data,cambio,ignorar))return {data:[l.data],repetido:true};
+  if(!l?.data)return {error:{message:'Ese registro ya no existe o tu usuario no puede verlo. Actualiza la pantalla.'},ajeno:true,actual:null};
+  if(version&&!mismoValor(l.data.updated_at,version))return {error:{message:'Otra persona cambió este registro mientras lo tenías abierto. No se guardó tu cambio: actualiza, revisa lo que cambió y vuelve a capturarlo.'},ajeno:true,actual:l.data};
+  if(r?.error)return {error:{message:'No se guardó porque se cortó la conexión. Vuelve a guardar.'},actual:l.data};
+  return {error:{message:'No se guardó: el registro cambió, se movió de centro o tu usuario no puede modificarlo. Actualiza la pantalla y revisa.'},actual:l.data};
+}
+/* Un guardado a la vez: el botón queda ocupado hasta que el servidor responde y su ventana no se puede cerrar mientras tanto,
+   para que la respuesta no cierre ni reemplace la ventana de la siguiente captura. */
+async function ocupado(boton,hacer,texto='Guardando…'){
+  if(!boton||boton.disabled)return;
+  const capa=boton.closest?.('.overlay'),antes=boton.textContent,marca=String(Date.now());
+  boton.disabled=true;boton.textContent=texto;if(capa?.dataset)capa.dataset.guardando=marca;
+  try{return await hacer();}
+  finally{boton.disabled=false;boton.textContent=antes;if(capa?.dataset?.guardando===marca)delete capa.dataset.guardando;}
+}
+function capaGuardando(raiz){return (raiz?.classList?.contains?.('overlay')?[raiz]:[...raiz?.querySelectorAll?.('.overlay')||[]]).find(c=>c.dataset?.guardando)||null;}
+/* DE QUÉ PERIODO Y CENTRO ES UN ARCHIVO DE NOI. Lee sólo lo que el archivo dice de sí mismo (renglones anteriores a los
+   encabezados y nombre del archivo). Si no trae esos datos no se afirma nada: el aviso sale únicamente cuando contradicen lo
+   que está abierto en pantalla. Nunca bloquea: quien captura confirma. */
+function noiTextoPlano(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[_\s]+/g,' ').trim();}
+/* filas: renglones previos a los encabezados (matriz) o texto; nombre: nombre del archivo; obras: [{id,nombre}] */
+function contextoArchivoNOI({filas='',nombre='',obras=[]}={}){
+  const lineas=(Array.isArray(filas)?filas.map(r=>(Array.isArray(r)?r:[r]).map(v=>v instanceof Date?v.toISOString().slice(0,10).split('-').reverse().join('/'):v).join(' ')):String(filas??'').split('\n')).map(noiTextoPlano),
+    cabeza=lineas.join(' '),archivo=noiTextoPlano(String(nombre||'').replace(/\.[a-z0-9]{2,5}$/i,'')),todo=cabeza+' | '+archivo;
+  const iso=(d,m,a)=>{const y=Number(a)<100?2000+Number(a):Number(a),f=new Date(Date.UTC(y,m-1,d));return f.getUTCMonth()===m-1&&f.getUTCDate()===Number(d)?f.toISOString().slice(0,10):'';};
+  /* NOI escribe el mes con número, completo o abreviado: «Del 03/Nov/25 al 09/Nov/25», «Del 21 al 27 de diciembre de 2026». */
+  const MESES='ENEFEBMARABRMAYJUNJULAGOSEPOCTNOVDIC',MES='(?:ENE(?:RO)?|FEB(?:RERO)?|MAR(?:ZO)?|ABR(?:IL)?|MAY(?:O)?|JUN(?:IO)?|JUL(?:IO)?|AGO(?:STO)?|SEP(?:T|TIEMBRE)?|OCT(?:UBRE)?|NOV(?:IEMBRE)?|DIC(?:IEMBRE)?)',
+    mes=v=>Number(v)||MESES.indexOf(String(v).slice(0,3))/3+1,FECHA=`(\\d{1,2})[\\/\\-.](\\d{1,2}|${MES}\\.?)[\\/\\-.](\\d{4}|\\d{2})`;
+  let desde='',hasta='';
+  const n=new RegExp(`\\b(?:DEL?:?|SEM(?:ANA)?\\.?)\\s+${FECHA}\\s+(?:AL?|HASTA(?: EL)?)\\s+${FECHA}\\b`).exec(todo);
+  if(n){desde=iso(n[1],mes(n[2]),n[3]);hasta=iso(n[4],mes(n[5]),n[6]);}
+  else{
+    const t=new RegExp(`\\b(?:DEL?:?|SEM(?:ANA)?\\.?)\\s+(\\d{1,2})[°º]?(?:\\s+(?:DE\\s+)?(${MES})\\.?)?(?:\\s+(?:DEL?\\s+)?(\\d{4}))?\\s+AL?\\s+(\\d{1,2})\\s+(?:DE\\s+)?(${MES})\\.?\\s+(?:DEL?\\s+)?(\\d{4})\\b`).exec(todo);
+    if(t){const m2=mes(t[5]),m1=t[2]?mes(t[2]):m2;hasta=iso(t[4],m2,t[6]);desde=iso(t[1],m1,t[3]||(m1>m2?Number(t[6])-1:t[6]));}
+  }
+  if(!desde||!hasta||desde>hasta)desde=hasta='';
+  // «SEMANA 21 AL 27 DE DICIEMBRE» o «SEMANA 5 ENERO» traen el día, no el número de la semana.
+  const dia=new RegExp(`^\\s*(?:(?:AL?|-)\\s*\\d{1,2}(?!\\d)|(?:DE\\s+)?${MES}\\b)`);
+  const semanas=[...new Set([...todo.matchAll(/\bSEM(?:ANA)?\.?\s*:?\s*(?:N(?:O|UM|UMERO)?\.?\s*|NOI\s*|#\s*)?(\d{1,2})(?![\d\/\-.]\d|\d)/g)].filter(x=>Number(x[1])>31||!dia.test(todo.slice(x.index+x[0].length))).map(x=>Number(x[1])).filter(x=>x>0))];
+  // El año de una tarifa, una tabla o la versión del programa no es el del periodo.
+  const anios=[...new Set([...[...lineas.filter(l=>!/\b(?:TARIFAS?|TABLAS?|COPYRIGHT|VERSION|ASPEL)\b|©|\(C\)/.test(l)),archivo].join(' | ').matchAll(/(?<!\d)(20[2-4]\d)(?!\d)/g)].map(x=>Number(x[1])))];
+  // Un nombre contenido en otro («San Cristóbal» en «Jardines de San Cristóbal») sólo cuenta si aparece por su cuenta.
+  let resto=' '+todo.replace(/[^A-Z0-9Ñ]+/g,' ')+' ';const centros=[];
+  for(const o of [...obras].map(o=>({id:o.id,nombre:o.nombre,t:noiTextoPlano(o.nombre).replace(/[^A-Z0-9Ñ]+/g,' ').trim()})).filter(o=>o.t.length>3).sort((a,b)=>b.t.length-a.t.length))
+    if(resto.includes(' '+o.t+' ')){centros.push({id:o.id,nombre:o.nombre});resto=resto.split(' '+o.t+' ').join(' · ');}
+  return {desde,hasta,semanas,anios,centros};
+}
+/* Motivos, en palabras, por los que el archivo no parece ser del periodo o centro abiertos. [] = nada que lo contradiga.
+   esperado: {desde,hasta,numeros:[números con que se conoce el periodo],obraId,obraNombre,ejercicio} */
+function contradiccionesNOI(ctx,{desde='',hasta='',numeros=[],obraId=null,obraNombre='',ejercicio=null}={}){
+  const f=v=>String(v).split('-').reverse().join('/'),m=[];
+  if(ctx.desde&&desde&&hasta){if(ctx.hasta<desde||ctx.desde>hasta)m.push(`el archivo dice del ${f(ctx.desde)} al ${f(ctx.hasta)}, y aquí se trabaja del ${f(desde)} al ${f(hasta)}`);}
+  else if(ctx.semanas.length&&numeros.length&&!ctx.semanas.some(s=>numeros.map(Number).includes(s)))m.push(`el archivo dice semana ${ctx.semanas.join(' y ')}, y aquí se trabaja la ${numeros[0]}`);
+  else if(ctx.anios.length&&(ejercicio||desde&&hasta)){const ok=ejercicio?[Number(ejercicio)]:[Number(desde.slice(0,4)),Number(hasta.slice(0,4))];if(!ctx.anios.some(a=>ok.includes(a)))m.push(`el archivo dice ${ctx.anios.join(' y ')}, y aquí se trabaja ${ok[ok.length-1]}`);}
+  if(obraId&&ctx.centros.length&&!ctx.centros.some(c=>c.id===obraId))m.push(`el archivo dice ${ctx.centros.map(c=>c.nombre).join(' y ')}, y aquí está abierto ${obraNombre||'otro centro'}`);
+  return m;
+}
 /* Ajuste del mes de ISR en la última nómina semanal del año, 2026-12-29. Es el «Ajustado» de NOI para quien no lleva el anual porque no trabajó
    el ejercicio completo (entró este año o fue baja y reingreso).
    Impuesto = tarifa mensual sobre todo lo gravado en diciembre − subsidio del mes (se pierde si se rebasa el tope) − ISR ya retenido en el mes.
@@ -47578,112 +47687,3 @@ function isrMHoja(modelo){
  }
  root.PLATINUM_ARCHIVOS=Object.freeze({abrir,ir,barra,centro,centros,cambiarCentro,SISTEMAS,_estado:()=>({...donde,bajas:st})});
 })(window);
-/* GUARDAR SIN REPETIR. Un corte de internet puede llegar cuando el servidor ya guardó y sólo se perdió la respuesta. Por eso:
-   - un registro nuevo lleva su id desde el primer intento (nuevaOperacion): repetir el guardado nunca crea otro;
-   - sin respuesta clara se relee el registro antes de decir que no se guardó o que lo cambió otra persona;
-   - lo que se corrigió entre un intento y otro sí queda guardado.
-   guardarNuevo y guardarCambio devuelven {data,error,repetido,corregido,ajeno,dudoso}; error.message ya viene en claro. */
-/* true si no se sabe qué pasó en el servidor. Un error con código de la base o de la interfaz sí es una respuesta: no se guardó. */
-function sinRespuesta(e){
-  return !!e&&!String(e.code||'')&&/failed to fetch|fetch failed|networkerror|network request failed|load failed|no hay conexi[oó]n con el servidor|request timeout|gateway time-?out|bad gateway|service unavailable|\babort|<!doctype html|<html[\s>]/i.test(String(e.message??e));
-}
-function avisoDudoso(que='el cambio'){return `Se cortó la conexión y no sabemos si ${que} ${/^los /.test(que)?'quedaron guardados':/^las /.test(que)?'quedaron guardadas':/^(la|esa|una) /.test(que)?'quedó guardada':'quedó guardado'}. Actualiza y revisa antes de repetirlo.`;}
-/* Texto para un guardado que falló: con respuesta del servidor lleva el prefijo; sin respuesta no afirma que no se guardó. */
-function textoNoGuardado(e,prefijo='No se guardó: ',que='el cambio'){return sinRespuesta(e)?avisoDudoso(que):prefijo+textoError(e);}
-/* Una por ventana de captura, no por clic. */
-function nuevaOperacion(){return {id:_uuid(),enviados:[]};}
-function mismoValor(a,b){
-  if(a===''||a===undefined)a=null;if(b===''||b===undefined)b=null;
-  if(a===b)return true;if(a===null||b===null)return false;
-  if(typeof a==='object'||typeof b==='object'){
-    if(typeof a!==typeof b||Array.isArray(a)!==Array.isArray(b))return false;
-    return [...new Set([...Object.keys(a),...Object.keys(b)])].every(k=>mismoValor(a[k],b[k]));
-  }
-  const x=String(a).trim(),y=String(b).trim();if(x===y)return true;
-  if(x&&y&&!/^0\d/.test(x)&&!/^0\d/.test(y)&&Number.isFinite(Number(x))&&Number.isFinite(Number(y)))return Number(x)===Number(y);
-  const fecha=/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/;return fecha.test(x)&&fecha.test(y)&&Date.parse(x.replace(' ','T'))===Date.parse(y.replace(' ','T'));
-}
-/* ¿La fila guardada ya tiene todo lo que se envió? Las marcas de autor y hora no cuentan. */
-function mismoDato(guardado,enviado,ignorar=[]){
-  const fuera=new Set(['updated_at','created_at','creado_por','creado_por_email','actualizado_por',...ignorar]);
-  return !!guardado&&Object.keys(enviado).every(k=>fuera.has(k)||mismoValor(guardado[k],enviado[k]));
-}
-async function guardarNuevo(tabla,fila,op,{que='el registro',ignorar=[]}={}){
-  const envio={...fila,id:op.id};op.enviados.push(fila);
-  const r=await sb.from(tabla).insert(envio).select();
-  if(!r?.error)return {data:r?.data||[]};
-  if(r.error.code!=='23505'&&!sinRespuesta(r.error))return {error:r.error};
-  const q=await sb.from(tabla).select('*').eq('id',op.id).maybeSingle();
-  if(q?.error)return {error:{message:avisoDudoso(que)},dudoso:true};
-  if(!q?.data)return {error:sinRespuesta(r.error)?{message:'No se guardó porque se cortó la conexión. Vuelve a guardar: no se va a repetir.'}:r.error};
-  if(mismoDato(q.data,fila,ignorar))return {data:[q.data],repetido:true};
-  // Quedó un intento anterior con otros datos: se corrige con los de ahora. Si no es de un intento propio, no se toca.
-  if(!op.enviados.some(x=>mismoDato(q.data,x,ignorar)))return {error:{message:'Otra persona cambió este registro después de que lo guardaste. Actualiza y revísalo antes de corregirlo.'},ajeno:true};
-  const c=await guardarCambio(tabla,op.id,fila,q.data.updated_at,{que,ignorar});
-  return c.error?c:{...c,corregido:true};
-}
-/* version: updated_at que se leyó al abrir. Con ella un cambio de otra persona nunca se pisa; sin ella se guarda como antes. */
-async function guardarCambio(tabla,id,cambio,version,{que='el cambio',ignorar=[],filtro=null}={}){
-  let q=sb.from(tabla).update(cambio).eq('id',id);if(version)q=q.eq('updated_at',version);if(filtro)q=filtro(q);
-  const r=await q.select();
-  if(!r?.error&&r?.data?.length)return {data:r.data};
-  if(r?.error&&!sinRespuesta(r.error))return {error:r.error};
-  const l=await sb.from(tabla).select('*').eq('id',id).maybeSingle();
-  if(l?.error)return {error:{message:avisoDudoso(que)},dudoso:true};
-  if(l?.data&&mismoDato(l.data,cambio,ignorar))return {data:[l.data],repetido:true};
-  if(!l?.data)return {error:{message:'Ese registro ya no existe o tu usuario no puede verlo. Actualiza la pantalla.'},ajeno:true,actual:null};
-  if(version&&!mismoValor(l.data.updated_at,version))return {error:{message:'Otra persona cambió este registro mientras lo tenías abierto. No se guardó tu cambio: actualiza, revisa lo que cambió y vuelve a capturarlo.'},ajeno:true,actual:l.data};
-  if(r?.error)return {error:{message:'No se guardó porque se cortó la conexión. Vuelve a guardar.'},actual:l.data};
-  return {error:{message:'No se guardó: el registro cambió, se movió de centro o tu usuario no puede modificarlo. Actualiza la pantalla y revisa.'},actual:l.data};
-}
-/* Un guardado a la vez: el botón queda ocupado hasta que el servidor responde y su ventana no se puede cerrar mientras tanto,
-   para que la respuesta no cierre ni reemplace la ventana de la siguiente captura. */
-async function ocupado(boton,hacer,texto='Guardando…'){
-  if(!boton||boton.disabled)return;
-  const capa=boton.closest?.('.overlay'),antes=boton.textContent,marca=String(Date.now());
-  boton.disabled=true;boton.textContent=texto;if(capa?.dataset)capa.dataset.guardando=marca;
-  try{return await hacer();}
-  finally{boton.disabled=false;boton.textContent=antes;if(capa?.dataset?.guardando===marca)delete capa.dataset.guardando;}
-}
-function capaGuardando(raiz){return (raiz?.classList?.contains?.('overlay')?[raiz]:[...raiz?.querySelectorAll?.('.overlay')||[]]).find(c=>c.dataset?.guardando)||null;}
-/* DE QUÉ PERIODO Y CENTRO ES UN ARCHIVO DE NOI. Lee sólo lo que el archivo dice de sí mismo (renglones anteriores a los
-   encabezados y nombre del archivo). Si no trae esos datos no se afirma nada: el aviso sale únicamente cuando contradicen lo
-   que está abierto en pantalla. Nunca bloquea: quien captura confirma. */
-function noiTextoPlano(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[_\s]+/g,' ').trim();}
-/* filas: renglones previos a los encabezados (matriz) o texto; nombre: nombre del archivo; obras: [{id,nombre}] */
-function contextoArchivoNOI({filas='',nombre='',obras=[]}={}){
-  const lineas=(Array.isArray(filas)?filas.map(r=>(Array.isArray(r)?r:[r]).map(v=>v instanceof Date?v.toISOString().slice(0,10).split('-').reverse().join('/'):v).join(' ')):String(filas??'').split('\n')).map(noiTextoPlano),
-    cabeza=lineas.join(' '),archivo=noiTextoPlano(String(nombre||'').replace(/\.[a-z0-9]{2,5}$/i,'')),todo=cabeza+' | '+archivo;
-  const iso=(d,m,a)=>{const y=Number(a)<100?2000+Number(a):Number(a),f=new Date(Date.UTC(y,m-1,d));return f.getUTCMonth()===m-1&&f.getUTCDate()===Number(d)?f.toISOString().slice(0,10):'';};
-  /* NOI escribe el mes con número, completo o abreviado: «Del 03/Nov/25 al 09/Nov/25», «Del 21 al 27 de diciembre de 2026». */
-  const MESES='ENEFEBMARABRMAYJUNJULAGOSEPOCTNOVDIC',MES='(?:ENE(?:RO)?|FEB(?:RERO)?|MAR(?:ZO)?|ABR(?:IL)?|MAY(?:O)?|JUN(?:IO)?|JUL(?:IO)?|AGO(?:STO)?|SEP(?:T|TIEMBRE)?|OCT(?:UBRE)?|NOV(?:IEMBRE)?|DIC(?:IEMBRE)?)',
-    mes=v=>Number(v)||MESES.indexOf(String(v).slice(0,3))/3+1,FECHA=`(\\d{1,2})[\\/\\-.](\\d{1,2}|${MES}\\.?)[\\/\\-.](\\d{4}|\\d{2})`;
-  let desde='',hasta='';
-  const n=new RegExp(`\\b(?:DEL?:?|SEM(?:ANA)?\\.?)\\s+${FECHA}\\s+(?:AL?|HASTA(?: EL)?)\\s+${FECHA}\\b`).exec(todo);
-  if(n){desde=iso(n[1],mes(n[2]),n[3]);hasta=iso(n[4],mes(n[5]),n[6]);}
-  else{
-    const t=new RegExp(`\\b(?:DEL?:?|SEM(?:ANA)?\\.?)\\s+(\\d{1,2})[°º]?(?:\\s+(?:DE\\s+)?(${MES})\\.?)?(?:\\s+(?:DEL?\\s+)?(\\d{4}))?\\s+AL?\\s+(\\d{1,2})\\s+(?:DE\\s+)?(${MES})\\.?\\s+(?:DEL?\\s+)?(\\d{4})\\b`).exec(todo);
-    if(t){const m2=mes(t[5]),m1=t[2]?mes(t[2]):m2;hasta=iso(t[4],m2,t[6]);desde=iso(t[1],m1,t[3]||(m1>m2?Number(t[6])-1:t[6]));}
-  }
-  if(!desde||!hasta||desde>hasta)desde=hasta='';
-  // «SEMANA 21 AL 27 DE DICIEMBRE» o «SEMANA 5 ENERO» traen el día, no el número de la semana.
-  const dia=new RegExp(`^\\s*(?:(?:AL?|-)\\s*\\d{1,2}(?!\\d)|(?:DE\\s+)?${MES}\\b)`);
-  const semanas=[...new Set([...todo.matchAll(/\bSEM(?:ANA)?\.?\s*:?\s*(?:N(?:O|UM|UMERO)?\.?\s*|NOI\s*|#\s*)?(\d{1,2})(?![\d\/\-.]\d|\d)/g)].filter(x=>Number(x[1])>31||!dia.test(todo.slice(x.index+x[0].length))).map(x=>Number(x[1])).filter(x=>x>0))];
-  // El año de una tarifa, una tabla o la versión del programa no es el del periodo.
-  const anios=[...new Set([...[...lineas.filter(l=>!/\b(?:TARIFAS?|TABLAS?|COPYRIGHT|VERSION|ASPEL)\b|©|\(C\)/.test(l)),archivo].join(' | ').matchAll(/(?<!\d)(20[2-4]\d)(?!\d)/g)].map(x=>Number(x[1])))];
-  // Un nombre contenido en otro («San Cristóbal» en «Jardines de San Cristóbal») sólo cuenta si aparece por su cuenta.
-  let resto=' '+todo.replace(/[^A-Z0-9Ñ]+/g,' ')+' ';const centros=[];
-  for(const o of [...obras].map(o=>({id:o.id,nombre:o.nombre,t:noiTextoPlano(o.nombre).replace(/[^A-Z0-9Ñ]+/g,' ').trim()})).filter(o=>o.t.length>3).sort((a,b)=>b.t.length-a.t.length))
-    if(resto.includes(' '+o.t+' ')){centros.push({id:o.id,nombre:o.nombre});resto=resto.split(' '+o.t+' ').join(' · ');}
-  return {desde,hasta,semanas,anios,centros};
-}
-/* Motivos, en palabras, por los que el archivo no parece ser del periodo o centro abiertos. [] = nada que lo contradiga.
-   esperado: {desde,hasta,numeros:[números con que se conoce el periodo],obraId,obraNombre,ejercicio} */
-function contradiccionesNOI(ctx,{desde='',hasta='',numeros=[],obraId=null,obraNombre='',ejercicio=null}={}){
-  const f=v=>String(v).split('-').reverse().join('/'),m=[];
-  if(ctx.desde&&desde&&hasta){if(ctx.hasta<desde||ctx.desde>hasta)m.push(`el archivo dice del ${f(ctx.desde)} al ${f(ctx.hasta)}, y aquí se trabaja del ${f(desde)} al ${f(hasta)}`);}
-  else if(ctx.semanas.length&&numeros.length&&!ctx.semanas.some(s=>numeros.map(Number).includes(s)))m.push(`el archivo dice semana ${ctx.semanas.join(' y ')}, y aquí se trabaja la ${numeros[0]}`);
-  else if(ctx.anios.length&&(ejercicio||desde&&hasta)){const ok=ejercicio?[Number(ejercicio)]:[Number(desde.slice(0,4)),Number(hasta.slice(0,4))];if(!ctx.anios.some(a=>ok.includes(a)))m.push(`el archivo dice ${ctx.anios.join(' y ')}, y aquí se trabaja ${ok[ok.length-1]}`);}
-  if(obraId&&ctx.centros.length&&!ctx.centros.some(c=>c.id===obraId))m.push(`el archivo dice ${ctx.centros.map(c=>c.nombre).join(' y ')}, y aquí está abierto ${obraNombre||'otro centro'}`);
-  return m;
-}
