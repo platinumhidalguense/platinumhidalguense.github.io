@@ -137,6 +137,18 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Ajuste de salarios",
+      "modulo": "Empleados y Expedientes",
+      "grupo": "Padrón y movimientos",
+      "destino": "sbGo(()=>PLATINUM_AJUSTE.abrir(),this)",
+      "carga": "Lectura directa",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Empleados",
+      "grupoNuevo": "Cambios y adscripción",
+      "contextuales": []
+    },
+    {
       "etiqueta": "Transferir de obra",
       "modulo": "Empleados y Expedientes",
       "grupo": "Padrón y movimientos",
@@ -442,33 +454,20 @@
       ]
     },
     {
-      "etiqueta": "DISPMAG para IDSE",
+      "etiqueta": "Archivos para NOI, IDSE y SUA",
       "modulo": "Seguridad Social y Obligaciones Laborales",
       "grupo": "IMSS, IDSE y SUA",
-      "destino": "sbGo(()=>PLATINUM_DISPMAG.abrir(),this)",
+      "destino": "sbGo(()=>PLATINUM_ARCHIVOS.abrir(),this)",
       "carga": "Lectura directa del centro (sólo lectura)",
       "permiso": "Guardas de la herramienta",
       "id": null,
       "moduloNuevo": "IMSS / INFONAVIT",
       "grupoNuevo": "IMSS, IDSE y SUA",
       "contextuales": [
+        "frontend/modulos/118-archivos-noi-idse.js",
+        "frontend/modulos/116-ajuste-salarios.js",
         "frontend/modulos/111-dispmag-idse.js",
-        "frontend/modulos/100-reporte-idse.js"
-      ]
-    },
-    {
-      "etiqueta": "Faltas y vacaciones para NOI",
-      "modulo": "Seguridad Social y Obligaciones Laborales",
-      "grupo": "IMSS, IDSE y SUA",
-      "destino": "sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)",
-      "carga": "Lectura directa de la semana (sólo lectura)",
-      "permiso": "Guardas de la herramienta",
-      "id": null,
-      "moduloNuevo": "IMSS / INFONAVIT",
-      "grupoNuevo": "IMSS, IDSE y SUA",
-      "contextuales": [
-        "frontend/modulos/109-exportacion-faltas-noi.js",
-        "frontend/modulos/18-exportacion-banca-tarjetas.js"
+        "frontend/modulos/109-exportacion-faltas-noi.js"
       ]
     },
     {
@@ -825,19 +824,7 @@
       "permiso": "Guardas de la herramienta",
       "id": null,
       "moduloNuevo": "Reportes",
-      "grupoNuevo": "Costos y exportación",
-      "contextuales": []
-    },
-    {
-      "etiqueta": "Exports contables · IMSS/IDSE",
-      "modulo": "Reportes y Análisis",
-      "grupo": "Costos, contratistas y exportación",
-      "destino": "sbGo(openExports,this)",
-      "carga": "Centro completo bajo demanda",
-      "permiso": "Guardas de la herramienta",
-      "id": null,
-      "moduloNuevo": "Reportes",
-      "grupoNuevo": "Costos y exportación",
+      "grupoNuevo": "Costos",
       "contextuales": []
     },
     {

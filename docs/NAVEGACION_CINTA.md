@@ -23,13 +23,14 @@ Candidata local **2026-11-09.1**, basada en **2026-11-08.2**. El [inventario ant
 | IMSS / INFONAVIT | IMSS, IDSE y SUA · Créditos y evidencias |
 | Pagos y conciliación | Conciliación · Recibos de nómina · Pagos y cheques · Cuentas y tarjetas |
 | Cuadrillas y contratistas | Equipos de obra · Contratistas y REPSE · Nómina y concentrados |
-| Reportes | Personal e históricos · Costos y exportación |
+| Reportes | Personal e históricos · Costos |
 | Sistema | Centros de trabajo · Parámetros del año · Historial y asistencia · Mantenimiento y respaldos |
 
 En **Cuadrillas y contratistas** se encuentran Cuadrillas por contratista, Contratistas / REPSE, Editar contratistas, Proyección por contratista, Resumen por contratista y Concentrado por contratista. Se movieron desde Asistencia, Administración, Nómina y Reportes para que las seis operaciones sobre contratistas estén juntas.
 
 ## Rutas operativas
 
+- **IMSS / INFONAVIT → IMSS, IDSE y SUA → Archivos para NOI, IDSE y SUA** reúne lo que estaba repartido entre DISPMAG para IDSE, Faltas y vacaciones para NOI y Exports contables. Los cambios de salario se preparan en **Empleados → Cambios y adscripción → Ajuste de salarios**.
 - **Empleados → Padrón → ficha**. Expediente 360, calendario y Preparación de nómina siguen en la ficha. El alta también está en **Empleados → Padrón y alta**.
 - **Inicio → Seguimiento → Pendientes y aprobaciones**. Abre Preparación del periodo. Mantiene selección, comparativo, evidencias y regreso desde el Conciliador. **Inicio → Seguimiento → Operación RRHH** conserva Corte, procesos y Expediente 360.
 - **Nómina → Cierres y auditoría → Cierres y versiones**. Reutiliza el Conciliador. **Pagos y conciliación** permite entrar directamente a **Conciliador General** o **Gestión de Cheques**. Ambas acciones abren pestañas de la misma herramienta financiera.

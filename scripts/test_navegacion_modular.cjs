@@ -30,7 +30,7 @@ for(const a of mapa.acciones){
 const original='work/cinta_20261109/base/frontend/index.template.html';
 if(fs.existsSync(original)){
  const {document:antes}=parseHTML(fs.readFileSync(original,'utf8'));
- assert.deepEqual([...antes.querySelectorAll('.sb-module [data-nav-label]')].map(x=>x.getAttribute('onclick')).concat('sbGo(openCfdiImport,this,false)','sbGo(()=>PLATINUM_DISPMAG.abrir(),this)','sbGo(()=>PLATINUM_COMPARADOR.abrir(),this)','sbGo(()=>PLATINUM_FALTAS_NOI.abrir(),this)','sbGo(()=>PLATINUM_PERSONAL_SEMANA.abrir(),this)','sbGo(()=>PLATINUM_OTROS_BANCOS.abrir(),this)','sbGo(()=>PLATINUM_FALTAN_COMPROBANTES.abrir(),this)','sbGo(()=>PLATINUM_DRIVE_DOCUMENTAL.abrir(),this)','sbGo(()=>PLATINUM_CONTRATOS_FIRMADOS.abrir(),this)','sbGo(()=>PLATINUM_PARAMETROS.abrir(),this)').sort(),botones.map(x=>x.getAttribute('onclick')).sort());
+ assert.deepEqual([...antes.querySelectorAll('.sb-module [data-nav-label]')].map(x=>x.getAttribute('onclick')).filter(x=>x!=='sbGo(openExports,this)').concat('sbGo(openCfdiImport,this,false)','sbGo(()=>PLATINUM_ARCHIVOS.abrir(),this)','sbGo(()=>PLATINUM_AJUSTE.abrir(),this)','sbGo(()=>PLATINUM_COMPARADOR.abrir(),this)','sbGo(()=>PLATINUM_PERSONAL_SEMANA.abrir(),this)','sbGo(()=>PLATINUM_OTROS_BANCOS.abrir(),this)','sbGo(()=>PLATINUM_FALTAN_COMPROBANTES.abrir(),this)','sbGo(()=>PLATINUM_DRIVE_DOCUMENTAL.abrir(),this)','sbGo(()=>PLATINUM_CONTRATOS_FIRMADOS.abrir(),this)','sbGo(()=>PLATINUM_PARAMETROS.abrir(),this)').sort(),botones.map(x=>x.getAttribute('onclick')).sort());
  assert.deepEqual([...antes.querySelectorAll('.sb-navigation button')].map(x=>x.getAttribute('onclick')),mapa.contexto);
 }
 const version=JSON.parse(fs.readFileSync('frontend/modulos.json','utf8')).version;

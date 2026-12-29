@@ -486,15 +486,15 @@ async function saveIMSSWorker(id){
   }catch(e){toast('No se guardó: '+e.message,'err');}
   finally{if($('imss-save')===btn){btn.disabled=false;btn.textContent='Guardar control IMSS';}}
 }
-function sdiDiasVacaciones(ingreso){
+function sdiDiasVacaciones(ingreso,fecha){
   // Vacaciones de ley por años cumplidos, como los integra NOI; sin fecha de ingreso o antes del segundo aniversario, 12 días.
   const f=String(ingreso||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(f))return 12;
-  const h=today(),n=h.slice(0,4)-f.slice(0,4)-(h.slice(5)<f.slice(5)?1:0);return n>1?diasVacaciones(n):12;
+  const h=fecha||today(),n=h.slice(0,4)-f.slice(0,4)-(h.slice(5)<f.slice(5)?1:0);return n>1?diasVacaciones(n):12;
 }
-function sdiInicialSugerido(sd,ingreso){
+function sdiInicialSugerido(sd,ingreso,fecha){
   // Prestaciones de ley: aguinaldo de 15 días y prima de 25% sobre las vacaciones que tocan por antigüedad.
   // Es una sugerencia; mientras no cambie el SD, el SDI documentado de NOI se conserva al editar.
-  return (Number(sd)*(1+(15+sdiDiasVacaciones(ingreso)*.25)/365)).toFixed(4);
+  return (Number(sd)*(1+(15+sdiDiasVacaciones(ingreso,fecha)*.25)/365)).toFixed(4);
 }
 function tabAssist(forzar=false,porFecha=false){ // porFecha: sólo cambió la fecha de ingreso o el periodo de pago, no el puesto
   if(!porFecha&&typeof funcionesAssist==='function')funcionesAssist(); // antes del tabulador: hay puestos con funciones y sin sueldo sugerido

@@ -143,7 +143,7 @@ eq(D.nombreTxt('REINGRESOS','X1234567890',{nombre:'Obra Ñandú 2ª etapa'},{eje
  await X.abrir();
  eq([...document.querySelectorAll('#idse-centro optgroup')].map(g=>[g.getAttribute('label'),[...g.querySelectorAll('option')].map(o=>o.textContent+(o.hasAttribute('selected')?'*':''))]),[['PLATINUM',['CENTRO DOS','CENTRO UNO*']],['JIRE',['CENTRO JIRE']]],'centros activos por razón social; abre en el centro actual');
  eq([texto('idse-contexto'),st.semana.numero],['PLATINUM · Registro patronal X1234567890',39],'registro patronal y semana vigente (39)');
- eq([...document.querySelectorAll('[data-idse-cuenta]')].map(x=>x.getAttribute('data-idse-cuenta')+':'+x.textContent),['ALTAS_REINGRESOS:5','ALTAS:4','REINGRESOS:1','BAJAS:2','MODIFICACIONES:1'],'cuántos hay de cada tipo en la semana');
+ eq([...document.querySelectorAll('[data-idse-cuenta]')].map(x=>x.getAttribute('data-idse-cuenta')+':'+x.textContent),['ALTAS_REINGRESOS:5','ALTAS:4','REINGRESOS:1','BAJAS:2','MODIFICACIONES:1','AJUSTE:'],'cuántos hay de cada tipo en la semana');ok($('idse-ajuste').hasAttribute('hidden'),'sin ajuste de salarios, esa opción no se ofrece');
  eq(nombres(),['ana-','beto','rita*','caro','nueva'],'altas y reingresos juntos; con acuse, sin marcar; un acuse anulado no cuenta');
  eq([botones(),revision('caro'),revision('ana'),texto('idse-avisos').includes('tipo de trabajador')],[['Descargar TXT [no]'],'Elige el tipo de trabajador','Ya tiene acuse',true],'sin tipo de trabajador no hay descarga y se explica');
  filtro('REINGRESOS');eq([nombres(),texto('idse-estado').startsWith('1 reingreso · Semana 39')],[['rita*'],true],'sólo reingresos');
@@ -231,6 +231,6 @@ agregar('*');eq([st.filas.length,texto('idse-pagina').includes('página 2 de 2')
  ok(lecturas.every(t=>t in T),'sólo lee fichas, historial y acuses');
  ok(!/\.(insert|update|upsert|delete)\(|\.rpc\(/.test(nucleo+fuente),'los módulos no escriben ni invocan RPC');
  ok(!/XLSX|\.xlsx/.test(fuente),'no genera Excel');
- const plantilla=fs.readFileSync('frontend/index.template.html','utf8');ok(plantilla.includes('PLATINUM_DISPMAG.abrir()')&&!plantilla.includes('PLATINUM_IDSE.abrir()')&&!/Altas y bajas para IDSE/.test(plantilla),'el menú abre el DISPMAG en lugar del Excel anterior');
+ const plantilla=fs.readFileSync('frontend/index.template.html','utf8');ok(!plantilla.includes('PLATINUM_IDSE.abrir()')&&!/Altas y bajas para IDSE/.test(plantilla),'el Excel anterior ya no está en el menú');
  console.log('PASS DISPMAG para IDSE: '+comprobaciones+' comprobaciones · registros de 168 posiciones, pie, codificación, revisión, acuses, centro, semana, reingresos, agregados y descarga. Sin red ni escrituras.');
 })().catch(e=>{console.error(e);process.exit(1);});

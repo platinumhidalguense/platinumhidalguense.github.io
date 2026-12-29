@@ -12,7 +12,7 @@ const box={console,XLSX,window:{},OBRA:{id:'o1',registro_patronal:'B6918617105'}
  $:id=>els[id],toast:(m,t)=>box.messages.push({m,t}),rpDe:w=>w.registro_patronal||box.OBRA.registro_patronal,
  fullName:w=>[w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' '),empresaDeObra:()=> 'PLATINUM',
  esc:s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fmtD:s=>s,money:n=>Number(n).toFixed(2),
- dl:async(wb,name)=>box.downloads.push({wb,name}),weekBounds:()=>['2026-10-19','2026-10-25'],modal:s=>{box.modalHtml=s;}};
+ dl:async(wb,name)=>box.downloads.push({wb,name}),razonSocialEmpresa:e=>e,PLATINUM_ARCHIVOS:{barra:(s,a)=>'<nav data-barra="'+s+'/'+a+'"></nav>',centro:()=>''},weekBounds:()=>['2026-10-19','2026-10-25'],modal:s=>{box.modalHtml=s;}};
 box.CFGEMP={puestos_central:JSON.parse(fs.readFileSync('scripts/fixtures/puestos-noi.json','utf8'))};
 vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/80-puestos-central.js','utf8'),box);
 const start=legacy.indexOf('const EDO_CURP='),end=legacy.indexOf('/* ---------- v11: PENDIENTE MANUAL',start);
@@ -60,7 +60,8 @@ preparar([good,{...good,id:'otra',no_trab:8,curp:'HETY021217HHGRLHA2',nombres:'O
 {const m=box.messages[box.messages.length-1].m;assert(/NSS 00123456789 repetido con #7 .*otra persona, CURP distinta.*corrige el NSS en la ficha/.test(m),'otra persona con el mismo NSS: indica cómo resolverlo: '+m);}
 preparar([good]);els['na-0'].checked=false;assert.equal(box.noiPrepararAltas(true),null);
 els['na-0'].checked=true;els['na-d1'].value='2026-10-26';assert.equal(box.noiPrepararAltas(true),null);els['na-d1'].value='2026-10-19';
-box.openAltasNOI();assert(box.modalHtml.includes('id="na-excel"'));assert(box.modalHtml.includes('id="na-txt"'));assert(box.modalHtml.includes('Trabajadores NUEVOS'));
+box.openAltasNOI();assert(box.modalHtml.includes('id="na-excel"')&&!box.modalHtml.includes('id="na-txt"'),'NOI: sólo su Excel');assert(box.modalHtml.includes('Trabajadores NUEVOS'));
+box.openAltasNOI('SUA');assert(box.modalHtml.includes('id="na-txt"')&&!box.modalHtml.includes('id="na-excel"'),'SUA: sólo su TXT');assert(/Enlace SUA/.test(box.modalHtml),'SUA: de dónde salen los demás movimientos');
 const download=box.dl;
 (async()=>{
  preparar([good]);await box.exportAltasNOIExcel();assert.equal(box.downloads.length,1);assert.equal(box.window._NA_EXPORTANDO,false);assert.equal(els['na-excel'].disabled,false);
