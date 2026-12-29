@@ -9,6 +9,19 @@ página; el complementario recibe sólo la página pendiente. Las lecturas corre
 y las revisiones ya guardadas sobreviven a fallos y reintentos. Los originales del
 flujo anterior también pueden recuperarse, conservando sus pagos existentes.
 
+### Un PDF que no parece del periodo elegido
+
+Antes de subirlo se compara lo que dice el comprobante (fechas de aplicación,
+semana y año) con el periodo elegido. Si no coincide se pregunta de qué periodo
+son los pagos: pasarlo a su periodo, confirmar que sí son del elegido (un pago
+tardío) o no subirlo. La confirmación queda en la lectura del original con la
+persona, la fecha y las fechas bancarias que confirmó. Mientras no se confirme,
+ni «Registrar lo listo» ni la confirmación del original registran esos renglones,
+también en los originales archivados antes de esta regla. No se pregunta por lo
+que el banco aplica el día hábil siguiente al periodo (si el lunes es descanso
+obligatorio, el martes). Manda lo que dice el PDF: el nombre del archivo sólo
+cuenta si el PDF no dice su semana, y nunca da por buenas unas fechas ajenas.
+
 ## Confirmación y trazabilidad
 
 La vista previa muestra identidad, cuenta, referencia, importe, periodo y ciclo,

@@ -5,7 +5,8 @@
 async function openSueldoInterno(id){
   if(!esVip()){toast('Solo los usuarios con acceso total pueden ver el control interno salarial.','err');return;}
   const w=WORKERS.find(x=>x.id===id); if(!w)return;
-  const si=sueldoInternoDe(id)||{};
+  const leido=sueldoInternoDe(id),si=leido||{};
+  window._SI={id,hay:!!leido,version:leido?.updated_at||null,enviados:[]};
   modal2(`
     <div class="m-head"><h2>🔒 Control interno salarial</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
@@ -19,28 +20,60 @@ async function openSueldoInterno(id){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal2()">Cancelar</button>
-      ${(si.sueldo_imss!=null||si.sueldo_real!=null)?`<button class="btn danger" onclick="siBorrar('${id}')">Quitar registro</button>`:''}
-      <button class="btn dark" onclick="siGuardar('${id}')">Guardar</button>
+      ${(si.sueldo_imss!=null||si.sueldo_real!=null)?`<button class="btn danger" onclick="unaVez(this,()=>siBorrar('${id}'))">Quitar registro</button>`:''}
+      <button class="btn dark" onclick="unaVez(this,()=>siGuardar('${id}'))">Guardar</button>
     </div>`,'sm');
+  window._SI.campos=siCampos();
 }
+function siCampos(){return {'si-imss':$('si-imss').value,'si-real':$('si-real').value,'si-notas':$('si-notas').value};}
+/* Se guarda contra lo que se leyó al abrir la ventana: escribir sólo una nota ya no regresa el sueldo que otra persona corrigió. */
 async function siGuardar(id){
-  const w=WORKERS.find(x=>x.id===id); if(!w)return;
+  const w=WORKERS.find(x=>x.id===id),st=window._SI; if(!w||st?.id!==id)return;
   const num=v=>{const s=String(v||'').trim(); if(!s)return null; const n=Number(s); return isNaN(n)?null:Math.round(n*100)/100;};
-  const fila={trabajador_id:id,obra_id:w.obra_id,sueldo_imss:num($('si-imss').value),
-    sueldo_real:num($('si-real').value),notas:$('si-notas').value.trim()||null,
-    actualizado_por:USER.email,updated_at:new Date().toISOString()};
-  const {error}=await sb.from('sueldos_internos').upsert(fila,{onConflict:'trabajador_id'});
-  if(error){toast('No se pudo guardar: '+error.message,'err');return;}
+  const datos={sueldo_imss:num($('si-imss').value),sueldo_real:num($('si-real').value),notas:$('si-notas').value.trim()||null};
+  if(datos.sueldo_imss<0||datos.sueldo_real<0){toast('El sueldo no puede ser negativo.','err');return;}
+  const fila={...datos,obra_id:w.obra_id,actualizado_por:USER.email,updated_at:new Date().toISOString()};
+  st.enviados.push(fila.updated_at);markWrite();
+  const r=st.hay?await sb.from('sueldos_internos').update(fila).eq('trabajador_id',id).eq('updated_at',st.version).select()
+    :await sb.from('sueldos_internos').insert({trabajador_id:id,...fila}).select();
+  if(r.error&&r.error.code!=='23505'&&!sinRespuesta(r.error)){toast(textoNoGuardado(r.error,'No se pudo guardar: '),'err');return;}
+  if(r.error||!r.data?.length){
+    const q=await sb.from('sueldos_internos').select('*').eq('trabajador_id',id).maybeSingle(),hoy=q.data;
+    if(q.error){toast(avisoDudoso('el control interno'),'err');return;}
+    if(!hoy&&!st.hay||hoy&&st.hay&&mismoValor(hoy.updated_at,st.version)&&!mismoDato(hoy,datos)){toast(sinRespuesta(r.error)?'No se guardó porque se cortó la conexión. Vuelve a guardar.':'No se guardó: actualiza la pantalla y revisa tus permisos.','err');return;}
+    if(!mismoDato(hoy,datos)){
+      const mio=hoy&&st.enviados.some(v=>mismoValor(v,hoy.updated_at));
+      st.hay=!!hoy;st.version=hoy?.updated_at||null;
+      if(mio)return siGuardar(id); // quedó un intento propio anterior: se corrige con lo de ahora
+      siPonerActual(st,hoy);
+      toast(hoy?`Otra persona cambió este control mientras lo tenías abierto: registrado $${money(hoy.sueldo_imss)}, real $${money(hoy.sueldo_real)}${hoy.notas?`, nota «${hoy.notas}»`:''}. No se guardó lo tuyo; en la ventana ya está lo actual en lo que no habías tocado. Revisa y vuelve a guardar.`:'Otra persona quitó este control mientras lo tenías abierto. No se guardó lo tuyo; si todavía hace falta, vuelve a guardar.','err');
+      return;
+    }
+  }
   // La llave de sueldos_internos es trabajador_id (no hay columna id): ordenar por ella evita el 42703 y el reintento sin orden.
   const {data}=await fetchAllRows(()=>sb.from('sueldos_internos').select('*').eq('obra_id',OBRA.id),'trabajador_id',undefined,{desempate:false});
-  SUELDOSINT=data||[];
+  if(data)SUELDOSINT=data;
   closeModal2(); openDetail(id);
   toast('Control interno salarial guardado.','ok');
 }
+/* Lo que la persona no tocó toma el valor de ahora; lo que escribió se queda para que decida. */
+function siPonerActual(st,hoy){
+  const ahora={'si-imss':hoy?.sueldo_imss??'','si-real':hoy?.sueldo_real??'','si-notas':hoy?.notas??''};
+  if(hoy)for(const k in ahora)if($(k).value===st.campos[k])$(k).value=st.campos[k]=String(ahora[k]);
+  SUELDOSINT=(SUELDOSINT||[]).filter(x=>x.trabajador_id!==st.id).concat(hoy||[]);
+}
 async function siBorrar(id){
-  if(!confirm('¿Quitar el control interno salarial de este trabajador?'))return;
-  const {error}=await sb.from('sueldos_internos').delete().eq('trabajador_id',id);
-  if(error){toast('No se pudo quitar: '+error.message,'err');return;}
+  const st=window._SI;if(st?.id!==id||!confirm('¿Quitar el control interno salarial de este trabajador?'))return;
+  const {data,error}=await sb.from('sueldos_internos').delete().eq('trabajador_id',id).eq('updated_at',st.version).select('trabajador_id');
+  if(error&&!sinRespuesta(error)){toast(textoNoGuardado(error,'No se pudo quitar: '),'err');return;}
+  if(error||!data?.length){
+    const q=await sb.from('sueldos_internos').select('*').eq('trabajador_id',id).maybeSingle();
+    if(q.error){toast(avisoDudoso('el cambio'),'err');return;}
+    if(q.data){
+      const otro=!mismoValor(q.data.updated_at,st.version);if(otro){st.version=q.data.updated_at;siPonerActual(st,q.data);}
+      toast(otro?`No se quitó: otra persona lo cambió mientras lo tenías abierto (registrado $${money(q.data.sueldo_imss)}, real $${money(q.data.sueldo_real)}). Revísalo antes de quitarlo.`:'No se quitó. Actualiza la pantalla y vuelve a intentarlo.','err');return;
+    }
+  }
   SUELDOSINT=(SUELDOSINT||[]).filter(x=>x.trabajador_id!==id);
   closeModal2(); openDetail(id);
   toast('Registro quitado.','ok');
@@ -100,7 +133,7 @@ function openDiferenciales(){
     <div class="m-foot">
       <button class="btn" onclick="closeModal2()">Cancelar</button>
       <span id="df-res" style="margin-right:auto;font-size:12px;color:var(--mut);align-self:center"></span>
-      <button class="btn dark" id="df-btn" onclick="dfGuardar()">Guardar diferenciales</button>
+      <button class="btn dark" id="df-btn" onclick="unaVez(this,dfGuardar)">Guardar diferenciales</button>
     </div>`,'md');
   dfPinta();
 }
@@ -183,7 +216,6 @@ function dfResumen(){
    estaba al abrir la ventana y se regresaba a su valor viejo lo que otra persona acababa de corregir. */
 async function dfGuardar(){
   const st=window._DF; if(!st)return;
-  const btn=$('df-btn'); if(!btn||btn.disabled)return;
   const redondo=v=>Math.round((Number(v)||0)*100)/100,cambios=[];
   for(const w of st.gente){
     const m=redondo(dfValor(w)),antes=redondo(st.inicial[w.id]);
@@ -191,7 +223,9 @@ async function dfGuardar(){
     if(m!==antes)cambios.push({w,m,antes});
   }
   if(!cambios.length){closeModal2();toast('No había cambios por guardar.','ok');return;}
-  btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';
+  // Un dígito de más se paga: se pregunta una sola vez por los que superan el sueldo del periodo y no salen del control interno.
+  const altos=cambios.filter(({w,m})=>Number(w.sal_semanal)>0&&m>Number(w.sal_semanal)&&m!==difSugerido(w));
+  if(altos.length&&!confirm(`Este diferencial es mayor que el sueldo del periodo:\n${altos.slice(0,8).map(({w,m})=>`#${w.no_trab??'—'} ${fullName(w)}: $${money(m)} (su sueldo es $${money(w.sal_semanal)})`).join('\n')}${altos.length>8?`\n…y ${altos.length-8} más`:''}\n\nRevisa que no sobren dígitos. ¿Guardar así?`))return;
   const semana=Number(st.sem),choques=[],fallas=[];let guardados=0,quitados=0;
   try{
     // Se relee justo antes de guardar: si otra persona ya movió ese renglón, no se pisa y se muestran ambos importes.
@@ -207,24 +241,24 @@ async function dfGuardar(){
     }
     if(alta.length){
       const {error:e}=await sb.from('diferenciales').upsert(alta.map(c=>({obra_id:st.obra,trabajador_id:c.w.id,semana,monto:c.m,activo:true,creado_por:USER.email,updated_at:new Date().toISOString()})),{onConflict:'trabajador_id,semana'});
-      if(e)fallas.push(`No se guardó ninguno de los ${alta.length} importe(s) nuevos o corregidos: ${textoError(e)}`);
+      if(e)fallas.push(sinRespuesta(e)?`Se cortó la conexión y no sabemos si ${alta.length} importe(s) quedaron guardados. Vuelve a guardar: no se repiten.`:`No se guardó ninguno de los ${alta.length} importe(s) nuevos o corregidos: ${textoError(e)}`);
       else{guardados=alta.length;alta.forEach(c=>{st.inicial[c.w.id]=c.m;});}
     }
     for(const c of baja){
       const {data,error:e}=await sb.from('diferenciales').delete().eq('semana',semana).eq('trabajador_id',c.w.id).eq('monto',c.antes).select('trabajador_id');
-      if(e||!data?.length)fallas.push(`#${c.w.no_trab??'—'} ${fullName(c.w)}: no se quitó su diferencial${e?' ('+textoError(e)+')':'; otra persona lo cambió o no tienes permiso'}.`);
+      if(sinRespuesta(e))fallas.push(`#${c.w.no_trab??'—'} ${fullName(c.w)}: se cortó la conexión y no sabemos si se quitó su diferencial. Vuelve a guardar para confirmarlo.`);
+      else if(e||!data?.length)fallas.push(`#${c.w.no_trab??'—'} ${fullName(c.w)}: no se quitó su diferencial${e?' ('+textoError(e)+')':'; otra persona lo cambió o no tienes permiso'}.`);
       else{quitados++;st.inicial[c.w.id]=0;}
     }
     const r=await fetchAllRows(()=>sb.from('diferenciales').select('*').eq('obra_id',st.obra).eq('activo',true));
     if(r.error||!Array.isArray(r.data))throw Error('Se guardó, pero no se pudo volver a leer la lista. Actualiza antes de exportar.');
     if(OBRA?.id===st.obra)DIFS=r.data;
   }catch(e){fallas.push(textoError(e));}
-  finally{if($('df-btn')){$('df-btn').disabled=false;$('df-btn').textContent='Guardar diferenciales';}}
   try{ if(typeof pyPreview==='function'&&$('py-prev'))pyPreview(); }catch(e){}
   const hecho=`Diferenciales de la semana ${st.sem}: ${guardados} guardado(s)${quitados?`, ${quitados} quitado(s)`:''}.`;
   if(!choques.length&&!fallas.length){closeModal2();toast(hecho,'ok');return;}
   st.choques=Object.fromEntries(choques.map(c=>[c.w.id,c]));
-  if($('df-choque'))$('df-choque').innerHTML=`<div class="fhint" style="border:1px solid var(--red);border-radius:8px;padding:10px 12px;margin-bottom:10px;color:var(--txt)"><b style="color:var(--red)">${esc(hecho)} Quedaron pendientes:</b>${choques.map(c=>`<div style="margin-top:6px">#${esc(c.w.no_trab??'—')} ${esc(fullName(c.w))}: otra persona lo cambió mientras esta ventana estaba abierta. Antes $${money(c.antes)}, ahora $${money(c.hay)}, tú escribiste $${money(c.m)}. <button type="button" class="btn" style="padding:3px 9px" onclick="dfResolver(${argJs(c.w.id)},false)">Dejar $${money(c.hay)}</button> <button type="button" class="btn" style="padding:3px 9px" onclick="dfResolver(${argJs(c.w.id)},true)">Usar $${money(c.m)}</button></div>`).join('')}${fallas.map(f=>`<div style="margin-top:6px">${esc(f)}</div>`).join('')}</div>`;
+  if($('df-choque'))$('df-choque').innerHTML=`<div class="fhint" style="border:1px solid var(--red);border-radius:8px;padding:10px 12px;margin-bottom:10px;color:var(--txt)"><b style="color:var(--red)">${esc(hecho)} Quedaron pendientes:</b>${choques.map(c=>`<div style="margin-top:6px">#${esc(c.w.no_trab??'—')} ${esc(fullName(c.w))}: otra persona lo cambió mientras esta ventana estaba abierta. Antes $${money(c.antes)}, ahora $${money(c.hay)}, tú escribiste $${money(c.m)}. <button type="button" class="btn" style="padding:3px 9px" onclick="unaVez($('df-btn'),()=>dfResolver(${argJs(c.w.id)},false))">Dejar $${money(c.hay)}</button> <button type="button" class="btn" style="padding:3px 9px" onclick="unaVez($('df-btn'),()=>dfResolver(${argJs(c.w.id)},true))">Usar $${money(c.m)}</button></div>`).join('')}${fallas.map(f=>`<div style="margin-top:6px">${esc(f)}</div>`).join('')}</div>`;
   toast('Hay diferenciales sin guardar; revisa el aviso.','err');
 }
 /* Elige cuál de los dos importes queda; el propio se guarda de inmediato contra el valor que ya se vio. */
@@ -340,6 +374,9 @@ async function openProyContratista(){
         <button class="btn" id="pc-ambas" onclick="exportProyContratista('AMBAS')">Generar ambas</button>
       </div>`,'lg');
     if(previo){$('pc-periodo').value=previo.periodo;if(previo.destino)$('pc-destino').value=previo.destino;}
+    // Un centro donde todos cobran por quincena abre en su quincena, no en una semana con 0 personas.
+    const suyos=previo||!OBRA||window.PLATINUM_PERIODOS?.estricto(OBRA)?[]:datos.all.filter(w=>w.obra_id===OBRA.id&&w.estatus==='ACTIVO');
+    if(suyos.length&&suyos.every(w=>w.periodo_pago==='QUINCENAL')){$('pc-periodo').value='QUINCENAL';periodoSincroniza('pc');}
     if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null}).catch(e=>toast(e.message,'err'));
   }catch(e){toast(e.message,'err');}
 }

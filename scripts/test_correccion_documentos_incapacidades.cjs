@@ -4,14 +4,14 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a??null)),
 const db=base({control_incidentes:[{id:'i1',obra_id:'o',seguimiento:'NOTA VIEJA',calificacion:'SI_TRABAJO'}]}),avisos=[],preguntas=[];let responde=true;
 const {document}=parseHTML('<body><textarea id="cis-seg"></textarea><input id="cis-est"><input id="cis-cal"><button id="cis-guardar"></button><button id="ict-aplicar"></button><input id="st7-inc"><input id="st7-caso"><input id="st7-folio"><input id="st7-acc"></body>');
 const semana=f=>Math.floor((Date.parse(f.toISOString().slice(0,10)+'T12:00:00Z')-Date.parse('2026-03-30T12:00:00Z'))/6048e5)+1;
-const c=contexto([['36-imss-sin-servicio-st7.js',['CTRL_CALIFICACION','ctrlFechasIMSS','ctrlRepartoIMSS','ctrlSemanaGuardadaIMSS','ctrlSinAplicarIMSS','ctrlElegidasIMSS','ctrlSumaPeriodosIMSS','ctrlAplicarTodasIMSS','ctrlGuardarSeguimiento','ctrlActualizarIncidente','ctrlST7Precargar','st7AInput']]],{
- document,window:{},$:i=>document.getElementById(i),OBRA:{id:'o'},CTRL_TABLAS:{inc:'control_incidentes'},toast:(m,t)=>avisos.push([m,t]),markWrite(){},ctrlFaltaScript:e=>e.message,ctrlAuditar:async()=>{},openCtrlIncidentes(){},openCtrlCasosIMSS:async()=>{},openCtrlTodasSemanasIMSS:async()=>{},loadObraData:async()=>{},
+const c=contexto([['114-guardado-confirmado.js',['sinRespuesta','avisoDudoso']],['36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlNoGuardado','ctrlNotaGuardada','ctrlIncidenteCambiado','CTRL_CALIFICACION','ctrlFechasIMSS','ctrlRangoIMSS','ctrlSemanaDeIMSS','ctrlTrabajadorIMSS','ctrlRepartoIMSS','ctrlSemanaGuardadaIMSS','ctrlSinAplicarIMSS','ctrlElegidasIMSS','ctrlSumaPeriodosIMSS','ctrlAplicarTodasIMSS','ctrlGuardarSeguimiento','ctrlActualizarIncidente','ctrlST7Precargar','st7AInput']]],{
+ document,window:{},WORKERS:[],$:i=>document.getElementById(i),OBRA:{id:'o'},CTRL_TABLAS:{inc:'control_incidentes'},toast:(m,t)=>avisos.push([m,t]),markWrite(){},ctrlFaltaScript:e=>e.message,ctrlAuditar:async()=>{},openCtrlIncidentes(){},openCtrlCasosIMSS:async()=>{},openCtrlTodasSemanasIMSS:async()=>{},loadObraData:async()=>{},
  confirm:m=>{preguntas.push(m);return responde;},isoWeekDe:(o,f)=>semana(f),semanaValida:s=>Number.isInteger(s)&&s>0,semRange:()=>['2026-12-07','2026-12-13'],fullName:w=>w.nombres,fmtD:v=>v,money:v=>Number(v).toFixed(2),sb:db});
 const pon=(i,v)=>{document.getElementById(i).value=v;};
 (async()=>{
  // 1. Se manda sólo la nota nueva: el servidor la agrega y nunca borra las anteriores
  c.window._CTRLINC=[{id:'i1',seguimiento:'NOTA VIEJA',calificacion:'SI_TRABAJO'}];pon('cis-seg','NOTA NUEVA');pon('cis-est','EN_SEGUIMIENTO');pon('cis-cal','SI_TRABAJO');
- await c.ctrlGuardarSeguimiento('i1');eq(db.escrituras.length,1);eq(db.escrituras[0].v.seguimiento,'NOTA NUEVA');eq(db.escrituras[0].v.calificacion,'SI_TRABAJO','la calificación oficial no se regresa a pendiente');
+ await c.ctrlGuardarSeguimiento('i1');eq(db.escrituras.length,1);eq(db.escrituras[0].v.seguimiento,'NOTA NUEVA');eq(Object.keys(db.escrituras[0].v),['seguimiento'],'una nota no toca el estado ni la calificación');eq(db.tablas.control_incidentes[0].calificacion,'SI_TRABAJO','la calificación oficial no se regresa a pendiente');
  // 2. Cambiar una calificación oficial se pregunta
  pon('cis-cal','PENDIENTE_AUTORIDAD');responde=false;await c.ctrlGuardarSeguimiento('i1');eq([db.escrituras.length,preguntas.length],[1,1]);responde=true;
  // 3. Un certificado de 17 días se reparte en orden entre sus semanas
@@ -33,5 +33,13 @@ const pon=(i,v)=>{document.getElementById(i).value=v;};
  c.window._ST7VINCULOS={inc:[{id:'i1',folio_st7:'FOLIO-1',fecha_hora:'2026-12-10T15:30:00Z'}],casos:[]};pon('st7-inc','i1');pon('st7-caso','');pon('st7-folio','');pon('st7-acc','');c.ctrlST7Precargar();
  eq(document.getElementById('st7-folio').value,'FOLIO-1');ok(document.getElementById('st7-acc').value.startsWith('2026-12-10T'));
  pon('st7-folio','A MANO');c.ctrlST7Precargar();eq(document.getElementById('st7-folio').value,'A MANO');
+ // 7. Las listas del certificado se leen sin claves internas y guardan el mismo valor de siempre
+ {let html='';const caso={id:'k7',trabajador_id:'w1',tipo_caso:'INCAPACIDAD',ramo_certificado:'RIESGO_TRABAJO',tipo_certificado:'SIN_CERTIFICADO'};
+  const m=contexto([['36-imss-sin-servicio-st7.js',['openCtrlNuevoCasoIMSS','openCtrlEditarCasoIMSS']]],{window:{_CTRLIMSS:[caso]},WORKERS:[{id:'w1',no_trab:1}],OBRA:{id:'o'},USER:{id:'u'},$:()=>null,esc:x=>String(x??''),fullName:()=>'PERSONA DE PRUEBA',
+   ctrlPermisoSalud:async()=>({salud:true}),nuevaOperacion:()=>({}),ctrlNav:()=>'',ctrlOpcionesTrabajador:()=>'',fechaMexico:()=>'',modal:x=>{html=x;}});
+  const lista=id=>[...parseHTML('<body>'+html+'</body>').document.querySelectorAll('#'+id+' option')].map(o=>[o.getAttribute('value')??o.textContent,o.textContent,o.hasAttribute('selected')]);
+  const ramos=['ENFERMEDAD_GENERAL','RIESGO_TRABAJO','MATERNIDAD','SIN_CERTIFICADO'],tipos=['INICIAL','SUBSECUENTE','ENLACE','RECAIDA','SIN_CERTIFICADO'];
+  await m.openCtrlNuevoCasoIMSS();for(const [id,xs] of [['im-r',ramos],['im-tc',tipos]]){eq(lista(id).map(x=>x[0]),xs,'valores de '+id);ok(lista(id).every(x=>!x[1].includes('_')),'sin guion bajo en '+id);}
+  m.openCtrlEditarCasoIMSS('k7');for(const [id,xs,v] of [['ime-r',ramos,'RIESGO_TRABAJO'],['ime-tc',tipos,'SIN_CERTIFICADO']]){eq(lista(id).map(x=>x[0]),xs,'valores de '+id);ok(lista(id).every(x=>!x[1].includes('_')),'sin guion bajo en '+id);eq(lista(id).filter(x=>x[2]).map(x=>x[0]),[v],'conserva lo guardado en '+id);}}
  console.log(`PASS documentos · incapacidades: ${n} comprobaciones.`);
 })().catch(e=>{console.error(e);process.exit(1);});

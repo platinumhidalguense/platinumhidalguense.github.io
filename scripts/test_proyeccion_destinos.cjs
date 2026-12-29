@@ -33,6 +33,7 @@ const box={console,Date,Number,Math,Error,Set,Map,Uint8Array,window:{},DESC:ds,D
  fetchAllRows:async()=>({data:[audit],error:null}),sb:{from:()=>({select(){return this;},in(){return this;},eq(){return this;},order(){return this;}})},
  asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true};
 box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
+vm.runInContext(require('./soporte_interfaz.cjs').partes('20',['movMotivo']),box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 box.periodoPago=w=>w.periodo_pago||'SEMANAL';
 vm.runInContext(['descuentoVigenteSemana','rangoRetencion','retFecha','retISO','retSumarDias','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('function pcSemanaTrabajador(')+'\n'+fn('async function pcVersiones(')+'\n'+fn('function pcSemanasCentros(')+'\n'+fn('async function exportProyContratista('),box);

@@ -120,15 +120,15 @@ function renderPapeles(){
     const bot=!editar?'':est==='EN_PADRON'
       ? (r.trabajador_id?`<button class="btn" style="padding:2px 9px;font-size:11px" onclick="openDetail('${r.trabajador_id}')">👤 Ver ficha</button>`:'')
       :est==='ENTREGADO'
-      ? `<button class="btn" style="padding:2px 9px;font-size:11px" onclick="cpMarcar('${r.id}','PENDIENTE')" title="Regresarlo a la lista de pendientes">↩ Reabrir</button>`
+      ? `<button class="btn" style="padding:2px 9px;font-size:11px" onclick="cpMarcar('${r.id}','PENDIENTE',this)" title="Regresarlo a la lista de pendientes">↩ Reabrir</button>`
       : `<button class="btn dark" style="padding:2px 8px;font-size:11px" onclick="cpDarAlta('${r.id}')" title="Abre el alta con su nombre, puesto y semana; al guardar se cierra este renglón">👤 Dar de alta</button>
          <button class="btn gold" style="padding:2px 8px;font-size:11px"
-           onclick="cpSumarSemana('${r.id}')" ${yaEsta?'disabled':''}
+           onclick="cpSumarSemana('${r.id}',this)" ${yaEsta?'disabled':''}
            title="${yaEsta?'Ya se le registró la semana '+semAct:'Otra semana sin entregar papeles (semana '+semAct+'), sin volver a escribir el nombre'}">＋1 semana</button>
-         <button class="btn" style="padding:2px 8px;font-size:11px" onclick="cpMarcar('${r.id}','ENTREGADO')" title="Ya entregó su documentación: sale de la lista">✔ Ya entregó</button>
+         <button class="btn" style="padding:2px 8px;font-size:11px" onclick="cpMarcar('${r.id}','ENTREGADO',this)" title="Ya entregó su documentación: sale de la lista">✔ Ya entregó</button>
          ${est==='NO_SE_PRESENTO'
             ? ''
-            : `<button class="btn" style="padding:2px 8px;font-size:11px" onclick="cpMarcar('${r.id}','NO_SE_PRESENTO')" title="Dejó de venir sin entregar: congela el contador sin borrar el renglón">🚫 No se presentó</button>`}`;
+            : `<button class="btn" style="padding:2px 8px;font-size:11px" onclick="cpMarcar('${r.id}','NO_SE_PRESENTO',this)" title="Dejó de venir sin entregar: congela el contador sin borrar el renglón">🚫 No se presentó</button>`}`;
     const nota=est==='NO_SE_PRESENTO'&&r.semana_no_presentado
       ? `<div style="font-size:11px;color:var(--mut)">dejó de venir en ${esc(r.semana_no_presentado)}</div>`
       :est==='EN_PADRON'&&cpFaltanTexto(r.trabajador_id)?`<div style="font-size:11px;color:var(--mut)" title="${esc((cpFaltanDocs(r.trabajador_id)||[]).join(', '))}">${esc(cpFaltanTexto(r.trabajador_id))}</div>`:'';
@@ -141,7 +141,7 @@ function renderPapeles(){
       <td style="text-align:right;font-weight:800;color:${col}">${n}</td>
       <td><span class="badge ${cls}">${txt}</span></td>
       <td style="white-space:normal;min-width:245px;line-height:2.1">${bot}
-        ${editar?`<button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="cpQuitar('${r.id}')" title="Quitar de la lista" aria-label="Quitar de la lista">🗑</button>`:''}</td>
+        ${editar?`<button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="cpQuitar('${r.id}',this)" title="Quitar de la lista" aria-label="Quitar de la lista">🗑</button>`:''}</td>
     </tr>`;
   }).join('');
 }
@@ -156,15 +156,18 @@ function norm_sem(s){const m=String(s==null?'':s).match(/\d+/);return m?parseInt
    El contador lo sigue llevando la BASE (sumar_semana_pendiente), no esta
    pantalla: si dos personas le dan al botón el mismo día, o si alguien lo
    presiona dos veces, el número no se infla. */
-async function cpSumarSemana(id){
+/* El botón que se pulsó; sin él (Enter, o llamada desde otra pantalla) se cuida igual que no se guarde dos veces a la vez. */
+const cpBoton=b=>b||{disabled:false};
+async function cpSumarSemana(id,boton){
   const r=PAPELES.find(x=>x.id===id); if(!r||!exigeEdicion())return;
   const sem=isoWeek();
   if(!(sem>0)){toast('Este centro no tiene documentada la semana de hoy en su calendario. No se sumó nada.','err');return;}
+  await unaVez(cpBoton(boton),async()=>{
   markWrite();
   const {data,error}=await sb.rpc('sumar_semana_pendiente',
     {p_id:id,p_semana:'S'+sem,p_usuario:USER.email});
   if(error){
-    toast('Error: '+error.message,'err');
+    toast(textoNoGuardado(error,'No se sumó la semana: ','el cambio'),'err');
     return;
   }
   await cpCargar();
@@ -177,6 +180,7 @@ async function cpSumarSemana(id){
   if(data.reabrio)toast(`${r.nombre_completo} volvió a la lista de pendientes.`,'');
   if(n>=2)cpAlerta(fila,n,{sem:'S'+sem,antes:data.antes});
   else toast(`${r.nombre_completo}: ${n} semana sin papeles.`,'ok');
+  });
 }
 /* captura = lo que había antes de sumar: permite deshacer sólo esa semana, sin borrar el renglón. */
 function cpAlerta(r,n,captura=null,aviso=''){
@@ -193,24 +197,29 @@ function cpAlerta(r,n,captura=null,aviso=''){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Entendido</button>
-      ${window._CPCAPTURA?'<button class="btn" onclick="cpDeshacer()">↩ Deshacer esta semana</button>':''}
+      ${window._CPCAPTURA?'<button class="btn" onclick="cpDeshacer(this)">↩ Deshacer esta semana</button>':''}
       <button class="btn" onclick="closeModal();cpMarcar('${r.id}','NO_SE_PRESENTO')">🚫 Ya no se presentó</button>
       <button class="btn dark" onclick="closeModal();cpMarcar('${r.id}','ENTREGADO')">✔ Ya entregó sus papeles</button>
     </div>`,'sm');
 }
 /* Regresa la última captura: la semana sumada, o el renglón si se acababa de crear. */
-async function cpDeshacer(){
+async function cpDeshacer(boton){
   const c=window._CPCAPTURA;if(!c)return false;
+  let hecho=false;
+  await unaVez(cpBoton(boton),async()=>{
   markWrite();const {data,error}=await sb.rpc('deshacer_registro_pendiente',{p_id:c.id,p_semana:c.sem,p_antes:c.antes||null,p_usuario:USER.email});
-  if(error){toast('No se deshizo: '+error.message,'err');return false;}
+  if(error){toast(textoNoGuardado(error,'No se deshizo: ','el cambio'),'err');return;}
   window._CPCAPTURA=null;closeModal();
   toast(data?.quitado?`${c.nombre}: se quitó el renglón que acababas de registrar.`:`${c.nombre}: se quitó la semana ${c.sem}. Vuelve a tener ${data?.fila?.semanas_adeudadas??'las'} semana(s).`,'ok');
-  await cpCargar();return true;
+  hecho=true;await cpCargar();
+  });
+  return hecho;
 }
-async function cpMarcar(id,estado){
+async function cpMarcar(id,estado,boton){
   const r=PAPELES.find(x=>x.id===id); if(!r||!exigeEdicion())return;
   if(estado==='ENTREGADO'&&!confirm(`¿${r.nombre_completo} ya entregó toda su documentación?\n\nSale de la lista y deja de contar semanas.`))return;
   if(estado==='NO_SE_PRESENTO'&&!confirm(`¿${r.nombre_completo} dejó de presentarse?\n\nEl contador se queda en ${Number(r.semanas_adeudadas)||0} y deja de subir. NO se borra: si regresa, se reabre solo al registrarle otra semana.`))return;
+  await unaVez(cpBoton(boton),async()=>{
   markWrite();
   const {error}=await sb.rpc('marcar_estado_pendiente',
     {p_id:id,p_estado:estado,p_semana:'S'+isoWeek(),p_usuario:USER.email});
@@ -221,12 +230,13 @@ async function cpMarcar(id,estado){
       if(estado==='NO_SE_PRESENTO'){toast('Falta correr el Script 65 en Supabase para poder marcar que ya no se presentó.','err');return;}
       return cpEntregado(id,estado==='ENTREGADO');
     }
-    toast('Error: '+error.message,'err');return;
+    toast(textoNoGuardado(error,'No se marcó: ','el cambio'),'err');return;
   }
   toast(estado==='ENTREGADO'?'Marcado como entregado.'
        :estado==='NO_SE_PRESENTO'?'Marcado: dejó de presentarse. El contador quedó congelado.'
        :'Regresó a la lista de pendientes.','ok');
   await cpCargar();
+  });
 }
 /* ---------- ¿ESTE YA ESTÁ DADO DE ALTA? (2026-08-28) ------------------
    El control de papeles es la ANTESALA: gente que ya viene a trabajar
@@ -290,12 +300,20 @@ async function cpChecaAlta(){
 async function cpRegistrar(){
   if(!OBRA){toast('Abre una obra primero.','err');return;}
   if(!exigeEdicion())return;
+  // Con Enter se llega sin pulsar el botón: el mismo botón marca que ya se está registrando a alguien.
+  const boton=cpBoton($('cp-registro')?.querySelector?.('button'));
+  if(boton.disabled){if($('cp-nom').value.replace(/\s+/g,' ').trim().toUpperCase()!==window._CPENVIO)toast('Todavía se está registrando a la persona anterior. Espera un momento y vuelve a pulsar «Registrar».','err');return;}
   const nom=($('cp-nom').value||'').replace(/\s+/g,' ').trim().toUpperCase();
   const puesto=($('cp-puesto').value||'').trim().toUpperCase();
   const actual=isoWeek(),semN=parseInt($('cp-sem').value);
   if(nom.length<3){toast('Escribe el nombre completo.','err');return;}
   if(!(semN>0)){toast('Escribe la semana en que está viniendo.','err');$('cp-sem').focus();return;}
   if(actual>0&&semN>actual&&!confirm(`La semana ${typeof periodoBreve==='function'?periodoBreve(semN):'S'+semN} de ${OBRA.nombre} todavía no llega: hoy es la ${typeof periodoBreve==='function'?periodoBreve(actual):'S'+actual}.\n\nSi la registras así, el contador no subirá hasta que pase esa semana. ¿Registrar de todos modos en la ${typeof periodoBreve==='function'?periodoBreve(semN):'S'+semN}?`))return;
+  /* Mientras se guarda se puede ir escribiendo a la siguiente persona: al terminar sólo se limpia el campo que nadie tocó. */
+  window._CPENVIO=nom;
+  const campos=['cp-nom','cp-puesto'],tocados=new Set(),marca=e=>tocados.add(e.target.id);
+  campos.forEach(k=>$(k).addEventListener?.('input',marca));
+  try{await unaVez(boton,async()=>{
   /* Se vuelve a revisar aquí, no solo en el onblur: con Enter el campo nunca
      pierde el foco y la validación se saltaría. */
   const ya=await cpChecaAlta();
@@ -320,22 +338,22 @@ async function cpRegistrar(){
   const {data,error}=await sb.rpc('registrar_pendiente',
     {p_obra:OBRA.id,p_nombre:nom,p_puesto:puesto||null,p_semana:'S'+semN,p_usuario:USER.email});
   if(error){
-    toast('Error: '+error.message,'err');
+    toast(textoNoGuardado(error,`No se registró a ${nom}: `,'el registro de '+nom),'err');
     return;
   }
   const r=data&&data.fila?data.fila:null;
   const n=r?Number(r.semanas_adeudadas)||1:1;
-  $('cp-nom').value=''; $('cp-puesto').value=''; cpLimpiaAviso();
+  campos.forEach(k=>{if(!tocados.has(k))$(k).value='';});if(!tocados.has('cp-nom'))cpLimpiaAviso();
   if(actual>0&&semN>actual)$('cp-sem').dataset.para=''; // una semana adelantada no se queda puesta para el siguiente
   await cpCargar();
-  $('cp-nom').focus();
+  if(!tocados.size)$('cp-nom').focus();
   if(!r){toast('Registrado.','ok');return;}
   if(data.nuevo){ toast(`Registrado: ${r.nombre_completo} · 1ª semana sin papeles.`,'ok'); return; }
   const captura=data.subio?{sem:'S'+semN,antes:data.antes}:null;
   // Se ligó a un nombre parecido, no igual: se pregunta, y se puede separar sin borrar el historial de nadie.
   if(!data.coincidencia_exacta){
     window._CPAPARTE.otra=r.nombre_completo;
-    cpAlerta(r,n,captura,`<div class="kv" style="background:var(--amber-bg)"><b>¿Es la misma persona?</b><span>Lo capturaste como <b>${esc(nom)}</b> y se tomó como <b>${esc(r.nombre_completo)}</b>, que ya estaba en la lista. <button class="btn" style="margin-top:6px" onclick="cpSeparar()">No, es otra persona</button></span></div>`);
+    cpAlerta(r,n,captura,`<div class="kv" style="background:var(--amber-bg)"><b>¿Es la misma persona?</b><span>Lo capturaste como <b>${esc(nom)}</b> y se tomó como <b>${esc(r.nombre_completo)}</b>, que ya estaba en la lista. <button class="btn" style="margin-top:6px" onclick="cpSeparar(this)">No, es otra persona</button></span></div>`);
   }else if(captura&&n>=2){
     // La alerta es un modal a propósito: un toast se va solo y esto es
     // justo lo que nadie estaba viendo.
@@ -343,10 +361,11 @@ async function cpRegistrar(){
   }else{
     toast(`${r.nombre_completo}: ya estaba registrado en ${r.ultima_semana_registrada||'la misma semana'}. No se subió el contador.`,'');
   }
+  });}finally{campos.forEach(k=>$(k)?.removeEventListener?.('input',marca));}
 }
 /* «No, es otra persona»: primero se regresa la semana sumada por error y luego se registra aparte. */
-async function cpSeparar(){
-  if(window._CPCAPTURA&&!await cpDeshacer())return;
+async function cpSeparar(boton){
+  if(window._CPCAPTURA&&!await cpDeshacer(boton))return;
   cpAparte();
 }
 function cpAparte(){
@@ -364,11 +383,17 @@ function cpAparte(){
 async function cpGuardarAparte(){
   const c=window._CPAPARTE,nota=($('cpa-nota')?.value||'').trim(),b=$('cpa-ok');if(!c||!b||b.disabled)return;
   if(nota.length<3){toast('Escribe una seña para distinguirla: CURP, parentesco o cuadrilla.','err');$('cpa-nota').focus();return;}
-  b.disabled=true;markWrite();
+  await unaVez(b,async()=>{
+  markWrite();const antes=new Set(PAPELES.map(x=>x.id));
   const {data,error}=await sb.rpc('registrar_pendiente_aparte',{p_obra:OBRA.id,p_nombre:c.nom,p_puesto:c.puesto||null,p_semana:c.sem,p_nota:nota,p_usuario:USER.email});
-  if(error){b.disabled=false;toast('No se registró: '+error.message,'err');return;}
+  if(error){
+    // Sin respuesta pudo quedar registrada: se vuelve a leer la lista antes de decir que no.
+    if(sinRespuesta(error))await cpCargar();
+    if(!sinRespuesta(error)||!PAPELES.some(x=>!antes.has(x.id)&&x.nombre_completo===c.nom&&x.notas===nota)){toast(textoNoGuardado(error,'No se registró: ','el registro de '+c.nom),'err');return;}
+  }
   closeModal();$('cp-nom').value='';$('cp-puesto').value='';cpLimpiaAviso();
   toast(`Registrado aparte: ${data?.fila?.nombre_completo||c.nom} · 1ª semana sin papeles.`,'ok');await cpCargar();
+  });
 }
 /* Del renglón al alta: abre la ficha nueva con lo que ya se sabe y, al guardarla, cierra ESTE renglón. */
 function cpPartirNombre(nombre){
@@ -442,7 +467,7 @@ async function cpConciliar(){
             <td style="white-space:normal">${esc(x.trab_nombre)}<div style="font-size:11px;color:var(--mut)">Nº ${x.trab_numero??'—'} · ${esc(x.trab_estatus||'—')}${x.exacto?'':' · <b style="color:var(--amber)">confirma que sea la misma persona</b>'}</div><div style="font-size:11px;color:var(--mut)">${esc(cpFaltanTexto(x.trab_id))}${cpFaltanDocs(x.trab_id)?.length?': '+esc(cpFaltanDocs(x.trab_id).join(', ').toLowerCase()):''}</div></td>
             <td style="text-align:right;font-weight:800">${x.semanas_adeudadas}</td>
             <td style="text-align:right;white-space:nowrap">
-              ${puedeEditarTrabajador()?`<button class="btn dark" style="padding:2px 8px;font-size:11px" onclick="cpCerrarConc('${x.id}')">${x.exacto?'✔ Cerrar':'✔ Es la misma'}</button>`:''}
+              ${puedeEditarTrabajador()?`<button class="btn dark" style="padding:2px 8px;font-size:11px" onclick="cpCerrarConc('${x.id}',false,this)">${x.exacto?'✔ Cerrar':'✔ Es la misma'}</button>`:''}
             </td>
           </tr>`).join('')}</tbody>
       </table>
@@ -452,16 +477,22 @@ async function cpConciliar(){
       ${puedeEditarTrabajador()&&l.some(x=>x.exacto)?`<button class="btn gold" id="cp-conc-todas" onclick="cpCerrarTodasConc()">✔ Cerrar los ${l.filter(x=>x.exacto).length} con el nombre idéntico</button>`:''}
     </div>`,'md');
 }
-async function cpCerrarConc(id,calla){
+async function cpCerrarConc(id,calla,boton){
+  // En lote el botón ocupado es el de «Cerrar los N»; uno por uno, el de su renglón.
+  if(!calla){let hecho=false;await unaVez(cpBoton(boton),async()=>{hecho=await cpCerrarConcUno(id,false);});return hecho;}
+  return cpCerrarConcUno(id,true);
+}
+function cpConcBoton(){const b=$('cp-conc-todas'),n=(window._CPCONC||[]).filter(c=>c.exacto).length;if(b){b.textContent=`✔ Cerrar los ${n} con el nombre idéntico`;b.classList.toggle('hide',!n);}}
+async function cpCerrarConcUno(id,calla){
   const x=(window._CPCONC||[]).find(c=>c.id===id);if(!x||!exigeEdicion())return false;
   markWrite();
   const {error}=await sb.rpc('marcar_pendiente_en_padron',{p_id:id,p_trabajador:x.trab_id,p_usuario:USER.email});
-  if(error){if(!calla)toast('No se cerró: '+error.message,'err');return false;}
+  if(error){if(!calla)toast(textoNoGuardado(error,'No se cerró: ','el renglón'),'err');return false;}
   window._CPCONC=window._CPCONC.filter(c=>c.id!==id);
   const tr=document.querySelector(`tr[data-conc="${id}"]`);
   if(tr)tr.remove();
   if($('cp-conc-t'))$('cp-conc-t').textContent=`🔗 ${window._CPCONC.length} por confirmar`;
-  const b=$('cp-conc-todas'),n=window._CPCONC.filter(c=>c.exacto).length;if(b){b.textContent=`✔ Cerrar los ${n} con el nombre idéntico`;b.classList.toggle('hide',!n);}
+  if(!calla)cpConcBoton();
   if(!calla){toast(`Cerrado: ${x.trab_nombre} ya está en el padrón.`,'ok');await cpCargar();}
   return true;
 }
@@ -472,19 +503,22 @@ async function cpCerrarTodasConc(){
   if(!confirm(`¿Cerrar ${l.length} renglón(es) del control de papeles?\n\n`
     +`Quedan como «Ya en el padrón» porque ya tienen ficha. Los documentos que les falten se siguen en su expediente.`))return;
   let n=0;
-  for(const x of l){ if(await cpCerrarConc(x.id,true))n++; }
+  await unaVez(cpBoton($('cp-conc-todas')),async()=>{for(const x of l){ if(await cpCerrarConc(x.id,true))n++; }});
+  cpConcBoton();
   if(!window._CPCONC.length)closeModal();
   toast(`${n} de ${l.length} renglón(es) cerrado(s): ya estaban en el padrón.${window._CPCONC.length?` Quedan ${window._CPCONC.length} por confirmar uno por uno.`:''}`,n===l.length?'ok':'err');
   await cpCargar();
 }
-async function cpQuitar(id){
+async function cpQuitar(id,boton){
   const r=PAPELES.find(x=>x.id===id); if(!r||!exigeEdicion())return;
   if(!confirm(`¿Quitar a ${r.nombre_completo} de la lista?\n\nEsto SÍ borra el renglón (no es un trabajador dado de alta, es una nota de control).`))return;
+  await unaVez(cpBoton(boton),async()=>{
   markWrite();
   const fallo=await guardadoSinConfirmar(sb.from('control_expedientes_pendientes').delete().eq('id',id));
-  if(fallo){toast('Error: '+fallo,'err');return;}
+  if(fallo){toast(textoNoGuardado(fallo,'El renglón sigue igual: ','el renglón'),'err');return;}
   toast('Quitado de la lista.','ok');
   await cpCargar();
+  });
 }
 function exportPendientesPapeles(){
   const orden=(a,b)=>(b.semanas_adeudadas||0)-(a.semanas_adeudadas||0)
@@ -553,7 +587,7 @@ function openRenombrarDoc(docId,wId){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="guardarRenombreDoc('${docId}','${wId}')">💾 Guardar nombre</button>
+      <button class="btn dark" onclick="guardarRenombreDoc('${docId}','${wId}',this)">💾 Guardar nombre</button>
     </div>`,'sm');
 }
 /* Agrega el sufijo al final, sin repetirlo si ya está. */
@@ -565,41 +599,54 @@ function rdSufijo(s){
   i.value=(base+' — '+s+ext).slice(0,120);
   i.focus();
 }
-async function guardarRenombreDoc(docId,wId){
+async function guardarRenombreDoc(docId,wId,boton){
   const d=(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId)||DOCSX.find(x=>x.id===docId); if(!d)return;
   const nom=($('rd-nom').value||'').trim().slice(0,120);
   if(!nom){toast('El documento necesita un nombre.','err');return;}
   const upd={nombre_archivo:nom};
   const sel=$('rd-sub'); if(sel&&sel.value&&sel.value!==d.subtipo)upd.subtipo=sel.value;
   if(nom===d.nombre_archivo&&!upd.subtipo){closeModal();return;}
+  await unaVez(cpBoton(boton),async()=>{
   markWrite();
-  const fallo=await guardadoSinConfirmar(sb.from('documentos').update(upd).eq('id',docId));
-  if(fallo){toast('El documento sigue igual: '+fallo,'err');return;}
+  const {error}=await guardarCambio('documentos',docId,upd,null,{que:'el nombre'});
+  if(error){toast(textoError(error),'err');return;}
   // se refleja de inmediato, sin esperar a la recarga
   d.nombre_archivo=nom; if(upd.subtipo)d.subtipo=upd.subtipo;
-  closeModal();
+  if(boton?.isConnected!==false)closeModal();
   toast('Documento renombrado.','ok');
   (typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.([wId,d.trabajador_id]);
   await loadObraData(OBRA.id,{trasGuardar:['documentos']});
   if(wId)openDetail(wId,undefined,{seccion:'expediente'});
+  });
 }
 /* ---------- v31: anular documento del expediente (con rastro) ---------- */
 async function anularDoc(docId,wId){
-  const d=(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId)||DOCSX.find(x=>x.id===docId); if(!d){toast('No encontré ese documento.','err');return;}
+  const boton=cpBoton(globalThis.event?.target?.closest?.('button'));
+  const d=(typeof window!=='undefined'?window:globalThis).PLATINUM_PERSONAL?.documento?.(docId)||DOCSX.find(x=>x.id===docId);
+  const yaQuitado=async()=>{
+    toast('Ese documento ya se quitó del expediente.','ok');DOCSX=DOCSX.filter(x=>x.id!==docId);
+    (typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.([wId]);
+    if(wId)openDetail(wId,undefined,{seccion:'expediente'});
+  };
+  if(!d){
+    // La lista ya no lo trae: puede que se haya quitado hace un momento, aunque aquel intento dijera que no hubo respuesta.
+    const {data,error}=await sb.from('documentos').select('id,anulado').eq('id',docId).maybeSingle();
+    if(data?.anulado)return yaQuitado();
+    toast(error?'No se pudo comprobar ese documento. Revisa tu conexión y vuelve a intentarlo.':'No encontré ese documento.','err');return;
+  }
   const motivo=prompt(`¿Quitar este documento del expediente?\n\n${d.nombre_archivo}\n\nNo se borra físicamente: se ANULA, deja de aparecer en fichas y respaldos, y queda registrado quién lo quitó y por qué.\n\nEscribe el motivo (ej. DUPLICADO):`);
   if(motivo===null)return; // canceló
+  await unaVez(boton,async()=>{
   markWrite();
+  const vigente=q=>q.not('anulado','is',true); // lo que otra persona ya quitó conserva su motivo
   const upd={anulado:true,anulado_por:USER.email,anulado_en:new Date().toISOString(),motivo_anulacion:(motivo||'').trim().toUpperCase()||'SIN MOTIVO'};
-  let {data:hecho,error}=await sb.from('documentos').update(upd).eq('id',docId).select('id');
-  if(error&&/anulado_por|anulado_en|motivo_anulacion/i.test(error.message||'')){
-    ({data:hecho,error}=await sb.from('documentos').update({anulado:true}).eq('id',docId).select('id')); // si falta el Script 33, anula sin rastro extendido
-  }
-  if(error){toast('Error: '+error.message,'err');return;}
-  if(hecho&&!hecho.length){toast('El documento sigue igual: cambió o tu usuario no puede modificarlo.','err');return;}
+  let r=await guardarCambio('documentos',docId,upd,null,{que:'el cambio',filtro:vigente});
+  if(r.error&&/anulado_por|anulado_en|motivo_anulacion/i.test(r.error.message||''))r=await guardarCambio('documentos',docId,{anulado:true},null,{filtro:vigente}); // si falta el Script 33, anula sin rastro extendido
+  if(r.error){if(r.actual?.anulado)return yaQuitado();toast(textoError(r.error),'err');return;}
   toast('Documento anulado: ya no aparecerá en la ficha ni en los respaldos.','ok');
   DOCSX=DOCSX.filter(x=>x.id!==docId);
   (typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.([wId,d.trabajador_id]);
   await loadObraData(OBRA.id,{trasGuardar:['documentos']});
   openDetail(wId,undefined,{seccion:'expediente'});
+  });
 }
-

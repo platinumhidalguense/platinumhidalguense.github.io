@@ -12,7 +12,7 @@ const gestion={guardarFolios:async(id,num,con)=>{saved.push({id,num,con});const 
 const box={window:{PLATINUM_FLOWS:{abrirCierre:id=>{opened=id;}},PLATINUM_GESTION_CHEQUES:gestion},USER:{id:'u',email:'prueba@example.test'},OBRA:{id:'o'},WORKERS:[{id:'w'}],CHEQUES:[existing],normSem:x=>String(x).replace(/\D/g,''),Number,
  $:id=>elements[id]||null,money:x=>Number(x).toFixed(2),fullName:()=> 'PERSONA PRUEBA',document:{createElement:()=>({})},confirm:()=>confirmed,toast:m=>messages.push(m),chqResolverNeto:async()=>{resolved++;return r;},markWrite:()=>{writes++;},closeModal(){},loadObraData:async()=>{},console,
  sb:{from:()=>{throw Error('Sin escrituras directas');}}};
-vm.createContext(box);vm.runInContext(code,box);
+vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8'),box);vm.runInContext(code,box);
 const ficha=(puede=true)=>{box.window._CHQ_FORM={id:'q',obra:'o',version:existing.updated_at,permisos:{puede:{capturar:puede},motivo:{capturar:puede?'':'Cheque ENTREGADO: sus folios no se modifican.'}},ocupado:false};elements['c-save'].disabled=false;};
 (async()=>{box.chqMostrarRespaldo(r);assert(aviso.textContent.includes('Importe verificado'));assert(aviso.children.some(x=>x.textContent.includes('Expedición pendiente')));
  const button=aviso.children.find(x=>x.textContent==='Revisar cierre S1');assert(button);button.onclick();assert.equal(opened,null);confirmed=true;button.onclick();assert.equal(opened,'c');

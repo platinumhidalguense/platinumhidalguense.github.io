@@ -1,19 +1,19 @@
 // Importador real en VM: datos enteramente ficticios, sin navegador ni red.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
 const src=fs.readFileSync('frontend/modulos/35-centro-control.js','utf8');
-const names=['ctrlNormHdr','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI','ctrlRenderConciliacion','ctrlActualizarFotoNOI'];
+const names=['ctrlNormHdr','ctrlPeriodoEsperadoNOI','ctrlAvisoDescartadasNOI','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI','ctrlRenderConciliacion','ctrlActualizarFotoNOI'];
 const code=acorn.parse(src,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>src.slice(n.start,n.end)).join('\n');
 const messages=[],elements={'noi-preview':{innerHTML:''}},w={id:'w',obra_id:'o',no_trab:1,nombres:'ANA',primer_apellido:'PRUEBA',estatus:'BAJA',fecha_baja:'2026-10-20',monto_finiquito:0};
 const matrix=[['Clave','Nombre del trabajador','Neto pagado'],[9,'ANA PRUEBA',0]],file={name:'FICTICIO.xlsx',arrayBuffer:async()=>new ArrayBuffer(0)};
 let facts=[],rpcFail=false,hist=[],calls=0,confirmed=true;
 const c={id:'c',estado:'BORRADOR',snapshot:{items:[],desde:'2026-10-19',hasta:'2026-10-25'}};
-const box={window:{_CTRL_CIERRE:c},OBRA:{id:'o'},WORKERS:[w],USER:{email:'ficticio@test.invalid'},
+const box={window:{_CTRL_CIERRE:c},OBRA:{id:'o'},OBRAS:[{id:'o'}],WORKERS:[w],USER:{email:'ficticio@test.invalid'},
  $:id=>elements[id]||null,esc:String,money:n=>Number(n).toFixed(2),ctrlEstado:String,ctrlTabla:(h,r)=>h.join(' ')+r.join(''),toast:m=>messages.push(m),confirm:()=>confirmed,
  redondearCentavos:n=>Math.round(Number(n)*100)/100,finTransDe:()=>false,ctrlSha:async()=> 'b'.repeat(64),
  sb:{rpc:async name=>{if(['control_excepciones_noi','control_identidades_noi_resueltas'].includes(name))return{data:[],error:null};calls++;return{data:facts,error:rpcFail?{message:'Falla ficticia'}:null};}},
  proyCargarHistoricos:async()=>hist,proyFiniquitosSemana:(p,d1,d2,h)=>p.filter(x=>h.includes(x.id)),
  XLSX:{read:()=>({SheetNames:['FICTICIO'],Sheets:{FICTICIO:matrix}}),utils:{sheet_to_json:s=>s}}};
-vm.createContext(box);vm.runInContext(code,box);
+vm.createContext(box);vm.runInContext(code+fs.readFileSync('frontend/modulos/115-contexto-archivo-noi.js','utf8'),box);
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;},read=()=>box.ctrlLeerArchivoNOI({files:[file]});
 (async()=>{
  facts=[{trabajador_id:'w',caso_id:'caso',desde:'2026-10-19',hasta:'2026-10-25'}];await read();

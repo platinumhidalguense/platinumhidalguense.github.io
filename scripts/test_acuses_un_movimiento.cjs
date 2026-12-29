@@ -21,13 +21,15 @@ function crear(workers){
   $:id=>el[id],esc:x=>String(x??''),money:x=>Number(x).toFixed(2),fmtD:x=>String(x),today:()=>HOY,skeletonRows:()=>'',toast:m=>s.avisos.push(m),closeModal(){},markWrite(){},loadObraData:async()=>{},
   fullName:w=>[w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' '),isoADMY:v=>v.split('-').reverse().join('/'),isoWeekDe:()=>0,
   confirm:t=>{s.confirmado=t;return true;},extraerConIA:async()=>{s.ia++;return s.respuestaIA;},
-  sb:{storage:{from:()=>({upload:async()=>({error:null})})},from:t=>({...consulta(),insert:async f=>{assert.equal(t,'documentos');s.insertados.push(f);return {error:null};},update:actualiza}),rpc:async(f,{p})=>{assert.equal(f,'control_buscar_persona');s.buscados.push(p.nss);return {data:{fichas:s.enOtro,otros:0},error:null};}},
+  sb:{storage:{from:()=>({upload:async()=>({error:null})})},from:t=>({...consulta(),insert:f=>({select:async()=>{assert.equal(t,'documentos');const {id,...datos}=f;ok(!!id,'cada renglón lleva su clave desde el primer intento');s.insertados.push(datos);return {data:[f],error:null};}}),update:actualiza}),rpc:async(f,{p})=>{assert.equal(f,'control_buscar_persona');s.buscados.push(p.nss);return {data:{fichas:s.enOtro,otros:0},error:null};}},
   // Un «PDF» es el arreglo de textos de sus páginas, en JSON.
   pdfjsLib:{getDocument:({data})=>{const p=JSON.parse(Buffer.from(data).toString());return {promise:Promise.resolve({numPages:p.length,getPage:async i=>({getTextContent:async()=>({items:p[i-1].split(' ').map(str=>({str}))})})})};}},
   PDFLib:{PDFDocument:{load:async b=>JSON.parse(Buffer.from(b).toString()),create:async()=>{const p=[];return {copyPages:async(src,ix)=>ix.map(i=>src[i]),addPage:x=>p.push(x),save:async()=>new Uint8Array(Buffer.from(JSON.stringify(p)))};}}}};
  c.window=c;c.globalThis=c;vm.createContext(c);
  for(const f of ['fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS'])vm.runInContext(new RegExp('function '+f+'\\([\\s\\S]*?\\n\\}').exec(padron)[0],c);
  vm.runInContext(/async function guardadoSinConfirmar\([\s\S]*?\n\}/.exec(fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8'))[0],c);
+ Object.assign(c,{exigeEdicion:()=>true,textoError:e=>String(e?.message??e),_uuid:()=>webcrypto.randomUUID()});
+ vm.runInContext(fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8')+/async function unaVez\([\s\S]*?\n\}/.exec(fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8'))[0],c);
  vm.runInContext(fuente,c);
  const filas=()=>vm.runInContext('PDFIMP',c);
  return {s,el,c,filas,

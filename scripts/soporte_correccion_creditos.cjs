@@ -12,17 +12,17 @@ exports.crear=async({hoy='2026-12-22',obras,periodos={},workers,desc=[],cierres=
   for(const n of acorn.parse(s,{ecmaVersion:'latest'}).body)if(n.type==='FunctionDeclaration'||n.type==='VariableDeclaration'&&n.declarations.every(x=>x.id.type==='Identifier'&&x.init&&
    (constantes.includes(x.id.name)||['ArrowFunctionExpression','FunctionExpression'].includes(x.init.type)&&!['$','today'].includes(x.id.name))))code.push(s.slice(n.start,n.end));}
  const base={descuentos:desc,...tablas},toasts=[],escrituras=[],copia=x=>JSON.parse(JSON.stringify(x));let reloj=0;
- const consulta=t=>{const filtros=[];let cambio=null;const q={select(){return q;},order(){return q;},limit(){return q;},maybeSingle(){return q;},
+ const consulta=t=>{const filtros=[];let cambio=null,uno=false;const q={select(){return q;},order(){return q;},limit(){return q;},maybeSingle(){uno=true;return q;},
   eq(k,v){filtros.push(r=>r[k]===v);return q;},in(k,v){filtros.push(r=>v.includes(r[k]));return q;},
-  update(x){cambio=x;return q;},insert(x){const fila={id:'n'+(++reloj),updated_at:'v'+reloj,...copia(x)};base[t].push(fila);escrituras.push([t,'insert',fila]);return Promise.resolve({data:null,error:null});},
+  update(x){cambio=x;return q;},insert(x){const fila={id:'n'+(++reloj),updated_at:'v'+reloj,...copia(x)};base[t].push(fila);escrituras.push([t,'insert',fila]);const r=Promise.resolve({data:[copia(fila)],error:null});r.select=()=>r;return r;},
   then(ok,mal){const filas=(base[t]||[]).filter(r=>filtros.every(f=>f(r)));if(cambio)for(const r of filas){Object.assign(r,copia(cambio),{updated_at:'v'+(++reloj)});escrituras.push([t,'update',copia(cambio)]);}
-   return Promise.resolve({data:copia(filas),error:null}).then(ok,mal);}};return q;};
+   return Promise.resolve({data:uno?copia(filas)[0]||null:copia(filas),error:null}).then(ok,mal);}};return q;};
  const sb={from:consulta,rpc:async(fn,a)=>{
   if(fn==='control_periodos_nomina'){const o=obras.find(x=>x.id===a.p_datos.obra_id);return {data:{obra_id:o.id,empresa_codigo:o.empresa_codigo,estricto:!!o.estricto,periodos:copia(periodos[o.id]||[])}};}
   if(rpc[fn])return rpc[fn](a);throw Error('RPC no esperado '+fn);}};
  const RealDate=Date;class Fecha extends RealDate{constructor(...a){a.length?super(...a):super(hoy+'T16:00:00Z');}static now(){return new RealDate(hoy+'T16:00:00Z').getTime();}}
  const box={window:null,document,console,Date:Fecha,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,CustomEvent:win.CustomEvent,Event:win.Event,
-  OBRA:obras[0],OBRAS:obras,NOM:[],WORKERS:workers.filter(w=>w.obra_id===obras[0].id),USER:{id:'u',email:usuario},EMPRESA_ACTIVA:obras[0].empresa_codigo,NAV_STEP:'trabajadores',
+  OBRA:obras[0],OBRAS:obras,NOM:[],WORKERS:workers.filter(w=>w.obra_id===obras[0].id),USER:{id:'u',email:usuario},EMPRESA_ACTIVA:obras[0].empresa_codigo,NAV_STEP:'trabajadores',VIEW:'table',
   EMPRESAS:{PLATINUM:{nombre:'PLATINUM',corto:'PLATINUM'},JIRE:{nombre:'JIRE',corto:'JIRE'}},
   CFGEMP:{fiscal:{anio:2026,sm:315.04,uma:117.31,umi:100.81,subsidio_pct:15.02,subsidio_tope_mensual:11492.66},motores_nomina:{QUINCENAL:{por_obra:Object.fromEntries(obras.map(o=>[o.id,{codigo:'FICTICIO',dias_fiscales:15.21,divisor_isr:365/12,factor_falta:7/6,criterio_limite_inferior:'NOI_SUPERIOR_ANTERIOR'}]))}}},
   DESC:copia(desc),CIERRES:cierres,DIFS:[],FINTRANS:[],ALTAS_CORTAS:[],RECALCINF:null,CUADS:[],CONTRATISTAS:[],PAGOS:[],CHEQUES:[],DOCSX:[],DOCS:[],ST:{},OBRA_CARGA_COMPLETA:true,OBRA_DATOS_ID:obras[0].id,

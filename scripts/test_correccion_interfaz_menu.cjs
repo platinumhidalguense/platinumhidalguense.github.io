@@ -7,7 +7,7 @@ let editar=true,admin=true;const elegido=[];
 const p=pagina('<div id="aviso-consulta" hidden></div><input id="q">'+nav,{OBRA:{id:'o1',nombre:'CENTRO UNO'},OBRAS:[{id:'o1',nombre:'CENTRO UNO'},{id:'o2',nombre:'CENTRO NORTE'},{id:'o3',nombre:'CENTRO CERRADO',activa:false}],EMPRESAS:{PLATINUM:{corto:'PLATINUM'}},
  USER:{id:'u'},NAV_STEP:'trabajadores',NAV_BUSY:false,VIEW:'trab',empresaDeObra:()=>'PLATINUM',puedeEditarTrabajador:()=>editar,esAdmin:()=>admin,resetWorkerFilters(){},setView(){},toast(){},esc:s=>String(s),$:null});
 p.$=id=>p.document.getElementById(id);p.selectObra=id=>elegido.push('centro '+id);p.closeModal=()=>{p.$('modals').innerHTML='';};p.modal=h=>{p.$('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';};
-p.usar(partes('04',['padronTextoBusqueda'])+partes('03',['navActualizarPermisos','navPuedeCambiar','navBoton','NAV_SINONIMOS','navOpciones','navFiltrar','abrirIrA','navBuscarPersona']));
+p.usar(partes('04',['padronTextoBusqueda'])+partes('03',['navActualizarPermisos','navPuedeCambiar','navBoton','NAV_SINONIMOS','navOpciones','navFiltrar','NAV_PERSONAS','navPersonas','abrirIrA','navBuscarPersona'])+partes('01',['navPestanaAbierta']));
 const etiquetas=[...p.document.querySelectorAll('.sb-nav [data-nav-label]')].map(b=>b.dataset.navLabel);
 for(const k of Object.keys(p.NAV_SINONIMOS))ok(etiquetas.includes(k),'los sinónimos corresponden a una opción del menú: '+k);
 for(const b of p.document.querySelectorAll('.sb-nav .hide'))b.classList.remove('hide');

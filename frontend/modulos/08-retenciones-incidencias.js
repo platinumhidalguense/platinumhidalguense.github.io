@@ -318,11 +318,13 @@ function openDescuento(trabId,id){
   const anterior=id?DESC.find(x=>x.id===id&&x.trabajador_id===trabId&&x.obra_id===w.obra_id&&x.recurrente):null;
   if(id&&!anterior){toast('No se encontró esa retención.','err');return;}
   window._DSEDITID=anterior?.id||null;window._DSEDITVER=anterior?.updated_at||null;
+  // El id de la retención nueva nace con la ventana: repetir el guardado tras un corte no crea otra.
+  window._DSOP=anterior?null:nuevaOperacion();
   const P=perDe(w); window._DSPER=P; window._DSW=w;
   modal(`
     <div class="m-head"><h2>${anterior?'✏️ Editar':'＋ Nueva'} retención · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:14px">Se descuenta <b>en cada nómina</b> hasta que lo desactives (créditos Infonavit, Fonacot, préstamos). Con el botón <b>⏸/×2 Periodo</b> de la ficha puedes suspender la retención en un periodo de pago o retener doble para compensar. Las faltas se capturan con el botón 📉 Incidencias.</p>
+      <p style="color:var(--mut);margin-bottom:14px">Se descuenta <b>en cada nómina</b> hasta que lo desactives (créditos Infonavit, Fonacot, préstamos). Con el botón <b>⏸/×2 Periodo</b> de la ficha puedes suspender la retención en un periodo de pago o retener doble para compensar. Las faltas se capturan en «Asistencia» → «Capturar incidencia».</p>
       <div class="fhint" style="margin-bottom:10px">Este trabajador cobra <b>${P.etiqueta}</b> (${P.dias} días), así que el monto se captura <b>por ${P.unidad.toLowerCase()}</b>. Si más adelante cambia de periodo, la retención se ajusta sola.</div>
       <div class="grid" style="grid-template-columns:1fr 1fr">
         <div><label>Tipo</label><select id="ds-tipo" onchange="dsModalidad()" ${anterior?'disabled':''}><option>INFONAVIT</option><option>FONACOT</option><option>PRESTAMO</option><option>OTRO</option></select></div>
@@ -362,10 +364,10 @@ function openDescuento(trabId,id){
 }
 async function saveDescuento(trabId){
   const w=WORKERS.find(x=>x.id===trabId);
-  const monto=parseFloat($('ds-monto').value);
+  const monto=redondearCentavos(parseFloat($('ds-monto').value)); // a centavos: 0.001 no es un descuento
   const factor=parseFloat($('ds-mensual').value);
   const tipo=$('ds-tipo').value;
-  const editarId=window._DSEDITID;
+  const editarId=window._DSEDITID,op=editarId?null:window._DSOP=window._DSOP||nuevaOperacion(),propio=editarId||op.id;
   const mod=tipo==='INFONAVIT'?(($('ds-mod')||{}).value||'CUOTA_FIJA'):'CUOTA_FIJA';
   const numeroCredito=tipo==='INFONAVIT'?$('ds-credito').value.trim():'';
   if(tipo==='INFONAVIT'&&!/^\d{10}$/.test(numeroCredito)){
@@ -374,8 +376,20 @@ async function saveDescuento(trabId){
   const mensual=factor>0?dsMensualEquivalente(mod,factor,w):0;
   if(mensual>0){const o=$('ds-motivo');if(!/MENSUAL/.test(o.value.toUpperCase()))o.value=(o.value?o.value+' | ':'')+'CUOTA MENSUAL $'+mensual.toFixed(2);}
   if(!monto||monto<=0){toast('Indica el monto del descuento.','err');return;}
-  const igual=!editarId&&DESC.find(d=>d.trabajador_id===trabId&&d.activo&&d.recurrente&&d.tipo===tipo&&(numeroCredito?String(d.numero_credito||'')===numeroCredito:Math.abs(Number(d.monto)-monto)<.005));
-  if(igual&&!confirm(`${fullName(w)} ya tiene activa una retención igual: ${tipo}${numeroCredito?' '+numeroCredito:''} de $${money(igual.monto)}. Si guardas otra, se le descontará dos veces.\n\n¿Registrar otra de todos modos?`))return;
+  // La lista en memoria puede no traer lo que otra persona acaba de guardar: se compara con lo que hay ahora en la base.
+  const hay=await sb.from('descuentos').select('*').eq('trabajador_id',trabId).eq('activo',true).eq('recurrente',true);
+  if(hay.error||!Array.isArray(hay.data)){toast('No se guardó: no se pudo revisar qué retenciones tiene ya esta persona. Intenta de nuevo.','err');return;}
+  const otras=hay.data.filter(d=>d.id!==propio),mismoCredito=numeroCredito&&otras.find(d=>d.tipo==='INFONAVIT'&&String(d.numero_credito||'').trim()===numeroCredito);
+  if(mismoCredito){
+    toast(`No se guardó: el crédito INFONAVIT ${numeroCredito} de ${fullName(w)} ya está registrado y activo ($${money(mismoCredito.monto)}). Si cambió la cuota, cierra esta ventana y usa «Editar» en esa retención.`,'err');
+    if(!DESC.some(d=>d.id===mismoCredito.id&&d.activo))await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;
+  }
+  const igual=!editarId&&otras.find(d=>d.tipo===tipo&&(tipo==='INFONAVIT'||Math.abs(Number(d.monto)-monto)<.005));
+  if(igual&&!confirm(tipo==='INFONAVIT'
+    ?`${fullName(w)} ya tiene activo otro crédito INFONAVIT (${igual.numero_credito||'sin número'}) de $${money(igual.monto)}. Si es el mismo crédito, cancela y edita ese registro: con dos se le descontará dos veces.\n\n¿Registrar otro de todos modos?`
+    :`${fullName(w)} ya tiene activa una retención igual: ${tipo} de $${money(igual.monto)}. Si guardas otra, se le descontará dos veces.\n\n¿Registrar otra de todos modos?`))return;
+  const sueldo=Number(w.sal_semanal)||0,antes=editarId?Number((DESC.find(d=>d.id===editarId)||{}).monto):NaN;
+  if(sueldo>0&&monto>sueldo+.005&&monto!==antes&&!confirm(`La retención de $${money(monto)} es mayor que el sueldo de ${fullName(w)} en su periodo ($${money(sueldo)}). Revisa que no sobren dígitos.\n\n¿Guardarla así?`))return;
   markWrite();
   /* Se guarda:
      · la PERIODICIDAD con la que se capturó el monto (Script 60): sin ese
@@ -400,7 +414,7 @@ async function saveDescuento(trabId){
   if(tipo==='FONACOT'){
     const actual=retPeriodoActual(retPeriodosDe(w)),sem='S'+(actual?actual.semana:isoWeek()),tope=limiteFonacotPeriodo(w,sem);
     const previsto=montoDescuento(fila,perDe(w),sem,w);
-    if(tope&&previsto+otrosFonacotPeriodo(w,sem,editarId)>tope.monto+.005){
+    if(tope&&previsto+otrosFonacotPeriodo(w,sem,propio)>tope.monto+.005){
       toast(`FONACOT excedería el límite conjunto del ${tope.porcentaje}% del salario de este periodo ($${money(tope.monto)}). Revisa cédula/NOI.`, 'err');return;
     }
   }
@@ -411,22 +425,28 @@ async function saveDescuento(trabId){
     if(vivo&&!confirm(`Este trabajador ya tiene un préstamo registrado en su calendario ($${money(vivo.monto_inicial)} del ${fmtD(vivo.fecha)}). Si es el mismo, cancela y captura ahí sus cuotas: con este descuento fijo se cobraría dos veces. ¿Registrar de todos modos?`))return;
   }
   if(!editarId)fila.creado_por=USER.email;
-  let {data,error}=editarId
-    ?await sb.from('descuentos').update(fila).eq('id',editarId).eq('trabajador_id',trabId).eq('obra_id',w.obra_id).eq('updated_at',window._DSEDITVER).select('id')
-    :await sb.from('descuentos').insert(fila);
+  const r=editarId
+    ?await guardarCambio('descuentos',editarId,fila,window._DSEDITVER,{que:'el cambio de la retención',filtro:q=>q.eq('trabajador_id',trabId).eq('obra_id',w.obra_id)})
+    :await guardarNuevo('descuentos',fila,op,{que:'la retención'});
+  let error=r.error;
   if(error&&/modalidad|factor|recalculo_auto/i.test(error.message||'')&&/column|does not exist|schema cache|could not find/i.test(error.message||'')){
     // sin el Script 63 se guarda igual, pero este crédito no se recalculará solo
     const f2={...fila}; delete f2.modalidad; delete f2.factor; delete f2.recalculo_auto;
-    if(!editarId)({error}=await sb.from('descuentos').insert(f2));
+    if(!editarId)({error}=await guardarNuevo('descuentos',f2,op,{que:'la retención'}));
     if(!error)toast('Guardado, pero SIN recálculo automático: falta correr el Script 63 en Supabase.','err');
   }
-  if(error){toast('Error: '+error.message,'err');return;}
-  if(editarId&&!data?.length){
+  if(editarId&&r.ajeno){
     toast('Otra persona cambió esta retención mientras la editabas. Ya se actualizó: vuelve a abrirla y captura de nuevo tu cambio.','err');
     await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;
   }
+  if(error){toast(textoRetencionNoGuardada(error),'err');return;}
   closeModal();toast(editarId?'Retención actualizada y auditada.':'Retención registrada: se aplicará en cada proyección.','ok');
   await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
+}
+/* El servidor no admite activo dos veces el mismo crédito INFONAVIT de una persona. */
+function textoRetencionNoGuardada(e,prefijo='No se guardó: '){
+  if(e?.code==='23505')return prefijo+'ese crédito INFONAVIT ya está registrado y activo para esta persona. Actualiza y edita ese registro.';
+  return e?.code?textoNoGuardado(e,prefijo):String(e?.message||e);
 }
 function openCreditoNumero(id){
   const d=DESC.find(x=>x.id===id&&x.obra_id===OBRA.id&&String(x.tipo).toUpperCase()==='INFONAVIT');
@@ -436,29 +456,30 @@ function openCreditoNumero(id){
     <div class="m-body"><p><b>${esc(w?fullName(w):'Trabajador')}</b> · descuento ${esc(typeof textoEstado==='function'?textoEstado(d.modalidad||'CUOTA_FIJA'):d.modalidad||'CUOTA_FIJA')} · $${money(d.monto)} por ${esc(d.periodicidad||'periodo')}.</p>
     <p class="fhint" style="margin:8px 0">Consulta el <b>Aviso de Retención de Descuentos</b> vigente y captura sus 10 dígitos. Cambiar este dato no modifica el factor ni el importe de la retención.</p>
     <label>No. de crédito INFONAVIT</label><input id="cn-numero" inputmode="numeric" maxlength="10" value="${esc(numeroCreditoInfonavit(d))}" placeholder="10 dígitos del aviso"></div>
-    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn dark" onclick="unaVez(this,()=>guardarCreditoNumero('${id}'))">Guardar número</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn dark" onclick="unaVez(this,()=>guardarCreditoNumero('${id}','${d.updated_at||''}'))">Guardar número</button></div>`,'md');
 }
-async function guardarCreditoNumero(id){
+async function guardarCreditoNumero(id,version){
   const numero=$('cn-numero').value.trim();
   if(!/^\d{10}$/.test(numero)){toast('El número de crédito INFONAVIT debe tener exactamente 10 dígitos.','err');return;}
   markWrite();
-  const fallo=await guardadoSinConfirmar(sb.from('descuentos').update({numero_credito:numero,actualizado_por:USER.email}).eq('id',id).eq('obra_id',OBRA.id).eq('tipo','INFONAVIT'));
-  if(fallo){toast('Número de crédito: '+fallo,'err');return;}
+  const r=await guardarCambio('descuentos',id,{numero_credito:numero,actualizado_por:USER.email},version,{que:'el número de crédito',filtro:q=>q.eq('obra_id',OBRA.id).eq('tipo','INFONAVIT')});
+  if(r.error){toast(textoRetencionNoGuardada(r.error,'Número de crédito: '),'err');return;}
   await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
   const d=DESC.find(x=>x.id===id);if(d)openDetail(d.trabajador_id);
   toast('Número de crédito guardado; coteja el factor y monto con el aviso.','ok');
 }
-async function toggleDescuento(id,estado){
+/* Los botones están en la ficha: el que se pulsó queda ocupado hasta que el servidor responde (se lee antes de preguntar). */
+async function toggleDescuento(id,estado,boton=typeof event==='object'?event?.currentTarget:null){
   if(!confirm(estado?'¿Reactivar este descuento?':'¿Desactivar este descuento? Dejará de aplicarse en las proyecciones (queda en el historial).'))return;
-  markWrite();
-  const previo=DESC.find(x=>x.id===id);
-  let q=sb.from('descuentos').update({activo:estado}).eq('id',id);
-  if(previo?.updated_at)q=q.eq('updated_at',previo.updated_at);
-  const {data,error}=await q.select('id');
-  if(error){toast('Error: '+error.message,'err');return;}
-  if(!data?.length){toast('Otra persona cambió este descuento. Ya se actualizó: revísalo antes de continuar.','err');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;}
-  closeModal();toast(estado?'Descuento reactivado.':'Descuento desactivado.','ok');
-  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
+  const cambiar=async()=>{
+    markWrite();
+    const r=await guardarCambio('descuentos',id,{activo:estado},DESC.find(x=>x.id===id)?.updated_at);
+    if(r.ajeno){toast('Otra persona cambió este descuento. Ya se actualizó: revísalo antes de continuar.','err');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;}
+    if(r.error){toast(textoRetencionNoGuardada(r.error,estado?'No se reactivó: ':'No se desactivó: '),'err');return;}
+    closeModal();toast(estado?'Descuento reactivado.':'Descuento desactivado.','ok');
+    await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
+  };
+  return boton?.tagName==='BUTTON'?unaVez(boton,cambiar):cambiar();
 }
 
 /* ---------- INCIDENCIAS DE LA SEMANA ---------- */
@@ -539,7 +560,7 @@ function incExistentes(){
   $('inc-exist').innerHTML=visibles.map(({d,w})=>`<article class="inc-aplicada" data-inc-id="${esc(d.id)}">
     <b>#${esc(w?.no_trab??'—')}</b><div><b>${w?esc(fullName(w)):'Trabajador no disponible en la lista'}</b><div class="fhint">${esc(w?.contratista||'Sin contratista disponible')} · ${esc(d.tipo)} · ${d.ajustes_semana?._periodo_nomina?esc(fmtD(d.ajustes_semana._periodo_nomina.desde)+' a '+fmtD(d.ajustes_semana._periodo_nomina.hasta)):esc(typeof periodoBreve==='function'?periodoBreve(sem.slice(1)):'S'+sem.slice(1))}</div></div>
     <div class="inc-importe"><b>$${money(d.monto)}</b> ${puedeEditarTrabajador()?`<button class="btn danger" onclick="incQuitar('${esc(d.id)}')">Quitar</button>`:''}</div>
-    <div class="inc-detalle">${esc(d.motivo||d.tipo)}${!w?` · ID: ${esc(d.trabajador_id)}`:''}</div></article>`).join('')||`<div class="empty">${ya.length?'Ninguna incidencia aplicada coincide con la búsqueda.':'No hay faltas ni incidencias activas aplicadas en '+esc(sem)+'.'}</div>`;
+    <div class="inc-detalle">${esc(movMotivo(d)||d.tipo)}${!w?` · ID: ${esc(d.trabajador_id)}`:''}</div></article>`).join('')||`<div class="empty">${ya.length?'Ninguna incidencia aplicada coincide con la búsqueda.':'No hay faltas ni incidencias activas aplicadas en '+esc(sem)+'.'}</div>`;
 }
 async function incQuitar(id){
   if(!puedeEditarTrabajador()){toast('Tu usuario sólo puede consultar.','err');return;}
@@ -554,7 +575,7 @@ async function incQuitar(id){
     d.activo=false;
     if(OBRA?.id===obraId){renderTable();if($('inc-exist'))incExistentes();}
     toast('Incidencia desactivada; se conserva en el historial.','ok');
-  }catch(e){toast('No se quitó: '+e.message,'err');}finally{window._INCQUITANDO=false;}
+  }catch(e){toast(textoNoGuardado(e,'No se quitó: ','la incidencia'),'err');}finally{window._INCQUITANDO=false;}
 }
 async function saveIncidencias(){
   if(!window.PLATINUM_CALENDARIO){toast("Actualiza la plataforma para abrir el calendario unificado.","err");return;}
@@ -708,7 +729,7 @@ function renderCalRetCuerpo(p,filas,cierre){
       <span>${f.origen==='FIJO'?'🔁 Fijo':'📉 Incidencia'}</span>
       <span>${tag(f.estado)}</span>
       <span style="font-weight:700;${f.monto===0?'color:var(--mut)':''}">$${money(f.monto)}</span>
-      <span style="font-size:11.5px">${esc(f.d.motivo||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}</span>
+      <span style="font-size:11.5px">${esc(movMotivo(f.d)||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}</span>
       <span>${f.origen==='FIJO'&&!cierre&&puedeEditarTrabajador()?`<button class="btn" style="padding:2px 8px;font-size:10.5px" onclick="openAjusteRetencion('${f.d.id}',${semN})">✏️ Ajustar</button>`:''}</span>
     </div>`).join('')}
     </div>`;
@@ -725,7 +746,7 @@ function exportCalendarioRet(){
     if(f.enNomina)t+=f.monto;
     rows.push([f.w.no_trab??'',fullName(f.w),f.w.contratista||'',f.enNomina?'EN NÓMINA':f.w.estatus,f.d.tipo,f.origen,
        f.estado==='PAUSADO'?'PAUSADO (no se retiene)':f.estado==='DOBLE'?'DOBLE (compensación)':f.estado==='AJUSTADO'?'AJUSTADO':f.estado==='NORMAL'?'NORMAL':'—',
-       f.monto,(f.d.motivo||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
+       f.monto,(movMotivo(f.d)||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
     styles.push([ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cell]);
   });
   rows.push(['TOTAL A RETENER (SÓLO EN NÓMINA)','','','','','','',t,'']);
@@ -748,7 +769,7 @@ function buildRetDetalleWS(act,sem,colB){
   filas.forEach(f=>{t+=f.monto;
     rows.push([f.w.no_trab??'',fullName(f.w),bVal(f.w),f.d.tipo,f.origen,
        f.estado==='PAUSADO'?'PAUSADO (no se retiene)':f.estado==='DOBLE'?'DOBLE (compensación)':f.estado==='AJUSTADO'?'AJUSTADO':f.estado==='NORMAL'?'NORMAL':'—',
-       f.monto,(f.d.motivo||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
+       f.monto,(movMotivo(f.d)||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
     styles.push([ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cell]);
   });
   rows.push(['TOTAL RETENCIONES','','','','','',t,'']);

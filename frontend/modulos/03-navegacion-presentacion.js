@@ -72,15 +72,23 @@ function navActualizarPermisos(){
   // Las cuentas de consulta lo ven escrito en todas las pantallas, en vez de descubrirlo al intentar guardar.
   const franja=$('aviso-consulta');if(franja)franja.hidden=puedeEditarTrabajador();
 }
+/* Al volver al lugar donde se estaba (recarga o cambio de versión) el menú abre el módulo de esa pantalla, sin desplegar el cajón. */
+function navModuloDeVista(){
+  const modulo=document.querySelector('.sb-nav [aria-current]')?.closest?.('[data-nav-module]')?.dataset.navModule;
+  if(modulo)navMarcarModulo(document.querySelector(`[data-nav-tab="${modulo}"]`));
+}
 function navSeleccionarModulo(tab){
-  if(NAV_STEP!=='trabajadores'||!tab?.dataset.navTab)return;
+  if(navMarcarModulo(tab))toggleSidebar(true);
+}
+function navMarcarModulo(tab){
+  if(NAV_STEP!=='trabajadores'||!tab?.dataset.navTab)return false;
   for(const otro of document.querySelectorAll('[data-nav-tab]')){
     const activo=otro===tab,panel=$(otro.getAttribute('aria-controls'));
     otro.setAttribute('aria-selected',String(activo));
     otro.tabIndex=activo?0:-1;
     if(panel)panel.hidden=!activo;
   }
-  toggleSidebar(true);
+  return true;
 }
 function navTeclasModulo(e){
   const tab=e.target.closest?.('[data-nav-tab]');
@@ -140,6 +148,7 @@ function navObservarModal(){
   if(!contenedor||NAV_MODAL_OBSERVADO===contenedor)return;
   NAV_MODAL_OBSERVADO=contenedor;
   new MutationObserver(()=>{
+    navAnotar();
     if(NAV_MODAL_OBSERVADO!==contenedor||NAV_STEP!=='trabajadores')return;
     const modal=contenedor.querySelector('.overlay:last-child');
     if(!modal&&NAV_MENU_MODAL){
@@ -165,6 +174,109 @@ function navSeguirModal(origen,alcance){
     encabezado.focus();
   }
   renderCrumbs();
+}
+/* ---------- BOTÓN ATRÁS ----------
+   Cada pantalla y la ventana abierta tienen su lugar en el historial del navegador: Atrás cierra la ventana (con las mismas
+   preguntas que Escape; si se está guardando no se cierra), regresa a la pantalla anterior y en la primera avisa antes de
+   salir. El lugar viaja en history.state, así que sirve también después de recargar.
+   sobra: ese paso muestra la misma pantalla que el de abajo (una ventana, abierta o ya cerrada con ×); lo ocupa la siguiente
+   pantalla y Atrás lo salta, para que ninguna pulsación se quede sin hacer nada. */
+const NAV_ATRAS={listo:false,n:0,lugar:null,ventana:false,sobra:false,enTope:false,moviendo:false,reloj:0};
+const navHayVentana=()=>!!$('modals')?.querySelector('.overlay');
+const navMismo=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function navLugar(){
+  const en=NAV_STEP==='trabajadores';
+  return {paso:NAV_STEP,empresa:EMPRESA_ACTIVA,obra:en?OBRA?.id||null:null,vista:en?VIEW:'',pestana:en&&VIEW==='conciliador'?window.PLATINUM_CONCILIADOR_SEMANAL?.pestana?.()||'':''};
+}
+function navPoner(modo,lugar,{ventana=false,sobra=false,tope=false}={}){
+  const h=NAV_ATRAS;if(modo==='pushState')h.n++;
+  Object.assign(h,{lugar,ventana,sobra,enTope:tope});
+  try{history[modo]({platinum:1,u:USER?.id,n:h.n,lugar,ventana,sobra,tope},'');}catch(e){h.listo=false;}
+}
+/* Se llama cada vez que cambia la pantalla o se abre o cierra una ventana. Espera un instante: abrir una herramienta pasa
+   por varios cambios seguidos y sólo cuenta donde termina. */
+function navAnotar(){
+  const h=NAV_ATRAS;if(!h.listo||h.reloj)return;
+  h.reloj=setTimeout(()=>{h.reloj=0;navAnotarYa();},60);
+}
+function navAnotarYa(){
+  const h=NAV_ATRAS;if(!h.listo||h.moviendo||NAV_BUSY||!USER)return;
+  const lugar=navLugar(),ventana=navHayVentana(),misma=navMismo(lugar,h.lugar);
+  if(misma&&ventana===h.ventana)return;
+  navPoner(h.sobra||misma&&!ventana?'replaceState':'pushState',lugar,{ventana,sobra:misma&&(h.sobra||ventana)});
+}
+/* El historial empieza con el primer toque o tecla dentro de la plataforma: los navegadores se saltan los pasos agregados sin él.
+   Después de recargar continúa el que ya había. */
+function navHistorialListo(){
+  if(typeof history==='undefined'||!history.pushState||NAV_ATRAS.escucha)return;
+  NAV_ATRAS.escucha=true;try{history.scrollRestoration='manual';}catch(e){}
+  const previo=history.state;
+  if(previo?.platinum&&previo.u===USER?.id&&!previo.tope){
+    Object.assign(NAV_ATRAS,{listo:true,n:previo.n});
+    navPoner('replaceState',navLugar(),{ventana:navHayVentana(),sobra:!!previo.sobra&&navMismo(previo.lugar,navLugar())});
+  }
+  const gesto=()=>{
+    if(!USER||NAV_ATRAS.moviendo||NAV_ATRAS.listo&&!NAV_ATRAS.enTope)return;
+    if(!NAV_ATRAS.listo){NAV_ATRAS.listo=true;navPoner('replaceState',null,{tope:true});}
+    if(NAV_ATRAS.listo)navPoner('pushState',navLugar(),{ventana:navHayVentana()});
+  };
+  for(const t of ['pointerdown','keydown'])document.addEventListener(t,gesto,true);
+  window.addEventListener('popstate',()=>{if(NAV_ATRAS.listo&&!NAV_ATRAS.moviendo)navSeguirHistorial();});
+}
+/* Mueve el historial desde el código y espera a que el navegador lo confirme. */
+function navMover(pasos){
+  return new Promise(fin=>{
+    let reloj;const listo=()=>{clearTimeout(reloj);window.removeEventListener('popstate',listo);fin();};
+    reloj=setTimeout(listo,800);window.addEventListener('popstate',listo);history.go(pasos);
+  });
+}
+/* Lleva la pantalla al lugar del historial donde quedó el navegador. Si no se puede salir de donde está, el historial regresa. */
+async function navSeguirHistorial(){
+  const h=NAV_ATRAS;h.moviendo=true;
+  // Otra pulsación mientras se cargaba la pantalla ya movió el historial: ese paso no se reescribe, la vuelta siguiente lo atiende.
+  const poner=(n,lugar,o)=>{if(history.state?.n===n)navPoner('replaceState',lugar,o);};
+  try{
+    for(let i=0;i<30;i++){
+      const d=history.state;if(!d?.platinum||d.n===h.n)break;
+      const quedarse=()=>navMover(h.n-d.n);let cerro=false;
+      if(d.n<h.n&&esPantallaChica()&&sidebarVisible()&&!navHayVentana()){toggleSidebar(false);await quedarse();break;}// en el teléfono primero cierra el menú
+      if(navHayVentana()){
+        await cerrarVentana(true);
+        // Una ventana abierta desde la ficha regresa a la ficha un instante después.
+        await new Promise(r=>setTimeout(r,30));
+        if(navHayVentana()){await quedarse();break;}
+        if(d.n<h.n&&!h.sobra){await quedarse();poner(h.n,navLugar());break;}
+        cerro=true;
+      }
+      // Una ventana ya cerrada no se vuelve a abrir con Adelante.
+      if(d.n>h.n&&d.sobra&&navMismo(navLugar(),d.lugar)){await quedarse();break;}
+      const estaba=h.n;Object.assign(h,{n:d.n,lugar:d.lugar,ventana:false,sobra:!!d.sobra,enTope:false});
+      if(d.tope||d.u!==USER?.id){
+        Object.assign(h,{lugar:navLugar(),sobra:false,enTope:true});// sin agregar otro paso: la siguiente pulsación sí sale
+        if(!cerro&&USER)toast('Estás en la primera pantalla. Pulsa Atrás otra vez si quieres salir de la plataforma.');
+        break;
+      }
+      if(navMismo(navLugar(),d.lugar)){
+        if(d.n<estaba&&!cerro){await navMover(-1);continue;}// un paso que no cambia nada se salta
+        if(d.ventana)poner(d.n,d.lugar,{sobra:!!d.sobra});
+        break;
+      }
+      if(!navPuedeCambiar()){h.n=estaba;h.lugar=navLugar();await quedarse();break;}
+      await navRestaurar(d.lugar);
+      const aqui=navLugar();poner(d.n,aqui,{sobra:navMismo(aqui,d.lugar)?!!d.sobra:true});
+    }
+  }catch(e){toast('No se pudo regresar: '+textoError(e),'err');}
+  finally{h.moviendo=false;navAnotar();}
+}
+async function navRestaurar(l){
+  if(l.paso!=='trabajadores'){if(EMPRESAS[l.empresa])EMPRESA_ACTIVA=l.empresa;showNavStep(l.paso);return;}
+  const o=OBRAS.find(x=>x.id===l.obra&&x.activa!==false);
+  if(!o){toast('Ese centro ya no está disponible para tu usuario.');return;}
+  if(OBRA?.id!==o.id){await selectObra(o.id);if(OBRA?.id!==o.id)return;}
+  EMPRESA_ACTIVA=empresaDeObra(o);
+  const c=window.PLATINUM_CONCILIADOR_SEMANAL;
+  if(l.vista==='conciliador'&&c)await(l.pestana==='cheques'?c.cheques():c.flujo());
+  else if(VIEW!==l.vista||NAV_STEP!=='trabajadores')await setView(l.vista);
 }
 /* Las entradas contextuales conservan el contrato sbGo(fn). */
 function sbGo(fn,origen=null,completo=true){
@@ -251,10 +363,10 @@ const NAV_SINONIMOS={
   'Control de cambios de salario':'sueldo aumento modificacion salarial','Transferir de obra':'traslado mover cambiar centro','Solicitud de empleo':'formato candidato vacante',
   'Exportar expedientes (filtro actual)':'descargar documentos zip','Reporte de documentación':'papeles faltantes documentos incompletos expediente','Documentos de Drive (sólo lectura)':'google archivos carpeta','Control de papeles':'recepcion entregas documentos firmas',
   'Actas':'acta administrativa falta sancion disciplina abandono','NOM-035':'cuestionario riesgo psicosocial evaluacion','Listas de asistencia + directorio':'asistencia firmas checar pase de lista telefonos','Movimientos de la semana':'altas bajas faltas incidencias semana',
-  'Vacaciones y permisos':'dias descanso prima vacacional ausencia','Capturar incidencia':'falta retardo descuento incidencias semana','Proyección de nómina':'calcular nomina raya dispersion prenomina pago semana','Dispersión a otros bancos':'transferencia spei interbancaria layout','ISR mensual quincenal':'impuesto retencion ajuste',
+  'Vacaciones y permisos':'dias descanso prima vacacional ausencia','Capturar incidencia':'falta retardo descuento incidencias semana horas extras tiempo extraordinario festivos descansos laborados trabajados bonos premio puntualidad comision percepcion','Proyección de nómina':'calcular nomina raya dispersion prenomina pago semana diferenciales','Dispersión a otros bancos':'transferencia spei interbancaria layout','ISR mensual quincenal':'impuesto retencion ajuste',
   'Calendario de retenciones':'infonavit fonacot pension descuentos creditos prestamos','Papeles de prestaciones y finiquitos':'finiquito liquidacion renuncia carta','PTU / Aguinaldo':'utilidades reparto aguinaldo corrida gratificacion','Cierres y versiones · Conciliador':'cerrar semana autorizar version','Bitácora de nómina':'historial cambios auditoria',
   'Movimientos afiliatorios':'imss alta baja modificacion salario idse','DISPMAG para IDSE':'imss presentar archivo altas bajas reingresos modificacion salario txt lote','Faltas y vacaciones para NOI':'importar faltas incapacidades prima vacacional aspel excel plantilla ausencias certificado','Incidentes, incapacidades y ST-7':'accidente trabajo riesgo certificado imss','Altas y bajas sin servicio':'no trabajo cancelar alta','Importar acuses IMSS':'subir pdf acuse idse alta baja',
-  'Avisos INFONAVIT · por RP':'retencion credito vivienda suspension','Expediente de cumplimiento':'siroc repse opinion poliza vigencia','Conciliador General':'conciliar noi banco bbva timbrado cuadre','Verificar números vs NOI':'numero trabajador comparar','Importar recibos PDF y XML':'cfdi timbrado subir recibos nomina','Faltan recibos de nómina':'recibos pendientes faltantes',
+  'Avisos INFONAVIT · por RP':'retencion credito vivienda suspension','Expediente de cumplimiento':'siroc repse opinion poliza vigencia','Conciliador General':'conciliar noi banco bbva timbrado timbrar timbres cuadre fotografias otras semanas periodo anterior','Verificar números vs NOI':'numero trabajador comparar','Importar recibos PDF y XML':'cfdi timbrado subir recibos nomina','Faltan recibos de nómina':'recibos pendientes faltantes',
   'Importar pagos bancarios':'bbva comprobante transferencia subir pago','Faltan comprobantes bancarios':'pagos sin comprobante','Gestión de Cheques':'cheque expedir entregar folio chequera','Revisión de pagos del sábado':'raya sabado confirmar','Conciliador de aguinaldo':'aguinaldo extraordinaria noi banco timbrado','Cargar respuesta del banco':'exp excel bbva tarjetas cuentas clabe alta importar',
   'Requisición de tarjetas':'solicitar tarjeta bancaria cuenta crear','Recepción de tarjetas (firmas)':'entregar tarjeta firma','Cuadrillas por contratista':'equipo grupo cabo','Contratistas / REPSE':'registro repse folio vigencia','Editar contratistas':'cambiar contratista asignar',
   'Proyección por contratista':'nomina contratista destajo','Resumen por contratista':'cuantos personas contratista','Concentrado por contratista':'percepciones isr imss neto','Plantilla a una fecha':'cuantos activos fecha historico','Personal histórico':'antiguos bajas anteriores','Comparador de salarios':'conasami minimo profesional tabulador aumento sueldo puestos porcentaje oficio','Correos creados':'correo electronico gmail',
@@ -265,7 +377,9 @@ function navOpciones(){
   const ruta=b=>[b.closest('[data-nav-module]')?.dataset.navTitle,b.closest('[data-nav-section]')?.dataset.navSection].filter(Boolean).join(' › ');
   const lista=[...document.querySelectorAll('.sb-nav [data-nav-label]')].filter(b=>navBoton(b.dataset.navLabel)===b)
     .map(b=>({texto:b.dataset.navLabel,detalle:ruta(b),buscar:b.dataset.navLabel+' '+(NAV_SINONIMOS[b.dataset.navLabel]||'')+' '+ruta(b),ir:()=>b.click()}));
-  for(const o of OBRAS.filter(o=>o.activa!==false&&o.id!==OBRA?.id))lista.push({texto:o.nombre,detalle:'Cambiar de centro · '+(EMPRESAS[empresaDeObra(o)]?.corto||''),buscar:'centro obra '+o.nombre,centro:true,ir:()=>selectObra(o.id)});
+  // Las reuniones no tienen botón en el menú: se abren desde los cheques y sólo las usa quien captura.
+  if(typeof openReunionesEntrega==='function'&&puedeEditarTrabajador()&&navBoton('Gestión de Cheques'))lista.push({texto:'Reuniones de entrega de cheques',detalle:ruta(navBoton('Gestión de Cheques')),buscar:'reuniones de entrega de cheques juntas programar firma recoger',ir:()=>sbGo(openReunionesEntrega)});
+  for(const o of OBRAS.filter(o=>o.activa!==false&&o.id!==OBRA?.id))lista.push({texto:o.nombre,detalle:'Cambiar de centro · '+(EMPRESAS[empresaDeObra(o)]?.corto||''),buscar:'centro obra '+o.nombre,centro:true,ir:()=>selectObra(o.id,navPestanaAbierta())});
   return lista;
 }
 /* Todas las palabras deben aparecer (al inicio de alguna palabra). Primero lo que coincide en el nombre. */
@@ -276,27 +390,65 @@ function navFiltrar(lista,q){
   return lista.map(x=>{const todas=t.every(p=>tiene(x.buscar,p));return todas?{x,n:t.filter(p=>tiene(x.texto,p)).length+(padronTextoBusqueda(x.texto).startsWith(t.join(' '))?1:0)}:null;})
     .filter(Boolean).sort((a,b)=>b.n-a.n).map(r=>r.x);
 }
-function abrirIrA(){
+/* Personas de cualquier centro que esta cuenta pueda ver: cuáles, lo decide la base. Por nombre (con o sin acentos), número,
+   CURP, RFC o NSS; la papelera no cuenta. */
+const NAV_PERSONAS=8;
+async function navPersonas(texto){
+  const palabras=padronTextoBusqueda(texto).split(' ').filter(Boolean),clave=palabras.join('');
+  let q=sb.from('trabajadores').select('id,no_trab,primer_apellido,segundo_apellido,nombres,estatus,obra_id').eq('eliminado',false);
+  if(clave.length>=10&&/\d{4}/.test(clave))q=q.or(['curp','rfc','nss'].map(c=>`${c}.ilike.${clave}*`).join(','));
+  else for(const p of palabras){
+    if(/^\d{1,6}$/.test(p)){q=q.eq('no_trab',Number(p));continue;}
+    const letras=p.replace(/[AEIOUN]/g,x=>({A:'[AÁÀÄ]',E:'[EÉÈË]',I:'[IÍÌÏ]',O:'[OÓÒÖ]',U:'[UÚÙÜ]',N:'[NÑ]'})[x]);
+    q=q.or(['primer_apellido','segundo_apellido','nombres'].map(c=>`${c}.imatch.${letras}`).join(','));
+  }
+  const {data,error}=await q.order('primer_apellido').order('id').limit(60);
+  if(error)throw Error(error.message);
+  // Primero a quien se le escribió el nombre desde el principio de la palabra; luego los activos.
+  const inicia=w=>{const n=' '+padronTextoBusqueda(fullName(w));return palabras.every(p=>/^\d+$/.test(p)||n.includes(' '+p));};
+  return (data||[]).map(w=>({w,o:OBRAS.find(o=>o.id===w.obra_id),n:(inicia(w)?2:0)+(w.estatus==='ACTIVO'?1:0)})).filter(x=>x.o).sort((a,b)=>b.n-a.n)
+    .map(({w,o})=>({texto:fullName(w),detalle:`Abrir ficha · #${w.no_trab??'—'} · ${o.nombre} · ${textoEstado(w.estatus)}`,ir:()=>personaIr('abrir',w.id,w.obra_id)}));
+}
+function abrirIrA(inicial=''){
   if(NAV_STEP!=='trabajadores'||!navPuedeCambiar())return;
-  const opciones=navOpciones();let visibles=[],activa=0;
+  const opciones=navOpciones();let visibles=[],activa=0,gente={texto:'',filas:[]},turno=0,reloj=0;
   modal(`<div class="m-head"><h2>Ir a…</h2><button class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
     <div class="m-body" data-sin-guardar><input id="ir-q" type="search" role="combobox" aria-expanded="true" aria-controls="ir-lista" aria-autocomplete="list" autocomplete="off" aria-label="Buscar herramienta, centro o persona" placeholder="Escribe qué necesitas: finiquito, IDSE, cheque, un centro o una persona…">
-      <div id="ir-lista" role="listbox" aria-label="Resultados"></div><p class="fhint">↑ ↓ para moverte · Enter para abrir · Esc para cerrar</p></div>`,'md ir-a');
+      <div id="ir-lista" role="listbox" aria-label="Resultados"></div><p id="ir-nota" role="status" style="margin:8px 12px 0;font-size:12px;color:var(--mut)"></p><p class="fhint">↑ ↓ para moverte · Enter para abrir · Esc para cerrar</p></div>`,'md ir-a');
   const q=$('ir-q'),caja=$('ir-lista');
   const marcar=()=>{caja.querySelectorAll('[role=option]').forEach((b,i)=>{b.setAttribute('aria-selected',String(i===activa));if(i===activa){q.setAttribute('aria-activedescendant',b.id);b.scrollIntoView?.({block:'nearest'});}});};
-  const pintar=()=>{
-    const texto=q.value.trim();visibles=navFiltrar(opciones,texto);activa=0;
+  const pintar=(seguir=false)=>{
+    const texto=q.value.trim();visibles=navFiltrar(opciones,texto);if(!seguir)activa=0;
     if(texto)visibles.push({texto:`Buscar «${texto}» en la lista de trabajadores`,detalle:OBRA.nombre,ir:()=>navBuscarPersona(texto)});
-    caja.innerHTML=visibles.map((x,i)=>`<button type="button" role="option" tabindex="-1" id="ir-op-${i}" data-i="${i}"><b>${esc(x.texto)}</b><small>${esc(x.detalle)}</small></button>`).join('');marcar();
+    // Las personas van al final: al llegar no mueven la opción que ya estaba marcada ni vuelven a dibujar las demás (se perdería el clic a medio dar).
+    const fijas=visibles.length;if(gente.texto===texto)visibles.push(...gente.filas.slice(0,NAV_PERSONAS));
+    const filas=visibles.map((x,i)=>`<button type="button" role="option" tabindex="-1" id="ir-op-${i}" data-i="${i}"><b>${esc(x.texto)}</b><small>${esc(x.detalle)}</small></button>`);
+    if(seguir){while(caja.children.length>fijas)caja.lastElementChild.remove();caja.insertAdjacentHTML('beforeend',filas.slice(fijas).join(''));}
+    else caja.innerHTML=filas.join('');
+    marcar();
+  };
+  /* Espera a que dejen de escribir. Una respuesta atrasada, o de otra búsqueda, no se pinta. */
+  const nota=t=>{if($('ir-nota'))$('ir-nota').textContent=t;};
+  const buscarGente=()=>{
+    const texto=q.value.trim(),mio=++turno;clearTimeout(reloj);nota('');
+    if(padronTextoBusqueda(texto).replace(/ /g,'').length<3)return;
+    reloj=setTimeout(async()=>{
+      nota('Buscando personas en todos tus centros…');
+      let filas=[],aviso='';
+      try{filas=await navPersonas(texto);aviso=filas.length>NAV_PERSONAS?`Hay más de ${NAV_PERSONAS} personas: escribe también el otro apellido o el nombre.`:filas.length?`${filas.length} persona${filas.length>1?'s':''} en tus centros.`:visibles.length>1?'':'Ninguna persona de tus centros coincide con lo que escribiste.';}
+      catch(e){aviso='No se pudo buscar en los demás centros. '+textoError(e);}
+      if(mio!==turno||$('ir-q')!==q)return;
+      gente={texto,filas};pintar(true);nota(aviso);
+    },250);
   };
   const abrir=i=>{const x=visibles[i];if(!x)return;closeModal(true);x.ir();};
-  q.oninput=pintar;caja.onclick=e=>{const b=e.target.closest('[data-i]');if(b)abrir(Number(b.dataset.i));};
+  q.oninput=()=>{pintar();buscarGente();};caja.onclick=e=>{const b=e.target.closest('[data-i]');if(b)abrir(Number(b.dataset.i));};
   q.onkeydown=e=>{
     if(e.key==='Enter'){e.preventDefault();abrir(activa);return;}
     const d={ArrowDown:1,ArrowUp:-1,PageDown:6,PageUp:-6}[e.key];if(!d||!visibles.length)return;
     e.preventDefault();activa=Math.abs(d)===1?(activa+d+visibles.length)%visibles.length:Math.max(0,Math.min(visibles.length-1,activa+d));marcar();
   };
-  pintar();q.focus();
+  q.value=typeof inicial==='string'?inicial.trim():'';pintar();if(q.value)buscarGente();q.focus();
 }
 function navBuscarPersona(texto){
   if(VIEW!=='trab')setView('trab');resetWorkerFilters();

@@ -89,7 +89,7 @@ async function enterApp(){
   let permisos=await cargaPermisos(); // define si es VIP (control interno salarial)
   if(permisos===false){await new Promise(r=>setTimeout(r,800));permisos=await cargaPermisos();}
   if(permisos===false)return entradaFallo('No se pudieron leer los permisos de tu cuenta. '+(PERMISOS_RECHAZADOS?'Tu conexión está bien: avisa a quien administra el sistema.':'Revisa tu conexión y vuelve a intentar.'));
-  if(SOLO_CONTRATOS){await window.PLATINUM_CONTRATOS_CONSULTA.abrir();return;}
+  if(SOLO_CONTRATOS){await window.PLATINUM_CONTRATOS_CONSULTA.abrir();if(typeof navHistorialListo==='function')navHistorialListo();return;}
   pintarLogo();renderCrumbs();initSidebar();iaMostrarFab();
   /* 2026-12-05: centros, configuración y contratistas son lecturas independientes; se piden juntas (antes, en cascada).
      El perfil de sólo contratos no las hace: se decide con los permisos, que van primero. */
@@ -106,9 +106,10 @@ async function enterApp(){
   if($('btn-papelera'))$('btn-papelera').classList.toggle('hide',!esAdmin());
   if($('btn-edit-centro'))$('btn-edit-centro').classList.toggle('hide',!esAdmin());
   let lugar=null;try{lugar=JSON.parse(sessionStorage.getItem('platinum_lugar')||'null');}catch(e){}
-  showNavStep('empresa');
+  showNavStep('empresa');NAV_DESTINO='';
   startRealtime();
   if(lugar&&typeof volverAlLugar==='function')await volverAlLugar(lugar);
+  if(typeof navHistorialListo==='function')navHistorialListo();
 }
 /* Al recargar esta misma pestaña (F5 o versión nueva) se vuelve al centro y a la vista donde se estaba. En una entrada
    nueva se elige: «Continuar en…» queda a un clic, para no capturar por rutina en el centro equivocado. */
@@ -118,9 +119,11 @@ async function volverAlLugar(l){
   await selectObra(o.id);
   if(OBRA?.id!==o.id||NAV_STEP!=='trabajadores')return;
   toast(`Sigues en ${o.nombre}. Para cambiar de empresa o de centro ${window.matchMedia?.('(max-width:760px)').matches?'toca la lupa y escribe «centro»':'usa la ruta de arriba'}.`);
-  if(l.v&&l.v!=='trab'&&VISTAS[l.v]&&VIEW==='trab')await setView(l.v);
+  if(l.v==='conciliador'&&l.p==='cheques'&&VIEW==='trab'&&window.PLATINUM_CONCILIADOR_SEMANAL?.cheques)await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();
+  else if(l.v&&l.v!=='trab'&&VISTAS[l.v]&&VIEW==='trab')await setView(l.v);
+  if(typeof navModuloDeVista==='function')navModuloDeVista();
 }
-function guardarLugar(){try{sessionStorage.setItem('platinum_lugar',JSON.stringify({u:USER?.id,o:OBRA?.id,v:VIEW}));}catch(e){}}
+function guardarLugar(){try{sessionStorage.setItem('platinum_lugar',JSON.stringify({u:USER?.id,o:OBRA?.id,v:VIEW,p:window.PLATINUM_CONCILIADOR_SEMANAL?.pestana?.()||''}));}catch(e){}}
 /* Últimos centros usados en este equipo por esta cuenta (sólo sus claves). */
 function centrosRecientes(){
   let ids=[];
@@ -135,7 +138,7 @@ function renderContinuar(){
   const caja=$('continuar-centro');if(!caja)return;
   const [ultimo,...otros]=centrosRecientes();
   if(!OBRAS.length){caja.innerHTML=`<div class="aviso-cuenta" role="status">Tu cuenta no tiene centros de trabajo asignados o está desactivada. Pide al administrador que revise tus permisos.</div>`;return;}
-  const boton=(o,clase)=>`<button type="button" class="${clase}" ${NAV_BUSY?'disabled':''} onclick="selectObra('${o.id}')">${NAV_BUSY&&OBRA?.id===o.id?'Abriendo '+esc(o.nombre)+'…':(clase==='continuar-btn'?'<small>Continuar en</small><b>'+esc(o.nombre)+'</b><small>'+esc(EMPRESAS[empresaDeObra(o)]?.corto||'')+'</small>':esc(o.nombre))}</button>`;
+  const boton=(o,clase)=>`<button type="button" class="${clase}" ${NAV_BUSY?'disabled':''} onclick="selectObra('${o.id}',NAV_DESTINO)">${NAV_BUSY&&OBRA?.id===o.id?'Abriendo '+esc(o.nombre)+'…':(clase==='continuar-btn'?'<small>Continuar en</small><b>'+esc(o.nombre)+'</b><small>'+esc(EMPRESAS[empresaDeObra(o)]?.corto||'')+'</small>':esc(o.nombre))}</button>`;
   caja.innerHTML=ultimo?`${boton(ultimo,'continuar-btn')}${otros.length?`<div class="continuar-otros"><span>Otros centros recientes:</span>${otros.map(o=>boton(o,'btn')).join('')}</div>`:''}`:'';
 }
 
@@ -230,11 +233,15 @@ function actualizarDatosCompartidos(){
 
 /* ---------- obras ---------- */
 let NAV_STEP='empresa',NAV_BUSY=false;
+/* Quien cambia de centro desde el Conciliador o desde Gestión de Cheques sigue ahí en el centro nuevo; desde cualquier otra
+   pantalla se abre el padrón. Se anota antes de salir, porque al salir el Conciliador olvida su pestaña. */
+let NAV_DESTINO='';
+function navPestanaAbierta(){return VIEW==='conciliador'&&window.PLATINUM_CONCILIADOR_SEMANAL?.pestana?.()||'';}
 function showNavStep(step){
   if(NAV_BUSY)return;
   if(!['empresa','obra','trabajadores'].includes(step))return;
   if(step==='trabajadores'&&!OBRA)return;
-  if(step!=='trabajadores'){window.PLATINUM_CONCILIADOR_SEMANAL?.salir();try{sessionStorage.removeItem('platinum_lugar');}catch(e){}}
+  if(step!=='trabajadores'){if(NAV_STEP==='trabajadores')NAV_DESTINO=navPestanaAbierta();window.PLATINUM_CONCILIADOR_SEMANAL?.salir();try{sessionStorage.removeItem('platinum_lugar');}catch(e){}}
   NAV_STEP=step;
   $('scr-app').setAttribute('data-nav',step);
   const fab=$('ia-fab');if(fab)fab.classList.toggle('nav-hidden',step!=='trabajadores');
@@ -278,7 +285,7 @@ function renderObraBar(){
   renderEmpresaSelector();
   const obras=obrasEmpresa();
   $('obra-bar').innerHTML=(esAdmin()?`<button class="obra-tab" style="color:var(--gold)" onclick="openNuevaObra()" title="Agregar centro a ${esc(EMPRESAS[EMPRESA_ACTIVA].corto)}">➕ Centro</button>`:'')+obras.map(o=>`
-    <button class="obra-tab ${OBRA&&o.id===OBRA.id?'on':''}" ${NAV_BUSY?'disabled':''} onclick="selectObra('${o.id}')">
+    <button class="obra-tab ${OBRA&&o.id===OBRA.id?'on':''}" ${NAV_BUSY?'disabled':''} onclick="selectObra('${o.id}',NAV_DESTINO)">
       ${o.tipo==='OFICINA'?'🏢':'🏗'} ${esc(o.nombre)} <span class="cnt" id="cnt-${o.id}"></span>
       <small>Registro patronal: ${esc(o.registro_patronal||'Sin capturar')}${o.tipo!=='OFICINA'?' · SIROC: '+esc(o.registro_siroc||'Sin capturar'):''}</small>
     </button>`).join('');
@@ -321,9 +328,17 @@ function openEditObra(id){
     <div class="m-foot">
       <button class="btn danger" style="background:#7a1414;border-color:#7a1414;margin-right:auto" onclick="askDeleteObra('${o.id}')">🗑 Eliminar obra</button>
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="saveEditObra('${o.id}')">💾 Guardar cambios</button>
+      <button class="btn dark" onclick="unaVez(this,()=>saveEditObra('${o.id}'))">💾 Guardar cambios</button>
     </div>`,'md');
-  EO_EFECTO=null;eoTipoUI();
+  EO_LEIDO={...o};EO_EFECTO=null;eoTipoUI();
+}
+/* El centro como se leyó al abrir la edición: sólo se manda lo que la persona cambió y sólo si eso sigue igual en la base,
+   para no regresar lo que otra persona corrigió mientras tanto. */
+let EO_LEIDO=null;
+const EO_CAMPOS={nombre:'el nombre',ubicacion:'la ubicación',empresa_codigo:'la empresa',tipo:'el tipo de centro',registro_patronal:'el registro patronal',prima_rt:'la prima de riesgo',registro_siroc:'el registro SIROC'};
+function eoCambios(upd,leido){
+  const antes={...leido,tipo:leido.tipo||'OBRA',empresa_codigo:empresaDeObra(leido)},igual=(a,b)=>String(a??'').trim().toUpperCase()===String(b??'').trim().toUpperCase()||a!=null&&b!=null&&a!==''&&b!==''&&Number(a)===Number(b);
+  return Object.fromEntries(Object.entries(upd).filter(([k,v])=>!igual(v,antes[k])));
 }
 /* La fecha de inicio es el origen de los números de semana (salvo en centros con calendario de NOI). Antes de guardar otra
    fecha, el servidor dice qué pasaría y aquí se elige: conservar los números o volver a numerar. */
@@ -396,22 +411,34 @@ async function saveEditObra(id){
     // las oficinas no usan SIROC: se guarda vacío
     registro_siroc:tipo==='OFICINA'?null:$('eo-siroc').value.trim().toUpperCase()
   };
+  const leido=EO_LEIDO?.id===id?EO_LEIDO:o,cambio=eoCambios(upd,leido);
+  if(!inicio&&!Object.keys(cambio).length){closeModal();toast('No había cambios que guardar.');return;}
   markWrite();
   let renumerada=false;
   if(inicio){
     // La fecha va primero y por separado: si se rechaza, no se guarda nada más.
-    const {data,error}=await sb.rpc('control_inicio_centro',{p_accion:'APLICAR',p_datos:inicio});
-    if(error){toast('No se guardó ningún cambio: '+error.message,'err');return;}
+    let {data,error}=await sb.rpc('control_inicio_centro',{p_accion:'APLICAR',p_datos:inicio});
+    if(error&&sinRespuesta(error)){
+      // Se perdió la respuesta: la fecha pudo haber quedado. Se relee antes de decir algo.
+      const l=await sb.from('obras').select('fecha_inicio,semana_base').eq('id',id).maybeSingle();
+      if(l.error||!l.data){toast(avisoDudoso('la fecha de inicio'),'err');return;}
+      if(String(l.data.fecha_inicio||'').slice(0,10)===(inicio.fecha||''))({data,error}={data:l.data,error:null});
+    }
+    if(error){toast('No se guardó ningún cambio: '+(sinRespuesta(error)?'se cortó la conexión. Vuelve a guardar.':error.message),'err');return;}
     renumerada=inicio.modo==='RENUMERAR';
     Object.assign(o,{fecha_inicio:data.fecha_inicio,semana_base:data.semana_base});if(OBRA&&OBRA.id===id)Object.assign(OBRA,{fecha_inicio:data.fecha_inicio,semana_base:data.semana_base});
   }
-  const {data:filas,error}=await sb.from('obras').update(upd).eq('id',id).select('id');
-  if(error||filas?.length!==1){
-    toast((inicio?'La fecha de inicio se guardó, pero los demás datos no: ':'No se pudo actualizar el centro: ')+(error?error.message:'ya no existe o tu cuenta no puede editarlo. Actualiza la página.'),'err');return;
+  if(Object.keys(cambio).length){
+    const r=await guardarCambio('obras',id,cambio,null,{que:'el cambio del centro',filtro:q=>Object.keys(cambio).reduce((x,k)=>leido[k]==null?x.is(k,null):x.eq(k,leido[k]),q)});
+    if(r.error){
+      const otros=r.actual?Object.keys(cambio).filter(k=>!mismoDato(r.actual,{[k]:leido[k]})):[];
+      if(r.actual)Object.assign(o,r.actual);// al volver a abrirlo se ve lo que hay ahora
+      toast((inicio?'La fecha de inicio se guardó, pero los demás datos no. ':'')+(otros.length?`Otra persona cambió ${otros.map(k=>EO_CAMPOS[k]+(r.actual[k]==null||r.actual[k]===''?' (ahora está vacío)':` (ahora es ${r.actual[k]})`)).join(', ')} mientras tenías abierto el centro. No se guardó tu cambio: ciérralo, ábrelo otra vez y revísalo.`:r.error.message),'err');return;
+    }
+    Object.assign(o,r.data[0]);if(OBRA&&OBRA.id===id)Object.assign(OBRA,r.data[0]);
   }
-  Object.assign(o,upd); if(OBRA&&OBRA.id===id)Object.assign(OBRA,upd);
   if(OBRA&&OBRA.id===id){
-    EMPRESA_ACTIVA=upd.empresa_codigo;
+    EMPRESA_ACTIVA=empresaDeObra(OBRA);
     try{localStorage.setItem('platinum_empresa_activa',EMPRESA_ACTIVA);localStorage.setItem('platinum_obra_'+EMPRESA_ACTIVA,id);}catch(e){}
   }
   closeModal(); renderObraBar();
@@ -451,7 +478,7 @@ async function askDeleteObra(id){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn danger" style="background:#7a1414;border-color:#7a1414" id="del-obra-btn" onclick="execDeleteObra('${id}')">🗑 Eliminar definitivamente</button>
+      <button class="btn danger" style="background:#7a1414;border-color:#7a1414" id="del-obra-btn" onclick="unaVez(this,()=>execDeleteObra('${id}'))">🗑 Eliminar definitivamente</button>
     </div>`,'md');
 }
 async function execDeleteObra(id){
@@ -463,7 +490,12 @@ async function execDeleteObra(id){
   const {error:ae}=await sb.auth.signInWithPassword({email:USER.email,password:pass});
   if(ae){$('del-obra-btn').innerHTML='🗑 Eliminar definitivamente';$('del-obra-msg').textContent='Contraseña incorrecta. No se eliminó nada.';return;}
   markWrite();
-  const {data:borradas,error}=await sb.from('obras').delete().eq('id',id).select('id');
+  let {data:borradas,error}=await sb.from('obras').delete().eq('id',id).select('id');
+  if(error&&sinRespuesta(error)){
+    const l=await sb.from('obras').select('id').eq('id',id).maybeSingle();
+    if(l.error){$('del-obra-btn').innerHTML='🗑 Eliminar definitivamente';$('del-obra-msg').textContent='Se cortó la conexión y no sabemos si se eliminó. Actualiza la página y revisa.';return;}
+    if(!l.data)({borradas,error}={borradas:[{id}],error:null});
+  }
   if(error||!borradas?.length){
     $('del-obra-btn').innerHTML='🗑 Eliminar definitivamente';
     // Sin permiso la base no marca error: simplemente no borra ningún renglón.
@@ -481,7 +513,8 @@ async function execDeleteObra(id){
   renderObraBar(); if(OBRA)selectObra(OBRA.id);
   toast(`Obra "${o.nombre}" eliminada.`,'ok');
 }
-async function selectObra(id){
+/* pestana: 'flujo' o 'cheques' para quedar en el Conciliador; sin ella se abre el padrón. */
+async function selectObra(id,pestana=''){
   if(NAV_BUSY)return;
   const nueva=OBRAS.find(o=>o.id===id);if(!nueva)return;
   const anterior=OBRA,empresaAnterior=EMPRESA_ACTIVA;
@@ -505,7 +538,8 @@ async function selectObra(id){
     try{localStorage.setItem('platinum_empresa_activa',EMPRESA_ACTIVA);localStorage.setItem('platinum_obra_'+EMPRESA_ACTIVA,id);}catch(e){}
     if(typeof recordarCentro==='function')recordarCentro(id);
     NAV_BUSY=false;
-    setView('trab');
+    const conciliador=pestana&&window.PLATINUM_CONCILIADOR_SEMANAL;
+    if(conciliador?.[pestana]){conciliador.salir();VIEW='trab';conciliador[pestana]();}else setView('trab');
     activarPadronProgramado(id).catch(e=>{if(OBRA?.id===id)toast(e.message,'err');});
   }catch(e){if(!revertido)revertir();toast('No se pudo abrir el centro: '+e.message,'err');}
   finally{NAV_BUSY=false;$('nav-loading').classList.add('hide');renderObraBar();if(typeof window!=='undefined'&&window._PLATINUM_RT)window._PLATINUM_RT.resume();}
@@ -952,7 +986,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-28.4';
+const APP_VERSION='2026-12-29.3';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 /* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */
@@ -1046,6 +1080,7 @@ function setView(v){
 }
 /* Migas de pan: siempre se ve dónde está uno parado */
 function renderCrumbs(){
+  if(typeof navAnotar==='function')navAnotar();
   const c=$('crumbs'); if(!c)return;
   const v=VISTAS[VIEW]||VISTAS.trab;
   const obra=(OBRA&&OBRA.nombre)||'—';

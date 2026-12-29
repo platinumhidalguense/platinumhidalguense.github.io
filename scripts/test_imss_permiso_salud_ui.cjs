@@ -22,8 +22,8 @@ const box={document,$,sb,FileReader,console,structuredClone,setImmediate,USER:{i
  fetchAllRows:async make=>make().order().range(0,999),ctrlAuditar(){},ctrlNav:t=>`<div class="m-head"><h2>${t}</h2></div>`,ctrlEstado:e=>String(e),st7Fecha:v=>String(v||''),fmtD:v=>String(v||''),
  esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),fullName:w=>[w.primer_apellido,w.nombres].join(' '),esAdmin:()=>false,puedeEditarTrabajador:()=>true,ctrlFaltaScript:e=>e.message,
  modal:h=>{$('modals').innerHTML='<div class="overlay">'+h+'</div>';},toast:(m,t)=>toasts.push([m,t]),confirm:m=>{dialogos.push(m);return aceptar;},
- iaLlamar:async(fn,datos)=>{ia.push({fn,datos});return {ok:false,error:'Servicio de lectura no disponible (prueba)'};},openCtrlSemanaIMSS(){},window:{}};
-box.window=box;vm.createContext(box);vm.runInContext(usar.map(k=>fns[k]).join('\n'),box);
+ iaLlamar:async(fn,datos)=>{ia.push({fn,datos});return {ok:false,error:'Servicio de lectura no disponible (prueba)'};},openCtrlSemanaIMSS(){},_uuid:()=>'nuevo',window:{}};
+box.window=box;vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8'),box);vm.runInContext(usar.map(k=>fns[k]).join('\n'),box);
 let n=0;const ok=(c,m)=>{assert(c,m);n++;};
 const tick=()=>new Promise(r=>setImmediate(r));
 const html=()=>$('modals').innerHTML;

@@ -44,6 +44,8 @@
   if(!rows.length)errores.push('No se reconocieron operaciones individuales');
   if(data?.esperados!=null&&Number(data.esperados)!==rows.length)errores.push('El número de operaciones no coincide con el encabezado');
   if(data?.totalEsperado!=null){try{if(centavos(data.totalEsperado)!==total)errores.push('La suma de operaciones no coincide al centavo con el encabezado');}catch(e){errores.push(e.message);}}
+  const sin=data?.sin_interpretar||[];
+  if(sin.length)errores.push((sin.length===1?'1 renglón del PDF no se pudo leer y no está en la lista: «':sin.length+' renglones del PDF no se pudieron leer y no están en la lista: «')+sin.slice(0,5).join('» · «')+'»'+(sin.length>5?' y '+(sin.length-5)+' más':''));
   if(/\b(?:USD|EUR)\b/.test(normal(texto)))errores.push('Hay otra moneda: requiere revisión');
   return{ok:!errores.length,errores,totalCentavos:total,operaciones:rows.length};
  }
@@ -95,10 +97,15 @@
   const est='EXITOS[OA]|RECHAZAD[OA]|DEVUELT[OA]|CANCELAD[OA]|PENDIENTE|EN\\s+PROCESO';
   const records=[];let m;
   const rx=new RegExp('(\\d{1,2}[/-]\\d{1,2}[/-]\\d{4}|\\d{1,2}\\s+[A-ZÁÉÍÓÚ]{3,10}\\.?\\s+\\d{4})\\s+[•*·∙●xX-]*\\s*(\\d{4,18})\\s+(.{3,160}?)\\s+(?:[-–—]\\s*)?('+est+')\\s+\\$?\\s*('+moneyPattern+')\\s*MX[NP]','gi');
-  while((m=rx.exec(t))){const titular=m[3].replace(/\s*[-–—]\s*$/,'').trim();if(/\d{3,}|\bMX[NP]\b/.test(titular))continue;records.push({titular,cuenta:m[2].length>6?m[2]:'',mask:m[2].slice(-4),fecha:fechaTexto(m[1]),estado:estado(m[4]),importe:centavos(m[5])/100,banco:'BBVA',folio,descripcion:'PAGO GLOBAL',evidencia_importe:m[5],evidencia_identidad:m[2]+' '+titular,beneficiario:titular,evidencia:{beneficiario:m[0].trim(),importe:m[5]},lector_version:LECTOR_VERSION});}
+  const leidos=new Set();
+  // Un renglón que no se entiende no se lleva al siguiente: la búsqueda sigue justo después de su fecha.
+  while((m=rx.exec(t))){const titular=m[3].replace(/\s*[-–—]\s*$/,'').trim();if(/\d{3,}|\bMX[NP]\b/.test(titular)){rx.lastIndex=m.index+m[1].length;continue;}leidos.add(m.index);records.push({titular,cuenta:m[2].length>6?m[2]:'',mask:m[2].slice(-4),fecha:fechaTexto(m[1]),estado:estado(m[4]),importe:centavos(m[5])/100,banco:'BBVA',folio,descripcion:'PAGO GLOBAL',evidencia_importe:m[5],evidencia_identidad:m[2]+' '+titular,beneficiario:titular,evidencia:{beneficiario:m[0].trim(),importe:m[5]},lector_version:LECTOR_VERSION});}
   if(global){
    let chosen=records;const old=legacy.global?.(raw);if(old?.records?.length>chosen.length)chosen=old.records.map(r=>({...r,fecha:fecha(r.year,r.mes+1,r.day),cuenta:'',folio:old.folio||folio,banco:'BBVA',evidencia_importe:String(r.importe)}));
-   const result={tipo:'GLOBAL',records:chosen,esperados:header?Number(header[1]):old?.esperados??null,totalEsperado:importeTotal?centavos(importeTotal[1])/100:old?.totalEsperado??null,folio:old?.folio||folio,descripcion:old?.descripcion||'PAGO GLOBAL'};return{...result,validacion:revisarBanco(result,raw)};
+   // Renglones con fecha y cuenta enmascarada que no quedaron como operación: se dicen, aunque el PDF no traiga «Número de registros».
+   const inicios=[...t.matchAll(/(?:\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+[A-ZÁÉÍÓÚ]{3,10}\.?\s+\d{4})\s+[•*·∙●xX]+\s*\d{4,18}\s/gi)].map(x=>x.index),
+    sin_interpretar=inicios.flatMap((a,i)=>{const x=t.slice(a,Math.min(inicios[i+1]??t.length,a+110)).trim();return leidos.has(a)||chosen!==records&&chosen.some(r=>r.mask&&x.includes(r.mask))?[]:[x];});
+   const result={tipo:'GLOBAL',records:chosen,sin_interpretar,esperados:header?Number(header[1]):old?.esperados??null,totalEsperado:importeTotal?centavos(importeTotal[1])/100:old?.totalEsperado??null,folio:old?.folio||folio,descripcion:old?.descripcion||'PAGO GLOBAL'};return{...result,validacion:revisarBanco(result,raw)};
   }
   // Un importe de comisión/IVA/saldo nunca sustituye al importe de transferencia.
   const amounts=[...t.matchAll(new RegExp('(?:Importe(?:\\s+de\\s+(?:la\\s+)?(?:operaci[oó]n|transferencia|pago))?|Monto(?:\\s+(?:a transferir|de la operaci[oó]n))?|Cantidad)\\s*:?\\s*\\$?\\s*('+moneyPattern+')(?:\\s*MX[NP])?','gi'))];

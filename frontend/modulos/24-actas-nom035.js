@@ -141,8 +141,10 @@ function renderNomView(){
     </tr>`;
   }).join('')||'<tr><td colspan="7" style="white-space:normal"><div class="empty"><div class="big">🧠</div>Sin evaluaciones registradas. La NOM-035 aplica a todos los centros: el cuestionario de factores de riesgo se pide desde 16 personas (Guía II) y, con más de 50, se usa la Guía III.</div></td></tr>';
 }
+let NOM_OP=null; // una por ventana: repetir el guardado tras un corte no crea otra evaluación
 function openNomForm(){
   if(!exigeEdicion())return;
+  NOM_OP=nuevaOperacion();
   const sugerida=nomGuiaDelCentro(WORKERS.filter(w=>w.estatus==='ACTIVO').length)||'GUIA I (ACONTECIMIENTOS TRAUMATICOS)';
   modal(`
     <div class="m-head"><h2>🧠 Registrar cuestionario NOM-035</h2><button class="x" onclick="closeModal()">×</button></div>
@@ -187,14 +189,16 @@ async function saveNom(){
   if(g.cortes&&(punt===''||!Number.isInteger(Number(punt))||Number(punt)<0||Number(punt)>g.max)){toast(`Escribe el puntaje total de la ${g.corto}: un número entero de 0 a ${g.max}.`,'err');return;}
   const resultado=g.cortes?nomNivel(guia,punt):$('nm-res').value;
   if(!resultado){toast('Indica si la persona requiere valoración.','err');return;}
-  if(btn?.disabled)return;if(btn)btn.disabled=true;
-  markWrite();
-  const {error}=await sb.from('nom035').insert({trabajador_id:w.id,obra_id:w.obra_id,guia,
-    fecha,puntaje:g.cortes?Number(punt):null,
-    resultado,requiere_atencion:$('nm-at').value==='SI',notas:$('nm-notas').value.trim().toUpperCase(),creado_por:USER.email}).then(x=>x,e=>({error:e}));
-  if(error){if(btn)btn.disabled=false;toast('No se guardó: '+error.message,'err');return;}
-  closeModal();toast('Evaluación NOM-035 registrada.','ok');
-  await loadObraData(OBRA.id,{trasGuardar:['nom035']});
+  const op=NOM_OP;
+  await unaVez(btn,async()=>{
+    markWrite();
+    const {error}=await guardarNuevo('nom035',{trabajador_id:w.id,obra_id:w.obra_id,guia,
+      fecha,puntaje:g.cortes?Number(punt):null,
+      resultado,requiere_atencion:$('nm-at').value==='SI',notas:$('nm-notas').value.trim().toUpperCase(),creado_por:USER.email},op,{que:'el registro de la evaluación'});
+    if(error){toast((error.code?'No se guardó: ':'')+textoError(error),'err');return;}// sin código, el texto ya viene completo
+    if(btn.isConnected!==false)closeModal();toast('Evaluación NOM-035 registrada.','ok');
+    await loadObraData(OBRA.id,{trasGuardar:['nom035']});
+  });
 }
 function exportNom(){
   const regs=NOM.filter(n=>n.activo!==false);

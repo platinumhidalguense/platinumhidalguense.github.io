@@ -9,6 +9,7 @@
  const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
   fechaClara=v=>globalThis.fechaClara?.(v)??String(v??''),
   periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
+ const porQuincena=()=>typeof centroPorQuincena==='function'&&centroPorQuincena();
  const st={sem:null,res:null,turno:0};
  const num=x=>{const n=String(x??'').replace(/\D/g,'');return n?parseInt(n,10):null;};
  const up=x=>String(x||'').toUpperCase();
@@ -16,14 +17,23 @@
  const nombreDe=w=>typeof fullName==='function'?fullName(w):[w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' ');
  const ORDEN={REGISTRADO:4,LEIDO:3,BANCO_PENDIENTE:2,RECHAZADO:1,FALTA:0};
  const ETIQUETA={REGISTRADO:'Pago registrado',LEIDO:'Leído · sin registrar',BANCO_PENDIENTE:'Pendiente en el banco',RECHAZADO:'Rechazada por el banco',FALTA:'FALTA'};
+ const esQuincena=([d1,d2]=[])=>!!d1&&!!d2&&(Date.parse(d2)-Date.parse(d1))/864e5>7;
+ // Sin cierre, la regla de «Faltan recibos» sólo trae al personal semanal: en una quincena se toma al quincenal vigente.
+ function esperadosDe(sem,rango){
+  const xs=ctrlEsperadosPagoSemana(sem);if(!esQuincena(rango)||xs.some(e=>e.cierre))return xs;const [d1,d2]=rango;
+  return xs.filter(e=>up(e.w.periodo_pago)==='QUINCENAL').concat((WORKERS||[]).filter(w=>up(w.periodo_pago)==='QUINCENAL'&&asVigenteSemana(w,d1,d2)&&(w.estatus==='ACTIVO'||w.estatus==='BAJA'&&w.fecha_baja>d2))
+   .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA')})));}
  // Operaciones de los originales que pertenecen a la semana: el original de la semana completo; el de «Varios periodos»
  // (sin semana) sólo con fecha bancaria dentro del periodo. Los fragmentos completan a su original y no cuentan aparte.
  function operacionesDeSemana(originales,sem,anio,rango){
-  const [d1,d2]=rango||[];const out=[];
+  // Una semana que cruza de año (28 dic – 3 ene) pudo archivarse con cualquiera de los dos: el número de semana ya la identifica.
+  // Una quincena se archiva con su mes y su mitad, sin número de semana.
+  const [d1,d2]=rango||[],quin=esQuincena(rango||[]),anios=new Set([anio,...[d1,d2].filter(Boolean).map(d=>Number(String(d).slice(0,4)))]);const out=[];
   for(const a of originales||[]){if(a.padre_id||up(a.estado)==='ERROR')continue;const c=a.contexto||{},s=num(c.semana),recs=Array.isArray(a.records)?a.records:[];
-   if(s!=null&&(s!==sem||anio&&Number(c.anio)&&Number(c.anio)!==anio))continue;
-   if(s==null&&up(c.periodicidad||'SEMANAL')!=='SEMANAL')continue;
-   recs.forEach((r,i)=>{if(!r)return;if(s==null&&!(d1&&d2&&r.fecha>=d1&&r.fecha<=d2))return;out.push({...r,archivo_id:a.id,archivo:a.nombre||'',fila:i+1});});}
+   if(s!=null&&(s!==sem||anio&&Number(c.anio)&&!anios.has(Number(c.anio))))continue;
+   if(s==null&&(up(c.periodicidad||'SEMANAL')==='QUINCENAL')!==quin)continue;
+   const suya=s==null&&quin&&!!Number(c.quincena);if(suya&&[c.anio,c.mes,c.quincena].map(Number).join()!==[d1.slice(0,4),d1.slice(5,7),d1.slice(8,10)>15?2:1].map(Number).join())continue;
+   recs.forEach((r,i)=>{if(!r)return;if(s==null&&!suya&&!(d1&&d2&&r.fecha>=d1&&r.fecha<=d2))return;out.push({...r,archivo_id:a.id,archivo:a.nombre||'',fila:i+1});});}
   return out;}
  // Núcleo puro: una fila por persona esperada por transferencia, con su mejor evidencia.
  function clasificar({esperados,pagos,originales,sem,anio,rango}){
@@ -44,6 +54,11 @@
   filas.sort((a,b)=>ORDEN[a.estado]-ORDEN[b.estado]||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9)||nombreDe(a.w).localeCompare(nombreDe(b.w)));
   const t={esperados:filas.length,REGISTRADO:0,LEIDO:0,BANCO_PENDIENTE:0,RECHAZADO:0,FALTA:0};for(const f of filas)t[f.estado]++;
   return{filas,faltan:filas.filter(f=>f.estado!=='REGISTRADO'&&f.estado!=='LEIDO'),otrosMedios,sinTrabajador,totales:t,operaciones:ops.length};}
+ // Ejercicio propio del periodo, no el año de su primer día (NOI 54, del 28/12/2026 al 03/01/2027, es de 2027 en su calendario).
+ function anioPeriodo(sem,rango){
+  try{const p=globalThis.PLATINUM_PERIODOS?.resolver?.(OBRA?.id,{semana:sem});if(p?.anio)return Number(p.anio);
+   if(typeof ejercicioSemana==='function'&&!(typeof esClaveQuincenal==='function'&&esClaveQuincenal(sem)))return ejercicioSemana(OBRA,sem);}catch(e){}
+  return Number(String(rango?.[0]||'').slice(0,4))||null;}
  // Originales del centro con sus operaciones (sin texto de páginas), creados desde el inicio del periodo.
  async function leerOriginales(obraId,d1){
   const q=()=>sb.from('control_importaciones_bancarias').select('id,nombre,estado,padre_id,contexto,created_at,records:propuesta->records').eq('obra_id',obraId).is('padre_id',null).gte('created_at',d1+'T00:00:00');
@@ -54,7 +69,7 @@
   if(out)out.innerHTML=typeof skeletonRows==='function'?skeletonRows(6,'1.6fr .7fr .9fr','Verificando comprobantes bancarios...'):'<p>Verificando comprobantes bancarios...</p>';
   try{
    if(window.PLATINUM_CIERRES?.asegurarSemana)await window.PLATINUM_CIERRES.asegurarSemana(sem);
-   const esperados=ctrlEsperadosPagoSemana(sem),rango=semRange(sem),anio=Number(String(rango[0]||'').slice(0,4))||null;
+   const rango=semRange(sem),esperados=esperadosDe(sem,rango),anio=anioPeriodo(sem,rango);
    const originales=await leerOriginales(obra,rango[0]);
    if(turno!==st.turno||OBRA?.id!==obra)return;
    const res=clasificar({esperados,pagos:PAGOS||[],originales,sem,anio,rango});st.sem=sem;st.res=res;pintar(res,sem,rango);
@@ -68,7 +83,7 @@
   out.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap" data-fc-totales><span class="imp-tag imp-ASIGNAR">${t.esperados} por transferencia</span><span class="imp-tag imp-COINCIDE">${t.REGISTRADO} con pago registrado</span><span class="imp-tag imp-ASIGNAR">${t.LEIDO} leído(s) sin registrar</span><span class="imp-tag ${t.FALTA?'imp-CONFLICTO':'imp-COINCIDE'}">${t.FALTA} faltante(s)</span>${t.RECHAZADO+t.BANCO_PENDIENTE?`<span class="imp-tag imp-CONFLICTO">${t.RECHAZADO+t.BANCO_PENDIENTE} rechazada(s) o pendiente(s) en el banco</span>`:''}${res.sinTrabajador.length?`<span class="imp-tag imp-CONFLICTO">${res.sinTrabajador.length} operación(es) leída(s) sin trabajador</span>`:''}</div>
    <p class="fhint" style="margin:0 0 8px">${periodoBreve(sem)} · ${esc(fechaClara(rango[0]||''))} al ${esc(fechaClara(rango[1]||''))} · ${res.operaciones} operación(es) bancaria(s) leída(s) del periodo.</p>
    ${res.sinTrabajador.length?`<details data-fc-sin-trabajador style="margin:0 0 10px" open><summary><b>Operaciones leídas sin trabajador asociado (${res.sinTrabajador.length})</b> · pueden ser de las personas faltantes: asígnalas en «Resolver operación».</summary><ul>${res.sinTrabajador.map(x=>`<li>${esc(x.titular)} · cuenta …${esc(x.cuenta||'—')} · ${x.importe!=null&&typeof money==='function'?'$'+money(x.importe):esc(x.importe??'')} · ${esc(fechaClara(x.fecha||''))} · ${esc(x.archivo)} (operación ${x.fila})${abrirOp(x,x.titular)}</li>`).join('')}</ul></details>`:''}
-   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`}
+   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:t.esperados?`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`:`<div class="empty">En ${periodoBreve(sem)} ${res.otrosMedios.length?'nadie de este centro cobra por transferencia: no hay comprobantes que revisar':'no hay personal vigente en este centro: revisa que el periodo sea el correcto'}.</div>`}
    ${leidos.length?`<details data-fc-leidos style="margin-top:8px"><summary>Leídos sin registrar (${leidos.length}) · el pago aparece en la ficha al registrarse con «Registrar lo listo»</summary><ul>${leidos.map(f=>`<li>${esc(nombreDe(f.w))} · ${esc(f.origen?.archivo||'')}${abrirOp(f.origen,nombreDe(f.w))}</li>`).join('')}</ul></details>`:''}
    ${res.otrosMedios.length?`<p class="fhint" data-fc-otros style="margin-top:8px">${res.otrosMedios.length} persona(s) del periodo no cobran por transferencia (cheque, efectivo o sin cuenta): no requieren comprobante bancario.</p>`:''}`;}
  function exportar(){
@@ -86,8 +101,8 @@
   const sem=num(semana)||num(typeof concSemanaDefault==='function'?concSemanaDefault():null)||'';
   modal(`<div class="m-head"><h2>Faltan comprobantes bancarios · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
    <div class="m-body">
-    <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Revisa una semana: toma a quienes cobran por <b>transferencia</b> en el cierre/NOI (sin cierre, el personal vigente) y confirma si su <b>comprobante bancario</b> ya se importó y leyó. «Leído» no es pagado: el pago aparece en la ficha cuando su operación se registra.</p>
-    <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div><label for="fc-sem">Semana</label><input id="fc-sem" style="width:90px" value="${sem?'S'+sem:''}"></div><button class="btn" type="button" id="fc-btn">↻ Revisar</button>${typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':'<button class="btn dark" type="button" id="fc-importar">Importar comprobantes bancarios</button>'}</div>
+    <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Revisa ${porQuincena()?'un periodo':'una semana'}: toma a quienes cobran por <b>transferencia</b> en el cierre/NOI (sin cierre, el personal vigente) y confirma si su <b>comprobante bancario</b> ya se importó y leyó. «Leído» no es pagado: el pago aparece en la ficha cuando su operación se registra.</p>
+    <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div><label for="fc-sem">${porQuincena()?'Periodo':'Semana'}</label><input id="fc-sem" style="width:90px" value="${sem?(porQuincena()?'':'S')+sem:''}"></div><button class="btn" type="button" id="fc-btn">↻ Revisar</button>${typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':'<button class="btn dark" type="button" id="fc-importar">Importar comprobantes bancarios</button>'}</div>
     <div id="fc-out" aria-live="polite"></div>
    </div>
    <div class="m-foot"><button class="btn" type="button" onclick="closeModal()">Cerrar</button><button class="btn dark hide" type="button" id="fc-export">⬇ Exportar Excel</button></div>`,'lg');

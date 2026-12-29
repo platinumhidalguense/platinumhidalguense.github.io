@@ -16,6 +16,7 @@ vm.runInContext(block('function reqCandidatos(d1,d2,sem,incluirRezago){','functi
 vm.runInContext(block('function descuentoCorrespondePeriodo(','function adaptarRetencionPeriodo('),box);
 vm.runInContext(block('function retFilasDe(semStr,periodicidad){','/* Periodos del calendario de retenciones'),box);
 box.periodoPago=w=>w.periodo_pago;box.rangoRetencion=(w,s)=>box._semRango(Number(s.slice(1)));
+vm.runInContext(block('function nominaEsperadaPersona(','\n}')+'\n}',box);
 vm.runInContext(block('function ctrlCierreDeSemana(sem){','function conciliaSemanaDatos(sem){'),box);
 const w=(id,alta,baja='',reingreso='',estatus='ACTIVO')=>({id:String(id),no_trab:id,fecha_alta:alta,fecha_baja:baja,fecha_reingreso:reingreso,estatus,periodo_pago:'SEMANAL',monto_finiquito:100});
 box.WORKERS=[

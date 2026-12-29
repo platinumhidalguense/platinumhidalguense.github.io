@@ -1,12 +1,12 @@
 // Rendimiento del Conciliador en el cliente (Supabase simulado con latencia, datos sintéticos, sin navegador):
 // número de solicitudes y rondas por recorrido (abrir, navegar, volver, evento en vivo, escritura, guardar NOI) con la versión
-// anterior (git a1c6cfa, main al iniciar la auditoría; BASE_REF para otra) y la actual, y el mismo resultado visible/financiero en ambas.
+// anterior (git 27a3938, lo publicado el 28/12/2026; BASE_REF para otra) y la actual, y el mismo resultado visible/financiero en ambas.
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('node:assert/strict'),{execFileSync}=require('child_process'),{parseHTML}=require('linkedom');
 const RAIZ=path.join(__dirname,'..'),MOD=n=>'frontend/modulos/'+n+'.js';
 const LAT=Number(process.env.LAT||40);
 function fuente(rel,version){if(version==='actual')return fs.readFileSync(path.join(RAIZ,rel),'utf8');
- try{return execFileSync('git',['show',(process.env.BASE_REF||'a1c6cfa')+':'+rel],{cwd:RAIZ,encoding:'utf8',stdio:['ignore','pipe','ignore']});}catch{return null;}}
+ try{return execFileSync('git',['show',(process.env.BASE_REF||'27a3938')+':'+rel],{cwd:RAIZ,encoding:'utf8',stdio:['ignore','pipe','ignore']});}catch{return null;}}
 const umd=src=>{const m={exports:{}};new Function('module','window',src)(m,undefined);return m.exports;};
 const dormir=ms=>new Promise(r=>setTimeout(r,ms));
 // ---------- Datos sintéticos (400 personas por semana) ----------
@@ -71,10 +71,10 @@ async function guardadoNOI(version){
  const t0=Date.now();const r=await NOI.useGuardadoNOI(cfg).guardar({cierre:srv.cierre&&{...copia(srv.cierre)},archivo:copia(srv.archivo),lectura:{rows,file:{arrayBuffer:async()=>new ArrayBuffer(1)},hash:H},escritura:true});
  const ms=Date.now()-t0;let rondas=0,fin=-1;for(const s of [...sol].sort((a,b)=>a.t0-b.t0)){if(s.t0>=fin)rondas++;fin=Math.max(fin,s.t1);}
  return {r,ms,solicitudes:sol.length,rondas,detalle:sol.filter(s=>s.accion==='DETALLE').length,acciones:sol.map(s=>s.accion).join(',')};}
-// Después de la versión de referencia cambiaron dos rótulos del menú de herramientas y se agregó el consejo «Si NOI trae…»;
-// el resto del texto debe ser idéntico.
+// Después de la versión de referencia, sin pagos ni originales el paso 3 lo dice en un renglón; el resto del texto debe ser idéntico.
 const sinConsejo=t=>t.replace(/Si NOI trae números o sueldos distintos.*?preparar la fotografía dos veces\./g,'');
-const rotulos=t=>t.replaceAll('Bloques por semana','Cheques por semana').replaceAll('Finiquito por transferencia autorizada','Importar comprobante de finiquito');
+const rotulos=t=>t.replaceAll('Bloques por semana','Cheques por semana').replaceAll('Finiquito por transferencia autorizada','Importar comprobante de finiquito')
+ .replaceAll('Originales y lecturas guardadas · 0Pagos ya registrados del periodo','Todavía no hay pagos registrados de este periodo.');
 (async()=>{
  const antes=await recorrido('base'),despues=await recorrido('actual');
  assert(despues,'No se pudo montar la versión actual');assert.equal(despues.mensajes.length,0,despues.mensajes.join('\n'));

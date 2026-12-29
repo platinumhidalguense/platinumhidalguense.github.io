@@ -15,18 +15,18 @@ function openNuevaObra(){
       </div>
     </div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button>
-    <button class="btn dark" onclick="saveNuevaObra()">💾 Crear obra</button></div>`,'md');
+    <button class="btn dark" onclick="unaVez(this,saveNuevaObra)">💾 Crear obra</button></div>`,'md');
 }
 async function saveNuevaObra(){
   if(!esAdmin()){toast('Solo el administrador puede crear centros de trabajo.','err');return;}
   const n=$('no-nombre').value.trim().toUpperCase();
   if(!n){toast('Ponle nombre a la obra.','err');return;}
-  const empresa=$('no-empresa').value;
+  const empresa=$('no-empresa').value,campo=$('no-nombre'),op=campo._op||(campo._op=nuevaOperacion());
   markWrite();
-  const {data:creada,error}=await sb.from('obras').insert({nombre:n,ubicacion:$('no-ubic').value.trim().toUpperCase(),empresa_codigo:empresa,tipo:$('no-tipo').value,
+  const {data:filas,error}=await guardarNuevo('obras',{nombre:n,ubicacion:$('no-ubic').value.trim().toUpperCase(),empresa_codigo:empresa,tipo:$('no-tipo').value,
     registro_patronal:$('no-rp').value.trim().toUpperCase(),registro_siroc:$('no-siroc').value.trim().toUpperCase(),
-    prima_rt:$('no-prima').value?parseFloat($('no-prima').value):null,orden:OBRAS.length+1}).select().single();
-  if(error){toast('Error: '+error.message,'err');return;}
+    prima_rt:$('no-prima').value?parseFloat($('no-prima').value):null,orden:OBRAS.length+1},op,{que:'el centro',ignorar:['orden']}),creada=filas?.[0];
+  if(error){toast(error.code==='23505'?'No se creó: ya hay un centro con ese nombre.':motivoNoGuardado(error,'No se creó el centro: '),'err');return;}
   closeModal();toast('Obra creada.','ok');
   const {data}=await sb.from('obras').select('*').order('orden');
   OBRAS=data||OBRAS;EMPRESA_ACTIVA=empresa;
@@ -71,7 +71,9 @@ async function verificarNOI(inp){
     while((m=rxClasico.exec(txt))!==null){const e={clave:parseInt(m[1]),nss:m[2],rfc:m[3],curp:m[4],sd:nnum(m[5]),sdi:null,quincenal:null};if(!porCurp.has(e.curp))porCurp.set(e.curp,e);}
     while((m=rxModerno.exec(txt))!==null){const e={clave:parseInt(m[1]),rfc:m[2],curp:m[3],nss:m[4],sd:nnum(m[5]),sdi:m[6]?nnum(m[6]):null,quincenal:null};if(!porCurp.has(e.curp))porCurp.set(e.curp,e);}
     while((m=rxModerno2.exec(txt))!==null){const dias=nnum(m[2]),neto=nnum(m[3]);const e={clave:parseInt(m[1]),nss:m[4],rfc:m[5],curp:m[6],sd:nnum(m[7]),sdi:nnum(m[8]),quincenal:(dias>=15?neto:null)};if(!porCurp.has(e.curp))porCurp.set(e.curp,e);}
-    const encontrados=[...porCurp.values()];
+    const encontrados=[...porCurp.values()],sinLeer=vnSinLeer(txt,encontrados);
+    // De qué fechas es: un reporte viejo regresaría los sueldos de entonces, por eso no trae nada marcado.
+    const de=contextoArchivoNOI({filas:txt,nombre:file.name}),viejo=!!de.hasta&&Date.parse(today())-Date.parse(de.hasta)>21*864e5;
     if(!encontrados.length){$('vn-out').innerHTML='<div class="empty">No pude extraer trabajadores del PDF (¿es el "Reporte de la nómina" de NOI, clásico o moderno?).</div>';return;}
     const {data:allW,error:padronError}=await leerPorEmpresa('trabajadores','id,obra_id,no_trab,nss,curp,rfc,sd,sdi,sal_semanal,periodo_pago,primer_apellido,segundo_apellido,nombres,estatus,fecha_baja,updated_at',q=>q.eq('eliminado',false));
     if(padronError){toast('No se pudo comparar NOI: '+padronError.message,'err');return;}
@@ -89,25 +91,51 @@ async function verificarNOI(inp){
       }
       if(e.quincenal!=null&&Math.abs((Number(w.sal_semanal)||0)-e.quincenal)>0.01){d.push(`${(w.periodo_pago==='QUINCENAL'?'quincenal':'sueldo')}: base $${money(w.sal_semanal)} vs NOI $${money(e.quincenal)}`);quinDif=true;}
       const neto=vnNeto(w,e,sdDif,sdiDif,quinDif);
-      if(d.length)difs.push({e,w,otras,tipo:'DIFERENCIA',det:d.join(' · '),numDif,sdDif,sdiDif,quinDif,neto}); else ok++;
+      if(d.length)difs.push({e,w,otras,tipo:'DIFERENCIA',det:d.join(' · '),numDif,sdDif,sdiDif,quinDif,neto,viejo}); else ok++;
     });
     // números NOI no usados y duplicados en base
+    const persona=r=>{const w=(allW||[]).find(x=>x.rfc===r||x.curp===r);return w?`${esc(fullName(w))} (${esc(r)})`:esc(r);};
     $('vn-out').innerHTML=`
+      <div role="status" style="border:1px solid var(--${viejo?'red':de.hasta?'line':'amber'});border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:13px">${de.hasta?`<b>Reporte del ${fmtD(de.desde)} al ${fmtD(de.hasta)}.</b>${viejo?` Terminó hace ${Math.round((Date.parse(today())-Date.parse(de.hasta))/864e5)} días: sus sueldos pueden ser los de entonces. <b>No se marcó ningún cambio;</b> marca sólo lo que compruebes.`:''}`:'No se encontró en el archivo de qué fechas es el reporte. Comprueba que sea el más reciente antes de guardar.'}</div>
+      ${sinLeer.length?`<div role="alert" style="border:1px solid var(--red);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:13px"><b>${sinLeer.length===1?'1 persona del PDF no se pudo leer':sinLeer.length+' personas del PDF no se pudieron leer'}</b> y no se comparó: ${sinLeer.slice(0,20).map(persona).join(', ')}${sinLeer.length>20?` y ${sinLeer.length-20} más`:''}. Revisa en NOI su NSS, RFC, CURP y salario.</div>`:''}
       <div class="stats" style="margin-bottom:10px">
         <div class="stat g"><div class="n">${ok}</div><div class="l">Coinciden al 100%</div></div>
         <div class="stat r"><div class="n">${difs.length}</div><div class="l">Con diferencias</div></div>
         <div class="stat b"><div class="n">${encontrados.length}</div><div class="l">Leídos del NOI</div></div>
+        ${sinLeer.length?`<div class="stat r"><div class="n">${sinLeer.length}</div><div class="l">Sin leer</div></div>`:''}
       </div>
       ${difs.map((d,i)=>`<div class="hist-item"><div class="hist-top"><span class="badge ${d.tipo==='DIFERENCIA'?'PENDIENTE':'BAJA'}">${d.tipo}</span>
         <span class="who">${esc(d.w?fullName(d.w):('CURP '+d.e.curp))} · NOI #${d.e.clave}${d.w&&(d.w.obra_id!==centro||d.w.estatus==='BAJA')?' · '+esc(OBRAS.find(o=>o.id===d.w.obra_id)?.nombre||'otro centro')+(d.w.estatus==='BAJA'?' (baja)':''):''}</span></div>
         <div style="font-size:12.5px;color:var(--txt)">${esc(d.det)||'Alta en NOI pero sin registro en la base'}</div>
-        ${d.w?vnOpciones(d,i):''}</div>`).join('')||'<div class="empty">✔ Todo cuadra con NOI.</div>'}
+        ${d.w?vnOpciones(d,i):''}</div>`).join('')||`<div class="empty">${sinLeer.length?'Las personas que sí se leyeron cuadran con NOI. Falta revisar a las que no se pudieron leer.':'✔ Todo cuadra con NOI.'}</div>`}
       ${puedeEditarTrabajador()&&difs.some(d=>d.w&&(d.numDif||d.sdDif||d.sdiDif||d.quinDif))?`<div style="margin-top:12px">
         <button class="btn dark" id="vn-aplicar" onclick="aplicarVN()">Guardar los cambios marcados</button>
         <div class="fhint" style="margin-top:6px">Los números se intercambian todos juntos: nadie se queda sin número. Si un número lo tiene alguien que no está en la lista o una ficha en la papelera, esa persona no cambia y se te dice por qué. El NSS nunca se cambia solo. Todo queda en el historial.</div>
       </div>`:''}`;
     window._VN=difs;
   }catch(e){$('vn-out').innerHTML='<div class="empty">Error al leer: '+esc(typeof textoError==='function'?textoError(e):e.message||e)+'</div>';}
+}
+/* Personas que el PDF menciona y ningún lector pudo sacar completas (un NSS o una CURP con un carácter de menos): se buscan por su RFC
+   de persona física y por su CURP. Los RFC de empresa llevan tres letras y no cuentan. */
+function vnSinLeer(txt,leidos){
+  const unicos=rx=>[...new Set([...String(txt).matchAll(rx)].map(x=>x[1]))],rfc=new Set(leidos.map(e=>e.rfc)),curp=new Set(leidos.map(e=>e.curp)),raiz=new Set(leidos.map(e=>e.curp.slice(0,10)));
+  const faltan=unicos(/(?<![A-ZÑ&\d])([A-ZÑ&]{4}\d{6}[A-Z\d]{3})(?![A-ZÑ&\d])/g).filter(r=>!rfc.has(r));
+  // La misma persona no se cuenta dos veces por traer RFC y CURP.
+  const con=new Set(faltan.map(r=>r.slice(0,10)));
+  return [...faltan,...unicos(/(?<![A-ZÑ\d])([A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z\d]\d)(?![A-ZÑ\d])/g).filter(c=>!curp.has(c)&&!con.has(c.slice(0,10))&&!raiz.has(c.slice(0,10)))];
+}
+/* Sueldos que bajan o quedan abajo del mínimo: pueden ser correctos, pero nunca se marcan ni se guardan sin decirlo aparte. */
+function vnRiesgos(d){
+  const w=d.w,r=[],baja=(a,b)=>Number(a)>0&&Number(b)<Number(a)-.01,periodo=w.periodo_pago==='QUINCENAL'?'quincenal':'semanal';
+  let sm=0;try{sm=Number(minimoVigente().sm)||0;}catch(_){/* Sin valores fiscales no se compara. */}
+  if(d.sdDif){
+    if(baja(w.sd,d.e.sd))r.push({k:'sdDif',t:`el salario diario baja de $${money(w.sd)} a $${money(d.e.sd)}`});
+    if(sm&&d.e.sd<sm)r.push({k:'sdDif',t:`el salario diario de $${money(d.e.sd)} es menor al salario mínimo ($${money(sm)})`});
+  }
+  if(d.sdiDif&&baja(w.sdi,d.e.sdi))r.push({k:'sdiDif',t:`el SDI baja de $${w.sdi} a $${d.e.sdi}`});
+  if(d.quinDif&&baja(w.sal_semanal,d.e.quincenal))r.push({k:'quinDif',t:`el neto ${periodo} baja de $${money(w.sal_semanal)} a $${money(d.e.quincenal)}`});
+  if(d.neto&&baja(d.neto.actual,d.neto.nuevo))r.push({k:'neto',t:`el neto ${periodo} baja de $${money(d.neto.actual)} a $${money(d.neto.nuevo)}`});
+  return r;
 }
 /* La ficha que se corrige es la del centro del reporte (ver fichaDeNOI); las demás de la misma persona se muestran y no se tocan. */
 function vnFicha(todas,e,centro){
@@ -127,16 +155,17 @@ function vnNeto(w,e,sdDif,sdiDif,quinDif){
 }
 function vnOpciones(d,i){
   const w=d.w,activa=w.estatus==='ACTIVO',centro=x=>OBRAS.find(o=>o.id===x.obra_id)?.nombre||'otro centro',periodo=w.periodo_pago==='QUINCENAL'?'quincenal':'semanal';
+  const riesgos=vnRiesgos(d),libre=k=>!d.viejo&&!riesgos.some(x=>x.k===k);
   const caja=(id,on,txt)=>`<label style="display:inline-flex;align-items:center;gap:6px;margin:0;text-transform:none;font-size:12.5px"><input type="checkbox" id="${id}" style="width:18px;height:18px;flex:none;margin:0" ${on&&activa?'checked':''}> <span>${txt}</span></label>`;
   return `<div style="font-size:12px;color:var(--mut);margin-top:3px">Ficha que se corrige: <b>${esc(centro(w))} · ${esc(w.estatus)}</b>${d.otras?.length?' · también tiene ficha en '+d.otras.map(x=>esc(centro(x)+' ('+x.estatus+')')).join(', ')+', que no se toca':''}</div>
     ${activa?'':`<div style="font-size:12px;color:var(--amber)">⚠ ${d.otras?.some(x=>x.estatus==='ACTIVO')?'La ficha de este centro está dada de baja; la activa está en otro centro':'No tiene una ficha activa'}: revisa antes de marcar.</div>`}
     <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px 16px">
-      ${d.numDif?caja('vn-n-'+i,true,`Número NOI <b>#${d.e.clave}</b>`):''}
-      ${d.sdDif?caja('vn-s-'+i,true,`SD NOI <b>$${money(d.e.sd)}</b>`):''}
-      ${d.sdiDif?caja('vn-sdi-'+i,true,`SDI NOI <b>$${esc(d.e.sdi)}</b>`):''}
-      ${d.quinDif?caja('vn-q-'+i,true,`Neto ${periodo} NOI <b>$${money(d.e.quincenal)}</b>`):''}
-      ${d.neto?caja('vn-ne-'+i,d.neto.segunSalario,`Neto ${periodo}: hoy <b>$${money(d.neto.actual)}</b> → quedará <b>$${money(d.neto.nuevo)}</b>`):''}
-    </div>${d.neto&&!d.neto.segunSalario?'<div style="font-size:12px;color:var(--amber);margin-top:4px">⚠ Hoy cobra un neto distinto al que da su salario diario. Si es un sueldo pactado, déjalo sin marcar y ajústalo en su ficha.</div>':''}`;
+      ${d.numDif?caja('vn-n-'+i,!d.viejo,`Número NOI <b>#${d.e.clave}</b>`):''}
+      ${d.sdDif?caja('vn-s-'+i,libre('sdDif'),`SD NOI <b>$${money(d.e.sd)}</b>`):''}
+      ${d.sdiDif?caja('vn-sdi-'+i,libre('sdiDif'),`SDI NOI <b>$${esc(d.e.sdi)}</b>`):''}
+      ${d.quinDif?caja('vn-q-'+i,libre('quinDif'),`Neto ${periodo} NOI <b>$${money(d.e.quincenal)}</b>`):''}
+      ${d.neto?caja('vn-ne-'+i,d.neto.segunSalario&&libre('neto')&&libre('sdDif'),`Neto ${periodo}: hoy <b>$${money(d.neto.actual)}</b> → quedará <b>$${money(d.neto.nuevo)}</b>`):''}
+    </div>${riesgos.length?`<div style="font-size:12px;color:var(--red);margin-top:4px">⚠ ${esc(riesgos.map(x=>x.t).join('; ').replace(/^./,x=>x.toUpperCase()))}. Viene sin marcar: márcalo sólo si es correcto.</div>`:''}${d.neto&&!d.neto.segunSalario?'<div style="font-size:12px;color:var(--amber);margin-top:4px">⚠ Hoy cobra un neto distinto al que da su salario diario. Si es un sueldo pactado, déjalo sin marcar y ajústalo en su ficha.</div>':''}`;
 }
 /* --- ASISTENTE SALARIO MÍNIMO CONASAMI --- */
 /* Mínimo general vigente hoy o, en un alta o reingreso programado, el del día en que entra. */
@@ -435,7 +464,7 @@ function dsCalc(){
   $('ds-monto').value=c.toFixed(2);
   const comoSale=mod==='VSM_UMI'?`${factor} × UMI $${FISC().umi} = $${money(men)} mensuales, y de ahí `
     :mod==='PORCENTAJE'?`${factor}% × SDI × ${P.dias} días, más seguro proporcional = `:'';
-  $('ds-hint').innerHTML=`<b>Por ${P.unidad.toLowerCase()}: $${c.toFixed(2)}</b> = ${comoSale}(mensual×2 + $${FISC().seg} seguro de daños) ÷ ${diasBimestreActual()} días del bimestre × ${P.dias} — fórmula validada contra tu EBA (Cenobio $1,203.51 ✔). <b>Cada bimestre se recalcula solo.</b>`;
+  $('ds-hint').innerHTML=`<b>Por ${P.unidad.toLowerCase()}: $${c.toFixed(2)}</b> = ${comoSale}(mensual×2 + $${FISC().seg} seguro de daños) ÷ ${diasBimestreActual()} días del bimestre × ${P.dias}. <b>Cada bimestre se recalcula solo.</b>`;
 }
 
 
@@ -543,16 +572,16 @@ function openPendiente(id){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="doPendiente('${id}')">⏸ Pausar (PENDIENTE)</button>
+      <button class="btn dark" onclick="unaVez(this,()=>doPendiente('${id}'))">⏸ Pausar (PENDIENTE)</button>
     </div>`,'md');
 }
 async function doPendiente(id){
   const mot=($('pd-motivo').value+($('pd-detalle').value?' — '+$('pd-detalle').value.trim().toUpperCase():''));
   if(!exigeEdicion())return;
   markWrite();
-  const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({estatus:'PENDIENTE',pendiente_manual:true,motivo_pendiente:mot,actualizado_por:USER.email}).eq('id',id).eq('estatus','ACTIVO'));
-  if(fallo){toast('Sigue como estaba: '+fallo,'err');return;}
-  closeModal();toast('Trabajador pausado como PENDIENTE: no saldrá en la proyección hasta reactivarlo.','ok');
+  const {error,dudoso,repetido}=await guardarCambio('trabajadores',id,{estatus:'PENDIENTE',pendiente_manual:true,motivo_pendiente:mot,actualizado_por:USER.email},null,{filtro:q=>q.eq('estatus','ACTIVO')});
+  if(error){toast(dudoso?error.message:motivoNoGuardado(error,'Sigue como estaba: '),'err');return;}
+  closeModal();toast(repetido?'Ya había quedado pausado como PENDIENTE: no saldrá en la proyección hasta reactivarlo.':'Trabajador pausado como PENDIENTE: no saldrá en la proyección hasta reactivarlo.','ok');
   await loadObraData(OBRA.id,{trasGuardar:['trabajadores','control_altas_bajas_cortas']});refreshCounts();
 }
 
@@ -586,7 +615,7 @@ function openAjusteRetencion(id,semN){
       <div style="margin-top:10px"><label>Motivo y respaldo del ajuste *</label><input id="ar-motivo" maxlength="300" placeholder="Ej. 4 días pendientes del 01 al 04/oct según cédula y NOI"></div>
       <div id="ar-preview" class="fhint" style="margin-top:12px"></div>
       <p style="font-size:11.5px;color:var(--mut);margin-top:10px">FONACOT: cotejar cédula y límite de la LFT. INFONAVIT: conservar aviso y verificar retención/seguro del bimestre. No cambia nóminas ya timbradas ni comprobantes emitidos.</p>
-    </div><div class="m-foot"><button class="btn" onclick="openExcepcion('${id}',Number($('ar-sem').value)||undefined)">⏸/×2 No descontar o descontar doble</button><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn dark" onclick="saveAjusteRetencion('${id}')">💾 Guardar ajuste</button></div>`,'md');
+    </div><div class="m-foot"><button class="btn" onclick="openExcepcion('${id}',Number($('ar-sem').value)||undefined)">⏸/×2 No descontar o descontar doble</button><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn dark" onclick="unaVez(this,()=>saveAjusteRetencion('${id}'))">💾 Guardar ajuste</button></div>`,'md');
   arCambiarSemana(id);
 }
 function arCambiarSemana(id){
@@ -659,15 +688,14 @@ async function saveAjusteRetencion(id){
       toast(`El total conjunto FONACOT ($${money(base+extra+otrosFonacotPeriodo(w,sem,id))}) supera el ${tope.porcentaje}% del salario del periodo ($${money(tope.monto)}). Distribuye los días pendientes en otra nómina.`, 'err');return;
     }
   }
-  const ajustes={...(d.ajustes_semana||{})};
+  const ajustes={...(d.ajustes_semana||{})},campo=$('ar-sem'),envio=campo._envio||(campo._envio={lista:[],hora:new Date().toISOString()}); // la hora no cambia al repetir: así se reconoce el mismo ajuste
   if(previo.aj)delete ajustes[previo.claveAj];
-  if(baseTxt!==''||dias>0)ajustes[sem]={periodo:{desde:p.desde,hasta:p.hasta},importe_base:baseTxt===''?null:redondearCentavos(Number(baseTxt)),dias_extra_desde:dias?desde:null,dias_extra:dias,motivo,editado_por:USER.email,editado_en:new Date().toISOString()};
+  if(baseTxt!==''||dias>0)ajustes[sem]={periodo:{desde:p.desde,hasta:p.hasta},importe_base:baseTxt===''?null:redondearCentavos(Number(baseTxt)),dias_extra_desde:dias?desde:null,dias_extra:dias,motivo,editado_por:USER.email,editado_en:envio.hora};
   markWrite();
-  const {data,error}=await sb.from('descuentos').update({ajustes_semana:ajustes,actualizado_por:USER.email})
-    .eq('id',id).eq('obra_id',OBRA.id).eq('updated_at',d.updated_at).select('id');
-  if(error){toast('No se guardó el ajuste: '+error.message,'err');return;}
-  if(!data?.length){toast('Alguien modificó esta retención. Recarga la ficha antes de guardar.','err');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;}
-  closeModal();toast(`Ajuste del ${retFechas(p)} guardado con historial. Verifica la proyección antes de cerrar NOI.`,'ok');
+  const {error,ajeno,repetido}=await guardarCaptura('descuentos',id,{ajustes_semana:ajustes,actualizado_por:USER.email},d.updated_at,envio.lista,{que:'el ajuste',filtro:q=>q.eq('obra_id',OBRA.id)});
+  if(ajeno){toast('Otra persona cambió esta retención mientras la tenías abierta. No se guardó tu ajuste, pero sigue escrito: ya se actualizó la ficha, revísala y vuelve a guardar.','err');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});return;}
+  if(error){toast(motivoNoGuardado(error,'No se guardó el ajuste: '),'err');return;}
+  closeModal();toast(`${repetido?'El ajuste':'Ajuste'} del ${retFechas(p)} ${repetido?'ya había quedado guardado':'guardado con historial'}. Verifica la proyección antes de cerrar NOI.`,'ok');
   await loadObraData(OBRA.id,{trasGuardar:['descuentos']});
 }
 function openExcepcion(id,semN){
@@ -688,7 +716,7 @@ function openExcepcion(id,semN){
     <div class="m-foot">
       <button class="btn" onclick="openAjusteRetencion('${id}',Number($('ex-sem').value)||undefined)">🧮 Otro importe o días extra</button>
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="saveExcepcion('${id}')">💾 Aplicar</button>
+      <button class="btn dark" onclick="unaVez(this,()=>saveExcepcion('${id}'))">💾 Aplicar</button>
     </div>`,'md');
   exVistaPrevia(id);
 }
@@ -725,10 +753,9 @@ async function saveExcepcion(id){
   }
   markWrite();
   // Sólo se guarda sobre la misma versión que se leyó: si otra persona cambió la retención, no se borra lo suyo.
-  const {data,error}=await sb.from('descuentos').update({excepciones:ex,actualizado_por:USER.email})
-    .eq('id',id).eq('obra_id',OBRA.id).eq('updated_at',d.updated_at).select('id');
-  if(error){toast('Error: '+error.message,'err');return;}
-  if(!data?.length){
+  const {error,ajeno}=await guardarCaptura('descuentos',id,{excepciones:ex,actualizado_por:USER.email},d.updated_at,$('ex-sem')._enviados||($('ex-sem')._enviados=[]),{filtro:q=>q.eq('obra_id',OBRA.id)});
+  if(error&&!ajeno){toast(motivoNoGuardado(error),'err');return;}
+  if(ajeno){
     toast('Otra persona cambió esta retención mientras la tenías abierta. Ya se actualizó: revisa lo capturado y vuelve a aplicar.','err');
     await loadObraData(OBRA.id,{trasGuardar:['descuentos']});if($('ex-sem'))openExcepcion(id,p.semana);return;
   }
@@ -854,8 +881,18 @@ function trFila(p,revision){
   return `<div style="padding:9px 10px;margin-bottom:7px;border:1px solid var(--border);border-left:4px solid var(--${p.ok?'green':'red'});border-radius:8px;font-size:13px;line-height:1.55">
     <b>${p.ok?(revision&&!p.repetido?'Se puede trasladar':'✔ Trasladada'):'✖ No se '+(revision?'puede trasladar':'trasladó')} · ${esc(w?fullName(w):p.nombre||'Trabajador')}</b>${p.ok&&p.no_trab&&(!revision||p.repetido)?` · número nuevo <b>#${esc(p.no_trab)}</b>`:''}
     ${p.ok?`<div>${creditos?'Créditos y descuentos que pasan: '+creditos:'Sin créditos ni descuentos fijos.'}${p.movidos?` · ${p.movidos} captura(s) de esta semana pasan al centro nuevo`:''}</div>`:`<div style="color:var(--red)">${esc(p.motivo||'Sin respuesta')}</div>`}
+    ${p.ok&&!revision&&w&&p.nuevo_id?`<div>Su ficha anterior (#${esc(w.no_trab)}) está de baja en ${esc(OBRA?.nombre||'su centro de origen')}.</div>`:''}
     ${(p.avisos||[]).map(a=>`<div style="color:var(--amber)">⚠ ${esc(a)}</div>`).join('')}
+    ${p.ok&&!revision&&w?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">${[['abrir','Abrir su ficha en '+s.destinoNombre],['cuadrilla','Elegir cuadrilla'],['imss','Movimiento IMSS']].map(([a,t])=>`<button type="button" class="btn" style="padding:5px 11px;font-size:12.5px" aria-label="${esc(t+': '+fullName(w))}" onclick="trSeguir('${a}','${esc(p.nuevo_id||w.id)}')">${esc(t)}</button>`).join('')}</div>`:''}
   </div>`;
+}
+/* Lo que falta después de trasladar se hace en el centro nuevo: se abre directo ahí. Si eran varias personas, se avisa que esta lista se cierra.
+   Con baja y reingreso la ficha del centro nuevo es otra (nuevo_id); la anterior se queda de baja en el centro de origen. */
+async function trSeguir(accion,id){
+  const s=window._TRS,otras=s.resultados.filter(p=>p.ok&&(p.nuevo_id||p.trabajador_id)!==id).length;
+  if(otras&&!confirm(`Vas a pasar a ${s.destinoNombre} y esta lista se cierra. ${otras===1?'La otra persona ya quedó trasladada':'Las otras '+otras+' personas ya quedaron trasladadas'}: puedes buscarlas en ese centro. ¿Continuar?`))return;
+  await personaIr(accion,id,s.destino);
+  if(accion==='imss'&&window._IMSS_WORKER_EDIT?.id===id)window._IMSS_WORKER_EDIT.traslado=s.fecha;
 }
 async function trRevisar(reintento){
   if(!exigeEdicion())return;
@@ -882,7 +919,7 @@ async function trRevisar(reintento){
   s.enviar=revision.filter(p=>p.ok&&!p.repetido).map(p=>({...personas.find(x=>x.id===p.trabajador_id),version:p.version}));
   const mal=revision.filter(p=>!p.ok).length;
   $('tr-revision').innerHTML=`<h3 style="font-size:15px;margin-bottom:4px">${esc(TR_MODOS[s.modo])} a ${esc(s.destinoNombre)} · ${fmtD(s.fecha)}</h3>
-    <p class="fhint" style="margin-bottom:10px">Todavía no se guarda nada. ${mal?`<b style="color:var(--red)">${mal} no se ${mal===1?'puede':'pueden'} mover</b>; las demás sí.`:'Revisa los nombres y lo que pasa al centro nuevo.'}</p>
+    <p class="fhint" style="margin-bottom:10px">Todavía no se guarda nada. ${mal?`<b style="color:var(--red)">${mal} no se ${mal===1?'puede':'pueden'} mover</b>${mal<revision.length?'; las demás sí':''}.`:'Revisa los nombres y lo que pasa al centro nuevo.'}</p>
     ${revision.map(p=>trFila(p,true)).join('')}`;
   trPie('revision',{listas:s.enviar.length});
 }
@@ -929,13 +966,20 @@ async function guardadoSinConfirmar(consulta){
   return Array.isArray(r?.data)&&r.data.length?'':'no se guardó: el registro cambió, se movió de centro o tu usuario no puede modificarlo. Actualiza la pantalla y revisa.';
 }
 
-/* Un guardado a la vez: el botón queda ocupado hasta que el servidor responde, así un doble clic no registra dos veces. */
+/* Texto de un guardado que falló: lo que 114 ya explica completo no lleva otro «No se guardó». */
+function motivoNoGuardado(e,prefijo='No se guardó: '){const m=textoError(e);return /^(No se guardó|Se cortó la conexión|Otra persona cambió|Ese registro ya no existe)/.test(m)?m:prefijo+m;}
+/* Guardado de una ventana que se puede repetir. enviados: lo que esa misma ventana ya mandó. Si lo que «cambió» en la base es uno de
+   esos intentos, que sí se guardó aunque no llegó la respuesta, no fue otra persona: se guarda sobre él. */
+async function guardarCaptura(tabla,id,cambio,version,enviados,opciones={}){
+  let r=await guardarCambio(tabla,id,cambio,version,opciones);
+  if(r.ajeno&&r.actual?.updated_at&&enviados.some(x=>Object.keys(cambio).every(k=>k in x)&&mismoDato(r.actual,x,opciones.ignorar)))r=await guardarCambio(tabla,id,cambio,r.actual.updated_at,opciones);
+  enviados.push(cambio);return r;
+}
+/* Guardado de quien puede editar: un segundo clic no lo repite y su ventana no se cierra a medias (ver 114). */
 async function unaVez(boton,guardar){
   if(!boton||boton.disabled||!exigeEdicion())return;
-  const texto=boton.textContent;boton.disabled=true;boton.textContent='Guardando…';
-  try{await guardar();}
-  catch(e){toast('No se confirmó el guardado: '+(e?.message||e)+'. Actualiza y revisa antes de repetirlo.','err');}
-  finally{boton.disabled=false;boton.textContent=texto;}
+  try{await ocupado(boton,guardar);}
+  catch(e){toast(textoNoGuardado(e,'No se confirmó el guardado: ')+(sinRespuesta(e)?'':' Actualiza y revisa antes de repetirlo.'),'err');}
 }
 
 /* ---------- Editar contratistas por trabajador (2026-07-30) ----------
@@ -1017,7 +1061,7 @@ async function aplicarVN(){
   if(!exigeEdicion())return;
   const btn=$('vn-aplicar');if(btn?.disabled)return;
   const difs=window._VN||[],on=(d,k,i)=>d[k]&&$(({numDif:'vn-n-',sdDif:'vn-s-',sdiDif:'vn-sdi-',quinDif:'vn-q-',neto:'vn-ne-'})[k]+i)?.checked;
-  const personas=[],nombres={},sinNeto=[];let nN=0,nS=0,nQ=0;
+  const personas=[],nombres={},sinNeto=[],bajan=[];let nN=0,nS=0,nQ=0;
   difs.forEach((d,i)=>{
     if(!d.w)return;
     const x={};
@@ -1029,13 +1073,14 @@ async function aplicarVN(){
     else if(on(d,'neto',i)){x.sal_semanal=d.neto.nuevo;nQ++;}
     if(!Object.keys(x).length)return;
     if(d.neto&&('sd' in x||'sdi' in x)&&!('sal_semanal' in x))sinNeto.push(fullName(d.w));
+    const r=vnRiesgos(d).filter(y=>on(d,y.k,i));if(r.length)bajan.push(`${fullName(d.w)}: ${r.map(y=>y.t).join('; ')}`);
     nombres[d.w.id]=fullName(d.w);personas.push({id:d.w.id,version:d.w.updated_at,...x});
   });
   if(!personas.length){toast('No hay cambios marcados.','err');return;}
   if(personas.length>400){toast(`Marcaste ${personas.length} personas y se guardan hasta 400 a la vez. Desmarca algunas y repite con el resto.`,'err');return;}
+  if(bajan.length&&!confirm(`REVISA ESTOS SALARIOS antes de guardar. A ${bajan.length} persona(s) les baja el sueldo o queda abajo del mínimo:\n\n• ${bajan.slice(0,12).join('\n• ')}${bajan.length>12?`\n…y ${bajan.length-12} más`:''}\n\n¿Es correcto?`))return;
   if(!confirm(`¿Guardar los cambios de ${personas.length} persona(s): ${nN} número(s), ${nS} salario(s) y ${nQ} neto(s)?`+(sinNeto.length?`\n\nOJO: a ${sinNeto.length} persona(s) les cambia el salario diario, pero la nómina les seguirá pagando el neto de antes: ${sinNeto.slice(0,6).join(', ')}${sinNeto.length>6?'…':''}.`:'')))return;
-  if(btn)btn.disabled=true;
-  try{
+  const guardar=async()=>{try{
     markWrite();
     const {data,error}=await sb.rpc('control_aplicar_noi',{p:{personas}});
     // Un error con código lo contestó el servidor y no guardó nada; sin código no hubo respuesta y pudo haberse guardado.
@@ -1050,7 +1095,8 @@ async function aplicarVN(){
     toast(mal.length?`${mal.length} persona(s) no quedaron completas: revisa la lista.`:'Cambios de NOI guardados.',mal.length?'err':'ok');
     await loadObraData(OBRA.id);refreshCounts();
   }catch(e){toast('No se confirmó el guardado: '+(e?.message||e)+'. Vuelve a cargar el reporte para revisar.','err');}
-  finally{if(btn)btn.disabled=false;}
+  };
+  return btn?ocupado(btn,guardar):guardar();
 }
 
 /* ---------- v13.1: RECEPCIÓN DE TARJETAS INDEPENDIENTE ---------- */

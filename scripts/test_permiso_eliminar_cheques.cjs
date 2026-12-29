@@ -13,7 +13,7 @@ const ctx={window:{PLATINUM_IMPORTACION_BANCARIA:{abrir:()=>ctx.flowOpened++},PL
  sb:{from:()=>({select(){return this},eq(){return this},limit:async()=>({data:[{full_access:true,activo:true,puede_escribir:true}]})}),
  rpc:async(name,args)=>{ctx.calls.push({name,args});return name==='control_puede_eliminar_cheques'?{data:true,error:null}:{data:{id:args.p_cheque_id,eliminado:true},error:null}}},calls:[]};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0]+'\n'+['async function cargaPermisos(','function puedeEliminarCheque(','function chqServicio(','async function pagoCancelarCheque(','async function eliminarChequeErroneo(','async function doEliminarCheque('].map(fn).join('\n'),ctx);
+vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(/^const fechaMexico=.*$/m)[0]+'\n'+fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8')+'\n'+['async function cargaPermisos(','function puedeEliminarCheque(','function chqServicio(','async function chqTrasError(','async function pagoCancelarCheque(','async function eliminarChequeErroneo(','async function doEliminarCheque('].map(fn).join('\n'),ctx);
 (async()=>{
  assert.equal(ctx.puedeEliminarCheque(),false);
  await ctx.cargaPermisos();assert.equal(ctx.puedeEliminarCheque(),true);assert.equal(ctx.esAdmin(),false);assert.equal(ctx.PUEDE_EDITAR_TRABAJADORES,true);
@@ -21,7 +21,7 @@ vm.runInContext(fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js
  await ctx.pagoCancelarCheque('cheque');assert.equal(ctx.adminOpened,0);assert(ctx.modalHTML.includes("doEliminarCheque('cheque')"));
  const calls=ctx.calls.length;el['del-motivo'].value='';await ctx.doEliminarCheque('cheque');assert.equal(ctx.calls.length,calls);assert.equal(ctx.writes,0);el['del-motivo'].value='corto';await ctx.doEliminarCheque('cheque');assert.equal(ctx.calls.length,calls,'Motivo de 10 caracteres');
  el['del-motivo'].value='No expedido: finiquito pagado por transferencia';await ctx.doEliminarCheque('cheque');assert.equal(ctx.closed,1);assert.equal(ctx.loaded,1);
- assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls.at(-1))),{name:'ELIMINAR',args:{cheque_id:'cheque',version:'v1',motivo:el['del-motivo'].value}});assert(ctx.messages.at(-1).includes('queda PENDIENTE'));
+ assert.deepEqual(JSON.parse(JSON.stringify(ctx.calls.at(-1))),{name:'ELIMINAR',args:{cheque_id:'cheque',version:'v1',motivo:el['del-motivo'].value}});assert(ctx.messages.at(-1).includes('queda pendiente'));
  await ctx.doEliminarCheque('cheque');assert.equal(ctx.closed,1,'Evitar doble envío');
  await ctx.eliminarChequeErroneo('cheque');el['del-chq-btn'].disabled=false;falla='Permiso revocado';await ctx.doEliminarCheque('cheque');assert.equal(ctx.closed,1);assert.equal(el['del-chq-btn'].disabled,false);
  falla='No se confirmó el retiro de la captura.';await ctx.doEliminarCheque('cheque');assert.equal(ctx.closed,1,'Respuesta sin confirmación no simula éxito');falla=null;

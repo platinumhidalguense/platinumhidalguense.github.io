@@ -31,6 +31,7 @@ const sb={from(tabla){
  const q={select(x){col=x;return q;},eq(k,v){ops.push([k,v]);cond.push(r=>r[k]===v);return q;},in(k,vs){cond.push(r=>vs.includes(r[k]));return q;},or(){return q;},order(){return q;},limit(){return q;},
   update(d){op='update';update=d;return q;},insert(d){op='insert';update=d;return q;},
   range(a,b){const pausa=hold?.(tabla,ops);return Promise.resolve(pausa).then(()=>result(tabla,cond,ops,col,op,update,a,b));},
+  maybeSingle(){return q.range(0,0).then(r=>({...r,data:r.data?.[0]||null}));},
   then(resolve,reject){return q.range(0,999).then(resolve,reject);}};
  return q;
 },rpc:async(nombre,args)=>{
@@ -67,14 +68,18 @@ function cargar(nombre,seleccion){
  vm.runInContext(codigo,c);
 }
 vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(c)||c);
-cargar('00-configuracion-utilidades.js',['RX','isoADMY','dmyAiso','edad','fetchAllRows']);
+cargar('00-configuracion-utilidades.js',['RX','isoADMY','dmyAiso','edad','fetchAllRows','ERRORES_CLAROS','textoError','quitarErrores']);
+c.crypto??=require('node:crypto').webcrypto;
 cargar('01-sesion-centros-sincronizacion.js',['conCentroCompleto']);
 cargar('03-navegacion-presentacion.js',['sbGo']);
 require('./soporte_contratos_campos.cjs').instalar(c);
 cargar('04-padron-expedientes.js');
 cargar('05-alta-edicion.js');
-cargar('06-movimientos-historial.js',['doReactivar','reingresoDatos','saveReingreso','consultaHistorialTrabajador']);
+cargar('06-movimientos-historial.js',['doReactivar','dibujarReingreso','reingresoDatos','saveReingreso','consultaHistorialTrabajador']);
 c.formValidarSesion=async()=>true;
+cargar('07-exportacion-corporativa.js',['_uuid']);
+cargar('29-bajas-creditos-motor.js',['exigeEdicion','unaVez','motivoNoGuardado','guardarCaptura']);
+cargar('114-guardado-confirmado.js');
 cargar('64-datos-centro-en-vivo.js');
 cargar('69-personal-lecturas.js');
 cargar('70-padron-movimientos.js');
@@ -119,8 +124,8 @@ const movimientos=[
  c.closeModal();assert.equal(document.activeElement?.dataset?.padronId,'a');assert.equal(lista.scrollTop,96);
  await c.openDetail('b');await c.openDetail('b');assert.equal(peticiones.filter(x=>x.tabla==='trabajadores'&&x.ops.some(([k,v])=>k==='id'&&v==='b')).length,1,'Reapertura reutiliza la fila verificada de la sesión');
  c.closeModal();
- c.doReactivar('b');$('reingreso-fecha').value='2026-11-25';
- cero=true;await c.saveReingreso();assert($('reingreso-guardar'));assert.match(toasts.at(-1),/ficha cambió/);
+ await c.doReactivar('b');$('reingreso-fecha').value='2026-11-25';
+ cero=true;bdd.trabajadores[1]={...w2,updated_at:'2026-11-10T14:00:00Z'};await c.saveReingreso();bdd.trabajadores[1]=w2;assert($('reingreso-guardar'));assert.match(toasts.at(-1),/ficha cambió/);
  cero=false;await c.saveReingreso();assert.equal(guardas,0);
  const rea=escrituras.at(-1);assert.equal(rea.update.estatus,'ACTIVO');assert.equal(rea.update.fecha_reingreso,'2026-11-25');assert(rea.ops.some(p=>p[0]==='updated_at'));
  c.openForm(null);assert($('worker-form-body'));await paso();await paso();assert.equal(guardas,0);

@@ -39,7 +39,7 @@ return (async()=>{
  $('q').value='';$('flt-contratista').value='OTRO';c.renderTable();assert.equal(ids().length,0);$('flt-contratista').value='';
  // IMSS separado: la presentación no se confunde con la existencia del acuse.
  c.WORKERS=c.WORKERS.map(w=>w.id==='b'?{...w,movimiento_imss:'BAJA PRESENTADA',fecha_mov_imss:'2026-11-03'}:w);
- c.renderTable();assert.match(campo('b','ACUSES').textContent,/Baja presentada/);assert.match(campo('b','ACUSES').textContent,/Baja pendiente/);assert.equal(campo('b','ESTATUS').textContent,'BAJA');
+ c.renderTable();assert.match(campo('b','ACUSES').textContent,/Baja presentada/);assert.match(campo('b','ACUSES').textContent,/Falta acuse de baja/);assert.equal(campo('b','ESTATUS').textContent,'BAJA');
  assert.match(campo('multi','ACUSES').textContent,/Reingreso por presentar/);
  const hist=(id,accion,f,estado)=>({id,obra_id:'A',trabajador_id:'multi',accion,fecha:f,estado,estado_anterior:estado==='BAJA'?'ACTIVO':'BAJA',fecha_alta:'2026-09-01',fecha_baja:accion==='BAJA'?f:null,fecha_reingreso:accion==='REACTIVACION'?f:null});
  bdd.historial=[hist(1,'ALTA','2026-09-01','ACTIVO'),hist(2,'BAJA','2026-09-20','BAJA'),hist(3,'REACTIVACION','2026-09-21','ACTIVO'),hist(4,'BAJA','2026-10-20','BAJA'),hist(5,'REACTIVACION','2026-11-02','ACTIVO')];

@@ -84,7 +84,7 @@ function exportControlPagos(){
   rows.forEach(o=>{
     const chq=o.chq.map(c=>`${c.tipo_pago==='FINIQUITO'?'FINIQUITO':'CHEQUE'} ${c.importe!=null?'$'+money(c.importe):''} (${c.estatus||''})`).join(' | ');
     const pag=o.pag.map(p=>`TRANSF ${p.importe!=null?'$'+money(p.importe):''} (${p.estado||''})`).join(' | ');
-    aoa.push([o.no??'',o.nombre||'','S'+o.sem,chq,pag,o.dup?'POSIBLE PAGO DOBLE':(o.rech?'RECHAZADO':'')]);styles.push(rs);
+    aoa.push([o.no??'',o.nombre||'',typeof periodoBreve==='function'?periodoBreve(o.sem):'S'+o.sem,chq,pag,o.dup?'POSIBLE PAGO DOBLE':(o.rech?'RECHAZADO':'')]);styles.push(rs);
   });
   const ws=buildSheet(aoa,styles,[7,30,9,34,34,20],[{s:{r:0,c:0},e:{r:0,c:5}}],[{hpt:24},{hpt:26}]);
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+rows.length,c:5}})};
@@ -142,7 +142,7 @@ function cfRender(){
   const fila=x=>x.j?`<div class="imp-row" ${col}>
       <span><b>${cfRango(x)}</b>${x.n>1?`<br><small style="color:var(--mut)">${x.n} folios</small>`:''}</span>
       <span style="font-size:12px">${esc(x.j.motivo||'—')}<br><span style="color:var(--mut);font-size:10.5px">${esc(x.j.capturado_por||'')} · ${fmtD(x.j.created_at)}${x.j.obra_id?'':' · anterior, sin centro'}</span></span>
-      <span>${quita?`<button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="quitarFolioJust(${x.desde})">Quitar</button>`:''}</span></div>`
+      <span>${quita?`<button class="btn danger" style="padding:2px 8px;font-size:11px" onclick="quitarFolioJust(${x.desde},this)">Quitar</button>`:''}</span></div>`
     :`<div class="imp-row" style="grid-template-columns:1.1fr 2fr .6fr;background:var(--amber-bg)">
       <span><b>${cfRango(x)}</b><br><small style="color:var(--mut)">${x.n===1?'1 folio':x.n+' folios'}${x.lejano?` · revisa si el ${_cfPad(x.desde-1)} o el ${_cfPad(x.hasta+1)} se capturó mal`:''}</small></span>
       <span>${!escribe?'Sin motivo capturado':`${x.n>1?`<span style="display:flex;gap:6px;align-items:center;font-size:11.5px;margin-bottom:4px">del <input id="cf-de-${x.desde}" data-cf inputmode="numeric" value="${_cfPad(x.desde)}" aria-label="Primer folio" style="width:90px;padding:4px 6px"> al <input id="cf-a-${x.desde}" data-cf inputmode="numeric" value="${_cfPad(x.hasta)}" aria-label="Último folio" style="width:90px;padding:4px 6px"></span>`:''}<input id="cf-mot-${x.desde}" data-cf list="cf-motivos" maxlength="200" placeholder="Motivo (elige o escribe)" aria-label="Motivo del salto ${cfRango(x)}" style="width:100%;padding:5px 7px">`}</span>
@@ -168,23 +168,36 @@ async function justificarFolio(desde,boton){
   if(motivo.length<3){toast('Escribe el motivo del salto.','err');return;}
   if(de==null||a==null||de<x.desde||a>x.hasta||de>a){toast(`Indica un rango entre ${_cfPad(x.desde)} y ${_cfPad(x.hasta)}.`,'err');return;}
   if(a-de+1>CF_LEJANO){toast(`Son ${a-de+1} folios. Revisa primero si algún consecutivo se capturó mal, o justifica en partes de ${CF_LEJANO}.`,'err');return;}
-  if(boton){boton.disabled=true;boton.innerHTML='<span class="spin"></span>';}
   markWrite();
   const filas=Array.from({length:a-de+1},(_,i)=>({numero:String(de+i),motivo:motivo.toUpperCase(),capturado_por:USER.email,obra_id:r.obra}));
-  const {data,error}=await sb.from('folios_cheque').insert(filas).select('*');
-  if(error||data?.length!==filas.length){if(boton){boton.disabled=false;boton.textContent='Guardar';}toast(/duplicate|unique/i.test(error?.message||'')?'Otra persona ya justificó parte de ese rango. Vuelve a abrir el control de folios.':'No se guardó el motivo: '+(error?.message||'sin confirmación de la base'),'err');return;}
-  if($('cf-mot-'+desde))$('cf-mot-'+desde).value='';
-  toast(filas.length===1?`Folio ${_cfPad(de)} justificado.`:`${filas.length} folios justificados (${_cfPad(de)} – ${_cfPad(a)}).`,'ok');
-  if(window._CF!==r)return;window._CF={...cfAnalizar(r.folios,[...r.justificados,...data]),obra:r.obra};cfRender();cfMarcarContador(r.obra,window._CF);
+  await unaVez(boton,async()=>{
+    let {data,error}=await sb.from('folios_cheque').insert(filas).select('*'),nuevo=null;const repetido=/duplicate|unique/i.test(error?.message||'');
+    if(error&&(repetido||sinRespuesta(error))){
+      // Se perdió la respuesta, o choca con algo ya guardado: se relee antes de decir que no se guardó o que fue otra persona.
+      try{nuevo=await cfCargar(r.obra);}catch(e){}
+      const mios=new Map((nuevo?.justificados||[]).filter(j=>j.obra_id===r.obra&&j.capturado_por===USER.email&&j.motivo===filas[0].motivo).map(j=>[String(j.numero),j]));
+      if(filas.every(f=>mios.has(f.numero))){data=filas.map(f=>mios.get(f.numero));error=null;}
+    }
+    if(error||data?.length!==filas.length){toast(repetido?'Otra persona ya justificó parte de ese rango. Vuelve a abrir el control de folios.':sinRespuesta(error)?nuevo?'No se guardó porque se cortó la conexión. Vuelve a guardar.':avisoDudoso('el motivo'):'No se guardó el motivo: '+(error?.message||'sin confirmación de la base'),'err');return;}
+    if(window._CF===r&&$('cf-mot-'+desde))$('cf-mot-'+desde).value='';
+    toast(filas.length===1?`Folio ${_cfPad(de,r)} justificado.`:`${filas.length} folios justificados (${_cfPad(de,r)} – ${_cfPad(a,r)}).`,'ok');
+    if(window._CF!==r)return;window._CF=nuevo||{...cfAnalizar(r.folios,[...r.justificados,...data]),obra:r.obra};cfRender();cfMarcarContador(r.obra,window._CF);
+  });
 }
-async function quitarFolioJust(desde){
+async function quitarFolioJust(desde,boton){
   const r=window._CF,x=r?.rangos.find(z=>z.j&&z.desde===desde);if(!x)return;
   if(!confirm(`¿Quitar la justificación de ${cfRango(x)}? Volverá a aparecer como salto pendiente.`))return;
   markWrite();
-  const {data,error}=await sb.from('folios_cheque').delete().in('id',x.ids).select('id');
-  if(error||!data?.length){toast('No se quitó la justificación: '+(error?.message||'tu usuario no tiene permiso para eliminar'),'err');return;}
-  const ids=new Set(data.map(z=>z.id));toast(`Justificación retirada de ${ids.size} folio(s).`,'ok');
-  if(window._CF!==r)return;window._CF={...cfAnalizar(r.folios,r.justificados.filter(j=>!ids.has(j.id))),obra:r.obra};cfRender();cfMarcarContador(r.obra,window._CF);
+  await unaVez(boton,async()=>{
+    let {data,error}=await sb.from('folios_cheque').delete().in('id',x.ids).select('id'),nuevo=null;
+    if(sinRespuesta(error)){
+      try{nuevo=await cfCargar(r.obra);}catch(e){toast(avisoDudoso('el cambio'),'err');return;}
+      const quedan=new Set(nuevo.justificados.map(j=>j.id));if(!x.ids.some(id=>quedan.has(id))){data=x.ids.map(id=>({id}));error=null;}
+    }
+    if(error||!data?.length){toast('No se quitó la justificación: '+(error?.message||'tu usuario no tiene permiso para eliminar'),'err');return;}
+    const ids=new Set(data.map(z=>z.id));toast(`Justificación retirada de ${ids.size} folio(s).`,'ok');
+    if(window._CF!==r)return;window._CF={...cfAnalizar(r.folios,r.justificados.filter(j=>!ids.has(j.id))),obra:r.obra};cfRender();cfMarcarContador(r.obra,window._CF);
+  });
 }
 function exportFolios(){
   const r=window._CF; if(!r)return;
@@ -230,8 +243,11 @@ async function cfSugerirEn(obra,idNumero,idConsecutivo,idTexto){
 /* CONCILIACIÓN TOTAL por una semana cerrada. El esperado sale del snapshot
    inmutable del cierre/NOI; no se recalcula hoy con datos que pudieron cambiar. */
 function concSemanaDefault(){
-  const cs=(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&Number(c.semana)>0);
-  return String(cs.length?Math.max(...cs.map(c=>Number(c.semana))):parseInt(normSem(semObra()))||isoWeekDe(OBRA,new Date()));
+  // El cierre más reciente por la fecha de su periodo: las quincenas de JIRE vuelven a empezar en 1 cada año y su clave más alta no es la última.
+  const desde=c=>{try{return String(window.PLATINUM_PERIODOS?.resolver?.(OBRA?.id,{semana:Number(c.semana)})?.desde||'');}catch(e){return '';}};
+  const cs=(CIERRES||[]).filter(c=>c.estado!=='CANCELADO'&&Number(c.semana)>0).map(c=>({n:Number(c.semana),d:desde(c)})),todas=cs.every(c=>c.d);
+  cs.sort((a,b)=>(todas?a.d.localeCompare(b.d):0)||a.n-b.n);
+  return String(cs.length?cs[cs.length-1].n:typeof semanaVigenteCentro==='function'?semanaVigenteCentro():parseInt(normSem(semObra()))||isoWeekDe(OBRA,new Date()));
 }
 async function concFuentesSemana(ns){
   const n=parseInt(normSem(ns))||0;if(!n)throw new Error('Semana inválida');
@@ -276,7 +292,7 @@ async function concBuild(){
     const integrado=cIntegrado&&window.PLATINUM_FLOWS?await window.PLATINUM_FLOWS.call('DETALLE',{cierre_id:cIntegrado.id}):null;
     window._CONC_CIERRE_INTEGRADO=cIntegrado?.id||null;
     const map=new Map(), getRow=w=>{let o=map.get(w.id);if(!o){o={w,sem:ns,chq:[],pag:[],esp:0,tipos:new Set()};map.set(w.id,o);}return o;};
-    ctrlEsperadosPagoSemana(ns).forEach(e=>{const o=getRow(e.w);o.esp+=Number(e.monto)||0;o.tipos.add(e.tipo||'NOMINA');});
+    ctrlEsperadosPagoSemana(ns).forEach(e=>{const o=getRow(e.w);o.esp+=Number(e.monto)||0;if(e.revisar)o.revisar=e.revisar;o.tipos.add(e.tipo||'NOMINA');});
     (CHEQUES||[]).filter(c=>!c.eliminado&&c.trabajador_id&&normSem(c.semana)===ns&&String(c.estatus||'').toUpperCase()!=='CANCELADO')
       .forEach(c=>{const w=WORKERS.find(x=>x.id===c.trabajador_id);if(w)getRow(w).chq.push(c);});
     (PAGOS||[]).filter(p=>p.trabajador_id&&normSem(p.semana)===ns)
@@ -292,7 +308,7 @@ async function concBuild(){
       o.chequePendiente=chqPend.reduce((s,c)=>s+(Number(c.importe)||0),0);
       o.pagTransf=transfOk.reduce((s,p)=>s+(Number(p.importe)||0),0);o.pagado=o.pagCheque+o.pagTransf;
       o.pdfN=Number(d.recibos_pdf)||0;o.xmlN=Number(d.cfdi_xml)||0;o.cfdiAmt=Number(d.cfdi_total)||0;
-      o.info=[];o.flags=[];
+      o.info=o.revisar?[esc(o.revisar)]:[];o.flags=o.revisar?['DATOS POR REVISAR']:[]; // sin sueldo no hay esperado: nunca sale «CUADRADO»
       // Doble pago sólo del mismo concepto (nómina o finiquito); una transferencia sin concepto cuenta para la nómina y,
       // para un finiquito, sólo si coincide su importe.
       const dobleConcepto=k=>{const ch=chqPag.filter(c=>(c.tipo_pago==='FINIQUITO'?'FINIQUITO':'NOMINA')===k);
@@ -353,7 +369,7 @@ function exportConciliacion(){
   aoa.push([`CONCILIACIÓN TOTAL S${window._CONCSEM||''} — ${OBRA.nombre} — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);
   aoa.push(['NO.','TRABAJADOR','SEMANA','ESPERADO CIERRE/NOI','CHEQUE PAGADO','CHEQUE PENDIENTE','TRANSFERENCIA','RECIBO PDF','CFDI XML','TOTAL CFDI','RESULTADO']);styles.push(ST.head);
   const rs=[ST.cellC,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.cell];
-  rows.forEach(o=>{aoa.push([o.no??'',fullName(o.w),'S'+o.sem,o.esp||'',o.pagCheque||'',o.chequePendiente||'',o.pagTransf||'',o.pdfN,o.xmlN,o.cfdiAmt||'',o.flags.concat(o.info).join(' | ')||'CUADRADO']);styles.push(rs);});
+  rows.forEach(o=>{aoa.push([o.no??'',fullName(o.w),typeof periodoBreve==='function'?periodoBreve(o.sem):'S'+o.sem,o.esp||'',o.pagCheque||'',o.chequePendiente||'',o.pagTransf||'',o.pdfN,o.xmlN,o.cfdiAmt||'',o.flags.concat(o.info).join(' | ')||'CUADRADO']);styles.push(rs);});
   const ws=buildSheet(aoa,styles,[7,30,8,18,15,16,15,12,11,14,38],[{s:{r:0,c:0},e:{r:0,c:10}}],[{hpt:24},{hpt:26}]);
   ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:1+rows.length,c:10}})};
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'CONCILIACION');

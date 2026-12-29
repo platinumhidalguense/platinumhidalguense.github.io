@@ -19,8 +19,8 @@ const campos=(c,o)=>c.document.body.insertAdjacentHTML('beforeend',Object.entrie
 
  // 21 · Si la cuadrilla no se puede guardar, nadie cambia de cuadrilla.
  {const c=caja({openCuadrillas(){},fetchAllRows:async f=>({data:[],error:null})});campos(c,{'ec-nom':'uno','ec-lider':'x','ec-orden':'1','ec-activa':'0','ec-mover':''});
-  c.CUADS=[];c.WORKERS=[{id:'a',id_cuadrilla:'q'},{id:'b',id_cuadrilla:'q'}];let falla='la cabeza debe ser de la misma obra';c.guardadoSinConfirmar=async q=>{await q;return falla;};c.sb=base(()=>({data:[{id:'q'}],error:null}));
-  correr(c,tomar('21-cuadrillas.js',['guardarEditCuadrilla']));const mueve=()=>c.sb.reg.filter(x=>x.tabla==='trabajadores').length;
+  c.CUADS=[];c.WORKERS=[{id:'a',id_cuadrilla:'q'},{id:'b',id_cuadrilla:'q'}];let falla='la cabeza debe ser de la misma obra';c.sb=base(st=>falla&&st.op==='update'?{data:null,error:{message:falla,code:'23514'}}:{data:[{id:'q'}],error:null});
+  correr(c,modulo('114-guardado-confirmado.js')+tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlCambioConVersion'])+tomar('21-cuadrillas.js',['guardarEditCuadrilla']));const mueve=()=>c.sb.reg.filter(x=>x.tabla==='trabajadores').length;
   await correr(c,"guardarEditCuadrilla('q')");eq([mueve(),c.WORKERS.map(w=>w.id_cuadrilla)],[0,['q','q']],'rechazada: la gente se queda');
   falla='';await correr(c,"guardarEditCuadrilla('q')");eq([mueve(),c.WORKERS.map(w=>w.id_cuadrilla),c.sb.reg.map(x=>x.tabla).slice(-2)],[1,[null,null],['cuadrillas','trabajadores']],'guardada: después se mueve la gente');}
 
@@ -28,8 +28,8 @@ const campos=(c,o)=>c.document.body.insertAdjacentHTML('beforeend',Object.entrie
  {const db=base(()=>({data:[{id:'e'}],error:null})),c=caja({sb:db,_uuid:()=>'u1',NOM035:[],openNom035(){},guardadoSinConfirmar:async q=>{await q;return '';}});
   c.document.body.insertAdjacentHTML('beforeend','<select id="nm-guia"><option selected>GUIA I</option></select><button id="nm-guardar"></button>');campos(c,{'nm-trab':'','nm-fecha':'2026-12-20','nm-punt':'','nm-res':'SIN','nm-at':'NO','nm-notas':''});
   c.WORKERS=[{id:'baja',no_trab:1,nombre:'LOPEZ ANA',estatus:'BAJA'},{id:'activa',no_trab:9,nombre:'LOPEZ ANA',estatus:'ACTIVO'},{id:'p',no_trab:3,nombre:'RUIZ JUAN',estatus:'ACTIVO'},{id:'h',no_trab:4,nombre:'RUIZ JUAN',estatus:'ACTIVO'}];
-  correr(c,tomar('24-actas-nom035.js',['nomPersona','saveNom'])+";function nomGuia(){return {corto:'Guía I'};}");
-  const para=async t=>{db.reg.length=0;c.$('nm-guardar').disabled=false;c.$('nm-trab').value=t;try{await correr(c,'saveNom()');}catch{}const x=db.reg.find(q=>q.op==='insert');return x?(Array.isArray(x.valor)?x.valor[0]:x.valor).trabajador_id:null;};
+  correr(c,modulo('114-guardado-confirmado.js')+tomar('29-bajas-creditos-motor.js',['unaVez'])+tomar('24-actas-nom035.js',['NOM_OP','nomPersona','saveNom'])+";function nomGuia(){return {corto:'Guía I'};}");
+  const para=async t=>{db.reg.length=0;c.$('nm-guardar').disabled=false;c.$('nm-trab').value=t;c.NOM_OP=correr(c,'nuevaOperacion()');try{await correr(c,'saveNom()');}catch{}const x=db.reg.find(q=>q.op==='insert');return x?(Array.isArray(x.valor)?x.valor[0]:x.valor).trabajador_id:null;};
   eq([await para('LOPEZ ANA'),await para('ruiz juan'),await para('#4 · RUIZ JUAN')],['activa',null,'h'],'va a la ficha activa; con dos activas se elige por número');ok(c.avisos.some(a=>/Hay 2 personas con ese nombre/.test(a[0])),'y lo pide');}
 
  // 28 · Una consulta de una ventana cerrada no pinta en la nueva, y los pendientes siguen el filtro.
@@ -44,7 +44,9 @@ const campos=(c,o)=>c.document.body.insertAdjacentHTML('beforeend',Object.entrie
  // 35 · Una falla de lectura no es «no hay conciliación».
  {const c=caja({CTRL_TABLAS:{noi:'n'},ctrlExportar:async()=>{},textoError:e=>e.message});c.window._CTRL_CIERRE={id:'c',semana:39};correr(c,tomar('35-centro-control.js',['ctrlExportConciliacion']));
   let r={error:{message:'tiempo agotado'}};c.fetchAllRows=async()=>r;await correr(c,'ctrlExportConciliacion()');r={data:[],error:null};await correr(c,'ctrlExportConciliacion()');
-  ok(/No se pudo leer la conciliación guardada: tiempo agotado/.test(c.avisos[0][0])&&/No hay conciliación guardada/.test(c.avisos[1][0]),'cada caso con su mensaje');}
+  ok(/No se pudo leer la conciliación guardada: tiempo agotado/.test(c.avisos[0][0])&&/No hay conciliación guardada/.test(c.avisos[1][0]),'cada caso con su mensaje');
+  let hoja;c.ctrlExportar=async(...x)=>hoja=x[2];r={data:[[114,'A'],[null,'Z'],[9,'B'],[102,'C']].map(([n,t])=>({trabajador_numero:n,trabajador_nombre:t})),error:null};await correr(c,'ctrlExportConciliacion()');
+  eq(hoja.map(x=>x[0]),[9,102,114,''],'el Excel de la conciliación sale en orden de número, como la pantalla');}
 
  // 45 · Con varios SIROC, el alta sin SIROC no sale en silencio con el departamento 1.
  {const c=caja({rpDe:()=>'A0000000001',noiFechaValida:()=>true,noiPuestoSeleccionado:()=>true,sirocsObra:id=>id==='A'?[{clave:'S1'},{clave:'S2'}]:[],sirocDe:w=>w.siroc?{clave:w.siroc}:null});

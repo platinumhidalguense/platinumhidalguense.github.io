@@ -388,6 +388,11 @@ function calcPrestaciones(id){
     globalThis._PR_AUDIT={invalido:true};PR_TOTAL=NaN;if($('pr-usar'))$('pr-usar').disabled=true;
     $('pr-out').innerHTML='<div class="fhint" role="alert" style="color:var(--red)">Los días trabajados sin pagar deben ser días completos, sin decimales.</div>';return;
   }
+  // El servidor también lo rechaza, pero hasta el final y sin decir cuál es el dato: se avisa desde aquí.
+  if(diasPend>dias){
+    globalThis._PR_AUDIT={invalido:true};PR_TOTAL=NaN;if($('pr-usar'))$('pr-usar').disabled=true;
+    $('pr-out').innerHTML=`<div class="fhint" role="alert" style="color:var(--red)">Los días trabajados sin pagar no pueden ser más que los ${dias} día(s) que lleva trabajando en este ciclo. Escribiste ${diasPend}.</div>`;return;
+  }
   const salarioPendRaw=diasPend*sd,salarioPend=redondearCentavos(salarioPendRaw);
   // NOI: el aguinaldo proporcional excluye el día de baja y los días de falta
   // injustificada registrados durante el tiempo efectivamente laborado del año.

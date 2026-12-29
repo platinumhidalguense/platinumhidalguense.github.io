@@ -22,5 +22,18 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),b,m);n
  p.PLATINUM_PERIODOS={estricto:()=>true,resolver:()=>({desde:'2026-12-01',hasta:'2026-12-15',numero_noi:23,periodicidad:'QUINCENAL'})};
  eq(p.rotuloPeriodo(23),'Quincena NOI 23 · 1 al 15 de diciembre','quincena documentada');
  eq([p.textoEstado('FALTA_COMPROBANTE'),p.textoEstado('OTRA_CLAVE_NUEVA'),p.textoEstado('Pagado')],['Falta comprobante bancario','Otra clave nueva','Pagado'],'situaciones en palabras');
+ eq([p.textoEstado('POR_CLASIFICAR'),p.textoEstado('CUOTA_FIJA'),p.textoEstado('VSM_UMI')],['Por clasificar','Cuota fija','Veces UMA / VSM'],'concepto y modalidad en palabras');
+ eq(/\$\{esc\(textoEstado\(d\.concepto\|\|'concepto pendiente'\)\)\}/.test(modulo('84')),true,'el recibo sin concepto dice «Por clasificar»');
+ // Un pago registrado por Captura espera a un conciliador: se dice en palabras, no con la clave del servidor, y una sola vez.
+ {const q=pagina('',{OBRA:{id:'o1'},USER:{id:'u'},PAGOS_RESOLUCION:new Map([['P1',{estado:'AUTORIZACION_PENDIENTE',resultado:{explicacion:'AUTORIZACION PENDIENTE'}}],['P2',{estado:'VINCULACION_PENDIENTE',resultado:{explicacion:'Falta la conciliación NOI.'}}]]),
+   LISTA:['P1','P2'].map(id=>({id,trabajador_id:'w1',semana:'S39',importe:100,fecha_pago:'2026-12-19',estado:'EXITOSO',banco_operacion_clave:id})),normSem:v=>String(v||'').replace(/\D/g,''),money:v=>Number(v).toFixed(2),fmtD:v=>String(v)});
+  q.usar(modulo('00')+partes('04',['fichaPagosHTML'])+';PAGOS=LISTA;Object.assign(globalThis,{fichaPagosHTML,textoEstado,explicacionBanco,avisoClaro});');
+  q.document.body.innerHTML=q.fichaPagosHTML({id:'w1'});
+  eq([...q.document.querySelectorAll('[data-ficha-aplicacion]')].map(x=>x.textContent).sort(),['Registrado · pendiente de conciliador autorizado','Registrado · vinculación pendiente · Falta la conciliación NOI.'],'la ficha dice qué falta, sin claves');
+  eq([q.explicacionBanco({estado:'AUTORIZACION_PENDIENTE',explicacion:'AUTORIZACION PENDIENTE'}),q.explicacionBanco({estado:'EXCEDENTE',explicacion:'El pago supera el saldo.'})],['','El pago supera el saldo.'],'sólo se omite la explicación que repite la clave');
+  eq([q.textoEstado('AUTORIZACION_PENDIENTE'),q.textoEstado('VINCULACION_PENDIENTE')],['Pendiente de conciliador autorizado','Vinculación pendiente'],'visor y conciliador usan las mismas palabras');
+  eq(['AUTORIZACION PENDIENTE','IDENTIDAD POR REVISAR','Falta comprobante o hay pago parcial; revisar obligación'].map(q.avisoClaro),['Pendiente de conciliador autorizado','Identidad por revisar','Falta comprobante o hay pago parcial; revisar obligación'],'los avisos del periodo tampoco enseñan la clave');
+  assert.match(modulo('62'),/avisoClaro\?\.\(a\.descripcion\)/);assert.match(modulo('66'),/avisoClaro\?\.\(a\.descripcion\)/);n+=2;
+  for(const m of ['41','62'])assert.doesNotMatch(modulo(m),/esc\([br]\.estado\)\+' · '/,'El módulo '+m+' no escribe la clave de la resolución');n++;}
  await espera();console.log('PASS mensajes claros: '+n+' comprobaciones.');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1);});

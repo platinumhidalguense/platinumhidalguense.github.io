@@ -553,14 +553,16 @@ function ctrlEsperadosPagoSemana(sem){
       // El global de nómina cubre el neto registrado. La previsión es un
       // concepto separado, igual que en la conciliación NOI del cierre.
       const monto=(cn&&cn.monto_noi!=null)?Number(cn.monto_noi):redondearCentavos(Number(x.monto)-(x.tipo==='FINIQUITO'?0:Number(x.prevision_social||0)));
-      return {w,tipo:x.tipo||'NOMINA',metodo:finTrans?'TRANSFERENCIA':((cn&&cn.metodo_pago)||x.metodo_pago||metodoPagoPredeterminado(w,x.tipo)),monto,prevision:x.tipo==='FINIQUITO'?0:Number(x.prevision_social)||0,cierre:c,finTrans};
+      return {w,tipo:x.tipo||'NOMINA',metodo:finTrans?'TRANSFERENCIA':((cn&&cn.metodo_pago)||x.metodo_pago||metodoPagoPredeterminado(w,x.tipo)),monto,prevision:x.tipo==='FINIQUITO'?0:Number(x.prevision_social)||0,cierre:c,finTrans,
+        // Fotografiado en $0.00 porque su ficha no tiene sueldo: no es que no se le deba nada.
+        ...(monto===0&&x.tipo!=='FINIQUITO'&&cn?.monto_noi==null&&!(Number(w.sal_semanal)>0)?{revisar:'No tiene sueldo registrado en su ficha.'}:{})};
     }).filter(Boolean);
   }
   const [d1,d2]=_semRango(n),sinServicio=asSinServicioSemana(d1);
   const normales=WORKERS.filter(w=>String(w.periodo_pago||'SEMANAL')!=='QUINCENAL'
     &&asVigenteSemana(w,d1,d2)&&!sinServicio.has(w.id)
     &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)))
-    .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA'),monto:nominaEsperada(w,sem),prevision:typeof difDe==='function'?difDe(w.id,'S'+n):0,cierre:null}));
+    .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA'),...nominaEsperadaPersona(w,sem),prevision:typeof difDe==='function'?difDe(w.id,'S'+n):0,cierre:null}));
   const fin=WORKERS.filter(w=>w.estatus==='BAJA'&&w.fecha_baja&&w.fecha_baja>=d1&&w.fecha_baja<=d2&&Number(w.monto_finiquito)>0&&!sinServicio.has(w.id))
     .map(w=>{const finTrans=finTransDe(w,n);return {w,tipo:'FINIQUITO',metodo:finTrans?'TRANSFERENCIA':'CHEQUE',monto:Number(w.monto_finiquito),cierre:null,finTrans};});
   return normales.concat(fin);
@@ -615,13 +617,22 @@ function conciliaSemanaDatos(sem){
     else if(rech.length){ estado='RECHAZADO'; motivo='la transferencia rebotó y NO se ha repuesto'; }
     else if(!fin&&e.monto!=null&&M===0&&V===0){ estado='OK'; motivo='neto de $0.00 en este periodo: no hay pago por hacer'; }
     else { estado='SIN PAGO'; motivo='no aparece ni en el pago global ni en pagos individuales ni en cheques'; }
+    // Sin sueldo o sin retención calculable no se sabe cuánto le tocaba: lo que ya cobró se muestra, pero nunca se da por cubierto.
+    if(e.revisar){
+      if(['OK','CHEQUE EXPEDIDO','CHEQUE ENTREGADO'].includes(estado)){motivo=e.revisar+(pagado.length||expedido.length||entregado.length?` Ya tiene ${pagado.length?'una transferencia registrada':'un cheque registrado'}, pero no se puede comprobar si es lo que le tocaba.`:' La fotografía lo dejó en $0.00: falta saber cuánto le toca.');estado='DATOS POR REVISAR';}
+      else motivo=`${e.revisar} Además: ${motivo}`;
+    }
     if(vip&&!fin&&prev&&!pagado.length)motivo+=` · la previsión social ($${money(prev/100)}) sí está pagada`;
-    return {w,estado,motivo,exito,rech,chq,prevision:e.prevision||0,esperado:e.monto!=null?e.monto:nominaEsperada(w,sem),tipo:e.tipo,metodo:e.metodo};
+    return {w,estado,motivo,exito,rech,chq,prevision:e.prevision||0,esperado:e.monto!=null||e.revisar?e.monto:nominaEsperada(w,sem),tipo:e.tipo,metodo:e.metodo};
   });
 }
 /* Misma base registrada y servicio de retenciones que la proyección.
    No recalcular impuestos ni usar la semana actual al consultar el histórico.
-   Un error de fuente debe detener la revisión, nunca certificar el pago. */
+   Un error de fuente nunca certifica el pago: en una lista, esa persona queda por revisar y a las demás se les sigue viendo. */
+function nominaEsperadaPersona(w,sem){
+  if(!Number(w.sal_semanal??0))return {monto:null,revisar:'No tiene sueldo registrado en su ficha.'};
+  try{return {monto:nominaEsperada(w,sem)};}catch(e){return {monto:null,revisar:typeof textoError==='function'?textoError(e):e.message};}
+}
 function nominaEsperada(w,sem){
   const n=Number(normSem(sem)),sueldo=Number(w.sal_semanal);
   if(!Number.isInteger(n)||n<1||w.sal_semanal==null||String(w.sal_semanal).trim()===''||!Number.isFinite(sueldo)||sueldo<0)
@@ -649,19 +660,21 @@ async function conciliarSemana(sem,persona=null){
   const importe=filas.filter(f=>f.estado==='DIFERENCIA DE IMPORTE');
   const porConciliar=filas.filter(f=>f.estado==='TRANSFERENCIA POR CONCILIAR');
   const porClasificar=filas.filter(f=>f.estado==='PAGO POR CLASIFICAR');
+  const porRevisar=filas.filter(f=>f.estado==='DATOS POR REVISAR');
   const ok     =filas.filter(f=>f.estado==='OK');
-  const acciones=[...sinPago,...rech,...chqPend,...metodo,...importe,...porConciliar,...porClasificar];window._CONC={S,filas,acciones};
+  const acciones=[...sinPago,...rech,...chqPend,...metodo,...importe,...porConciliar,...porClasificar,...porRevisar];window._CONC={S,filas,acciones};
   // Respuestas ya dadas a «¿Qué pasó con este pago?»: no se vuelve a preguntar desde cero.
   if(acciones.length&&typeof sb!=='undefined'){try{const obra=OBRA.id,{data}=await sb.from('pagos_motivos_revision').select('trabajador_id,tipo,motivo,capturado_por,updated_at').eq('obra_id',obra).eq('semana',Number(ns)).eq('anio',ejercicioSemana(OBRA,Number(ns)));
     if(OBRA?.id!==obra)return;for(const f of acciones)f.respuesta=(data||[]).find(x=>x.trabajador_id===f.w.id&&x.tipo===(f.tipo||'NOMINA'))||null;}catch(e){}}
   const urgente=acciones.length;
   modal(`
-    <div class="m-head"><h2>${urgente?'🚨':'✅'} Revisión de la semana ${esc(S)} · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-head"><h2>${urgente?'🚨':filas.length?'✅':'🔎'} Revisión de la semana ${esc(S)} · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
       ${urgente?`<div style="background:var(--red-bg);border:1px solid var(--red);border-radius:10px;padding:12px 14px;margin-bottom:12px">
           <b style="color:var(--red);font-size:14px">🚨 ALERTA: ${urgente} caso(s) requieren revisión</b>
-          <div style="font-size:12.5px;color:var(--txt);margin-top:4px;line-height:1.6">Aquí solo aparecen quienes no tienen pago, tienen una transferencia rechazada, un cheque todavía sin expedir o una discrepancia de importe o método. <b>Los cheques EXPEDIDOS ya cuentan como cubiertos</b> y pasan al control de entrega física.</div>
+          <div style="font-size:12.5px;color:var(--txt);margin-top:4px;line-height:1.6">Aquí solo aparecen quienes no tienen pago, tienen una transferencia rechazada, un cheque todavía sin expedir, una discrepancia de importe o método, o les falta un dato para saber cuánto les toca. <b>Los cheques EXPEDIDOS ya cuentan como cubiertos</b> y pasan al control de entrega física.</div>
         </div>`
+        :!filas.length?`<div style="background:var(--amber-bg);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:13px"><b>No hay personas por revisar en ${esc(S)}.</b> Comprueba que sea el periodo que buscas.${centroSoloQuincenal()?' En este centro se cobra por quincena: la lista sale de la fotografía guardada de ese periodo.':''}</div>`
         :`<div style="background:var(--green-bg);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:13px"><b style="color:var(--green)">✅ Todos cubiertos.</b> Los ${filas.length} trabajadores activos de la semana ${esc(S)} tienen pago o cheque registrado.</div>`}
       <div class="stats">
         <div class="stat g"><div class="n">${ok.length}</div><div class="l">Con pago</div></div>
@@ -696,7 +709,7 @@ function concFila(f,i){
   const w=f.w;
   const esp=f.esperado!=null?'$'+money(f.esperado):'—';
   // En rojo sólo quien no ha cobrado; un pago ya registrado que falta revisar va en ámbar.
-  const tono=['MÉTODO INCORRECTO','DIFERENCIA DE IMPORTE','PAGO POR CLASIFICAR'].includes(f.estado)?'amber':'red';
+  const tono=['MÉTODO INCORRECTO','DIFERENCIA DE IMPORTE','PAGO POR CLASIFICAR','DATOS POR REVISAR'].includes(f.estado)?'amber':'red';
   return `<div class="hist-item" style="border-color:var(--${tono});background:var(--${tono}-bg)">
     <div class="hist-top">
       <span class="who">#${w.no_trab??'—'} ${esc(fullName(w))}</span>
@@ -704,7 +717,7 @@ function concFila(f,i){
       <span class="badge ${f.estado==='RECHAZADO'||tono==='amber'?'PENDIENTE':'BAJA'}" style="margin-left:auto">${f.estado}</span>
     </div>
     <div style="font-size:12.5px;color:var(--txt);margin-bottom:8px">${esc(f.motivo)}</div>
-    ${f.estado==='CHEQUE PENDIENTE'?typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':`<div><button class="btn dark" onclick="closeModal();openChequeForm('${f.chq[0].id}')">🧾 Capturar número, consecutivo y estatus</button></div>`:['MÉTODO INCORRECTO','DIFERENCIA DE IMPORTE','PAGO POR CLASIFICAR'].includes(f.estado)?`<div><button class="btn" onclick="closeModal();openControlPagos()">🔁 Revisar medios de pago</button></div>`:typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':`<div style="font-size:11.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">¿Qué pasó con este pago?</div>
+    ${f.estado==='DATOS POR REVISAR'?`<div><button class="btn" onclick="closeModal();openDetail('${w.id}')">Abrir su ficha</button></div>`:f.estado==='CHEQUE PENDIENTE'?typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':`<div><button class="btn dark" onclick="closeModal();openChequeForm('${f.chq[0].id}')">🧾 Capturar número, consecutivo y estatus</button></div>`:['MÉTODO INCORRECTO','DIFERENCIA DE IMPORTE','PAGO POR CLASIFICAR'].includes(f.estado)?`<div><button class="btn" onclick="closeModal();openControlPagos()">🔁 Revisar medios de pago</button></div>`:typeof puedeEditarTrabajador==='function'&&!puedeEditarTrabajador()?'':`<div style="font-size:11.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">¿Qué pasó con este pago?</div>
     <div style="display:flex;gap:7px;flex-wrap:wrap">
       <button class="btn" onclick="concMotivo(${i},'REINTENTO')">🔄 Se rechazó y se reintentó</button>
       <button class="btn" onclick="concMotivo(${i},'OTRO_BANCO')">🏦 Se pagó en otro banco</button>
@@ -1146,32 +1159,38 @@ function openPagoLote(folio){
       </div>
     </div>
     <div class="m-foot">
-      ${esAdmin()?`<button class="btn danger" style="margin-right:auto" onclick="eliminarPagoLote(${argJs(p0.folio_lote)})">🗑 Eliminar este lote completo</button>`:''}
+      ${esAdmin()?`<button class="btn danger" style="margin-right:auto" onclick="eliminarPagoLote(${argJs(p0.folio_lote)},this)">🗑 Eliminar este lote completo</button>`:''}
       <button class="btn" onclick="closeModal()">Cerrar</button>
       <button class="btn" onclick="conciliarSemana(${argJs(p0.semana)})">🔎 Revisar la semana</button>
       <button class="btn dark" onclick="exportPagoLote()">⬇ Exportar este lote</button>
     </div>`,'lg');
 }
 /* Elimina TODO un lote global (para volver a importar el correcto). Solo admin. */
-async function eliminarPagoLote(folio){
+async function eliminarPagoLote(folio,boton){
   if(!esAdmin()){toast('Solo el administrador puede eliminar un lote de pagos.','err');return;}
   const ps=(PAGOS||[]).filter(p=>String(p.folio_lote||'')===String(folio));
   if(!ps.length){toast('Lote no encontrado.','err');return;}
   const tot=ps.filter(p=>String(p.estado||'').toUpperCase()!=='RECHAZADO').reduce((s,p)=>s+(Number(p.importe)||0),0);
   if(!confirm(`¿ELIMINAR el lote completo?\n\nLote: ${folio||'(sin folio)'}\nSemana: ${ps[0].semana||'—'}\nTrabajadores: ${ps.length}\nImporte: $${money(tot)}\n\nSe borran los ${ps.length} registros de pago de este lote. Los CHEQUES no se tocan.\nHazlo solo si te equivocaste de archivo y vas a importar el correcto.`))return;
-  markWrite();
-  const {data:borrados,error}=await sb.from('pagos').delete().eq('obra_id',OBRA.id).eq('folio_lote',folio).select('id');
-  if(error){toast('No se pudo eliminar: '+error.message,'err');return;}
+  return unaVez(boton,async()=>{
+  const obra=OBRA.id;markWrite();
+  let {data:borrados,error}=await sb.from('pagos').delete().eq('obra_id',obra).eq('folio_lote',folio).select('id');
+  if(sinRespuesta(error)){ // se perdió la respuesta: se cuenta lo que quedó antes de decir que no se eliminó
+    const q=await sb.from('pagos').select('id').eq('obra_id',obra).eq('folio_lote',folio),quedan=new Set((q.data||[]).map(x=>x.id));
+    if(!q.error&&quedan.size<ps.length){borrados=ps.filter(p=>!quedan.has(p.id));error=null;}
+  }
+  if(error){toast(textoNoGuardado(error,'No se pudo eliminar: ','el lote eliminado'),'err');return;}
   const n=(borrados||[]).length;
   if(!n){toast('No se eliminó el lote: tu usuario no puede borrarlo o ya no existe. Actualiza la pantalla y revisa.','err');return;}
   closeModal();
   toast(n<ps.length?`Se eliminaron ${n} de ${ps.length} pagos del lote. Revisa los que quedaron antes de importar.`:`Lote eliminado (${n} pagos). Ya puedes importar el correcto.`,n<ps.length?'err':'ok');
-  await loadObraData(OBRA.id);
+  if(OBRA?.id===obra)await loadObraData(obra);
+  });
 }
 /* Elegir la semana a revisar */
 function openRevisarSemana(){
   const sems=[...new Set((PAGOS||[]).map(p=>parseInt(normSem(p.semana))).filter(Boolean))].sort((a,b)=>b-a);
-  const sug=sems[0]||semObra();
+  const sug=sems[0]||semanaVigenteCentro();
   modal(`
     <div class="m-head"><h2>🔎 Revisar una semana</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -1302,8 +1321,9 @@ async function pagoCancelarCheque(id){
     return;
    }
    if(motivo.length<10){error('Escribe el motivo (mínimo 10 letras).');$('pc-motivo').focus();return;}
-   markWrite();const r=await pedir('CORREGIR',{...datos,motivo,version:s.v.version});
-   await actualizar(s.id);const fin=s.alTerminar;s=null;closeModal2();
+   markWrite();b.disabled=false;
+   const r=await ocupado(b,async()=>{let x;try{x=await pedir('CORREGIR',{...datos,motivo,version:s.v.version});}catch(e){throw sinRespuesta(e)?Error(avisoDudoso('la corrección')):e;}await actualizar(s.id);return x;});
+   const fin=s.alTerminar;s=null;closeModal2();
    toast(r.aplicado?'Pago corregido y aplicado a '+fullName(w)+'.':r.aviso?'Pago corregido. No se aplicó solo: '+r.aviso:r.pendiente_aplicar?'Pago corregido. El importe no es exacto al saldo: aplícalo desde el Conciliador.':['AUTORIZADO','TIMBRADO','PAGADO'].includes(r.despues?.cierre)?'Pago corregido. Esa semana no tiene un saldo autorizado por aplicar.':'Pago corregido. Todavía no se aplica porque la semana '+sem+' no está autorizada: al autorizarla se vincula solo si es exacto al saldo. Si esa semana ya terminó, vincúlalo en el Conciliador, paso 3, «Vincular comprobantes».',r.aviso?'warn':'ok');
    if(typeof fin==='function')await fin();
   }catch(e){error(e.message);if(s)s.revisado='';if(b.isConnected)b.textContent='Revisar cambio';}

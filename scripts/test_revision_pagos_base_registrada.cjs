@@ -1,7 +1,7 @@
 // Revisión bancaria en VM: base registrada y retenciones del periodo consultado.
 // Datos sintéticos; no abre navegador ni escribe en la base.
 const fs=require('node:fs'),vm=require('node:vm'),acorn=require('acorn'),assert=require('node:assert/strict');
-const names=new Set(['_semRango','ctrlCierreDeSemana','finTransDe','ctrlEsperadosPagoSemana','conciliaSemanaDatos','nominaEsperada','ctrlSincronizarChequesCierre','conciliarSemana','concFila','exportConciliacionSemana','descuentosDe','descuentoVigenteSemana','adaptarRetencionPeriodo','descuentoCorrespondePeriodo','retencionesDePeriodo']);
+const names=new Set(['_semRango','ctrlCierreDeSemana','finTransDe','ctrlEsperadosPagoSemana','conciliaSemanaDatos','nominaEsperada','nominaEsperadaPersona','ctrlSincronizarChequesCierre','conciliarSemana','concFila','exportConciliacionSemana','descuentosDe','descuentoVigenteSemana','adaptarRetencionPeriodo','descuentoCorrespondePeriodo','retencionesDePeriodo']);
 let source='';
 for(const file of ['15-banca-conciliacion','08-retenciones-incidencias']){
  const s=fs.readFileSync('frontend/modulos/'+file+'.js','utf8');
@@ -57,9 +57,17 @@ function falta(w,sem,monto,extra={}){return {id:'d-'+w.id+'-'+sem,trabajador_id:
  b.CTRLNOI=[{cierre_id:'c',trabajador_id:w.id,tipo_calculo:'NOMINA',monto_noi:2499.99}];b.PAGOS=[pago(w,'S26',2499.99)];assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'OK');
  b.CTRLNOI=[];fotos.set('c',{items:[{trabajador_id:w.id,tipo:'FINIQUITO',monto:500,prevision_social:50,metodo_pago:'CHEQUE'}]});b.PAGOS=[];b.CHEQUES=[{id:'fin',trabajador_id:w.id,semana:'S26',tipo_pago:'FINIQUITO',estatus:'PENDIENTE',importe:500}];
  assert.equal(b.conciliaSemanaDatos('S26')[0].esperado,500);assert.equal(b.conciliaSemanaDatos('S26')[0].estado,'CHEQUE PENDIENTE');
- // Validación fallida no muestra un certificado de pago ni conserva exportación vieja.
- b.CIERRES=[];b.CHEQUES=[];b.incAuditarCalculoGuardado=()=>({desactualizado:true,monto:10});b.DESC=[falta(w,'S26',9)];
- await b.conciliarSemana('S26');assert.equal(b._CONC,null);assert(b.messages.at(-1).m.includes('incidencia automática guardada'));assert(b.messages.at(-1).t==='err');
+ // Una fotografía que no está cargada detiene la revisión: no muestra un certificado de pago ni conserva exportación vieja.
+ b.CHEQUES=[];b.CIERRES=[{id:'sin-foto',semana:26,estado:'AUTORIZADO',resumen:{trabajadores:[w.id],numeros:[]}}];
+ await b.conciliarSemana('S26');assert.equal(b._CONC,null);assert(b.messages.at(-1).m.includes('no está cargada'));assert(b.messages.at(-1).t==='err');
+ // La validación fallida de una persona no detiene a las demás: ella queda por revisar con el motivo, nunca certificada como pagada.
+ const otra={...worker('otra'),no_trab:2};b.WORKERS=[w,otra];b.CIERRES=[];b.incAuditarCalculoGuardado=()=>({desactualizado:true,monto:10});b.DESC=[falta(w,'S26',9)];
+ for(const [pagos,estado] of [[[],'SIN PAGO'],[[pago(w,'S26',2124.64)],'DATOS POR REVISAR']]){
+  b.PAGOS=[...pagos,pago(otra,'S26',2124.64)];await b.conciliarSemana('S26');const f=b._CONC.filas.find(x=>x.w.id===w.id);
+  assert.equal(f.estado,estado);assert.equal(f.esperado,null);assert(f.motivo.includes('incidencia automática guardada'));assert(b._CONC.acciones.includes(f));assert(b.rendered.includes(estado));
+  assert.equal(b._CONC.filas.find(x=>x.w.id==='otra').estado,'OK');
+ }
+ b.WORKERS=[w];
  b.DESC=[];for(const sal of [null,'',-1,NaN,Infinity])assert.throws(()=>b.nominaEsperada({...w,sal_semanal:sal},'S26'));
  for(const sem of ['',0,'S0','Sx'])assert.throws(()=>b.nominaEsperada(w,sem));
  assert.equal(b.nominaEsperada({...w,sal_semanal:0},'S26'),0);

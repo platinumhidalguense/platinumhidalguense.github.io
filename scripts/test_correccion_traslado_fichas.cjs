@@ -38,7 +38,7 @@ function caja(extra={}){
  c.modal=c.modal2=h=>{document.getElementById('modals').innerHTML=h;};c.closeModal=c.closeModal2=()=>{document.getElementById('modals').innerHTML='';};
  return vm.createContext(c);
 }
-const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-motor.js',['exigeEdicion','guardadoSinConfirmar','unaVez']);
+const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-motor.js',['exigeEdicion','guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura'])+'\n'+fs.readFileSync(path.join(__dirname,'../frontend/modulos/114-guardado-confirmado.js'),'utf8');
 (async()=>{
  // ---------- 1. Traslado: una operación del servidor, resultado por persona ----------
  {const c=caja();c.document.body.innerHTML+='<div id="tr-revision"></div>';const llamadas=[];let corte=1;
@@ -55,7 +55,7 @@ const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-moto
  // ---------- 2. Restaurar del historial: sólo lo que cambió ese movimiento ----------
  {const hoy={id:'w1',nombres:'UNO',telefono:'222',cuenta:'999',sd:400,estatus:'BAJA',obra_id:'B',updated_at:'v5'},c=caja(),b=base([hoy]);c.sb=b;
   c._HIST=[{id:1,accion:'UPDATE',trabajador_id:'w1',fecha:'2026-10-05',datos_antes:{id:'w1',telefono:'111',cuenta:'888',sd:300,estatus:'ACTIVO',obra_id:'A'},datos_despues:{id:'w1',telefono:'222',cuenta:'777',sd:300,estatus:'PENDIENTE',obra_id:'B'}}];
-  correr(c,"var CHEQUE_SIN_RESTAURAR='x',abrirReversionBaja=()=>{};\n"+tomar('06-movimientos-historial.js',['IGNORE_H','CAMPOS_BANCO','HIST_NO_RESTAURA','CAMPO_FICHA','campoFicha','valorFicha','histIgual','histCambios','histRestaurables','restoreVersion','confirmarRestauracion']));
+  correr(c,"var CHEQUE_SIN_RESTAURAR='x',abrirReversionBaja=()=>{};\n"+GUARDAS+'\n'+tomar('06-movimientos-historial.js',['IGNORE_H','CAMPOS_BANCO','HIST_NO_RESTAURA','CAMPO_FICHA','campoFicha','valorFicha','histIgual','histCambios','histRestaurables','restoreVersion','confirmarRestauracion']));
   await correr(c,'restoreVersion(1,false)');const t=c.$('modals').textContent;
   ok(!b.reg.length&&/Hoy dice/.test(t)&&/222/.test(t)&&/111/.test(t),'primero muestra el valor actual y el que quedará');
   ok(/Cuenta: alguien lo cambió después/.test(t)&&/Estatus: se corrige con Baja/.test(t)&&/Centro de trabajo: se corrige con Transferir/.test(t)&&!/Salario/.test(t),'lista lo que no se toca y por qué');
@@ -66,7 +66,7 @@ const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-moto
  }
  // ---------- 3. Verificador contra NOI ----------
  {const c=caja({sueldoNetoPeriodo:sd=>({neto:sd*7-100})});
-  correr(c,GUARDAS+'\n'+tomar('29-bajas-creditos-motor.js',['fichaDeNOI','vnFicha','vnNeto','vnOpciones','aplicarVN']));
+  correr(c,GUARDAS+'\n'+tomar('29-bajas-creditos-motor.js',['fichaDeNOI','vnFicha','vnNeto','vnRiesgos','vnOpciones','aplicarVN']));
   const f=correr(c,`vnFicha([{id:'vieja',curp:'C',obra_id:'A',estatus:'BAJA'},{id:'otro',curp:'C',obra_id:'B',estatus:'ACTIVO'},{id:'buena',curp:'C',obra_id:'A',estatus:'ACTIVO'}],{curp:'C'},'A')`);
   eq([f.w.id,f.otras.map(x=>x.id)],['buena',['otro','vieja']],'elige la ficha activa del centro del reporte');
   eq(correr(c,`vnNeto({sd:300,sal_semanal:2000},{sd:350,sdi:360},true,true,false)`),{actual:2000,nuevo:2350,segunSalario:true},'neto actual y nuevo');
@@ -89,7 +89,7 @@ const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-moto
   for(const [f,k] of [['23-vacaciones.js','saveVac('],['23-vacaciones.js','savePrimaPago('],['08-retenciones-incidencias.js','saveDescuento(']]){
    const src=fs.readFileSync(DIR+f,'utf8'),b=src.match(new RegExp('onclick="[^"]*'+k.replace('(','\\(')+'[^"]*"','g'))||[];ok(b.length&&b.every(x=>x.includes('unaVez(this')),'el botón de '+k+') queda ocupado mientras guarda');}
   // Dos envíos de la misma ventana llevan la misma referencia.
-  const v=caja({WORKERS:[{id:'w1',obra_id:'A'}],openVacForm(){},vacEsAjuste:()=>false,saldoVac:()=>({saldo:20}),detalleDiasVac:()=>({dias:3}),_uuid:()=>'otra',_VACOP:'ventana-1'});v.sb=base([]);
+  const v=caja({WORKERS:[{id:'w1',obra_id:'A'}],openVacForm(){},vacEsAjuste:()=>false,saldoVac:()=>({saldo:20}),detalleDiasVac:()=>({dias:3}),_uuid:()=>'otra',today:()=>'2026-12-23',iniAntig:()=>'2020-01-15',VAC:[],_VACOP:{id:'ventana-1',enviados:[]}});correr(v,GUARDAS);v.sb=base([]);
   v.document.body.innerHTML+='<input id="vc-tipo" value="VACACIONES"><input id="vc-d1" value="2026-12-01"><input id="vc-d2" value="2026-12-03"><input id="vc-dias" value="3"><input id="vc-notas" value="">';
   correr(v,tomar('23-vacaciones.js',['saveVac']));await correr(v,"saveVac('w1')");await correr(v,"saveVac('w1')");eq(v.sb.reg.map(x=>x.ins.id),['ventana-1','ventana-1'],'vacaciones: una referencia por ventana');
  }

@@ -15,6 +15,11 @@ let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(J
  // 1) Botones y contador.
  ok(/Crear retención/.test(B.infAvisoBoton(nuevo))&&/suspensión/i.test(B.infAvisoBoton(susp))&&B.infAvisoBoton(ambiguo)==='','lo ambiguo no ofrece captura');
  ok(/4 aviso\(s\) sin atender: 2 crédito\(s\) nuevo\(s\), 1 suspensión\(es\), 1 por identificar/.test(B.infAvisoPendientes(B.INFAVI.resultado).texto),'contador');
+ // La tabla dice la modalidad en palabras, sin claves internas.
+ h.document.getElementById('modals').innerHTML='<div id="ia-tools"></div><button id="ia-original"></button><div id="ia-out"></div>';
+ Object.assign(B.INFAVI,{actual:{id:'c1',fecha_corte:'2026-12-20T10:00',avisos:[]},fresca:true});B.infAvisoRender();
+ {const v=$('ia-out').textContent;ok(/Veces UMA \/ VSM · 18\.50/.test(v)&&/Cuota fija · 1,700\.00/.test(v)&&!/VSM_UMI|CUOTA_FIJA/.test(v),'modalidad en palabras: '+(v.match(/VSM_UMI|CUOTA_FIJA/)||[''])[0]);}
+ h.document.getElementById('modals').innerHTML='';
  // 2) Crédito nuevo de otro centro: abre su ficha con lo leído y no guarda.
  await B.infAvisoAtender('R1');
  eq([B.OBRA.id,$('ds-tipo').value,$('ds-mod').value,$('ds-mensual').value,$('ds-credito').value],[S.SUR,'INFONAVIT','VSM_UMI','18.5','1326000183'],'datos del aviso');

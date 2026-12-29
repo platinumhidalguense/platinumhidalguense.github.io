@@ -37,7 +37,7 @@ const persona={id:'w',no_trab:1,nombre:'PERSONA FICTICIA',estatus:'BAJA',motivo_
   correr(c,tomar('32-legajos.js',['openRenuncia']));correr(c,"openRenuncia('w')");
   ok(/openCorregirFiniquito\(/.test(c.$('modals').innerHTML)===edita&&!!c.$('rn-guardar')===edita,'corregir importe y guardar la carta: '+edita);
   c.puedeEliminarCheque=()=>false;correr(c,"openRenuncia('w')");ok(!/openCorregirFiniquito\(/.test(c.$('modals').innerHTML)&&/avisa a administración/.test(c.$('modals').textContent),'sin el permiso puntual se dice a quién acudir');
-  correr(c,tomar('31-documentos-laborales.js',['openConstanciaLaboral','clError']));correr(c,"openConstanciaLaboral('w')");
+  c._uuid=()=>'op';correr(c,tomar('114-guardado-confirmado.js',['nuevaOperacion'])+tomar('31-documentos-laborales.js',['CL_OP','openConstanciaLaboral','clError']));correr(c,"openConstanciaLaboral('w')");
   ok(!!c.$('cl-emitir')===edita&&!!c.$('cl-hist'),'emitir constancia: '+edita+'; el historial siempre se ve');
   ok(/no tiene permiso/.test(correr(c,`clError({message:'new row violates row-level security policy for table "constancias_laborales"'})`)),'un rechazo por permiso no se anuncia como función sin activar');
   ok(/no está activada/.test(correr(c,`clError({message:'relation "constancias_laborales" does not exist'})`)),'si de verdad falta la tabla se sigue diciendo');

@@ -197,10 +197,20 @@ window.PLATINUM_ACTIVIDAD.configure({document,window,esc,toast,context:()=>({sb,
   const texto=textoCambios(Object.fromEntries(Object.entries(cambios).map(([k,v])=>[k,{antes:u[k],despues:v}]))).replaceAll('; ','\n');
   if(!confirm(`¿Guardar los permisos de ${u.nombre||u.email}?\n\n${texto}`))return;
   markWrite();
-  const {data,error:e}=await sb.from('app_usuarios').update(cambios).eq('user_id',u.user_id).eq('updated_at',u.updated_at).select('user_id');
-  if(e)return error('No se guardó: '+(typeof textoError==='function'?textoError(e):e.message));
-  if(!data?.length)return error('No se guardó: alguien cambió estos permisos mientras los tenías abiertos. Cierra y vuelve a abrir.');
-  closeModal2();toast('Permisos guardados.','ok');await leer();
+  const form=$('us-form'),enviados=form._enviados||(form._enviados=[]),guardarSobre=v=>sb.from('app_usuarios').update(cambios).eq('user_id',u.user_id).eq('updated_at',v).select('user_id');
+  let r=await guardarSobre(u.updated_at),yaEstaba=false;
+  enviados.push(cambios);
+  // Sin respuesta, o si la cuenta ya cambió, se relee antes de decir que fue otra persona: pudo ser este mismo cambio, que sí se guardó.
+  if(r.error?sinRespuesta(r.error):!r.data?.length){
+   const l=await sb.from('app_usuarios').select('*').eq('user_id',u.user_id).maybeSingle();
+   if(l.error)return error(avisoDudoso('el cambio de permisos'));
+   yaEstaba=!!l.data&&mismoDato(l.data,cambios);
+   if(!yaEstaba&&l.data&&enviados.some(x=>Object.keys(nuevo).every(k=>mismoValor(l.data[k],k in x?x[k]:u[k]))))r=await guardarSobre(l.data.updated_at);
+   else if(!yaEstaba&&r.error&&l.data?.updated_at===u.updated_at)return error('No se guardó porque se cortó la conexión. Vuelve a guardar.');
+  }
+  if(!yaEstaba&&r.error)return error(sinRespuesta(r.error)?avisoDudoso('el cambio de permisos'):'No se guardó: '+(typeof textoError==='function'?textoError(r.error):r.error.message));
+  if(!yaEstaba&&!r.data?.length)return error('No se guardó: alguien cambió estos permisos mientras los tenías abiertos. Cierra y vuelve a abrir.');
+  closeModal2();toast(yaEstaba?'Tu cambio ya había quedado guardado.':'Permisos guardados.','ok');await leer();
  }
  window.PLATINUM_USUARIOS=Object.freeze({abrir,leer,editar,guardar});
 })();

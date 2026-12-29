@@ -1,16 +1,33 @@
 /* ---------- MOVIMIENTOS POR SEMANA (altas, bajas y pendientes de la semana) ---------- */
 /* periodicidad (opcional): 'QUINCENAL' resuelve la nómina quincenal documentada del centro (p. ej. ADMON QUINCENAL:
    nómina 23 = 1–15 dic). Sin ella, los centros PLATINUM usan su numeración semanal (semana_base / fecha_inicio). */
+/* Lo capturado en el calendario guarda en el motivo su clave interna: no se muestra. */
+function movMotivo(d){return String(d?.motivo||'').replace(/\s*·?\s*CAL:[0-9a-f-]{36}/gi,'').trim();}
 function semRange(n,periodicidad){
   const sol=periodicidad==='QUINCENAL'?{semana:n,periodicidad}:{semana:n};
   if(typeof window!=='undefined'&&(window.PLATINUM_PERIODOS?.resolver(OBRA?.id,sol)||window.PLATINUM_PERIODOS?.estricto(OBRA))){const p=window.PLATINUM_PERIODOS.de(OBRA,sol);return[p.desde,p.hasta];}
   if(esClaveQuincenal(Number(n)))throw Error('La quincena '+Number(n)%100+' de 20'+Math.floor(Number(n)/100)+' no está en el calendario de este centro. Agrégala en Recibos PDF y XML → Calendario NOI.');
+  // Donde las quincenas ya tienen calendario, un número que no está en él no se cuenta por semanas: la 25 daría siete días de septiembre.
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
+  if(periodicidad==='QUINCENAL'&&P?.lista?.(OBRA?.id).some(p=>p.periodicidad==='QUINCENAL')){
+    // Se dan los números que sí sirven: los descuentos se toman por el número, así que escribir sólo las fechas no basta.
+    const q=P.resolver(OBRA.id,{fecha:today(),periodicidad:'QUINCENAL'}),v=q&&P.lista(OBRA.id).filter(p=>p.periodicidad==='QUINCENAL'&&(p.clase||'ORDINARIO')==='ORDINARIO'&&p.hasta<q.desde).sort((a,b)=>b.hasta.localeCompare(a.hasta))[0],f=p=>`${p.semana} (${fmtD(p.desde)} al ${fmtD(p.hasta)})`;
+    throw Error('El número '+Number(n)+' no está en el calendario de quincenas de este centro.'+(q?` La quincena de hoy es la ${f(q)}${v?` y la anterior es la ${f(v)}`:''}.`:' Agrega la quincena en Recibos PDF y XML → Calendario NOI.'));
+  }
   const a=new Date(semBase()+'T12:00');a.setDate(a.getDate()+(n-1)*7);
   const b=new Date(a);b.setDate(a.getDate()+6);
   return [a.toISOString().slice(0,10),b.toISOString().slice(0,10)];
 }
-/* Periodicidad elegida en el selector «Periodo» del mismo formulario (<prefijo>-periodo o <prefijo>-per), si existe. */
-function semPeriodicidad(semId){const x=String(semId||'').replace(/-sem$/,''),el=typeof document!=='undefined'?document.getElementById(x+'-periodo')||document.getElementById(x+'-per'):null;return el&&el.value==='QUINCENAL'?'QUINCENAL':undefined;}
+/* Clave del periodo en curso para abrir listas y ventanas: donde todos cobran por quincena y ya tiene número propio (2701 =
+   1–15 ene 2027) es la quincena; en los demás centros, la semana. Misma regla que la fotografía del conciliador. */
+function semanaVigenteCentro(){return Number(typeof window!=='undefined'&&window.PLATINUM_CONCILIADOR?.semanaFotografia?.())||semObra();}
+/* true donde todos los activos cobran por quincena y el centro no elige el periodo de una lista documentada (JIRE). */
+function centroSoloQuincenal(){return typeof window!=='undefined'&&window.PLATINUM_CONCILIADOR?.periodicidadCentro?.()==='QUINCENAL'&&!window.PLATINUM_PERIODOS?.estricto(OBRA);}
+/* true donde el centro trabaja por quincena, con o sin lista documentada: sus listas dicen «Periodo» y no «Semana». */
+function centroPorQuincena(){return typeof window!=='undefined'&&window.PLATINUM_CONCILIADOR?.periodicidadCentro?.()==='QUINCENAL';}
+/* Periodicidad elegida en el selector «Periodo» del mismo formulario (<prefijo>-periodo o <prefijo>-per), si existe.
+   La fotografía (cc) se guarda con el número de semana aunque sea quincenal: la 40 paga la quincena 24. */
+function semPeriodicidad(semId){const x=String(semId||'').replace(/-sem$/,'');if(x==='cc')return undefined;const el=typeof document!=='undefined'?document.getElementById(x+'-periodo')||document.getElementById(x+'-per'):null;return el&&el.value==='QUINCENAL'?'QUINCENAL':undefined;}
 /* Junto al número: a qué quincena corresponde una clave quincenal (2701 = nómina quincenal 1 de 2027). */
 function semAyuda(semId,n){
   const el=typeof document!=='undefined'?document.getElementById(semId+'-ayuda'):null;if(!el)return;
@@ -36,9 +53,15 @@ function periodoSincroniza(x,cb){
   if(sem&&sem.type!=='hidden'&&!window.PLATINUM_PERIODOS?.estricto(OBRA)){
    const hoy=today();
    const q=per==='QUINCENAL'?window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{fecha:hoy,periodicidad:'QUINCENAL'}):null;
-   if(q)sem.value=String(q.semana);else if(per==='SEMANAL')sem.value=String(semObra());
+   // La fotografía conserva el número de semana mientras la quincena no tenga clave propia: con el 24 el servidor la rechaza.
+   if(q)sem.value=String(x==='cc'&&!(q.semana>520)?semObra():q.semana);else if(per==='SEMANAL')sem.value=String(semObra());
    else if(per==='QUINCENAL'&&window.PLATINUM_PERIODOS?.lista(OBRA?.id).some(p=>p.periodicidad==='QUINCENAL'))
     toast('Falta cargar la quincena de hoy en el calendario de este centro. Agrégala en Recibos PDF y XML → Calendario NOI.','err');
+   // De «Solo quincenales» a «Todos»: el 24 era la quincena 24, no la semana 24. Un número de semana escrito a mano se conserva.
+   else if(per==='TODOS'&&!esClaveQuincenal(Number(sem.value))){
+    const p=window.PLATINUM_PERIODOS?.resolver(OBRA?.id,{semana:Number(sem.value),periodicidad:'QUINCENAL'});
+    if(p&&p.desde===document.getElementById(x+'-d1')?.value)sem.value=String(semObra());
+   }
    semSincroniza(x+'-sem',x+'-d1',x+'-d2');
   }
   if(typeof cb==='function')cb();
@@ -183,7 +206,7 @@ function pintarMovimientos(n,contratista,hist){
             <span class="badge ${d.tipo==='FALTA'?'a':'b'}">${d.tipo==='FALTA'?'Falta':'Incidencia'}</span>
             <span style="margin-left:auto;white-space:nowrap">Descuento: <b>$${money(Number(d.monto)||0)}</b></span></div>
           <div class="fhint" style="margin:4px 0">${esc(w?.contratista||'Contratista no disponible')} · ${esc(w?.puesto||'Puesto no disponible')}</div>
-          <div style="overflow-wrap:anywhere;white-space:pre-wrap">${esc(d.motivo||'Sin detalle registrado')}</div></article>`).join('')||'<div class="fhint">Sin incidencias aplicadas para esta semana y filtro.</div>'}
+          <div style="overflow-wrap:anywhere;white-space:pre-wrap">${esc(movMotivo(d)||'Sin detalle registrado')}</div></article>`).join('')||'<div class="fhint">Sin incidencias aplicadas para esta semana y filtro.</div>'}
       </section>
       ${!altas.length&&!reingresos.length&&!bajas.length&&!pend.length&&!incidencias.length?'<div class="empty"><div class="big">📭</div>Sin movimientos ni incidencias en esta semana.</div>':''}
     </div>
@@ -218,7 +241,7 @@ function exportMovimientos(){
   if(incidencias.length){
     // La misma lista y los mismos importes que el PDF.
     const ri=[[`INCIDENCIAS APLICADAS — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}`],['NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','TIPO','DETALLE','DESCUENTO']],si=[ST.title,ST.head];
-    incidencias.forEach(({d,w})=>{ri.push([w?.no_trab??'',w?fullName(w):'TRABAJADOR NO DISPONIBLE',w?.contratista||'',w?puestoNombre(w):'',d.tipo==='FALTA'?'FALTA':'INCIDENCIA',d.motivo||'SIN DETALLE REGISTRADO',Number(d.monto)||0]);si.push([ST.cellC,ST.cell,ST.cellC,ST.cell,ST.cellC,ST.cell,ST.money]);});
+    incidencias.forEach(({d,w})=>{ri.push([w?.no_trab??'',w?fullName(w):'TRABAJADOR NO DISPONIBLE',w?.contratista||'',w?puestoNombre(w):'',d.tipo==='FALTA'?'FALTA':'INCIDENCIA',movMotivo(d)||'SIN DETALLE REGISTRADO',Number(d.monto)||0]);si.push([ST.cellC,ST.cell,ST.cellC,ST.cell,ST.cellC,ST.cell,ST.money]);});
     XLSX.utils.book_append_sheet(wb,buildSheet(ri,si,[10,36,15,24,13,44,14],[{s:{r:0,c:0},e:{r:0,c:6}}],[{hpt:26},{hpt:24}]),`INCIDENCIAS S${n}`);
   }
   dl(wb,`MOVIMIENTOS_SEMANA${n}_${OBRA.nombre.slice(0,16).replace(/\s+/g,'_')}${contratista?'_'+contratista.slice(0,24).replace(/[^A-ZÑ0-9]+/gi,'_'):''}.xlsx`);
@@ -245,7 +268,7 @@ function movimientosPDFHTML(mov,contratista=''){
     <tbody>${incidencias.map(({d,w})=>`<tr><td class="numero">${esc(w?.no_trab??'—')}</td>
       <td><div class="nombre">${esc(w?fullName(w):'Trabajador no disponible; revisar referencia')}</div><div class="puesto">${esc((w?puestoNombre(w):'')||'—')}</div></td>
       <td>${esc(w?.contratista||'—')}</td><td>${d.tipo==='FALTA'?'Falta':'Incidencia'}</td>
-      <td class="detalle">${esc(d.motivo||'Sin detalle registrado')}</td><td class="importe">$${money(Number(d.monto)||0)}</td></tr>`).join('')}</tbody></table></section>`:'';
+      <td class="detalle">${esc(movMotivo(d)||'Sin detalle registrado')}</td><td class="importe">$${money(Number(d.monto)||0)}</td></tr>`).join('')}</tbody></table></section>`:'';
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Movimientos semana ${n} · ${esc(OBRA.nombre)}</title>
   <style>
   @page{size:letter portrait;margin:12mm 11mm 12mm}*{box-sizing:border-box}

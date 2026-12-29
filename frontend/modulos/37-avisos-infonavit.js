@@ -85,12 +85,20 @@ async function infAvisoAtender(folio){
   if(!accion||st.busy)return;
   if(accion[0]!=='FICHA'&&!puedeEditarTrabajador()){toast('Tu usuario es de sólo lectura.','err');return;}
   const a=r.aviso,id=r.trabajador.id,centro=r.trabajador.obra_id;
+  const lista={rp:st.rp,importacion:st.actual?.id||'',buscar:$('ia-search')?.value||'',filtro:$('ia-filter')?.value||''};
   if(!OBRAS.some(o=>o.id===centro)){toast('Tu usuario no tiene acceso al centro de este trabajador.','err');return;}
   closeModal();
   if(OBRA?.id!==centro)await selectObra(centro);
   if(OBRA?.id!==centro){toast('No se pudo abrir el centro del trabajador. Inténtalo de nuevo.','err');return;}
   // Con la lectura completa del centro: sin ella, un crédito existente podría no verse y duplicarse.
-  await conCentroCompleto(()=>infAvisoFicha(accion[0],a,id));
+  await conCentroCompleto(()=>{infAvisoFicha(accion[0],a,id);infAvisoRegreso(lista);});
+}
+/* Al terminar con un aviso, se haya guardado o no, vuelve la misma lista ya comparada otra vez. Usa el regreso común de las
+   ventanas (closeModal.ficha): no vuelve si la persona se fue a otra pantalla o a otro centro. */
+function infAvisoRegreso(lista){
+  const capa=$('modals').querySelector('.overlay');if(!capa)return;
+  capa._reabrir=()=>{const p=openAvisosInfonavit(lista.buscar,lista.rp,lista.importacion);if($('ia-filter'))$('ia-filter').value=lista.filtro;return p;};
+  closeModal.ficha={obra:OBRA?.id,vista:VIEW,base:capa._reabrir};
 }
 function infAvisoFicha(accion,a,id){
   const w=WORKERS.find(x=>x.id===id&&x.obra_id===OBRA?.id);
@@ -103,7 +111,7 @@ function infAvisoFicha(accion,a,id){
   if(accion==='SUSPENDER'){infAvisoSuspender(w,activos[0],datos,a.credito);return;}
   openDescuento(id);
   $('ds-tipo').value='INFONAVIT';$('ds-mod').value=a.modalidad;$('ds-mensual').value=a.factor;$('ds-credito').value=a.credito;
-  $('ds-motivo').value=`AVISO ${a.folio} DEL ${a.fecha_aviso}`;
+  $('ds-motivo').value=`AVISO ${a.folio} DEL ${fmtD(a.fecha_aviso)}`;
   dsModalidad();
   const p=retPeriodoActual(retPeriodosDe(w));
   $('ds-tipo').closest('.m-body').insertAdjacentHTML('afterbegin',`<div data-aviso-infonavit style="padding:12px;background:var(--amber-bg);border-radius:8px;margin-bottom:12px"><b>Datos leídos del aviso; todavía no se guarda nada.</b><br>${datos}.<br>Compáralos con el documento original y con su fecha de recepción. ${p?`Al guardar se descontará desde el periodo de hoy: <b>${esc(p.rotulo)} (${retFechas(p)})</b>; si debe empezar después, suspende ese periodo con «⏸/×2 Periodo» en la ficha.`:''}</div>`);
@@ -115,11 +123,11 @@ function infAvisoSuspender(w,d,datos,credito){
     <p>En la ficha: crédito <b>${esc(n||'sin número')}</b> · ${esc(retTextoActual(d,w))}.</p>
     ${otro?'<p style="color:var(--red)"><b>El número de crédito de la ficha no es el del aviso.</b> Confirma que se trata del mismo crédito antes de continuar.</p>':''}
     <p class="fhint">Revisa en el documento desde qué fecha debe dejar de descontarse. «Dejar de descontar» apaga el crédito en todos los periodos cuya nómina no esté autorizada, también los anteriores que sigan abiertos; el historial se conserva. Si sólo aplica a un periodo, suspende ese periodo.</p></div>
-    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn" onclick="openExcepcion('${d.id}')">⏸ Suspender un periodo</button><button class="btn dark" onclick="toggleDescuento('${d.id}',false)">Dejar de descontar</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn" onclick="openExcepcion('${d.id}')">⏸ Suspender un periodo</button><button class="btn dark" onclick="toggleDescuento('${d.id}',false,this)">Dejar de descontar</button></div>`,'md');
 }
-async function openAvisosInfonavit(nss='',rpHint=''){
+async function openAvisosInfonavit(nss='',rpHint='',importacion=''){
   toggleSidebar(false);
-  const st={empresa:EMPRESA_ACTIVA,registros:[],historial:[],actual:null,archivo:null,busy:false,filtroNss:nss};INFAVI=st;
+  const st={empresa:EMPRESA_ACTIVA,registros:[],historial:[],actual:null,archivo:null,busy:false,filtroNss:nss,importacion};INFAVI=st;
   modal(`<div class="m-head"><h2>Avisos INFONAVIT · por registro patronal</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body"><p>${esc(EMPRESAS[st.empresa]?.nombre||st.empresa)}</p>
     <div style="padding:12px;background:var(--amber-bg);border-radius:8px;margin-bottom:14px"><b>Importar → revisar → confirmar cambios.</b> Al confirmar se actualizan números de crédito y cuotas con su vigencia y bitácora. No se cancela un crédito por no aparecer en el reporte. Créditos nuevos y suspensiones se atienden uno por uno con el botón de su renglón, que abre la ficha con los datos ya puestos. Las identidades ambiguas se revisan contra el documento.</div>
@@ -150,7 +158,7 @@ async function infAvisoHistorial(st,rp){
   if(INFAVI!==st||st.rp!==rp||!$('ia-hist'))return;if(error){$('ia-msg').textContent='No se pudo consultar el historial: '+textoError(error);return;}
   st.historial=(data||[]).sort((a,b)=>b.creado_en.localeCompare(a.creado_en));
   $('ia-hist').innerHTML=`<label>Importaciones guardadas</label><select id="ia-history" onchange="infAvisoAbrir(this.value)"><option value="">Seleccionar reporte (${st.historial.length})</option>${st.historial.map(i=>`<option value="${i.id}">${esc(typeof fechaClara==='function'?fechaClara(i.fecha_corte.replace('T',' ')):i.fecha_corte.replace('T',' '))} · ${esc(i.archivo_nombre)}</option>`).join('')}</select>`;
-  if(st.historial.length)await infAvisoAbrir(st.historial[0].id);
+  if(st.historial.length)await infAvisoAbrir((st.historial.find(i=>i.id===st.importacion)||st.historial[0]).id);
 }
 async function infAvisoAbrir(id){
   const st=INFAVI;if(!st||!id)return;if(st.busy){if($('ia-history'))$('ia-history').value=st.actual?.id||'';return;}if(!st.historial.some(i=>i.id===id))return;const rp=st.rp,request=st.request=(st.request||0)+1;
@@ -168,11 +176,13 @@ function infAvisoRender(){
   const all=st.resultado||[],rs=all.filter(r=>{const d=infAvisoDiagnostico(r),a=r.aviso,w=r.trabajador;
     return (!q||infAvisoNorm([a.nombre,a.nss,a.credito,w?.nombre,w?.no_trab,w?.centro].join(' ')).includes(q))&&(!f||(f==='diferencias'?!['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(d):a.tipo===f));});
   const pend=infAvisoPendientes(all);
-  $('ia-out').innerHTML=`<p role="status"><b style="color:var(--${pend.total?'amber':'green'})">${pend.texto}</b></p><p><b>${all.length} avisos</b> · Corte ${esc(typeof fechaClara==='function'?fechaClara(st.actual.fecha_corte.replace('T',' ')):st.actual.fecha_corte.replace('T',' '))} · ${st.fresca==='ANTERIOR'?'Comparación anterior: no se pudo actualizar y la base pudo cambiar':st.fresca?'Comparación contra la base actual (no sustituye la fotografía guardada)':'Fotografía de la base al importar'}.</p>
-    <p style="font-size:12px;color:var(--mut)">Estimados al ${esc(st.actual.fecha_corte.slice(0,10))}, con seguro de daños y días del bimestre según el motor vigente. No son autorización de retención. ${rs.length} visibles.</p>
+  // En un reporte viejo un aviso puede verse «sin atender» porque ya se aplicó otro posterior.
+  const posterior=(st.historial||[]).map(i=>String(i.fecha_corte)).sort().pop(),viejo=st.actual.id&&posterior>String(st.actual.fecha_corte);
+  $('ia-out').innerHTML=`<p role="status"><b style="color:var(--${pend.total?'amber':'green'})">${pend.texto}</b></p>${viejo?`<p style="color:var(--amber)">Ya importaste un reporte más reciente (corte ${esc(fmtD(posterior.slice(0,10)))}). Revisa ése primero: un aviso de aquí puede verse sin atender porque ya se aplicó otro posterior.</p>`:''}<p><b>${all.length} avisos</b> · Corte ${esc(typeof fechaClara==='function'?fechaClara(st.actual.fecha_corte.replace('T',' ')):st.actual.fecha_corte.replace('T',' '))} · ${st.fresca==='ANTERIOR'?'Comparación anterior: no se pudo actualizar y la base pudo cambiar':st.fresca?'Comparación contra la base actual (no sustituye la fotografía guardada)':'Fotografía de la base al importar'}.</p>
+    <p style="font-size:12px;color:var(--mut)">Estimados al ${esc(fmtD(st.actual.fecha_corte.slice(0,10)))}, con seguro de daños y días del bimestre según el motor vigente. No son autorización de retención. ${rs.length} visibles.</p>
     <div style="overflow:auto"><table style="width:100%;font-size:12px"><thead><tr><th>No. / trabajador / centro</th><th>Aviso</th><th>Crédito del aviso / ficha</th><th>Cuota o factor: aviso / ficha</th><th>Estimado del periodo</th><th>Resultado / evidencia</th></tr></thead><tbody>${rs.map(r=>{
-      const a=r.aviso,w=r.trabajador,d=(r.creditos||[])[0],status=infAvisoDiagnostico(r),ok=['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(status),quin=w?.periodo==='QUINCENAL';
-      return `<tr><td style="white-space:normal;min-width:175px"><b>${w?'#'+esc(w.no_trab??'—')+' · '+esc(w.nombre):esc(a.nombre)}</b><br>${esc(w?.centro||'Sin trabajador único en este RP')}<br><small>NSS ${esc(a.nss)}${w?' · '+esc(w.estatus):''}</small></td><td style="white-space:normal">${esc(a.tipo)}<br>${esc(typeof fechaClara==='function'?fechaClara(a.fecha_aviso):a.fecha_aviso)}<br><small>${esc(a.motivo)}</small></td><td>${esc(a.credito)}<br><small>Ficha: ${esc(d?.numero_credito||'Sin número / sin crédito activo')}</small></td><td>${a.factor==null?'No aplica':esc(a.modalidad)+' · '+money(a.factor)}<br><small>Ficha: ${d?esc(d.modalidad)+' · '+money(d.factor??d.cuota_mensual):'Sin crédito activo'}</small></td><td>${a.tipo==='SUSPENSION'?'No aplica':(w?'$'+money(quin?r.estimado_15:r.estimado_7)+' / '+(quin?'15':'7')+' días':'Sin periodo confirmado')}<br><small>Guardado actualmente: ${d?'$'+money(d.monto)+' · '+esc(d.periodicidad):'—'}</small></td><td style="white-space:normal;min-width:175px"><b style="color:var(--${ok?'green':'amber'})">${esc(status)}</b><details><summary>Ver evidencia</summary><small>Folio ${esc(a.folio)}<br>Nombre en aviso: ${esc(a.nombre)}<br>Cuota mensual en pesos sólo cuando la modalidad sea CUOTA_FIJA.<br>${(r.candidatos||[]).length} coincidencia(s) en este RP; ${(r.creditos||[]).length} crédito(s) activo(s).<br>Recepción y vigencia: pendientes de aprobación. No aplicado.</small></details>${infAvisoBoton(r)}</td></tr>`;
+      const a=r.aviso,w=r.trabajador,d=(r.creditos||[])[0],modo=x=>esc(typeof textoEstado==='function'?textoEstado(x):x),status=infAvisoDiagnostico(r),ok=['COINCIDE','YA SIN RETENCIÓN ACTIVA'].includes(status),quin=w?.periodo==='QUINCENAL';
+      return `<tr><td style="white-space:normal;min-width:175px"><b>${w?'#'+esc(w.no_trab??'—')+' · '+esc(w.nombre):esc(a.nombre)}</b><br>${esc(w?.centro||'Sin trabajador único en este RP')}<br><small>NSS ${esc(a.nss)}${w?' · '+esc(w.estatus):''}</small></td><td style="white-space:normal">${esc(a.tipo)}<br>${esc(typeof fechaClara==='function'?fechaClara(a.fecha_aviso):a.fecha_aviso)}<br><small>${esc(a.motivo)}</small></td><td>${esc(a.credito)}<br><small>Ficha: ${esc(d?.numero_credito||'Sin número / sin crédito activo')}</small></td><td>${a.factor==null?'No aplica':modo(a.modalidad)+' · '+money(a.factor)}<br><small>Ficha: ${d?modo(d.modalidad)+' · '+money(d.factor??d.cuota_mensual):'Sin crédito activo'}</small></td><td>${a.tipo==='SUSPENSION'?'No aplica':(w?'$'+money(quin?r.estimado_15:r.estimado_7)+' / '+(quin?'15':'7')+' días':'Sin periodo confirmado')}<br><small>Guardado actualmente: ${d?'$'+money(d.monto)+' · '+esc(d.periodicidad):'—'}</small></td><td style="white-space:normal;min-width:175px"><b style="color:var(--${ok?'green':'amber'})">${esc(status)}</b><details><summary>Ver evidencia</summary><small>Folio ${esc(a.folio)}<br>Nombre en aviso: ${esc(a.nombre)}<br>Cuota mensual en pesos sólo cuando la modalidad sea cuota fija.<br>${(r.candidatos||[]).length} coincidencia(s) en este RP; ${(r.creditos||[]).length} crédito(s) activo(s).<br>Recepción y vigencia: pendientes de aprobación. No aplicado.</small></details>${infAvisoBoton(r)}</td></tr>`;
     }).join('')||'<tr><td colspan="6">No hay avisos con ese filtro.</td></tr>'}</tbody></table></div>`;
 }
 async function infAvisoActualizar(){
@@ -223,42 +233,64 @@ function infAvisoPreparar(){
     <p class="fhint">Para cambios de cuota selecciona el inicio de un periodo abierto: lunes para semanal, día 1 o 16 para quincenal. Si hay días intermedios pendientes, usa “Días/importe” en la ficha para su proporcional, sin inventar salarios. No se cambiarán cierres revisados, CFDI, pagos ni finiquitos guardados. La fecha de corte del reporte no sustituye la recepción del aviso.</p>
     <label>Motivo / referencia del respaldo *</label><input id="ia-motivo" placeholder="Ej. Actualización confirmada contra aviso del portal" maxlength="500">
     <button class="btn" id="ia-plan-btn" style="margin:12px 0" onclick="infAvisoPlan()">Revisar cambios antes de confirmar</button><div id="ia-plan-msg" role="status"></div><div id="ia-plan-out"></div>
-    </div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="ia-aplicar" disabled onclick="infAvisoAplicar()">Confirmar y actualizar fichas</button></div>`,'lg');
+    </div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="ia-aplicar" disabled onclick="unaVez(this,infAvisoAplicar)">Confirmar y actualizar fichas</button></div>`,'lg');
 }
 function infAvisoInvalidarPlan(){
   if(INFAVI?.aprobacion){INFAVI.aprobacion.plan=[];INFAVI.aprobacion.request=(INFAVI.aprobacion.request||0)+1;}
   if($('ia-aplicar'))$('ia-aplicar').disabled=true;if($('ia-plan-out'))$('ia-plan-out').innerHTML='';
 }
+/* Qué cambio va marcado. De cada persona sólo el aviso más reciente; el que es anterior al ya aplicado o ya se había aplicado
+   queda a decisión de quien revisa, y el que el servidor rechazaría por la fecha no se puede marcar. */
+function infAvisoMarcar(plan,desde){
+  const dia=new Date(desde+'T12:00').getDay(),mes=Number(desde.slice(8)),fecha=x=>String(x.aviso?.fecha_aviso||'');
+  return plan.map(x=>{
+    const suyos=plan.filter(y=>y.descuento_id===x.descuento_id),mayor=suyos.map(fecha).sort().pop(),a=x.antes||{},b=x.despues||{},quin=b.periodicidad==='QUINCENAL';
+    const dinero=['modalidad','periodicidad'].some(k=>(a[k]??null)!==(b[k]??null))||['factor','monto'].some(k=>Number(a[k]??NaN)!==Number(b[k]??NaN));
+    if(dinero&&!(quin?[1,16].includes(mes):dia===1))return {marcar:false,fijo:true,nota:quin?'Cobra por quincena: para su cambio elige el día 1 o 16.':'Cobra por semana: para su cambio elige un lunes.'};
+    if(x.estado==='ANTERIOR_AL_VIGENTE')return {marcar:false,nota:`Este aviso es del ${fmtD(fecha(x))} y ya se aplicó uno más reciente, del ${fmtD(x.ultimo_aviso)}.`};
+    if(fecha(x)!==mayor)return {marcar:false,nota:`Hay un aviso más nuevo de esta persona, del ${fmtD(mayor)}.`};
+    if(suyos.filter(y=>fecha(y)===mayor).length>1)return {marcar:false,nota:'Tiene dos avisos con la misma fecha: marca el que corresponda según el documento.'};
+    if(x.estado==='YA_APLICADO')return {marcar:false,nota:'Este aviso ya se había aplicado, pero la ficha hoy trae otros datos. Márcalo si debe aplicarse otra vez.'};
+    return {marcar:true,nota:''};
+  });
+}
+/* Dos avisos de la misma persona no se aplican juntos. */
+function infAvisoUno(el){
+  const plan=INFAVI?.aprobacion?.plan||[],id=plan[Number(el.dataset.index)]?.descuento_id;if(!el.checked||!id)return;
+  document.querySelectorAll('.ia-seleccion:checked').forEach(o=>{if(o!==el&&plan[Number(o.dataset.index)]?.descuento_id===id)o.checked=false;});
+}
 async function infAvisoPlan(){
   const st=INFAVI,a=st?.aprobacion;if(!a||a.busy)return;
   const recepcion=$('ia-rec').value,desde=$('ia-desde').value;
-  if(!recepcion||!desde||recepcion>today()||desde<recepcion){$('ia-plan-msg').textContent='Captura recepción real y aplicación igual o posterior; la recepción no puede ser futura.';return;}
+  if(!recepcion||!desde||recepcion>today()||desde<=recepcion){$('ia-plan-msg').textContent='Captura la fecha real de recepción (no puede ser futura) y la de aplicación: debe ser por lo menos el día siguiente a la recepción.';return;}
   a.busy=true;const req=a.request=(a.request||0)+1;$('ia-plan-btn').disabled=true;$('ia-aplicar').disabled=true;
   try{const {data,error}=await sb.rpc('infonavit_plan_cambios',{p_importacion:a.importacion,p_desde:desde});if(error)throw error;
     if(INFAVI!==st||st.aprobacion!==a||a.request!==req||!$('ia-plan-out'))return;
     a.plan=data||[];a.desde=desde;a.recepcion=recepcion;
-    $('ia-plan-msg').textContent=a.plan.length?`${a.plan.length} cambio(s) por confirmar. Desmarca los que no quieras aplicar.`:'No hay cambios aplicables: ya coinciden, ya se aplicaron o requieren revisión individual (crédito nuevo, suspensión o identidad ambigua).';
-    $('ia-plan-out').innerHTML=`<div style="overflow:auto"><table style="width:100%;font-size:12px"><thead><tr><th>Aplicar</th><th>Trabajador / centro</th><th>Antes</th><th>Después</th></tr></thead><tbody>${a.plan.map((x,i)=>`<tr><td><input type="checkbox" class="ia-seleccion" data-index="${i}" checked aria-label="Aplicar cambio a ${esc(x.trabajador.nombre)}" style="width:auto"></td><td style="white-space:normal">#${esc(x.trabajador.no_trab)} · ${esc(x.trabajador.nombre)}<br>${esc(x.trabajador.centro)}</td><td style="white-space:normal">Crédito: ${esc(x.antes.numero_credito||'Sin número')}<br>${esc(typeof textoEstado==='function'?textoEstado(x.antes.modalidad):x.antes.modalidad)} · factor ${money(x.antes.factor)}<br>Retención: $${money(x.antes.monto)} / ${esc(x.antes.periodicidad)}</td><td style="white-space:normal">Crédito: ${esc(x.despues.numero_credito)}<br>${esc(typeof textoEstado==='function'?textoEstado(x.despues.modalidad):x.despues.modalidad)} · factor ${money(x.despues.factor)}<br>Retención: $${money(x.despues.monto)} / ${esc(x.despues.periodicidad)}<br>Desde ${esc(desde)}</td></tr>`).join('')}</tbody></table></div>`;
-    $('ia-aplicar').disabled=!a.plan.length;
-  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent='No se pudo preparar: '+textoError(e);}finally{a.busy=false;if(INFAVI===st&&$('ia-plan-btn'))$('ia-plan-btn').disabled=false;}
+    const marcas=infAvisoMarcar(a.plan,desde),listos=marcas.filter(m=>m.marcar).length;
+    $('ia-plan-msg').textContent=a.plan.length?`${listos?`${listos} cambio(s) por confirmar. Desmarca los que no quieras aplicar.`:'Ningún cambio quedó marcado.'}${listos<a.plan.length?` ${a.plan.length-listos===1?'1 quedó':a.plan.length-listos+' quedaron'} sin marcar; el motivo está en su renglón.`:''}`:'No hay cambios aplicables: ya coinciden, ya se aplicaron o requieren revisión individual (crédito nuevo, suspensión o identidad ambigua).';
+    $('ia-plan-out').innerHTML=`<div style="overflow:auto"><table style="width:100%;font-size:12px"><thead><tr><th>Aplicar</th><th>Trabajador / centro</th><th>Antes</th><th>Después</th></tr></thead><tbody>${a.plan.map((x,i)=>`<tr><td><input type="checkbox" class="ia-seleccion" data-index="${i}" ${marcas[i].marcar?'checked':''} ${marcas[i].fijo?'disabled':''} onchange="infAvisoUno(this)" aria-label="Aplicar cambio a ${esc(x.trabajador.nombre)}${x.aviso?.fecha_aviso?`, aviso del ${esc(fmtD(x.aviso.fecha_aviso))}`:''}" style="width:auto"></td><td style="white-space:normal">#${esc(x.trabajador.no_trab)} · ${esc(x.trabajador.nombre)}<br>${esc(x.trabajador.centro)}${x.aviso?.fecha_aviso?`<br><small>Aviso del ${esc(fmtD(x.aviso.fecha_aviso))}</small>`:''}${marcas[i].nota?`<br><b style="color:var(--amber)">${esc(marcas[i].nota)}</b>`:''}</td><td style="white-space:normal">Crédito: ${esc(x.antes.numero_credito||'Sin número')}<br>${esc(typeof textoEstado==='function'?textoEstado(x.antes.modalidad):x.antes.modalidad)} · factor ${money(x.antes.factor)}<br>Retención: $${money(x.antes.monto)} / ${esc(x.antes.periodicidad)}</td><td style="white-space:normal">Crédito: ${esc(x.despues.numero_credito)}<br>${esc(typeof textoEstado==='function'?textoEstado(x.despues.modalidad):x.despues.modalidad)} · factor ${money(x.despues.factor)}<br>Retención: $${money(x.despues.monto)} / ${esc(x.despues.periodicidad)}<br>Desde ${esc(fmtD(desde))}</td></tr>`).join('')}</tbody></table></div>`;
+    $('ia-aplicar').disabled=!marcas.some(m=>!m.fijo);
+  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent='No se pudo preparar: '+fechaClara(textoError(e));}finally{a.busy=false;if(INFAVI===st&&$('ia-plan-btn'))$('ia-plan-btn').disabled=false;}
 }
 async function infAvisoAplicar(){
   const st=INFAVI,a=st?.aprobacion;if(!a||a.busy||!puedeEditarTrabajador())return;
   const motivo=$('ia-motivo').value.trim();
   if(motivo.length<8){$('ia-plan-msg').textContent='Indica el motivo o referencia (mínimo 8 caracteres).';return;}
   if(a.desde!==$('ia-desde').value||a.recepcion!==$('ia-rec').value||!a.plan.length){$('ia-plan-msg').textContent='Las fechas cambiaron. Vuelve a revisar el plan.';return;}
-  const seleccion=[...document.querySelectorAll('.ia-seleccion:checked')].map(el=>a.plan[Number(el.dataset.index)]).filter(Boolean).map(x=>({folio:x.folio,descuento_id:x.descuento_id,huella:x.huella}));
+  const elegidos=[...document.querySelectorAll('.ia-seleccion:checked')].map(el=>a.plan[Number(el.dataset.index)]).filter(Boolean),dudosos=elegidos.filter(x=>x.estado);
+  const seleccion=elegidos.map(x=>({folio:x.folio,descuento_id:x.descuento_id,huella:x.huella,...(x.estado?{confirmar_estado:x.estado}:{})}));
   if(!seleccion.length){$('ia-plan-msg').textContent='Selecciona al menos un cambio.';return;}
-  if(!confirm(`¿CONFIRMAR ${seleccion.length} cambio(s) desde ${fmtD(a.desde)}? Se actualizarán las fichas y la retención de periodos abiertos. Esta acción quedará en la bitácora.`))return;
+  if(!confirm(`${dudosos.length?`REVISA: marcaste ${dudosos.length} aviso(s) anterior(es) al vigente o ya aplicado(s) antes: ${dudosos.map(x=>`#${x.trabajador.no_trab} ${x.trabajador.nombre}`).join(', ')}.\n\n`:''}¿CONFIRMAR ${seleccion.length} cambio(s) desde ${fmtD(a.desde)}? Se actualizarán las fichas y la retención de periodos abiertos. Esta acción quedará en la bitácora.`))return;
   a.busy=true;st.busy=true;$('ia-aplicar').disabled=true;$('ia-plan-btn').disabled=true;let hecho=false;
   try{const {data,error}=await sb.rpc('infonavit_confirmar_cambios',{p_importacion:a.importacion,p_recepcion:a.recepcion,p_desde:a.desde,p_motivo:motivo,p_seleccion:seleccion});if(error)throw error;
     if(!data||Number(data.aplicados)!==seleccion.length)throw Error('Respuesta de confirmación incompleta; consulta la bitácora antes de reintentar.');
-    markWrite();hecho=true;
+    markWrite();hecho=true;a.plan=[];
     // Refresca los créditos de todas las obras autorizadas, no sólo los de la obra abierta.
     if(OBRA){const r=await fetchAllRows(()=>sb.from('descuentos').select('*').eq('obra_id',OBRA.id));if(r.error)throw Error('Los cambios se guardaron, pero no se pudo refrescar la ficha: '+r.error.message);DESC=r.data||[];}
     if(INFAVI!==st||!$('ia-out'))return;if($('ia-plan-msg'))closeModal2();st.busy=false;await infAvisoActualizar();
     if($('ia-msg'))$('ia-msg').textContent=`${data.aplicados} cambio(s) confirmado(s) desde ${fmtD(a.desde)}. Fichas actualizadas; periodos anteriores conservan sus condiciones. Reabre o regenera los borradores abiertos para revisarlos.`;
-  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent=(hecho?'':'No se completó la confirmación: ')+textoError(e);}finally{a.busy=false;st.busy=false;if(INFAVI===st){if($('ia-aplicar'))$('ia-aplicar').disabled=hecho;if($('ia-plan-btn'))$('ia-plan-btn').disabled=false;}}
+  }catch(e){if(INFAVI===st&&$('ia-plan-msg'))$('ia-plan-msg').textContent=sinRespuesta(e)&&!hecho?'Se cortó la conexión y no sabemos si los cambios quedaron guardados. Pulsa «Revisar cambios antes de confirmar»: los que ya se guardaron no vuelven a salir.':(hecho?'':'No se completó la confirmación: ')+fechaClara(textoError(e));}finally{a.busy=false;st.busy=false;if(INFAVI===st){if($('ia-aplicar'))$('ia-aplicar').disabled=hecho;if($('ia-plan-btn'))$('ia-plan-btn').disabled=false;}}
 }
 /* FIN CONFIRMACION AVISOS */
 /* FIN AVISOS INFONAVIT */

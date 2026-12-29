@@ -22,10 +22,11 @@ const box={...require('./soporte_semana_operativa.cjs'),Date,Number,Math,window:
   periodoPago:()=> 'SEMANAL',descuentoFaltasNOI:()=>({monto:100})};
 vm.createContext(box);
 vm.runInContext([
-  fn('function ctrlFechasIMSS('),fn('function ctrlSemanasIMSS('),
+  fn('function ctrlFechasIMSS('),fn('function ctrlRangoIMSS('),fn('function ctrlSemanaDeIMSS('),/const ctrlTrabajadorIMSS=.*/.exec(html)[0],fn('function ctrlSemanasIMSS('),
   fn('function ctrlPreviewDiasIMSS('),fn('function ctrlMarcarDiasIMSS('),
   fn('function ctrlQuincenaIMSSAplicada('),
-  fn('async function ctrlGuardarSemanaIMSS(')
+  fn('async function ctrlGuardarSemanaIMSS('),
+  fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8'),'const ctrlVentana=()=>null;',fn('async function ctrlTrasGuardar('),fn('function ctrlNoGuardado(')
 ].join('\n'),box);
 assert.strictEqual(box.ctrlFechasIMSS('2026-09-28','2026-10-04').length,7);
 assert.strictEqual(box.ctrlFechasIMSS('2026-10-04','2026-09-28').length,0);
