@@ -31,7 +31,7 @@ function proyMezclarFotografia(captura,anterior,conservar,iguales){
   if(sinDesglose)throw Error('La fotografía anterior no guardó el desglose de '+sinDesglose.nombre+'; elige «El de hoy» para ese renglón.');
   const hoy=['no_trab','nombres','primer_apellido','segundo_apellido'],cuenta=['cuenta','clabe','banco'];
   // Un renglón que no cambió lleva la referencia vigente de su ajuste anual de ISR (pudo importarse otra vez con el mismo importe).
-  const anual=(p,n,k)=>pedidas.has(k)||!p.isr_anual&&!n.isr_anual?{}:{isr_anual:n.isr_anual||undefined};
+  const anual=(p,n,k)=>{if(!p.isr_anual&&!n.isr_anual)return {};if(!pedidas.has(k))return {isr_anual:n.isr_anual||undefined};const a=globalThis.isrAConservable?.(p,n);return a?{isr_anual:a}:{};};
   const conservada=(p,n,k)=>{
     if(!n)return p;const pago=n.pago===p.pago,w={...p.w,...Object.fromEntries([...hoy,...(pago?cuenta:[])].map(k=>[k,n.w[k]??null]))};
     return {...p,...anual(p,n,k),...(pago&&'sinCuenta' in n?{sinCuenta:n.sinCuenta}:{}),w,items:(p.items||[]).map(i=>({...i,w}))};
@@ -83,7 +83,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
     trazabilidad=rrhhReferenciasModelo(live.filas,audits,'S'+sem,source.fuente);
   }
   finally{DESC=sources.DESC;}
-  live=await isrAplicarAjustes(live,{guardar:op.guardar===true,...(op.solo?{solo:op.solo}:{}),...(op.revisar?{reunir:true,reservada:true}:op.consulta?{reunir:true}:{})});
+  live=await isrAplicarAjustes(live,{fotografia:true,guardar:op.guardar===true,...(op.solo?{solo:op.solo}:{}),...(op.revisar?{reunir:true,reservada:true}:op.consulta?{reunir:true}:{})});
   const pendientes=live.isr_pendientes||[];if(pendientes.length){live={...live};delete live.isr_pendientes;}
   // Aguinaldo aplicado: neto incluido; sueldo y previsión sin cambio. Las mismas líneas entran a la huella de fuentes.
   // Semana terminada: una baja o un traslado capturado después no detiene a todo el centro; se revisa al guardar lo elegido (proyExigirAplicado).
@@ -93,7 +93,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
   // Horas extra y descansos laborados: mismo post-proceso; su neto entra al monto de la obligación (una sola).
   live=op.revisar?jornadaAplicarModelo(live,aplicados(globalThis._PY_JORNADAS))
     :jornadaExigirCompleto(jornadaAplicarModelo(live,globalThis._PY_JORNADAS),globalThis._PY_JORNADAS,{periodo});
-  for(const f of live.filas)for(const k of ['isr_mensual','isr_anual'])if(f[k])trazabilidad.trabajadores[f.w.id][k]=f[k];
+  for(const f of live.filas)for(const k of ['isr_mensual','isr_anual','isr_compensacion'])if(f[k])trazabilidad.trabajadores[f.w.id][k]=f[k];
   for(const f of live.filas)if(f.aguinaldo&&trazabilidad.trabajadores[f.w.id])trazabilidad.trabajadores[f.w.id].aguinaldo={lineas:f.aguinaldo.lineas,bruto:f.aguinaldo.bruto,isr:f.aguinaldo.isr,neto:f.aguinaldo.neto};
   for(const f of live.filas)if(f.jornada&&trazabilidad.trabajadores[f.w.id])trazabilidad.trabajadores[f.w.id].jornada={eventos:f.jornada.eventos,bruto:f.jornada.bruto,exento:f.jornada.exento,gravado:f.jornada.gravado,isr:f.jornada.isr,neto:f.jornada.neto,sbc_variable:f.jornada.sbc_variable};
   // Sólo los campos necesarios para reproducir las exportaciones, no el expediente personal.

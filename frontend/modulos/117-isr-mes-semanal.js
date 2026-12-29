@@ -70,6 +70,7 @@ function isrMProponer(data,mes,modelo,acumulado){
       filas.push({entrada:{trabajador_id:f.w.id,...e},fila,sueldos:a.gravable,subsidio:a.subsidio,notas});
     }catch(err){fuera(err.message.replace(/\.$/,''));}
   }
+  for(const {w,motivo} of modelo.sin_calcular||[])if(!data.filas.some(x=>x.trabajador_id===w.id&&x.vigente&&(!isrMEs(x.entradas)||x.entradas.origen==='NOI')))omitidas.push({quien:`#${w.no_trab} ${fullName(w)}`,motivo});
   return {origen:'PLATAFORMA',filas,omitidas,ultima:u};
 }
 /* Diciembre pudo cambiar después de guardar el ajuste (una falta de una semana anterior, el aguinaldo ya timbrado). No se cambia solo: se avisa. */
@@ -178,7 +179,7 @@ function isrMProponerNOI(d,data,modelo){
   for(const x of d.filas){
     const quien=`#${x.no_trab} ${x.nombre}`,fuera=motivo=>omitidas.push({quien,motivo});
     const f=modelo.filas.find(f=>Number(f.w.no_trab)===x.no_trab&&isrQPalabras(fullName(f.w))===isrQPalabras(x.nombre));
-    if(!f){fuera('su número y nombre no corresponden a una persona semanal de esta nómina en este centro');continue;}
+    if(!f){fuera((modelo.sin_calcular||[]).find(s=>Number(s.w.no_trab)===x.no_trab&&isrQPalabras(fullName(s.w))===isrQPalabras(x.nombre))?.motivo||'su número y nombre no corresponden a una persona semanal de esta nómina en este centro');continue;}
     // El archivo puede traer a todos: a quien ya lleva el anual no se le cambia.
     const anual=data.filas.find(z=>z.trabajador_id===f.w.id&&!isrMEs(z.entradas));if(anual?.vigente){anuales.push('#'+x.no_trab);continue;}
     if(anual){fuera('tiene un ajuste anual importado para otros días: impórtalo otra vez o quítalo');continue;}

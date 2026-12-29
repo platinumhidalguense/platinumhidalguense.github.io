@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "2026-12-29.10",
+  "version": "2026-12-29.11",
   "modules": [
     "frontend/modulos/00-configuracion-utilidades.js",
     "frontend/modulos/01-sesion-centros-sincronizacion.js",
@@ -119,6 +119,7 @@
     "frontend/modulos/114-parametros-nomina.js",
     "frontend/modulos/115-isr-anual-semanal.js",
     "frontend/modulos/117-isr-mes-semanal.js",
+    "frontend/modulos/119-isr-saldo-favor.js",
     "frontend/modulos/116-ajuste-salarios.js",
     "frontend/modulos/118-archivos-noi-idse.js"
   ],
