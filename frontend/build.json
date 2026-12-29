@@ -1,8 +1,8 @@
 {
   "version": "2026-12-29.10",
-  "entry": "assets/platinum-app.3be7b5a233fe8eb2.js",
-  "sha256": "3be7b5a233fe8eb254a4fee1bff8c5ffb369b3f2c721d9309890fb409915e677",
-  "integrity": "sha384-RQ5wOmhISKU9AGa54BarITbaPS38pn1Sj0zH/jMbSAR1Aj7QvJwksB9YKi9J3JCD",
+  "entry": "assets/platinum-app.6bb309e2473305fa.js",
+  "sha256": "6bb309e2473305faa083ee72b25bb6fa1970e96d2bd134c101b4450ccbc1120c",
+  "integrity": "sha384-kqZkKp3jUo5Y17RK/he2FHid104dALJVzmmNM+EpO/sta2jBHB9AP/Jgdu7DSkCa",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -457,7 +457,7 @@
     },
     {
       "path": "frontend/modulos/111-dispmag-idse.js",
-      "sha256": "a954d799c01ff85ba56ed5f0597813bbc2fc9cd609fba533524fe37f8bbead18"
+      "sha256": "f8772d3abb714807745ccd2ecf41f13ac25d79c95442589a10c7a9f59ebb532b"
     },
     {
       "path": "frontend/modulos/112-comparador-salarios.js",

@@ -103,8 +103,11 @@
   // Los campos aceptan espacios («14 400»): se revisa lo que quedó, no lo que se tecleó.
   if(d.guia.length>5)errores.push('La guía lleva hasta 5 dígitos');if(tipo==='ALTAS'&&d.umf.length>3)errores.push('La UMF lleva hasta 3 dígitos');
   let fuera='';
-  {const suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f)&&!(m.llego&&a.f<m.llego))
+  {let suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f)&&!(m.llego&&a.f<m.llego))
     .map(a=>{const h=salidas.findLast(h=>h.fecha===a.f&&Date.parse(h.t)<=Date.parse(a.archivado)),suyo=!!h&&Math.abs(h.sdi-d.sdi)<.015;return {...a,suyo,ajeno:h&&!suyo?h:null};});
+   // Un acuse con fecha posterior a la del aumento, de otro importe o sin saberse de cuál: en el IMSS rige ése, aunque el aumento ya tenga el suyo.
+   const ultimo=suyos.map(a=>a.f).sort().pop()||'',tapa=m.vigente&&ultimo>m.fecha&&!m.fechas?.includes(ultimo)&&!suyos.some(a=>a.f===ultimo&&a.suyo)?ultimo:'';
+   if(tapa&&d.fecha>tapa)suyos=suyos.filter(a=>a.f>tapa);
    // Acuse con otra fecha que puede ser de este movimiento: cercano, o archivado después de capturarlo (el aumento rige desde
    // otro día; hasta el 23/12/2026 la constancia de un solo movimiento se archivaba con la fecha en que se subió).
    const ajenos=!fechaOk?[]:suyos.filter(a=>!otrasFechas.has(a.f)&&!a.ajeno),cuando=m.escrito||m.capturado,despues=ajenos.find(a=>cuando&&Date.parse(a.archivado)>Date.parse(cuando)&&!(m.programado&&a.f<m.fecha&&!m.fechas?.includes(a.f)));
@@ -112,7 +115,8 @@
    // El salario del ajuste se volvió a cambiar después de archivar ese acuse: el acuse no dice de qué importe fue.
    const anterior=!!m.escrito&&propios.length>0&&propios.every(a=>Date.parse(a.archivado)<Date.parse(m.escrito));
    const otro=despues||ajenos.find(a=>Math.abs(Date.parse(a.f)-Date.parse(d.fecha))<=7*864e5),episodio=fechaOk&&tipo==='MODIFICACIONES'?fueraDeEpisodio(d.fecha,episodios):'';
-   if(propios.length&&!anterior||m.en_ajuste==='ACUSE')fuera=CON_ACUSE;
+   if(tapa&&fechaOk&&d.fecha<=tapa)fuera='Tiene un acuse del '+fechaTexto(tapa)+', posterior a esta fecha: en el IMSS rige ése. Compáralo y, si es de otro importe, márcala con una fecha posterior';
+   else if(propios.length&&!anterior||m.en_ajuste==='ACUSE')fuera=CON_ACUSE;
    else if(!fechaOk)fuera=''; // primero se corrige la fecha
    else if(suyos.some(a=>a.suyo&&!suFecha.includes(a)))fuera='Ya se presentó con este SDI desde el '+fechaTexto(suyos.find(a=>a.suyo&&!suFecha.includes(a)).f)+': márcala sólo si también va con esta fecha';
    // Archivado después de cambiar el salario: pudo salir en otro TXT que no quedó anotado.
@@ -309,15 +313,17 @@
   for(const [id,es] of st.resultado.episodios)for(const e of es)suma(e.tipo,id,e.fecha);
   // Con qué salió, para esta fila: si después cambió a otro SDI y volvió, o llegó de otro registro patronal, es otro movimiento.
   const salidas=m=>(st.salidas[m.trabajador_id]||[]).filter(h=>m.programado||!(llegada(st.resultado,m.trabajador_id)>h.fecha)&&!st.resultado.movimientos.some(x=>x.tipo==='MODIFICACION'&&x.trabajador_id===m.trabajador_id&&!mismoSdi(x,h)&&Date.parse(x.capturado)>Date.parse(h.t)&&!(x.capturado>=m.capturado)));
+  // Cuándo quedó en su ficha. El del ajuste que aún no se aplica: todavía no.
+  const puesto=m=>{if(m.evento!=='ajuste')return Date.parse(m.capturado);const ts=st.resultado.movimientos.filter(x=>mismoCambio(x,m)&&mismoSdi(x,m)).map(x=>Date.parse(x.capturado));return ts.length?Math.max(...ts):Infinity;};
   const ver=m=>{
    // Las fechas del mismo cambio en el historial no son de otro movimiento: un acuse con ellas es de éste.
    const suyas=new Set((m.evento==='ajuste'?st.resultado.movimientos.filter(x=>mismoCambio(x,m)):plan.filter(x=>mismoCambio(m,x))).map(x=>x.fecha));
    // Otro cambio de salario desde un día posterior, capturado antes de decidir éste: con la fecha del ajuste quedaría vigente el otro.
    const posterior=m.programado?st.resultado.movimientos.filter(x=>x.tipo==='MODIFICACION'&&x.trabajador_id===m.trabajador_id&&!x.en_ingreso&&!suyas.has(x.fecha)&&x.fecha>m.fecha&&Date.parse(x.capturado)<Date.parse(m.escrito)).map(x=>x.fecha).sort().pop():null;
-   return revisar(st.tipo,posterior?{...m,posterior}:m,{op:st.op,ed:st.ed.get(claveDe(m)),hoy,lim,salidas:st.tipo==='MODIFICACIONES'?salidas(m):[],acuses:st.acuses.get(m.trabajador_id),otrasFechas:new Set([...fechas.get(m.tipo+'|'+m.trabajador_id)||[]].filter(f=>f!==m.fecha&&!suyas.has(f))),episodios:st.resultado.episodios.get(m.trabajador_id)});
+   // Es lo que hoy tiene (o tendrá) su ficha: después de ponerlo no volvió a cambiar a otro SDI.
+   const vigente=!!m.programado&&!st.resultado.movimientos.some(x=>x.tipo==='MODIFICACION'&&x.trabajador_id===m.trabajador_id&&!mismoSdi(x,m)&&Date.parse(x.capturado)>puesto(m));
+   return revisar(st.tipo,{...m,...(posterior?{posterior}:{}),vigente},{op:st.op,ed:st.ed.get(claveDe(m)),hoy,lim,salidas:st.tipo==='MODIFICACIONES'?salidas(m):[],acuses:st.acuses.get(m.trabajador_id),otrasFechas:new Set([...fechas.get(m.tipo+'|'+m.trabajador_id)||[]].filter(f=>f!==m.fecha&&!suyas.has(f))),episodios:st.resultado.episodios.get(m.trabajador_id)});
   };
-  // Cuándo quedó en su ficha. El del ajuste que aún no se aplica: todavía no.
-  const puesto=m=>{if(m.evento!=='ajuste')return Date.parse(m.capturado);const ts=st.resultado.movimientos.filter(x=>mismoCambio(x,m)&&mismoSdi(x,m)).map(x=>Date.parse(x.capturado));return ts.length?Math.max(...ts):Infinity;};
   // Un cambio capturado antes de poner el aumento en su ficha: desde esa misma fecha, o hecho cuando ya se había decidido, el aumento lo sustituye.
   const sustituye=m=>m.ajuste||esAjuste()?null:[...plan,...st.resultado.movimientos.filter(x=>x.ajuste)].find(a=>a.trabajador_id===m.trabajador_id&&a.tipo===m.tipo&&a.fecha<=m.fecha&&Date.parse(m.capturado)<puesto(a)&&(a.fecha===m.fecha||Date.parse(m.capturado)>=Date.parse(a.escrito))&&(r=>r.incluir||r.fuera===CON_ACUSE)(ver(a)));
   // En «Modificaciones», lo que ya va (o ya tiene acuse) en el ajuste no se propone otra vez; lo que allá quedó fuera, sí.
