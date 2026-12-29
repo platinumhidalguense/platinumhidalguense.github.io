@@ -217,7 +217,8 @@
  const GUARDAN=new Set(['guardar-noi','importar-banco','decl-confirmar','decl-anular','decl-bajas','agregar-bajas','finiquitos-actualizar','lecturas-registrar','confirmar-cheques','cheques-expedir','expedir','entregar','cancelar-cheque','anular-timbrado','cerrar','cancelar-expediente']);
  async function deUnaEnUna(b,hacer){
   const u=U;if(!u)return;if(u.ocupado){toast('Espera a que termine lo que está en proceso.');return;}
-  const guarda=GUARDAN.has(b?.dataset.cag);u.ocupado=true;if($a('msg'))$a('msg').textContent='';
+  // Revisar finiquitos sólo lee y tarda minutos: no aparta la ventana, para poder actualizar los que ya salieron.
+  const guarda=GUARDAN.has(b?.dataset.cag),lee=b?.dataset.cag==='finiquitos-revisar';if(!lee)u.ocupado=true;if($a('msg'))$a('msg').textContent='';
   try{
    if(guarda&&typeof ocupado==='function')return await ocupado(b,hacer);
    if(b)b.disabled=true;try{return await hacer();}finally{if(b)b.disabled=false;}
@@ -229,7 +230,7 @@
      t=igual?'No se guardó porque se cortó la conexión. Vuelve a intentarlo.':'Se cortó la conexión. El expediente ya se volvió a leer: revisa aquí lo que quedó guardado antes de repetirlo.';}
     catch{t=globalThis.avisoDudoso?.('el cambio')||t;}}
    toast(t,'err');if($a('msg'))$a('msg').textContent=textoError(t);
-  }finally{u.ocupado=false;}
+  }finally{if(!lee)u.ocupado=false;}
  }
  async function releer(u){
   await recargar(u);if(!vigente(u))return;
@@ -457,7 +458,7 @@
   f.por_actualizar=f.filas.filter(x=>x.estado==='ACTUALIZAR').length;
   if($a('msg'))$a('msg').textContent='';
   toast(`${hechos.size} finiquito(s) actualizados con el aguinaldo ya pagado.`+(mal.size?` ${mal.size} no se pudo actualizar: revisa el motivo en la lista.`:''),mal.size?'err':'ok');pintarFiniquitos(u);
-  if(f.pendientes.length&&vigente(u)&&u.finiquitos===f)return revisarFiniquitos(u,{seguir:true});
+  if(f.pendientes.length&&vigente(u)&&u.finiquitos===f)revisarFiniquitos(u,{seguir:true}).catch(x=>{f.revision=null;if(vigente(u)){toast(x.message,'err');pintarFiniquitos(u);}});
  }
  // Lo que pide una decisión va arriba; dentro de cada grupo se conserva el orden de la revisión.
  const ORDEN_FIN={ACTUALIZAR:1,SIN_LEER:2,BLOQUEADO:3},ordenFin=x=>x.hecho?0:ORDEN_FIN[x.estado]||4;
