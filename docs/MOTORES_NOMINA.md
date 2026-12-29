@@ -149,6 +149,37 @@ pantalla; nadie lo lleva por sí solo y a quien tiene el anual no se le cambia.
 - Si ya se le había retenido de más en el mes, el ISR de la nómina es $0.00; esa diferencia
   no queda como saldo a favor para nóminas siguientes.
 
+### Saldo a favor: se compensa en las nóminas siguientes
+
+A quien se le retuvo de más no se le paga la diferencia en la última nómina: se descuenta del
+ISR de las nóminas semanales que se pagan en el año siguiente, en orden de pago, hasta
+agotarla.
+
+- El saldo sale de la fotografía de la última nómina del año y puede cambiar hasta que se
+  autorice. Mientras no haya fotografía se usa el que trae el archivo de NOI y la pantalla lo
+  avisa.
+- Cada nómina compensa lo menor entre su ISR de la semana y lo que quede de saldo. La
+  previsión no absorbe el cambio: sube el neto. Se ve en el resumen de la proyección, en la
+  hoja «ISR COMPENSADO» y en la tabla de saldos de «Ajuste anual de ISR semanal».
+- Generar la proyección aparta lo compensado; si después se genera una nómina anterior, la
+  posterior cede. La fotografía de la nómina es el registro: lo que trae queda fijo, y si la
+  persona sale de ella o deja de llevarlo, ese saldo se libera para la siguiente.
+- El archivo de una nómina que ya tiene fotografía compensa lo que ésta trae. Si con los datos
+  de hoy tocaría otra cosa, la proyección avisa que hay que prepararla otra vez.
+- Una nómina que se pagó antes de guardar o corregir el ajuste anual no lo compensó: al
+  prepararla después queda en cero y el saldo pasa a las siguientes.
+- El saldo sigue a la persona si cambia de centro dentro de la misma empresa. En una nómina
+  quincenal o en un finiquito no se compensa. Si el traslado, la baja o el paso a quincena se
+  captura después del día de pago, lo compensado en esa nómina se conserva: ya se le pagó. Si
+  la persona regresa y vuelve a figurar en esa fotografía, vale lo que la fotografía diga.
+- Una nómina pagada o con fotografía conserva lo que compensó mientras su ISR no cambie, y el
+  ajuste anual de quien ya compensó en ella no se puede quitar: se importa el corregido encima,
+  aunque su salario haya subido después de esa última nómina: vale el salario de entonces, y al
+  preparar otra vez esa nómina se puede conservar lo pagado si su ISR no cambia.
+  Si baja y ya se había compensado más, la tabla muestra la diferencia.
+- El ajuste del mes no deja saldo a favor.
+- Sólo se compensa el ISR del sueldo de la semana, no el de horas extra ni el de aguinaldo.
+
 ## ISR de cada quincena
 
 La plataforma lo calcula sola con las tarifas oficiales vigentes (Anexo 8 de la

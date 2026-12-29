@@ -25,6 +25,7 @@ const A=B.FISC('2026-12-30',true).tarifa_anual,anual={no_trab:1,nombre:'x',sd:37
 let W=gente();const w=k=>W.find(x=>x.no_trab===k),renglon=(x,e)=>({id:'r'+x.no_trab,trabajador_id:x.id,no_trab:x.no_trab,desde:U.desde,hasta:U.hasta,vigente:true,revision:1,entradas:J(e)});
 let filas=[renglon(w(1),anual)],mes=mesDe(W),rpcs=[],fallo=null;
 B.sb={rpc:async(f,p)=>{rpcs.push(J([f,p.p_accion,p.p_datos]));if(fallo)return {data:null,error:{message:fallo}};
+ if(f==='control_isr_saldo_favor')return {data:{ejercicio:p.p_datos.ejercicio,filas:[]},error:null};
  if(f==='control_isr_mes_semanal'){if(p.p_accion==='LEER')return {data:J(mes),error:null};
   filas=[...filas.filter(x=>!p.p_datos.filas.some(y=>y.trabajador_id===x.trabajador_id)),...p.p_datos.filas.map(({trabajador_id,...e})=>({...renglon(W.find(x=>x.id===trabajador_id),{...e,metodo:'MES',origen:p.p_datos.origen})}))];return {data:{guardados:p.p_datos.filas.length},error:null};}
  if(p.p_accion==='QUITAR')filas=filas.filter(x=>x.trabajador_id!==p.p_datos.trabajador_id);

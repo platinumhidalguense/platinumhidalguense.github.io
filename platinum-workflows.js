@@ -182,7 +182,7 @@
  /* Una propuesta aprobada lleva el ISR calculado al enviarla, que no se guardó hasta esta decisión. Se comprueba que hoy salga
     el mismo y, con guardar, se conserva; si ya es otro, no se aplica y hay que comparar de nuevo. */
  async function respaldarISR(s,guardar,cierre){
-  const filas=(s?.modelo?.filas||[]).filter(f=>!f.fin&&f.isr_mensual);if(!filas.length)return;
+  const nominas=(s?.modelo?.filas||[]).filter(f=>!f.fin),filas=nominas.filter(f=>f.isr_mensual),compensan=nominas.filter(f=>f.isr_compensacion?.importe>0);if(!filas.length&&!compensan.length)return;
   if(context().obra?.id!==s.obra_id)await cfg.go(s.obra_id);
   const captura=await cfg.capture(s.semana,s.periodo,{revisar:true,guardar:false}),hoy=renglonesFotografia(captura.snapshot),faltan=[];
   // Pendiente: hoy ya no sale su ISR y la base sólo acepta su renglón si es el mismo de la fotografía vigente. Si sólo es que esta cuenta no ve su previsión, basta el ISR guardado.
@@ -193,6 +193,7 @@
     :h?.isr_mensual&&(yaSinAnual(f,h)||!(isrSinRespaldo(h)&&deltaISR(h)===deltaISR(f))&&isrGuardado(h)!==deltaISR(f)))throw Error(`Esta propuesta ya no se puede aplicar: el ISR de #${f.w.no_trab} cambió después de enviarla. Compara otra vez la semana y envía una nueva.`);
    if(!p&&isrSinRespaldo(h)&&deltaISR(h)===deltaISR(f))faltan.push(f.w.id); // quien ya no está en el centro lo comprueba la base
   }
+  for(const f of compensan)if(!root.isrSPropuestaCabe(f,hoy.get(f.w.id+'|NOMINA')?.fila))throw Error(`Esta propuesta ya no se puede aplicar: el saldo a favor de ISR de #${f.w.no_trab} se compensó en otras nóminas después de enviarla. Compara otra vez la semana y envía una nueva.`);
   if(guardar&&faltan.length)await cfg.capture(s.semana,s.periodo,{revisar:true,guardar:true,solo:faltan});
  }
  function esLegadoSinPreparar(d){return !d.flujo&&!d.cierre.snapshot?.modelo&&['BORRADOR','REVISADO'].includes(d.cierre.estado);}
@@ -253,7 +254,8 @@
    else if(a&&!a.fila&&next?.modelo){x.obligado='nuevo';x.nota='La fotografía anterior no guardó su desglose.';}
    else if(yaSinAnual(a?.fila,b?.fila)){x.obligado='nuevo';x.nota='Quedó marcado sin ajuste anual: el importe anterior ya no se puede autorizar.';}
    else if(a?.fila&&b?.fila&&isrGuardado(b.fila)!==deltaISR(a.fila)){x.obligado='nuevo';x.nota='Su ISR mensual se volvió a guardar con otro importe; el anterior ya no se puede autorizar.';}
-   else if(a?.fila&&b?.fila&&anualGuardado(a.fila)!==anualGuardado(b.fila)){x.obligado='nuevo';x.nota='Su ajuste anual de ISR se importó, se cambió o se quitó después de la fotografía anterior; ese importe ya no se puede autorizar.';}
+   else if(a?.fila&&b?.fila&&anualGuardado(a.fila)!==anualGuardado(b.fila)&&root.isrAConservable?.(a.fila,b.fila)&&mismasCapturas(a,b))x.nota='Su ajuste anual de ISR se importó otra vez y no cambia el ISR de esta nómina. Si su salario subió después, elige «El anterior».';
+   else if(a?.fila&&b?.fila&&anualGuardado(a.fila)!==anualGuardado(b.fila)&&!root.isrAConservable?.(a.fila,b.fila)){x.obligado='nuevo';x.nota='Su ajuste anual de ISR se importó, se cambió o se quitó después de la fotografía anterior; ese importe ya no se puede autorizar.';}
    else if(a?.fila&&b?.fila&&deltaISR(a.fila)!==deltaISR(b.fila))x.nota='Con los datos de hoy cambia su ISR de la quincena; sólo se guarda si eliges «El de hoy».';
    else if(eventosFila(b).some(e=>!eventosFila(a).includes(e))){x.obligado='nuevo';x.nota='Tiene horas extra, descansos o aguinaldo capturados o editados después de la fotografía anterior. Si no se pagaron, anúlalos en su ficha y vuelve a preparar.';}
    else if(eventosFila(a).some(e=>!eventosFila(b).includes(e)))x.nota='El importe anterior incluye horas extra, descansos o aguinaldo que el de hoy no trae.';
