@@ -23,6 +23,10 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
    - corrige la ficha, el cheque pendiente y la obligación;
    - registra la auditoría y la bitácora.
 
+   La revisión empieza por las bajas más recientes y muestra cada una en cuanto el servidor la calcula. Se puede actualizar
+   sin esperar a que termine: la revisión se detiene mientras se guarda y después sigue con las que faltan. Lo que se puede
+   actualizar aparece arriba.
+
    Si el ISR fue capturado de NOI y cambia el gravado, el finiquito se señala para recalcularlo en su ficha.
 5. **Segunda parte.** «Enviar a conciliación» desde una corrida recalculada de un solo pago, con fecha posterior, sobre el
    expediente con la primera parte pagada, abre una vista previa:
@@ -141,6 +145,8 @@ Versión 2026-12-10.4. Aplica a la nómina extraordinaria de aguinaldo conciliad
 ## Pruebas
 
 - `scripts/test_conciliador_aguinaldo_ui.cjs`: registro de pagos con NOI pendiente y panel de finiquitos.
+- `scripts/test_correccion_aguinaldo_conciliador.cjs`: revisión de finiquitos por tandas, orden por baja más reciente y
+  actualización sin esperar al resto.
 - `scripts/test_conciliador_aguinaldo_segunda_parte_ui.cjs`: vista previa, confirmación, NOI con bajas «en finiquito»,
   dispersión de la parte 2, bloqueos y bajas pagadas fuera de la fotografía.
 - Escenario PostgreSQL de servidor en el sandbox local, con datos sintéticos. No se publica.
