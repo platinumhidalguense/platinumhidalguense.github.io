@@ -140,7 +140,9 @@ pantalla; nadie lo lleva por sí solo y a quien tiene el anual no se le cambia.
 - Si la última nómina del año termina en enero no se hace, ni calculado ni importado: no se
   sabe qué parte de su gravable es de diciembre. Se parte antes en «Parámetros de nómina».
 - En esos casos, y siempre que NOI dé otro importe, se importa su desglose «Ajustado»: manda
-  sobre lo calculado y sólo se guarda si se reproduce con la tarifa mensual oficial.
+  sobre lo calculado y sólo se guarda si se reproduce con la tarifa mensual oficial. Se acepta
+  la lista en Excel y también el reporte de una persona por hoja, en Excel o en PDF; cambia
+  sólo a quien viene en el archivo.
 - Si algo de diciembre cambia después de guardarlo (una falta de una semana anterior, el
   aguinaldo) no se cambia solo: la pantalla y la vista previa de la proyección lo avisan y
   dicen cuánto sería el ISR, para volver a calcularlo.
