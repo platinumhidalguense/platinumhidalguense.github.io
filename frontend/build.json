@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.4",
-  "entry": "assets/platinum-app.bcc6bfb2d09d7d97.js",
-  "sha256": "bcc6bfb2d09d7d97f58f46ba0a3b5ca30960d9c211f935f2f4f9ef3761cd66f6",
-  "integrity": "sha384-O94tifDen5AXBHviRQVRnJuSJMSkAfp62+ORUUKRXOvRj6d10nEnzdxG6aZ0kbDY",
+  "version": "2026-12-29.12",
+  "entry": "assets/platinum-app.55b1b97409e0740b.js",
+  "sha256": "55b1b97409e0740be264db0f22114eb3c750432effb0569fbb367e2660e3bdc6",
+  "integrity": "sha384-PC2OhRsesL+HnePH0pyG0bvF6Qi2CSt1Ydwpaq1F2KznA/v1eHdb+DsTjF924u2X",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "32a8a5a964c2e47588cd317f18ea8cbc8034e25b03e31ae71c345bf36672aec4",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "27f20e04504fa3cb111cc6d30cca8d95e423474389d46413a05215c926def359"
+      "sha256": "318e7bc19481924d0156f1100b6fb4a155a1cf219634abdcaa7149497170b5e3"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -25,7 +25,7 @@
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
-      "sha256": "deeec33dfb7d92ac066ee298a7708267fc87fd23432ab0750dbf2173d7b44b17"
+      "sha256": "acc97ba6161976221018da21d2c947468884a5f934490927900bc0dbe9a40c79"
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "3125e9222d24fbc4701784bb53bb0552384726032b5c5b09e79bcfbccca2bdc4"
+      "sha256": "85a2f014323a1f42325bbf4fd7d7334a78094af60745f8c099df3dbacd99e07a"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "3dfa323452023b857be12e09c54b9279e01c90d7ae97a225cde9702292be3bb3"
+      "sha256": "79fecc2ee7cff901b5598a8ce723ac12d773cc0ee5317eebc987c8178997cea6"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -85,7 +85,7 @@
     },
     {
       "path": "frontend/modulos/18-exportacion-banca-tarjetas.js",
-      "sha256": "84b461f8b921aa2187ff98b2be5e36dd21845b93030450bf8408dd75963d8e50"
+      "sha256": "f4e3f2cb0284d20c6034f0c71e117d2fa3f4b1deaf23d35289dcb0b040349227"
     },
     {
       "path": "frontend/modulos/19-cheques.js",
@@ -129,7 +129,7 @@
     },
     {
       "path": "frontend/modulos/29-bajas-creditos-motor.js",
-      "sha256": "44f552b620bc549bbaba457be02d0809219ba8623f85baab4a8ad9b1742c8f85"
+      "sha256": "c1171b5aa06307a7d8209466efc1023da8046cf5ef8e97eac24e14940d33fc34"
     },
     {
       "path": "frontend/modulos/30-contratistas-alertas.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "9d7d902f12ee7fae46febd14855dce1860ffaaa21a0eb8f26070169e88ee1fff"
+      "sha256": "e4077d8a95b0409458c094377d6fb9898cb67ee2dc27c093bca3a3c982cb99c8"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -221,7 +221,7 @@
     },
     {
       "path": "frontend/modulos/52-motor-nomina-semanal.js",
-      "sha256": "248e4f1fd05ccd843b3daff92b55d9f06546dde6a3ffc7f4a58e27461c565b24"
+      "sha256": "1fe09283826d0920030f2e8c94a64af5c1070ade69480ae07c50013d9044a585"
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
@@ -301,7 +301,7 @@
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
-      "sha256": "879311d994e63a97a24701d3b16d954d05d5297ae9b7a8df795c47efd2907e4d"
+      "sha256": "08fa4614a319411a68aa1d033fdf5423b756ad632584e523134906dafbfc2e36"
     },
     {
       "path": "frontend/modulos/73-aguinaldo-integracion.js",
@@ -341,7 +341,7 @@
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
-      "sha256": "3e9c1df2cee4937b1c59761ed2b02629d3c7ad483acc150d2dd61cab8367ba60"
+      "sha256": "c8d07069854a4a5f29cb917e6e6211fa6708759e6b22634f76d554caff667bb5"
     },
     {
       "path": "frontend/modulos/81-prestaciones-fuentes.js",
@@ -413,7 +413,7 @@
     },
     {
       "path": "frontend/modulos/100-reporte-idse.js",
-      "sha256": "d9bbfd3558c5f43f31edf9f9d6fbf21d9e04d9d335a3790d65ef0efead2e1783"
+      "sha256": "ec96b0631d8ff1516058061561d672e8f7d2b04031ba7abd9992151cc1915be7"
     },
     {
       "path": "frontend/modulos/101-personal-semana.js",
@@ -449,15 +449,15 @@
     },
     {
       "path": "frontend/modulos/109-exportacion-faltas-noi.js",
-      "sha256": "a4ee0ef9a38b20fc1d31cddc9432dd303bcd4334b8ca48df51044770440f30b8"
+      "sha256": "abf86b08b92ea9070c63fb4b6455cc95a6884c9508708ffc0b75ccb571e5fae8"
     },
     {
       "path": "frontend/modulos/110-vacaciones-noi.js",
-      "sha256": "cdf18e7f180d219b9d55762ff943f95aeb315a2a026b606184ee7d42c387557c"
+      "sha256": "c3522be8b9c54a41b1b789236b7efa8513099b0a4cd1263b5e96102ed630f877"
     },
     {
       "path": "frontend/modulos/111-dispmag-idse.js",
-      "sha256": "13321e908c58ff6365ded92d1ec3e787d643eca7a68d483a5a525fe658f46234"
+      "sha256": "f8772d3abb714807745ccd2ecf41f13ac25d79c95442589a10c7a9f59ebb532b"
     },
     {
       "path": "frontend/modulos/112-comparador-salarios.js",
@@ -469,18 +469,30 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "d841fe041a2f741d796c59cc4a2674cf2b32ef881788082feea34d88bfe1d21c"
+      "sha256": "76550c7dcc36f942fdd8ee2393f2a847e48699def97904c50bf6d4b1c42f888f"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",
-      "sha256": "83108a6c06cec519c2f458e38e10e1eaaa6ece09d846f6d3f3e4c8dd7eec1111"
+      "sha256": "e66c8fa38cb2b171564470f6a700a0d0a80ce300c853e4b1dab5f5bc2a0236b2"
     },
     {
-      "path": "frontend/modulos/116-guardado-confirmado.js",
+      "path": "frontend/modulos/117-isr-mes-semanal.js",
+      "sha256": "6d1b65bfaba0e3986b93368b90ce1ee1f6ca3c4802d30c4f7570a7958c171f8d"
+    },
+    {
+      "path": "frontend/modulos/116-ajuste-salarios.js",
+      "sha256": "f190e9f6be29448d6f32fa9d11d15ecac8448d830d926ffb99d5b27f3893a8e0"
+    },
+    {
+      "path": "frontend/modulos/118-archivos-noi-idse.js",
+      "sha256": "65b27c6191d771dac9f317106326c8e09fd2d2bcc4685a1e8ef5d1605e597a24"
+    },
+    {
+      "path": "frontend/modulos/121-guardado-confirmado.js",
       "sha256": "2a8e327c3f39a686e225eff6a350f6447bdaf912b5cb96037a0c49ad9febd27b"
     },
     {
-      "path": "frontend/modulos/117-contexto-archivo-noi.js",
+      "path": "frontend/modulos/122-contexto-archivo-noi.js",
       "sha256": "3e9865ffdae41c048e3dc431c0df6cddbb150c8ed372b61dcdda73ef77f634c0"
     }
   ]

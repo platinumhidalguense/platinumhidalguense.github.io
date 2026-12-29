@@ -2,7 +2,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const src=fs.readFileSync('frontend/modulos/36-imss-sin-servicio-st7.js','utf8');
 const parte=src.slice(src.indexOf('function ctrlDatosCasoNOI('),src.indexOf('async function ctrlExportAltasCortas('));
-const guarda=fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')+require('./soporte_correccion_cheques.cjs').tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlCambioConVersion']);
+const guarda=fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')+require('./soporte_correccion_cheques.cjs').tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlCambioConVersion']);
 const els={},mensajes=[],writes=[];let confirmar=true,error=null,filas=[{id:'caso'}];
 for(const k of ['ab-w','ab-sem','ab-est','ab-nota','ab-n','ab-dias','ab-ai','ab-bi','ab-an','ab-bn','ab-f','abe-est','abe-net','abe-dias','abe-ai','abe-bi','abe-nota'])els[k]={value:''};
 const w={id:'ficticio',no_trab:1,fecha_alta:'2026-10-19',fecha_baja:'2026-10-19'};

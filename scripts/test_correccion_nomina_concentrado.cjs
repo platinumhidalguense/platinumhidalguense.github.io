@@ -13,7 +13,7 @@ function caja({guardado=[],responde=true,rpc=()=>({data:{reemplazadas:1},error:n
   fetchAllRows:async f=>f(),sb:{rpc:async(n,p)=>{rpcs.push([n,plano(p)]);return rpc(n,p);},from:t=>{const f=[];const q={select:()=>q,in:()=>q,gte:()=>q,eq:(k,v)=>{f.push([k,v]);return q;},insert:v=>{(t==='control_bitacora'?bitacora:filas).push(...[].concat(v).map(plano));return Promise.resolve({error:null});},
    then:(a,b)=>Promise.resolve({data:t==='trabajadores'?trab:t==='control_desglose_noi'?plano(filas.filter(x=>f.every(([k,v])=>x[k]===v))):[],error:null}).then(a,b)};return q;}}});
  c.$=id=>c.document.getElementById(id);c.toast=(m,t)=>c.avisos.push([m,t]);c.modal2=h=>{c.$('modals').innerHTML=h;};c.closeModal2=()=>{c.$('modals').innerHTML='';};c.respuesta=responde;
- c.usar(modulo('117'),modulo('35'),leer('concentrado-contratistas.js'));c.ctrlSha=async()=>'huella-'+c.archivo;c.ccObra=()=>c.OBRAS[0];c.ccGenerar=async()=>{};
+ c.usar(modulo('122'),modulo('35'),leer('concentrado-contratistas.js'));c.ctrlSha=async()=>'huella-'+c.archivo;c.ccObra=()=>c.OBRAS[0];c.ccGenerar=async()=>{};
  Object.defineProperty(c.$('cc-imp-periodo'),'value',{value:'39|SEMANAL|2026|2026-12-21|2026-12-27'});
  c.importar=async f=>{c.archivo=f.huella;await c.ccImportar({files:[f],disabled:false,isConnected:true,closest:()=>null,setAttribute(){},removeAttribute(){},textContent:'',value:'x'});};return c;
 }

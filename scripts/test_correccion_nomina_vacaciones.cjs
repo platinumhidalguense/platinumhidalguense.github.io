@@ -27,7 +27,7 @@ let previas=null;box.leerPrestacionesTraslado=async()=>previas;
 let uid=0;box._uuid=()=>'u'+(++uid);box.window=box;box.$=id=>document.getElementById(id);vm.createContext(box);
 vm.runInContext(fs.readFileSync(DIR+'33-finiquitos.js','utf8').match(/^function diasVacaciones[^\n]*/m)[0],box);
 vm.runInContext("{const R=Date,f=Date.UTC(2026,11,23,18);Date=class extends R{constructor(...a){a.length?super(...a):super(f);}static now(){return f;}};}",box); // la fecha de hoy es fija
-vm.runInContext(fs.readFileSync(DIR+'116-guardado-confirmado.js','utf8')+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}function fechaClara(v){return fmtD(v);}",box);
+vm.runInContext(fs.readFileSync(DIR+'121-guardado-confirmado.js','utf8')+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}function fechaClara(v){return fmtD(v);}",box);
 vm.runInContext(src,box);
 const cab=['NO','NOMBRE','R.F.C','PERIODO','DIAS CORRESPONDEN','DIAS GOZADOS'];
 const hojas=o=>Object.entries(o).map(([nombre,filas])=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(filas),'H');const r=XLSX.read(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellDates:true});return {nombre,filas:XLSX.utils.sheet_to_json(r.Sheets.H,{header:1,raw:true,defval:'',blankrows:true})};});

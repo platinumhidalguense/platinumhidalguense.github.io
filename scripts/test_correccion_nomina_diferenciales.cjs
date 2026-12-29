@@ -20,7 +20,7 @@ function sesion(tabla,{borrar=true}={}){
   pyCandidatos:()=>({act:[...gente],fins:[baja]}),pySemanaSel:()=>39,conCentroCompleto:f=>f(),setTimeout:f=>f&&0};
  box.window=box;box.$=id=>document.getElementById(id);vm.createContext(box);
  box.difDe=(id,s)=>Number(box.DIFS.find(x=>x.trabajador_id===id&&String(x.semana)===String(s).replace(/\D/g,''))?.monto)||0;
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../frontend/modulos/116-guardado-confirmado.js'),'utf8')+/async function unaVez[\s\S]*?\n}/.exec(fs.readFileSync(path.join(__dirname,'../frontend/modulos/29-bajas-creditos-motor.js'),'utf8'))[0]+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}",box);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../frontend/modulos/121-guardado-confirmado.js'),'utf8')+/async function unaVez[\s\S]*?\n}/.exec(fs.readFileSync(path.join(__dirname,'../frontend/modulos/29-bajas-creditos-motor.js'),'utf8'))[0]+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}",box);
  vm.runInContext(cod.join('\n'),box);
  box.document.body.insertAdjacentHTML('beforeend','<input id="py-sem" value="39"><input id="py-d1" value="2026-12-21"><input id="py-d2" value="2026-12-27"><select id="py-periodo"></select>');
  // La ventana real, con la gente que da la proyección.

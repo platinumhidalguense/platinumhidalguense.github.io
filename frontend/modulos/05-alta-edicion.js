@@ -8,7 +8,7 @@ const WF_BLOQUES=[
    nota:'Lo automático se toma de la CURP; si escribes otro valor se conserva y sólo se avisa la diferencia. El estado civil no se usa para decidir una contratación.'},
   {id:'contacto',titulo:'Contacto y domicilio',campos:['telefono','correo','direccion','cp']},
   {id:'puesto',titulo:'Puesto y adscripción',campos:['obra_id','contratista','siroc','id_cuadrilla','puesto','no_trab','turno','funciones'],
-   nota:'Al elegir un puesto del tabulador se sugieren SD, SDI y salario del periodo; un importe escrito a mano no se reemplaza.'},
+   nota:'Al elegir un puesto del tabulador se sugieren SD, SDI y salario del periodo, y con cualquier puesto que las tenga, sus funciones; lo escrito a mano no se reemplaza.'},
   {id:'contrato',titulo:'Contrato y fechas',campos:['fecha_alta','fecha_reingreso','fecha_baja','monto_finiquito','motivo_baja','semana_ingreso','tipo_contrato','fecha_fin_contrato']},
   {id:'salario',titulo:'Salario',campos:['periodo_pago','sd','sdi','sal_semanal']},
   {id:'pago',titulo:'Forma de pago y cuenta',campos:['cuenta-modo','cuenta','clabe','banco','forma_pago','observaciones']},
@@ -25,6 +25,7 @@ const WF_DERIVADOS={rfc:['⚙ CURP (parcial)','Los 10 primeros caracteres se tom
   sd:['⚙ Tabulador','Se propone con el tabulador del puesto o con SM+10/20/30; un SD escrito a mano se conserva.'],
   sdi:['⚙ Calculado','Estimación de ley a partir del SD y la antigüedad. Se conserva el escrito a mano y, mientras no cambie el SD, el de la ficha.'],
   sal_semanal:['⚙ Calculado','Neto estimado del periodo con el motor de nómina; un importe escrito a mano se conserva.'],
+  funciones:['⚙ Puesto','Se propone el texto registrado para el puesto; unas funciones escritas a mano o ya guardadas en la ficha se conservan.'],
   banco:['⚙ CLABE','Se detecta con la CLABE; un banco escrito a mano se conserva y sólo se avisa la diferencia.']};
 const WF_ETIQUETAS={guardar:['wf-tag-g','Obligatorio'],activar:['wf-tag-a','Para ACTIVO'],opcional:['wf-tag-o','Opcional']};
 function wfNivelCampo(id){
@@ -103,7 +104,7 @@ function dibujarFormularioTrabajador(id,{como=null}={}){
             ${(w&&w.puesto&&!catalogoPuestos().includes(w.puesto))?`<option selected value="${esc(w.puesto)}">${esc(w.puesto)} (registro original conservado)</option>`:''}
           </select><div class="fhint" id="h-puesto">Catálogo cerrado para no fragmentar puestos. Al elegir uno del tabulador, el salario se llena solo.</div></div>
         <div><label>Turno</label><select id="f-turno">${['DIURNO','NOCTURNO','MIXTO'].map(t=>`<option ${(base?.turno||'DIURNO')===t?'selected':''}>${t}</option>`).join('')}</select></div>
-        ${fld('funciones','Funciones',w?w.funciones:'',{cls:'c4'})}
+        ${fld('funciones','Funciones',w?w.funciones:'',{cls:'c4',hint:typeof funcionesEnlaceTextos==='function'?funcionesEnlaceTextos():''})}
         ${fld('fecha_alta','Fecha alta',ingreso,{type:'date'})}
         ${w?fld('fecha_reingreso','Fecha de reingreso',w.fecha_reingreso||'',{type:'date',hint:'Solo si volvió a entrar tras una baja. La antigüedad se cuenta desde aquí; déjala vacía para quitarla.'}):''}
         ${(w&&w.estatus!=='BAJA'&&w.fecha_baja)?fld('fecha_baja','Fecha de baja anterior',w.fecha_baja||'',{type:'date',hint:'De una baja previa (fue reactivado). Déjala vacía para eliminarla.'}):''}
@@ -525,17 +526,18 @@ async function saveIMSSWorker(id){
     closeModal2();renderTable();if($('modals').lastElementChild?._sigue)window.PLATINUM_FICHA?.actualizar?.(w);else openDetail(id);toast(repetido?'El control IMSS ya había quedado guardado.':'Control IMSS actualizado; los datos generales se conservaron.','ok');
   });
 }
-function sdiDiasVacaciones(ingreso){
+function sdiDiasVacaciones(ingreso,fecha){
   // Vacaciones de ley por años cumplidos, como los integra NOI; sin fecha de ingreso o antes del segundo aniversario, 12 días.
   const f=String(ingreso||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(f))return 12;
-  const h=today(),n=h.slice(0,4)-f.slice(0,4)-(h.slice(5)<f.slice(5)?1:0);return n>1?diasVacaciones(n):12;
+  const h=fecha||today(),n=h.slice(0,4)-f.slice(0,4)-(h.slice(5)<f.slice(5)?1:0);return n>1?diasVacaciones(n):12;
 }
-function sdiInicialSugerido(sd,ingreso){
+function sdiInicialSugerido(sd,ingreso,fecha){
   // Prestaciones de ley: aguinaldo de 15 días y prima de 25% sobre las vacaciones que tocan por antigüedad.
   // Es una sugerencia; mientras no cambie el SD, el SDI documentado de NOI se conserva al editar.
-  return (Number(sd)*(1+(15+sdiDiasVacaciones(ingreso)*.25)/365)).toFixed(4);
+  return (Number(sd)*(1+(15+sdiDiasVacaciones(ingreso,fecha)*.25)/365)).toFixed(4);
 }
 function tabAssist(forzar=false,porFecha=false){ // porFecha: sólo cambió la fecha de ingreso o el periodo de pago, no el puesto
+  if(!porFecha&&typeof funcionesAssist==='function')funcionesAssist(); // antes del tabulador: hay puestos con funciones y sin sueldo sugerido
   const tab=CFGEMP['tabulador']||{};
   const p=$('f-puesto').value.trim().toUpperCase();
   const sd=tab[p];

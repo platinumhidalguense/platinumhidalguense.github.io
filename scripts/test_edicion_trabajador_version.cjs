@@ -16,7 +16,7 @@ const box={OBRA:{id:'obra'},_uuid:()=>'n1',textoError:e=>String(e?.message??e),$
     Object.assign(row,this.val);return{data:[{id:'w'}],error:null};}
 })}};
 const motor=fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8').match(/^async function guardarCaptura[\s\S]*?\n\}\n/m)[0];
-vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')+motor+src.slice(a,b),box);
+vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')+motor+src.slice(a,b),box);
 (async()=>{
   assert.equal((await box.guardarRegistroTrabajador({id_cuadrilla:'c'},'w')).error,null);
   assert.deepEqual(calls[0].filters,[['id','w'],['updated_at','original'],['obra_id','obra']]);

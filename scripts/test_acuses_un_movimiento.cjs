@@ -29,7 +29,7 @@ function crear(workers){
  for(const f of ['fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS'])vm.runInContext(new RegExp('function '+f+'\\([\\s\\S]*?\\n\\}').exec(padron)[0],c);
  vm.runInContext(/async function guardadoSinConfirmar\([\s\S]*?\n\}/.exec(fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8'))[0],c);
  Object.assign(c,{exigeEdicion:()=>true,textoError:e=>String(e?.message??e),_uuid:()=>webcrypto.randomUUID()});
- vm.runInContext(fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')+/async function unaVez\([\s\S]*?\n\}/.exec(fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8'))[0],c);
+ vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')+/async function unaVez\([\s\S]*?\n\}/.exec(fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8'))[0],c);
  vm.runInContext(fuente,c);
  const filas=()=>vm.runInContext('PDFIMP',c);
  return {s,el,c,filas,

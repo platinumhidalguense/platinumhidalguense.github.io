@@ -14,7 +14,7 @@ const rpc=async(name,{p_accion:a,p_datos:p})=>{
 const b={window,document,$,sb:{rpc},crypto:{randomUUID:()=> 'operacion-unica'},OBRA:{id:'o'},USER:{id:'u',email:'conta@prueba.test'},CHEQUES:[structuredClone(original)],WORKERS:[],VIEW:'conciliador',
  puedeEditarTrabajador:()=>!denied,esc:x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money:x=>Number(x).toFixed(2),
  modal:h=>$('modal').innerHTML=h,closeModal:()=>$('modal').innerHTML='',toast:()=>{},markWrite:()=>{},renderChqStats:()=>{},openChequeForm:id=>opened.push(id)};
-vm.createContext(b);vm.runInContext(fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8'),b);vm.runInContext(fs.readFileSync('frontend/modulos/86-cancelacion-reposicion-cheques.js','utf8'),b);
+vm.createContext(b);vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8'),b);vm.runInContext(fs.readFileSync('frontend/modulos/86-cancelacion-reposicion-cheques.js','utf8'),b);
 (async()=>{
  const api=window.PLATINUM_CHEQUES_REPOSICION;
  await api.cancelar('q');assert($('cr-sin-reponer')&&$('cr-reponer'),'Dos acciones separadas');await api.cancelar('q',{modo:'REPOSICION'});assert($('cr-detalle').textContent.includes('123456'));assert($('cr-detalle').textContent.includes('00451'));assert($('cr-detalle').textContent.includes('CENTRO ORIGINAL, 2026, S3 y FINIQUITO'));assert($('cr-detalle').textContent.includes('$100.01'));

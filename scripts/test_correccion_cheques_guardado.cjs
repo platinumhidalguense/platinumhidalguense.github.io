@@ -1,6 +1,6 @@
 // «Listo» sólo si la base confirmó el renglón: con cero filas afectadas ninguna pantalla anuncia éxito ni cambia lo que muestra. Código real de 14, 15, 17, 21, 30, 31 y 36.
 const {tomar,caja,base,correr,modulo,plano,settle,assert}=require('./soporte_correccion_cheques.cjs');
-const guarda=tomar('00-configuracion-utilidades.js',['ERRORES_CLAROS','textoError'])+modulo('116-guardado-confirmado.js')+tomar('29-bajas-creditos-motor.js',['guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura']),IDS={PAPEL:'p',CUAD:'q'};
+const guarda=tomar('00-configuracion-utilidades.js',['ERRORES_CLAROS','textoError'])+modulo('121-guardado-confirmado.js')+tomar('29-bajas-creditos-motor.js',['guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura']),IDS={PAPEL:'p',CUAD:'q'};
 function campos(c,o){for(const [k,v] of Object.entries(o)){const i=c.document.createElement(typeof v==='boolean'?'input':'textarea');i.id=k;if(typeof v==='boolean')i.checked=v;else i.value=v;c.document.body.append(i);}}
 function preparar(){
  const c=caja({CTRL_TABLAS:{altasCortas:'altas',inc:'inc',st7:'st7',casosIMSS:'casos'},ctrlFaltaScript:e=>e.message,textoError:e=>e.message||String(e),ctrlAuditar:async(...a)=>{c.auditado.push(a[1]);},auditado:[],PAPELES:[{id:'p',nombre_completo:'PERSONA'}],cpCargar:async()=>{},

@@ -228,7 +228,8 @@
    if(!vistos.has(a.trabajador_id)&&!dueno.has(numero))dueno.set(numero,{id:a.trabajador_id,hasta});
    vistos.add(a.trabajador_id);
    // Un recibo de antes de su reingreso puede traer el número del ciclo anterior.
-   if(!de.has(a.trabajador_id)&&!(inicia&&hasta<inicia))de.set(a.trabajador_id,{numero,alta,hasta});
+   if(inicia&&hasta<inicia)continue;
+   const suyo=de.get(a.trabajador_id);if(suyo)suyo.fechas.push(hasta);else de.set(a.trabajador_id,{numero,alta,hasta,fechas:[hasta]});
   }
   return {de,dueno,desfase};
  }
@@ -295,12 +296,13 @@
   return {vacaciones,ids,pagos:previos,veteranos,revisados:todos,ausentes,finiquitos,siguen:new Set(traslado?.siguen||[]),propios};
  }
  /* Recibos del centro, de la nómina elegida hacia atrás, hasta ubicar a todas las personas del archivo (tres nóminas con recibos como
-    máximo). Si alguien aún no tiene recibo se leen las tres: su número puede ser de otra persona que no cobró en la última. */
- async function leerRecibos(obra,semanas,semana,personas,sigue=()=>true){
+    máximo). Si alguien aún no tiene recibo se leen las tres: su número puede ser de otra persona que no cobró en la última.
+    falta(de): además, si hacen falta recibos anteriores de alguien. */
+ async function leerRecibos(obra,semanas,semana,personas,sigue=()=>true,falta=()=>false){
   const per=s=>s.periodicidad||'SEMANAL',previas=semanas.filter(s=>s.hasta<=semana.hasta&&per(s)===per(semana)).sort((a,b)=>b.hasta.localeCompare(a.hasta)).slice(0,6),archivos=[];let con=0,error=null;
   for(const p of previas){
    const de=evidencia(archivos,personas,semana.hasta).de;
-   if(con>2||con&&personas.every(w=>de.has(w.id)))break;
+   if(con>2||con&&personas.every(w=>de.has(w.id))&&!falta(de))break;
    const contexto={empresa_codigo:obra.empresa_codigo,anio:p.ejercicio,periodicidad:per(p),semana:p.clave,mes:null,quincena:null,...(p.documentado?{periodo_id:String(p.id).slice(2)}:{})};
    const r=await sb.rpc('control_archivo_recibos',{p_accion:'CONTEXTO',p_datos:{modo_archivo:'INDEPENDIENTE',obra_id:obra.id,contexto}});
    if(!sigue())return null;

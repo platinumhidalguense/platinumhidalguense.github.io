@@ -3,7 +3,7 @@
 // recorrido con fallas y renglones que no se pudieron leer. Código real (58, 59, 78, 79, 94, 114 y 115); servidor simulado, datos ficticios.
 'use strict';const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{parseHTML}=require('linkedom');
 const R=path.join(__dirname,'..'),leer=n=>fs.readFileSync(path.join(R,'frontend/modulos',n+'.js'),'utf8');
-for(const m of ['116-guardado-confirmado','117-contexto-archivo-noi'])vm.runInThisContext(leer(m));
+for(const m of ['121-guardado-confirmado','122-contexto-archivo-noi'])vm.runInThisContext(leer(m));
 const core=require('../frontend/modulos/58-conciliador-core.js'),persistencia=require('../frontend/modulos/59-conciliador-persistencia.js'),api=require('../frontend/modulos/78-banco-historico-servicio.js'),apoyo=require('./soporte_semana_operativa.cjs');
 let n=0;const j=x=>x===undefined?x:JSON.parse(JSON.stringify(x)),eq=(a,b,m)=>{assert.deepEqual(j(a),j(b),m);n++;},ok=(v,m)=>{assert(v,m);n++;},tick=async(k=60)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r));};
 const NOM=['PEREZ JUAN','LOPEZ ANA'],MX=f=>f.split('-').reverse().join('/');
@@ -34,7 +34,7 @@ function pantalla(s,hoy='2026-12-28'){
   ctrlTabla:(h,rows,vacio)=>'<table><tbody>'+(rows.length?rows.join(''):vacio||'')+'</tbody></table>',toast:(m,k)=>avisos.push([m,k]),markWrite(){},confirm:t=>{preguntas.push(t);return true;},
   PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:api,parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{},iaLlamar:async()=>({ok:false}),textoError:e=>String(e?.message??e),sha256Hex:async b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'),
   sb:{rpc:s.rpc,storage:{from:()=>({upload:async()=>({})})}},pdfjsLib:{getDocument:({data})=>({promise:Promise.resolve({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[{str:Buffer.from(data).toString()}]})}),destroy:async()=>{}})})}};
- box.window=box;vm.createContext(Object.assign(box,apoyo));box.module=undefined;vm.runInContext(leer('94-jornada-extra-core'),box);for(const m of ['116-guardado-confirmado','79-importacion-bancaria-interfaz'])vm.runInContext(leer(m),box);
+ box.window=box;vm.createContext(Object.assign(box,apoyo));box.module=undefined;vm.runInContext(leer('94-jornada-extra-core'),box);for(const m of ['121-guardado-confirmado','79-importacion-bancaria-interfaz'])vm.runInContext(leer(m),box);
  const q=x=>document.querySelector(x),clic=async x=>{const b=q(x);assert(b,'no está '+x);b.click();await tick();};
  const subir=async(nombre,texto)=>{const f=q('[data-bh-files]'),b=Buffer.from(texto);Object.defineProperty(f,'files',{configurable:true,value:[{name:nombre,size:b.length,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.length)}]});f.dispatchEvent(new window.Event('change',{bubbles:true}));await tick();};
  return{box,q,clic,subir,avisos,preguntas,texto:x=>(q(x)?.textContent||'').replace(/\s+/g,' ')};}

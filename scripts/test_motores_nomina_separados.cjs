@@ -1,12 +1,13 @@
-// Escenarios sintéticos y huella financiera tomada antes de la separación.
+// Escenarios sintéticos y huella financiera tomada antes de la separación. La huella es la de lo pagado antes del 28/12/2026: desde esa
+// fecha rige la cuenta exacta de NOI, que se comprueba en test_isr_semanal_noi_exacto.cjs.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn'),crypto=require('node:crypto');
 const code=[];for(const p of JSON.parse(fs.readFileSync('frontend/modulos.json')).modules){const s=fs.readFileSync(p,'utf8');for(const n of acorn.parse(s,{ecmaVersion:'latest'}).body)if(n.type==='FunctionDeclaration'||n.type==='VariableDeclaration'&&n.declarations.some(d=>['PERIODOS','ISR_M','F_SEM','SEMANA1','normSem'].includes(d.id.name)))code.push(s.slice(n.start,n.end));}
 const fiscal={anio:2026,sm:315.04,uma:117.31,umi:100.81,subsidio_pct:15.02,subsidio_tope_mensual:11492.66};
 const perfil={codigo:'FICTICIO_NOI',dias_fiscales:15.21,divisor_isr:365/12,factor_falta:7/6,criterio_limite_inferior:'NOI_SUPERIOR_ANTERIOR'};
 const box={CFGEMP:{fiscal,motores_nomina:{QUINCENAL:{por_obra:{FICTICIA:perfil}}}},window:{}};vm.createContext(box);vm.runInContext(code.join('\n'),box);
-const rows=[];for(const sd of [0,315.04,329,345.04,362,500,1000,3500])for(const k of [1,1.049315068,1.1])for(let dias=1;dias<=7;dias++)for(let faltas=0;faltas<=7;faltas++)for(const incapacidadIMSS of [0,1,7])for(const premios of [0,123.45])rows.push(box.nominaPeriodo({periodo_pago:'SEMANAL',sd,sdi:sd*k},{dias,faltas,incapacidadIMSS,premios}));
+const rows=[];for(const sd of [0,315.04,329,345.04,362,500,1000,3500])for(const k of [1,1.049315068,1.1])for(let dias=1;dias<=7;dias++)for(let faltas=0;faltas<=7;faltas++)for(const incapacidadIMSS of [0,1,7])for(const premios of [0,123.45])rows.push(box.nominaPeriodo({periodo_pago:'SEMANAL',sd,sdi:sd*k},{dias,faltas,incapacidadIMSS,premios,fecha:'2026-12-25'}));
 assert.equal(rows.length,8064);assert.equal(crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex'),'8ce4b954e0758a6d4541e6b2fab9793dfc7a27f5665ac35c9ab305bc1fed0758','Cambió la salida financiera semanal validada en 2026-10-30.2');
-const incidencias=[];for(const sd of [0,315.04,329,345.04,362,500,1000,3500])for(const k of [1,1.049315068,1.1])for(let dias=1;dias<=7;dias++)for(let faltas=0;faltas<=7;faltas++)for(const incap of [0,1,7])for(const premios of [0,123.45])incidencias.push(box.descuentoFaltasNOI({periodo_pago:'SEMANAL',sd,sdi:sd*k,sal_semanal:6000},faltas,premios,dias,incap));
+const incidencias=[];for(const sd of [0,315.04,329,345.04,362,500,1000,3500])for(const k of [1,1.049315068,1.1])for(let dias=1;dias<=7;dias++)for(let faltas=0;faltas<=7;faltas++)for(const incap of [0,1,7])for(const premios of [0,123.45])incidencias.push(box.descuentoFaltasNOI({periodo_pago:'SEMANAL',sd,sdi:sd*k,sal_semanal:6000},faltas,premios,dias,incap,{fecha:'2026-12-25'}));
 assert.equal(crypto.createHash('sha256').update(JSON.stringify(incidencias)).digest('hex'),'87a8924b75950072d725187ece73e22c998b00e25ad37ac6ae198360cc9ccb43','Cambió el descuento semanal previo a la separación');
 const w={id:'FICTICIO',obra_id:'FICTICIA',no_trab:1,sd:316,sdi:333.76,periodo_pago:'QUINCENAL'};
 assert.equal(box.motorNominaDe(w),'QUINCENAL_V1');assert.equal(box.motorNominaDe({...w,periodo_pago:'SEMANAL'}),'SEMANAL_V1');

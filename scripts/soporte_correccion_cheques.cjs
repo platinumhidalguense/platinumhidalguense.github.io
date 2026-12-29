@@ -35,7 +35,7 @@ function caja(extra={}){
  c.modal=h=>{c.$('modals').innerHTML=h;};c.modal2=h=>{const d=document.createElement('div');d.className='m2';d.innerHTML=h;c.$('modals').append(d);};
  c.closeModal=()=>{c.$('modals').innerHTML='';};c.closeModal2=()=>{c.$('modals').querySelector('.m2')?.remove();};
  vm.createContext(Object.assign(c,require('./soporte_semana_operativa.cjs')));
- c.crypto??=require('node:crypto').webcrypto;c._uuid??=()=>c.crypto.randomUUID();vm.runInContext(modulo('116-guardado-confirmado.js')+'\n'+tomar('29-bajas-creditos-motor.js',['unaVez']),c);return c;
+ c.crypto??=require('node:crypto').webcrypto;c._uuid??=()=>c.crypto.randomUUID();vm.runInContext(modulo('121-guardado-confirmado.js')+'\n'+tomar('29-bajas-creditos-motor.js',['unaVez']),c);return c;
 }
 const correr=(c,js)=>vm.runInContext(js,c);
 module.exports={tomar,caja,base,correr,modulo,leer,plano,settle,assert};

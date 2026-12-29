@@ -9,7 +9,7 @@ function caja({cierre={},responde=true}={}){
  const c=pagina('<div id="noi-preview"></div>',{XLSX,OBRA:{id:'o',nombre:'OBRA NORTE'},OBRAS:[{id:'o',nombre:'OBRA NORTE'},{id:'x',nombre:'OBRA SUR'}],WORKERS:W,USER:{email:'prueba@ficticio.test'},IA_BANNER:'',avisos:[],guardados:0,
   esc:x=>String(x??'').replace(/</g,'&lt;'),money:x=>Number(x).toFixed(2),redondearCentavos:x=>Math.round(Number(x)*100)/100,finTransDe:()=>false,textoError:e=>e.message,proyCargarHistoricos:async()=>[],proyFiniquitosSemana:()=>[],
   sb:{rpc:async()=>({data:[],error:null})},crypto:require('node:crypto').webcrypto,TextEncoder,fullName:w=>w.nombre});
- c.$=id=>c.document.getElementById(id);c.toast=(m,t)=>c.avisos.push([m,t]);c.usar(modulo('117'),modulo('35'));c.ctrlSha=async()=>'a'.repeat(64);c.respuesta=responde;
+ c.$=id=>c.document.getElementById(id);c.toast=(m,t)=>c.avisos.push([m,t]);c.usar(modulo('122'),modulo('35'));c.ctrlSha=async()=>'a'.repeat(64);c.respuesta=responde;
  c._CTRL_CIERRE={id:'c',semana:39,periodo:'SEMANAL',estado:'BORRADOR',snapshot:{desde:'2026-12-21',hasta:'2026-12-27',items:W.map(w=>({trabajador_id:w.id,numero:w.no_trab,nombre:w.nombre,monto:w.m,tipo:'NOMINA'}))},...cierre};
  c.PLATINUM_CONCILIADOR={guardarNOI:async()=>{c.guardados++;}};return c;
 }

@@ -17,7 +17,7 @@ function caja(conCalendario){
  box.window=box;if(conCalendario)box.PLATINUM_JORNADA=J;vm.createContext(box);
  vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const fmtD=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';
-  const iniAntig=w=>w.fecha_reingreso||w.fecha_alta,today=()=>'2026-12-23';${fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')}
+  const iniAntig=w=>w.fecha_reingreso||w.fecha_alta,today=()=>'2026-12-23';${fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')}
   function toast(){} function markWrite(){} function closeModal(){} async function loadObraData(){} function confirm(m){confirmaciones.push(m);return false;}
   function saldoVac(){return {saldo:20};} function _uuid(){return 'op-'+(++uuids);} let uuids=0;function openVacForm(){}
   ${fns.detalleDiasVac}\n${fns.diasHabilesVac}\n${fns.vcDias}\n${fns.vacEsAjuste}\n${fns.saveVac}`,box);
@@ -61,7 +61,7 @@ async function primas(){
   PLATINUM_PERSONAL:{leer:async(t,k,f)=>{const q=[],p=new Proxy({},{get:(_,m)=>(...a)=>{q.push([m,...a]);return p;}});f(p);lecturas.push([t,q]);if(soltar)await soltar;if(typeof falla==='number'?falla--<=0:falla)throw Error('sin conexión');return {filas:base.filter(x=>x.trabajador_id===q[1][2])};}}};
  box.window=box;vm.createContext(box);
  const dv=fs.readFileSync('frontend/modulos/33-finiquitos.js','utf8').match(/^function diasVacaciones.*$/m)[0],src0=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8'),deCero=k=>{const x=acorn.parse(src0,{ecmaVersion:'latest'}).body.find(y=>y.type==='FunctionDeclaration'&&y.id.name===k);return src0.slice(x.start,x.end);};
- vm.runInContext(fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}function fechaClara(v){return fmtD(v);}",box);
+ vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}function fechaClara(v){return fmtD(v);}",box);
  vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'');const money=x=>Number(x).toFixed(2);const fullName=()=>'PERSONA FICTICIA';const today=()=>'${HOY}';
   const fmtD=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';const iniAntig=w=>w.fecha_reingreso||w.fecha_alta;
   function toast(m){avisos.push(m);} function markWrite(){} async function loadObraData(){} function prepararVentana(){} function modal(h){$('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';}

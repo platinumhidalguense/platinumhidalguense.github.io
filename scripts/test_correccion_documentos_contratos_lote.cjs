@@ -19,7 +19,7 @@ box.window=box;box.open=()=>{const v={html:'',document:{open(){v.html='';},write
 const abrir=box.open;
 vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(box)||box);
 vm.runInContext(lee('94-jornada-extra-core'),box);Object.assign(box,{today:()=>'2027-01-05'});
-vm.runInContext(lee('116-guardado-confirmado')+codigo('29-bajas-creditos-motor',x=>x.id?.name==='unaVez')+codigo('31-documentos-laborales'),box);vm.runInContext(lee('113-contratos-firmados'),box);
+vm.runInContext(lee('121-guardado-confirmado')+codigo('29-bajas-creditos-motor',x=>x.id?.name==='unaVez')+codigo('31-documentos-laborales'),box);vm.runInContext(lee('113-contratos-firmados'),box);
 const secciones=h=>[...h.matchAll(/<section class="contrato-lote">([\s\S]*?)<\/section>/g)].map(m=>m[1]),claves=t=>[...new Set(t.match(/CURP\d{14}/g))],de=xs=>xs.map(w=>({id:w.id,no:w.no_trab,nombre:box.fullName(w)}));
 const espera=async(f,q)=>{for(let i=0;i<400;i++){if(f())return;await new Promise(r=>setTimeout(r,5));}assert.fail('no terminó: '+q);};
 const $=id=>document.getElementById(id),pulsar=b=>{assert(b,'falta el botón');b.dispatchEvent(new window.Event('click',{bubbles:true}));},cambiar=(e,v)=>{if(typeof v==='boolean')e.checked=v;else e.value=v;e.dispatchEvent(new window.Event('change',{bubbles:true}));};

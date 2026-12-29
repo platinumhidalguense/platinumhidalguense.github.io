@@ -38,7 +38,7 @@ function caja(extra={}){
  c.modal=c.modal2=h=>{document.getElementById('modals').innerHTML=h;};c.closeModal=c.closeModal2=()=>{document.getElementById('modals').innerHTML='';};
  return vm.createContext(c);
 }
-const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-motor.js',['exigeEdicion','guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura'])+'\n'+fs.readFileSync(path.join(__dirname,'../frontend/modulos/116-guardado-confirmado.js'),'utf8');
+const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-motor.js',['exigeEdicion','guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura'])+'\n'+fs.readFileSync(path.join(__dirname,'../frontend/modulos/121-guardado-confirmado.js'),'utf8');
 (async()=>{
  // ---------- 1. Traslado: una operación del servidor, resultado por persona ----------
  {const c=caja();c.document.body.innerHTML+='<div id="tr-revision"></div>';const llamadas=[];let corte=1;

@@ -71,7 +71,7 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
  vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(c)||c);
  cargar('00-configuracion-utilidades.js',['RX','isoADMY','dmyAiso','edad','fetchAllRows','fechaDMYinput','sirocsObra','sirocDe','sirocEtiqueta']);
  cargar('07-exportacion-corporativa.js',['_uuid']);
- cargar('116-guardado-confirmado.js');
+ cargar('121-guardado-confirmado.js');
  cargar('01-sesion-centros-sincronizacion.js',['conCentroCompleto']);
  cargar('03-navegacion-presentacion.js',['sbGo']);
  require('./soporte_contratos_campos.cjs').instalar(c);

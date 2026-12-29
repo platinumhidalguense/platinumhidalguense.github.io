@@ -63,7 +63,7 @@ const rpc=async(name,p)=>{calls.push({name,p:JSON.parse(JSON.stringify(p))});
 const box={window,document,$,setTimeout,clearTimeout,OBRA:{id:'o',nombre:'CENTRO FICTICIO'},USER:{id:'u'},VIEW:'conciliador',CHEQUES:[],WORKERS:[],esc:x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money:v=>Number(v).toFixed(2),
  normSem:v=>String(v||'').replace(/\D/g,''),fullName:w=>w.nombre,puedeEditarTrabajador:()=>allowed,esAdmin:()=>false,obrasEmpresa:()=>[{id:'o',nombre:'CENTRO FICTICIO'},{id:'o2',nombre:'CENTRO DOS'}],markWrite:()=>{},
  modal:h=>$('modal').innerHTML=h,closeModal:()=>$('modal').innerHTML='',toast:(s,t)=>messages.push({s,t}),confirm:m=>{preguntas.push(m);return confirma;},exportCheques:r=>calls.push({export:r}),sb:{rpc},BigInt};
-vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8'),box);vm.runInContext(fs.readFileSync('frontend/modulos/89-cheques-preregistro.js','utf8'),box);box.crypto={randomUUID:()=>'op-unica'};
+vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8'),box);vm.runInContext(fs.readFileSync('frontend/modulos/89-cheques-preregistro.js','utf8'),box);box.crypto={randomUUID:()=>'op-unica'};
 vm.runInContext(fs.readFileSync('frontend/modulos/63-gestion-cheques.js','utf8'),box);const api=window.PLATINUM_GESTION_CHEQUES;
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));};
 const click=async s=>{const e=typeof s==='string'?document.querySelector(s):s;assert(e,String(s));e.click();await settle();};

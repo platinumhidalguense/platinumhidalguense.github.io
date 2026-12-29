@@ -5,7 +5,7 @@ campo de motor que pueda contradecirla.
 
 | Componente | Responsabilidad |
 | --- | --- |
-| `52-motor-nomina-semanal.js` | Cálculo semanal, siete días, descanso proporcional, subsidio y redondeos semanales validados. Calendario de lunes a domingo y pago el viernes. |
+| `52-motor-nomina-semanal.js` | Cálculo semanal, siete días, descanso proporcional, e ISR y subsidio con la cuenta exacta de NOI desde los pagos del 28/12/2026. Calendario de lunes a domingo y pago el viernes. |
 | `53-motor-nomina-quincenal.js` | Calendario natural de quincena, días fiscales configurados, ISR ordinario e integración del ISR ajustado. |
 | `54-asignacion-motores-nomina.js` | Selección por periodicidad y adaptación del formulario. |
 | `08-retenciones-incidencias.js` | Servicio común de INFONAVIT y FONACOT, vigencias, ajustes por periodo y días adicionales. Consulta el calendario del motor seleccionado. |
@@ -38,7 +38,7 @@ siempre, al centavo.
 | Concepto | Regla en un periodo de N días |
 | --- | --- |
 | Sueldo, IMSS e ISR | N días. El ISR eleva el gravable al mes con N × 12 ÷ 365, como en la semana. |
-| Subsidio para el empleo | UMA mensual × porcentaje ÷ 30.4 × N, con el tope de ingreso mensual llevado a N días. |
+| Subsidio para el empleo | UMA mensual × porcentaje × N × 12 ÷ 365, si el ingreso llevado al mes no pasa del tope mensual. |
 | Valores fiscales | Los vigentes en la fecha de pago. Si falta alguno, la pantalla y la proyección lo dicen; no se inventan. |
 | Faltas | Cada una descuenta 7/6 de día con seis días laborables; nunca más que los días del periodo. |
 | INFONAVIT y FONACOT | En proporción a los días. |
@@ -64,6 +64,28 @@ siempre, al centavo.
   aguinaldo ya aplicados con los días anteriores: primero se anulan. Los pagos
   bancarios y los diferenciales guardados sólo se avisan.
 
+## ISR de la semana al centavo con NOI
+
+Desde los pagos del 28/12/2026 el ISR ordinario de la semana se calcula como en NOI, con
+todos los decimales y un solo redondeo al final:
+
+1. Factor = días × 12 ÷ 365. Ingreso del mes = gravable ÷ factor.
+2. Renglón de la tarifa mensual por límite inferior. El excedente se mide desde el límite
+   superior del renglón anterior (un centavo menos que el límite inferior).
+3. Subsidio del mes (UMA diaria × 30.4 × porcentaje) sólo si el ingreso del mes no pasa del
+   tope.
+4. ISR = (impuesto del mes − subsidio del mes) × factor, a centavos y nunca negativo.
+
+Antes se truncaba el subsidio de cada día (17.61) y también el impuesto. En siete días de
+2026 casi siempre daba lo mismo; en una nómina de cuatro días a algunos salarios les faltaba
+un centavo, y en la de diez días de enero de 2027, con el subsidio nuevo, la diferencia
+sería de 7 u 8 centavos por persona con subsidio. Los pagos anteriores conservan su
+redondeo: ya se hicieron, y las faltas guardadas entonces no cambian de importe.
+
+Aguinaldo gravado, horas extra, ajuste anual y ajuste del mes parten de la misma función
+(`isrOrdinarioSemanal`). El ajuste del mes resta lo que NOI retuvo en las semanas de
+diciembre, así que pide la cuenta exacta también para ellas.
+
 ## Mes de 30.4 días por centro
 
 NOI lleva el ingreso semanal al mes para aplicar la tarifa. En casi todos los centros lo
@@ -71,14 +93,15 @@ hace con 365 ÷ 12 días, igual que el motor; en alguno está configurado con 30
 de la semana cambia unos centavos. Ese dato se guarda por centro en
 `config.motores_nomina.SEMANAL.por_obra.<centro>.dias_mes`. Con él, el subsidio es la parte
 proporcional del subsidio mensual y el tope se compara con el ingreso llevado al mes. Sin
-él, el cálculo es el de siempre. Sólo se registra después de comprobarlo con recibos
+él rige la sección anterior, con 365 ÷ 12. Sólo se registra después de comprobarlo con recibos
 timbrados del centro. `desde` indica la primera nómina a la que aplica: las anteriores ya se
 pagaron y sus faltas guardadas conservan su importe.
 
 ## Ajuste anual de ISR en la última nómina semanal del año
 
 «Ajuste anual de ISR semanal» importa el «Desglose de ISR» Anual de NOI. Lo lleva sólo
-quien viene en el archivo; los demás conservan la retención normal de la semana.
+quien viene en el archivo; los demás conservan la retención normal de la semana o llevan
+el ajuste del mes.
 
 - La última nómina del año es la que contiene el 31 de diciembre o, si ésa se paga en
   enero, la anterior. La determina el servidor con el calendario del centro.
@@ -95,6 +118,36 @@ quien viene en el archivo; los demás conservan la retención normal de la seman
 - La fotografía de la nómina se rechaza si falta el ajuste de alguien, si trae uno que ya
   no está guardado o si su importe no corresponde. Con el periodo autorizado no se cambia, tampoco
   desde otro centro al que se haya trasladado la persona.
+
+### Ajuste del mes de diciembre
+
+Es el «Ajustado» de NOI, para quien no trabajó el ejercicio completo (entró este año o fue
+baja y reingreso) y por eso no lleva el anual. Se calcula y se confirma en la misma
+pantalla; nadie lo lleva por sí solo y a quien tiene el anual no se le cambia.
+
+- ISR de la nómina = tarifa mensual sobre todo lo gravado en diciembre − subsidio del mes −
+  ISR ya retenido en diciembre. Si con todo lo del mes se rebasa el tope de ingresos, no
+  hay subsidio y se devuelve el que ya se había aplicado en las semanas.
+- Lo gravado en diciembre son los sueldos de sus nóminas, con las faltas registradas, más
+  el aguinaldo gravado del mes. La semana que empieza en noviembre entra, igual que su
+  retención, en proporción a sus días de diciembre. El aguinaldo se toma del CFDI vigente; si
+  no lo hay, de lo aplicado en la nómina o de lo registrado en el conciliador.
+- No se calcula, y se dice por qué, a quien entró, reingresó, cambió de centro o de salario
+  diario en diciembre, tuvo horas extra gravadas o tiene su aguinaldo con dos importes
+  distintos (por ejemplo, si falta registrar uno de sus CFDI). Tampoco a quien tiene un ajuste
+  anual importado para otros días. Va persona por persona: lo que impide calcular a una no
+  detiene a las demás.
+- Si la última nómina del año termina en enero no se hace, ni calculado ni importado: no se
+  sabe qué parte de su gravable es de diciembre. Se parte antes en «Parámetros de nómina».
+- En esos casos, y siempre que NOI dé otro importe, se importa su desglose «Ajustado»: manda
+  sobre lo calculado y sólo se guarda si se reproduce con la tarifa mensual oficial. Se acepta
+  la lista en Excel y también el reporte de una persona por hoja, en Excel o en PDF; cambia
+  sólo a quien viene en el archivo.
+- Si algo de diciembre cambia después de guardarlo (una falta de una semana anterior, el
+  aguinaldo) no se cambia solo: la pantalla y la vista previa de la proyección lo avisan y
+  dicen cuánto sería el ISR, para volver a calcularlo.
+- Si ya se le había retenido de más en el mes, el ISR de la nómina es $0.00; esa diferencia
+  no queda como saldo a favor para nóminas siguientes.
 
 ## ISR de cada quincena
 
@@ -193,9 +246,13 @@ Pruebas principales:
   persona, lectura de los tres desgloses, nómina y pantalla.
 - `test_isr_quincenal_automatico_pg.cjs`: el servidor y el navegador calculan lo
   mismo; guardado, permisos y fotografía (requiere las definiciones privadas).
+- `test_isr_semanal_noi_exacto.cjs`: ISR de la semana al centavo con NOI en nóminas de 4, 7 y
+  10 días, importes anteriores conservados y misma cuenta en aguinaldo y horas extra.
 - `test_isr_anual_semanal.cjs` y `test_isr_anual_semanal_pg.cjs`: mes de 30.4 días, lectura del
   desglose anual, nómina, pantalla, servidor y fotografía (el segundo requiere las
   definiciones privadas).
+- `test_isr_mes_semanal.cjs` y `test_isr_mes_semanal_pg.cjs`: ajuste del mes de diciembre,
+  calculado o importado de NOI, con las mismas comprobaciones.
 - `test_modularizacion.cjs`: integridad de funciones y composición monetaria.
 
 Los reportes y los cruces con datos reales se conservan en el espacio privado

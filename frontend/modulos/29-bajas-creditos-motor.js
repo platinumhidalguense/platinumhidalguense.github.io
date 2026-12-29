@@ -498,27 +498,26 @@ function dlText(text,name){
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 const NOI_HDR=['Clave trabajador','A. paterno','A. materno','Nombre (s)','Salario diario','Sexo','Fecha de nacimiento','Fecha de alta','IMSS','Lugar de Nacimiento','CURP','RFC','Calle','Colonia','Población','Código postal','Código postal Fiscal','Entidad federativa','Teléfono 1','Teléfono 2','Correo electrónico','Correo electrónico 2','Nivel de estudios','Profesión','Estado civil','Tipo de sangre','Nombre de Emergencia','Telefono de Emergencia','Forma de pago','Banco operador','Localidad / sucursal','Control de banco','','Tipo de empleado','Tipo de jornada','Turno','Unidad médica familiar','Descuenta pensión alimenticia','Registro patronal','Clasificación','Departamento','Puesto','Tipo de contrato','Clave de Régimen de contrato','País','Tipo ingreso','Base cotización','Clave de tipo contrato V12','Clave de tipo jornada','Clave de entidad federativa V12','Ruta plantilla','Clave Régimen','Clave de banco','Tabla de vacaciones','Tabla de sal. Diario','ModalidaTrabajo','SDI capturado','Dias contrato'];
-function openAltasNOI(){
-  const [d1,d2]=weekBounds();window._NA_OBRA=OBRA.id;
+/* sistema: NOI (Excel) o SUA (TXT). semana: fechas elegidas en otro archivo (118) y, entre NOI y SUA, a quién se marcó. */
+function openAltasNOI(sistema='NOI',semana=null){
+  const noi=sistema!=='SUA',A=PLATINUM_ARCHIVOS,[d1,d2]=semana?[semana.desde,semana.hasta]:weekBounds();window._NA_OBRA=OBRA.id;
   modal(`
-    <div class="m-head"><h2>⬇ Altas para contadora · NOI y TXT</h2><button class="x" onclick="closeModal()">×</button></div>
+    <div class="m-head"><h2>Altas para ${noi?'NOI':'SUA'}</h2><span class="idse-contexto">${esc(razonSocialEmpresa(empresaDeObra(OBRA)))} · Registro patronal ${esc(OBRA.registro_patronal)||'⚠ FALTA: agrégalo en la configuración del centro'}${OBRA.registro_siroc?' · SIROC '+esc(OBRA.registro_siroc):''}</span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);margin-bottom:12px">Excel con una sola hoja <b>Trabajadores NUEVOS</b>, en el orden de columnas del formato de contabilidad. Departamento según el <b>SIROC</b> de la persona (1 si el centro no maneja varios), contrato <b>3</b> y puesto con su <b>clave NOI</b>. El TXT conserva únicamente las altas SUA. No incluye SUA AFILIACIÓN ni INFONAVIT.</p>
-      <div class="kv"><b>Registro patronal</b><span>${esc(OBRA.registro_patronal)||'⚠ FALTA — agrégalo en la configuración del centro'}</span></div>
-      <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px">
-        <div><label>Altas del día</label><input id="na-d1" type="date" value="${d1}" oninput="naLista()"></div>
-        <div><label>al día</label><input id="na-d2" type="date" value="${d2}" oninput="naLista()"></div>
+      ${A.barra(noi?'NOI':'SUA','ALTAS')}
+      <div class="idse-filtros arch-altas">${A.centro()}
+        <div class="idse-filtro-semana"><label for="na-d1">Altas del día</label><input id="na-d1" type="date" value="${d1}" oninput="naLista()"></div>
+        <div class="idse-filtro-semana"><label for="na-d2">al día</label><input id="na-d2" type="date" value="${d2}" oninput="naLista()"></div>
+        <div class="idse-generar">${noi?'<button type="button" class="btn dark" id="na-excel" onclick="exportAltasNOIExcel()">Excel de altas</button>':'<button type="button" class="btn dark" id="na-txt" onclick="exportAltasSUATxt()">TXT de altas</button>'}</div>
       </div>
-      <div class="fhint">Las equivalencias provienen del catálogo central; no modifican el puesto original. <button type="button" class="btn" onclick="abrirCatalogoPuestos()">Catálogo y equivalencias</button></div>
+      ${noi?'<p class="idse-nota">Una hoja, <b>Trabajadores NUEVOS</b>, en el orden de columnas del formato de contabilidad: departamento según el SIROC de la persona (1 si el centro no maneja varios), contrato 3 y puesto con su clave NOI. <button type="button" class="btn" onclick="abrirCatalogoPuestos()">Catálogo y equivalencias</button></p>'
+        :'<details class="idse-excepciones" open><summary>Bajas, salarios, reingresos y faltas para SUA</summary><p class="fhint">Los genera NOI con lo que ya tiene capturado: <b>Fiscales › Enlace SUA</b>. Elige el registro patronal, el periodo (<b>Mes actual</b> o <b>Mes anterior</b>) y los movimientos. Salen dos archivos para importar en SUA: TRAB.SUA y MOVS.SUA.</p></details>'}
       <div id="na-problemas"></div>
-      <div id="na-lista" style="margin-top:12px"></div>
+      <div id="na-lista"></div>
     </div>
-    <div class="m-foot">
-      <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn" id="na-txt" onclick="exportAltasSUATxt()">⬇ TXT de altas SUA</button>
-      <button class="btn dark" id="na-excel" onclick="exportAltasNOIExcel()">⬇ Excel · Trabajadores NUEVOS</button>
-    </div>`,'lg');
+    <div class="m-foot"><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg idse-modal');
   naLista();
+  if(semana?.marcas)window._NA.forEach((w,i)=>{if(w.id in semana.marcas)$('na-'+i).checked=semana.marcas[w.id];});
 }
 function naLista(){
   const d1=$('na-d1').value,d2=$('na-d2').value;
@@ -527,7 +526,7 @@ function naLista(){
   window._NA=ws;if($('na-problemas'))$('na-problemas').innerHTML='';
   // Quien reingresa ya existe en NOI: no va en «Trabajadores NUEVOS», pero aquí se dice para que no se quede sin avisar.
   const re=WORKERS.filter(w=>w.fecha_reingreso&&w.fecha_reingreso>=d1&&w.fecha_reingreso<=d2&&w.estatus!=='BAJA'&&!ws.includes(w));
-  const reingresos=re.length?`<div style="background:var(--amber-bg);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:12.5px"><b>${re.length} reingreso(s) en estas fechas que NO van en estos archivos:</b> ${re.map(w=>`#${w.no_trab??'—'} ${esc(fullName(w))} (${fmtD(w.fecha_reingreso)}, SDI $${money(w.sdi||0)})`).join(' · ')}<div class="fhint">Ya existen en NOI: ahí se reactivan. Para el IMSS salen en IMSS / INFONAVIT → DISPMAG para IDSE.</div></div>`:'';
+  const reingresos=re.length?`<div style="background:var(--amber-bg);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:12.5px"><b>${re.length} reingreso(s) en estas fechas que NO van en este archivo:</b> ${re.map(w=>`#${w.no_trab??'—'} ${esc(fullName(w))} (${fmtD(w.fecha_reingreso)}, SDI $${money(w.sdi||0)})`).join(' · ')}<div class="fhint">Ya existen en NOI: ahí se reactivan. Para el IMSS salen en IDSE › Altas y reingresos.</div></div>`:'';
   $('na-lista').innerHTML=(ws.length?`<div class="sect">${ws.length} alta(s) en el rango — desmarca las que no quieras incluir</div>`+
     ws.map((w,i)=>{
       const falta=['nss','rfc','curp'].filter(k=>!w[k]),sinSdi=!(Number(w.sdi)>0),resolucion=puestoResolver(w),clave=resolucion.clave;

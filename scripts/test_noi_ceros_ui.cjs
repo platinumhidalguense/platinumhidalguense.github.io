@@ -13,7 +13,7 @@ const box={window:{_CTRL_CIERRE:c},OBRA:{id:'o'},OBRAS:[{id:'o'}],WORKERS:[w],US
  sb:{rpc:async name=>{if(['control_excepciones_noi','control_identidades_noi_resueltas'].includes(name))return{data:[],error:null};calls++;return{data:facts,error:rpcFail?{message:'Falla ficticia'}:null};}},
  proyCargarHistoricos:async()=>hist,proyFiniquitosSemana:(p,d1,d2,h)=>p.filter(x=>h.includes(x.id)),
  XLSX:{read:()=>({SheetNames:['FICTICIO'],Sheets:{FICTICIO:matrix}}),utils:{sheet_to_json:s=>s}}};
-vm.createContext(box);vm.runInContext(code+fs.readFileSync('frontend/modulos/117-contexto-archivo-noi.js','utf8'),box);
+vm.createContext(box);vm.runInContext(code+fs.readFileSync('frontend/modulos/122-contexto-archivo-noi.js','utf8'),box);
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;},read=()=>box.ctrlLeerArchivoNOI({files:[file]});
 (async()=>{
  facts=[{trabajador_id:'w',caso_id:'caso',desde:'2026-10-19',hasta:'2026-10-25'}];await read();

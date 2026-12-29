@@ -17,7 +17,7 @@ const writes=[],box={window:{},WORKERS:[worker],OBRA:{id:'obra'},USER:{email:'te
 // El guardado confirmado (114) y su envoltura (29) son el código real; la relectura responde con lo que diga «releida».
 const m29=fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8');
 const funcion=n=>{const i=m29.search(new RegExp('^(?:async )?function '+n+'\\(','m')),j=m29.indexOf('\n}',i);assert(i>=0&&j>i,n);return m29.slice(i,j+2);};
-vm.createContext(box);vm.runInContext(html.slice(start,end)+'\n'+['exigeEdicion','unaVez','motivoNoGuardado','guardarCaptura'].map(funcion).join('\n')+'\n'+fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8'),box);
+vm.createContext(box);vm.runInContext(html.slice(start,end)+'\n'+['exigeEdicion','unaVez','motivoNoGuardado','guardarCaptura'].map(funcion).join('\n')+'\n'+fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8'),box);
 (async()=>{
  box.doReactivar('w');assert(box.modalHTML.includes('type="date" required'));assert(!box.modalHTML.includes('value="2026'));
  for(const date of ['', '2026-02-30','2026-10-05','2026-09-30']){els['reingreso-fecha'].value=date;await box.saveReingreso();}

@@ -2,7 +2,7 @@
 // corrigen o anulan con motivo y comprobando la versión. Ejecuta el módulo 35 real con un servidor simulado.
 'use strict';const {tomar}=require('./soporte_correccion_cheques.cjs'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');const {parseHTML}=require('linkedom');
 const src=fs.readFileSync(path.join(__dirname,'../frontend/modulos/35-centro-control.js'),'utf8')+';function ctrlListaMovimientos(){return "";}const CTRL_MOV_FICHA={ALTA:"ALTA",REINGRESO:"ALTA",BAJA:"BAJA",MODIFICACION_SALARIO:"MODIFICACION"};'
- +fs.readFileSync(path.join(__dirname,'../frontend/modulos/116-guardado-confirmado.js'),'utf8')+tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlNoGuardado']),espera=()=>new Promise(r=>setTimeout(r,5));
+ +fs.readFileSync(path.join(__dirname,'../frontend/modulos/121-guardado-confirmado.js'),'utf8')+tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlNoGuardado']),espera=()=>new Promise(r=>setTimeout(r,5));
 function app({falla={},datos={},editor=true}={}){
  const {document}=parseHTML('<html><body><div id="modals"></div></body></html>'),$=id=>document.getElementById(id),rpc=[],avisos=[];
  const pinta=h=>{const d=document.createElement('div');d.className='overlay';d.innerHTML=h;$('modals').appendChild(d);};

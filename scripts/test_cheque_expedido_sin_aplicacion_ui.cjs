@@ -30,7 +30,7 @@ const b={window:null,document,console,Date,Number,String,Array,Object,Map,Set,Pr
  modal:h=>{$('modals').innerHTML=h;},modal2:h=>{$('modal2').innerHTML=h;},closeModal:()=>{$('modals').innerHTML='';},closeModal2:()=>{$('modal2').innerHTML='';},
  toast:(m,k)=>T.push([m,k]),markWrite:()=>{},puedeEditarTrabajador:()=>true,ctrlAuditar:async()=>{},openReunionEntrega:async()=>{},reActualizar:async()=>{}};
 b.window=b;vm.createContext(b);
-for(const f of ['116-guardado-confirmado.js','89-cheques-preregistro.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
+for(const f of ['121-guardado-confirmado.js','89-cheques-preregistro.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
 vm.runInContext(funciones(leer('12-bloques-entregas.js'),['expedirChequeReunion']),b);
 async function expedirGestion(id){
  b.CHEQUES.push({...S.cheques.get(id)});await b.chqExpedir(id);await settle();

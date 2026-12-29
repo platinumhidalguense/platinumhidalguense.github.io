@@ -36,7 +36,7 @@ function montar({hoy='2026-12-27',lunes='2026-12-21',menu=true}={}){
   FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),perDe:()=>({dias:7}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),retencionDiasExtra:()=>0,descuentoFaltasNOI:(w,f)=>({monto:300*f,normal:{neto:2300},conFaltas:{neto:2300-300*f}}),
   navBoton:e=>menu?{e}:null,navIrA:async e=>{m.navego.push(e);},sb:{rpc,from}};
  Object.assign(window,{PLATINUM_CALENDARIO_CORE:core,PLATINUM_JORNADA:J,PLATINUM_JORNADA_UI:{}});vm.createContext(box);
- vm.runInContext(lee('116-guardado-confirmado.js')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]+'\n'+lee('57-calendario-trabajador.js'),box);
+ vm.runInContext(lee('121-guardado-confirmado.js')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]+'\n'+lee('57-calendario-trabajador.js'),box);
  const $=id=>document.getElementById(id),tick=async(k=60)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r));},casilla=(id,f)=>[...document.querySelectorAll('[data-k]')].find(b=>b.getAttribute('data-k')===id+'|'+f);
  return Object.assign(m,{$,tick,casilla,texto:()=>$('flt-cuerpo').textContent.replace(/\s+/g,' '),
   async abrir(op={}){await window.PLATINUM_CALENDARIO.faltasSemana({modo:'HORAS',...op});await tick();},
