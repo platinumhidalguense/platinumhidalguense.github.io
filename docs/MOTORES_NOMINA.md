@@ -78,7 +78,8 @@ pagaron y sus faltas guardadas conservan su importe.
 ## Ajuste anual de ISR en la última nómina semanal del año
 
 «Ajuste anual de ISR semanal» importa el «Desglose de ISR» Anual de NOI. Lo lleva sólo
-quien viene en el archivo; los demás conservan la retención normal de la semana.
+quien viene en el archivo; los demás conservan la retención normal de la semana o llevan
+el ajuste del mes.
 
 - La última nómina del año es la que contiene el 31 de diciembre o, si ésa se paga en
   enero, la anterior. La determina el servidor con el calendario del centro.
@@ -95,6 +96,34 @@ quien viene en el archivo; los demás conservan la retención normal de la seman
 - La fotografía de la nómina se rechaza si falta el ajuste de alguien, si trae uno que ya
   no está guardado o si su importe no corresponde. Con el periodo autorizado no se cambia, tampoco
   desde otro centro al que se haya trasladado la persona.
+
+### Ajuste del mes de diciembre
+
+Es el «Ajustado» de NOI, para quien no trabajó el ejercicio completo (entró este año o fue
+baja y reingreso) y por eso no lleva el anual. Se calcula y se confirma en la misma
+pantalla; nadie lo lleva por sí solo y a quien tiene el anual no se le cambia.
+
+- ISR de la nómina = tarifa mensual sobre todo lo gravado en diciembre − subsidio del mes −
+  ISR ya retenido en diciembre. Si con todo lo del mes se rebasa el tope de ingresos, no
+  hay subsidio y se devuelve el que ya se había aplicado en las semanas.
+- Lo gravado en diciembre son los sueldos de sus nóminas, con las faltas registradas, más
+  el aguinaldo gravado del mes. La semana que empieza en noviembre entra, igual que su
+  retención, en proporción a sus días de diciembre. El aguinaldo se toma del CFDI vigente; si
+  no lo hay, de lo aplicado en la nómina o de lo registrado en el conciliador.
+- No se calcula, y se dice por qué, a quien entró, reingresó, cambió de centro o de salario
+  diario en diciembre, tuvo horas extra gravadas o tiene su aguinaldo con dos importes
+  distintos (por ejemplo, si falta registrar uno de sus CFDI). Tampoco a quien tiene un ajuste
+  anual importado para otros días. Va persona por persona: lo que impide calcular a una no
+  detiene a las demás.
+- Si la última nómina del año termina en enero no se hace, ni calculado ni importado: no se
+  sabe qué parte de su gravable es de diciembre. Se parte antes en «Parámetros de nómina».
+- En esos casos, y siempre que NOI dé otro importe, se importa su desglose «Ajustado»: manda
+  sobre lo calculado y sólo se guarda si se reproduce con la tarifa mensual oficial.
+- Si algo de diciembre cambia después de guardarlo (una falta de una semana anterior, el
+  aguinaldo) no se cambia solo: la pantalla y la vista previa de la proyección lo avisan y
+  dicen cuánto sería el ISR, para volver a calcularlo.
+- Si ya se le había retenido de más en el mes, el ISR de la nómina es $0.00; esa diferencia
+  no queda como saldo a favor para nóminas siguientes.
 
 ## ISR de cada quincena
 
@@ -196,6 +225,8 @@ Pruebas principales:
 - `test_isr_anual_semanal.cjs` y `test_isr_anual_semanal_pg.cjs`: mes de 30.4 días, lectura del
   desglose anual, nómina, pantalla, servidor y fotografía (el segundo requiere las
   definiciones privadas).
+- `test_isr_mes_semanal.cjs` y `test_isr_mes_semanal_pg.cjs`: ajuste del mes de diciembre,
+  calculado o importado de NOI, con las mismas comprobaciones.
 - `test_modularizacion.cjs`: integridad de funciones y composición monetaria.
 
 Los reportes y los cruces con datos reales se conservan en el espacio privado

@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.3",
-  "entry": "assets/platinum-app.bae0cbb2145d4a87.js",
-  "sha256": "bae0cbb2145d4a87aec3dbf50285dbeda1236df69dfba75a2f0a37e0a2cc0325",
-  "integrity": "sha384-lnQbXVlAqgZn80ZsNbV2oNrkwgYOe1D3+RbxW8w6r7JO1uSU9m6XmfyUTuFbGatT",
+  "version": "2026-12-29.4",
+  "entry": "assets/platinum-app.6afaa6e06ae4172f.js",
+  "sha256": "6afaa6e06ae4172fdf6646b62cbffb6ae29176e2ab3680218c8a16d86b8ef76e",
+  "integrity": "sha384-k+AwghR4eXEhlaQHajOztLcEPw29qoo2f+a/pNeKUW1D8v3znv2bCYtF1ulEBunD",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "2220a218d7f863989e0c9e064bb0ad083d677a80596276fc6932c2050ad413b7"
+      "sha256": "1fac99f5439f08191997cd60b3636df06e1c024cd1078aad7940ea53e19cf57d"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "3f5782bbac51c3f2b66d697c0bacd0b503f38c779b524e5145a56da0f0a71bf6"
+      "sha256": "e46771362e18432ebc0cdfb03cfb71db46460c70f31ab4d9784c1b2dcc502c8f"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "368afaeb0ee6e550d9cf58630e8be15a41d5b4afebef49b35d1b22a3781bf721"
+      "sha256": "16eaf4f91721746fc381b980405b46e459db2754d28e4a2ecd32beef8c5d218c"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -473,7 +473,11 @@
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",
-      "sha256": "83108a6c06cec519c2f458e38e10e1eaaa6ece09d846f6d3f3e4c8dd7eec1111"
+      "sha256": "c19b546824233b5efdd670b5924de8b3bfb760563230628abf5ef4efbb1f95e3"
+    },
+    {
+      "path": "frontend/modulos/117-isr-mes-semanal.js",
+      "sha256": "fb851cce2ba1ce3aed9e216ba567387c96f63cabd6a0e46ca8122aa7e2e044cb"
     }
   ]
 }

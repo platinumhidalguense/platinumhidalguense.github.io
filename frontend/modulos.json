@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "version": "2026-12-29.3",
+  "version": "2026-12-29.4",
   "modules": [
     "frontend/modulos/00-configuracion-utilidades.js",
     "frontend/modulos/01-sesion-centros-sincronizacion.js",
@@ -117,7 +117,8 @@
     "frontend/modulos/112-comparador-salarios.js",
     "frontend/modulos/113-contratos-firmados.js",
     "frontend/modulos/114-parametros-nomina.js",
-    "frontend/modulos/115-isr-anual-semanal.js"
+    "frontend/modulos/115-isr-anual-semanal.js",
+    "frontend/modulos/117-isr-mes-semanal.js"
   ],
   "originalSha256": "9c8d55e50d79a8c1d4dda73f83ff26f8b1c9f200e3f6e8c6b96624b12857af04"
 }

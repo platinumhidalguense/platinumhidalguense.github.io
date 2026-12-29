@@ -7,7 +7,9 @@ const PAR={dias_pago:4,dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO',
 /* Última nómina de 2026: cuatro días, del 28 al 31 de diciembre, pagada el 30. */
 exports.PERIODO={semana:23,numero_noi:54,desde:'2026-12-28',hasta:'2026-12-31',fecha_pago:'2026-12-30',parametros:PAR};
 exports.ULTIMA={semana:23,numero_noi:54,desde:'2026-12-28',hasta:'2026-12-31',fecha_pago:'2026-12-30'};
-exports.crear=({diasMes=30.4,hoy='2026-12-29',periodo=exports.PERIODO}={})=>{
+/* Las nóminas de diciembre anteriores a la última: la primera empieza el 30 de noviembre. */
+exports.DICIEMBRE=[...[['2026-11-30','2026-12-06'],['2026-12-07','2026-12-13'],['2026-12-14','2026-12-20'],['2026-12-21','2026-12-27']].map(([desde,hasta],i)=>({semana:19+i,numero_noi:50+i,desde,hasta,fecha_pago:null})),exports.PERIODO];
+exports.crear=({diasMes=30.4,hoy='2026-12-29',periodo=exports.PERIODO,periodos=[periodo]}={})=>{
  const {document,window}=parseHTML('<html><body><div id="modals"></div></body></html>'),code=[],K=['PERIODOS','ISR_M','ISR_A','F_SEM','SEMANA1','normSem','ISRA_NOMBRE','ISRQ_METODOS','argJs'];
  for(const p of JSON.parse(fs.readFileSync(path.join(raiz,'frontend/modulos.json'),'utf8')).modules){const s=fs.readFileSync(path.join(raiz,p),'utf8');
   for(const k of acorn.parse(s,{ecmaVersion:'latest'}).body)if(k.type==='FunctionDeclaration'||k.type==='VariableDeclaration'&&k.declarations.some(d=>K.includes(d.id.name)))code.push(s.slice(k.start,k.end).replace(/^const /,'var '));}
@@ -15,7 +17,7 @@ exports.crear=({diasMes=30.4,hoy='2026-12-29',periodo=exports.PERIODO}={})=>{
   DESC:[],WORKERS:[],DIFS:[],FINTRANS:[],ALTAS_CORTAS:[],OBRA:{id:O,nombre:'CENTRO FICTICIO',empresa_codigo:'JIRE',fecha_inicio:'2026-07-27'},OBRAS:[],USER:{id:'u'},console,document,setTimeout,clearTimeout,Uint8Array,XLSX};
  box.window=box;vm.createContext(box);vm.runInContext(code.join('\n'),box);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
- box.PLATINUM_PERIODOS={estricto:()=>true,resolver:(o,q)=>o===O&&(q.semana===periodo.semana||q.fecha>=periodo.desde&&q.fecha<=periodo.hasta)?periodo:null,porRango:(o,d,h)=>o===O&&d===periodo.desde&&h===periodo.hasta?periodo:null,de:(o,q)=>box.PLATINUM_PERIODOS.resolver(o?.id,q)};
+ box.PLATINUM_PERIODOS={estricto:()=>true,fechaLocal:d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),resolver:(o,q)=>o===O&&periodos.find(p=>q.semana===p.semana||q.fecha>=p.desde&&q.fecha<=p.hasta)||null,porRango:(o,d,h)=>o===O&&periodos.find(p=>d===p.desde&&h===p.hasta)||null,de:(o,q)=>box.PLATINUM_PERIODOS.resolver(o?.id,q)};
  Object.assign(box,{today:()=>hoy,$:id=>document.getElementById(id),esc,argJs:v=>esc(JSON.stringify(String(v??''))),money:v=>Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),fmtD:f=>f?String(f).slice(0,10).split('-').reverse().join('/'):'',
   fullName:w=>[w.nombres,w.primer_apellido,w.segundo_apellido].filter(Boolean).join(' '),textoError:e=>e.message,toast(){},confirm:()=>true,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,ctrlEmpresaLinea:()=>'',modal:h=>{document.getElementById('modals').innerHTML='<div>'+h+'</div>';},
   pyDatosFrescos:async()=>true,sha256Hex:async()=>'a'.repeat(64),ST:{title:{},head:{},cell:{},cellC:{},money:{}}});
@@ -33,3 +35,13 @@ exports.libro=(filas,{tipo='Anual',periodo='Del 28/Dic/26 al 31/Dic/26',factor='
  rows.push(['Total de trabajadores: '+filas.length]);if(alterar)alterar(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Desglose');return XLSX.read(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});};
 /* Tarifa anual que no es la oficial (la misma forma, límites y cuotas menores): simula la tabla sin actualizar en NOI. */
 exports.vencida=oficial=>oficial.map((t,i)=>[i?Math.round(((oficial[i-1][1]*.88)+.01)*100)/100:.01,Math.round(t[1]*.88*100)/100,Math.round(t[2]*.88*100)/100,t[3]]);
+/* Libro «Ajustado». filas: [no, nombre, sd, acumulado del mes sin esta nómina, gravable de esta nómina, retenido, ISR del periodo, local]. */
+exports.libroAjustado=(filas,{periodo='Del 28/Dic/26 al 31/Dic/26',alterar}={})=>{
+ const h=[];h[0]='Trabajador';h[1]='Nombre';h[2]='Salario Diario';h[3]='Gravable Acumulado';h[4]=' + Gravable de la Nómina';h[5]=' - Impuesto Local';h[21]=' - ISR Retenido';h[22]=' = ISR del Periodo';
+ const rows=[['Nombre de la Empresa: EMPRESA FICTICIA'],['Desglose de ISR'],['Periodo de Pago: '+periodo],['Deducción: D001 ISR'],['Tipo de Cálculo de ISR: Ajustado'],['Factor mensual: 1.000000'],[],h];
+ for(const [no,nombre,sd,acumulado,actual,retenido,isr,local=0] of filas){const x=[];Object.assign(x,{0:'         '+no,1:nombre,2:sd,3:acumulado,4:actual,5:local,21:retenido,22:isr});rows.push(x);}
+ rows.push(['Total de trabajadores: '+filas.length]);if(alterar)alterar(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Desglose');return XLSX.read(XLSX.write(wb,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});};
+/* Tablas del conciliador de aguinaldo que lee el ajuste del mes y que no vienen en la base de las pruebas PostgreSQL. */
+exports.TABLAS_AGUINALDO=`create table if not exists public.control_aguinaldo_expedientes(id uuid not null default gen_random_uuid(),obra_id uuid not null,empresa_codigo text not null,ejercicio integer not null,folio integer not null default 1,estado text not null default 'ABIERTO',snapshot jsonb not null);
+create table if not exists public.control_aguinaldo_pagos(id uuid not null default gen_random_uuid(),expediente_id uuid not null,obra_id uuid not null,trabajador_id uuid not null,parte integer not null default 1,medio text not null default 'BANCO',importe numeric not null,estado text not null,fecha_pago date not null);
+create table if not exists public.control_aguinaldo_timbrados(id uuid not null default gen_random_uuid(),expediente_id uuid not null,obra_id uuid not null,trabajador_id uuid not null,fecha_pago date not null,isr numeric not null,aguinaldo_gravado numeric not null,aguinaldo_exento numeric not null default 0,vigente boolean not null default true);`;
