@@ -58,6 +58,7 @@ function centro(datos,obra,n,escalaDocs,r){
  const semanas=36,ws=Array.from({length:n},(_,i)=>trabajador(obra,i,r,semanas));
  datos.trabajadores.push(...ws);
  const docs=Math.round(n*16*escalaDocs);
+  control_isr_saldo_favor:({p_datos})=>({ejercicio:p_datos?.ejercicio,filas:[],fotografias:[]}),
  for(let i=0;i<docs;i++){
   const w=ws[i%n],t=i%8,cat=t===0?'ACUSE_IMSS':t<5?'RECIBO_NOMINA':t<7?'CFDI_NOMINA':'OTRO';const sem=1+(i%semanas);
   datos.documentos.push({id:uuid(obra.id+'d',i),obra_id:obra.id,trabajador_id:w.id,categoria:cat,subtipo:cat==='ACUSE_IMSS'?(i%3?'ALTA':'BAJA'):null,semana:'S'+sem,anio:2026,periodicidad:'SEMANAL',
