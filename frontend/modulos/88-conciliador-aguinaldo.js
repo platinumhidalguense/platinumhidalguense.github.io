@@ -419,40 +419,69 @@
   }
   return {hechas,fallas};
  }
- async function revisarFiniquitos(u){
+ /* Primero las bajas más recientes, que son las que se pagan ahora. Cada persona se muestra en cuanto el servidor la calcula y ya
+    se puede actualizar: la revisión se detiene mientras se actualiza y después sigue con las que faltan. */
+ const fichaFin=id=>(typeof WORKERS!=='undefined'?WORKERS:[]).find(w=>w.id===id)||{};
+ function recientesPrimero(ids){const f=new Map(ids.map(id=>[id,dia(fichaFin(id).fecha_baja)]));return [...ids].sort((a,b)=>f.get(b).localeCompare(f.get(a)));}
+ async function revisarFiniquitos(u,{seguir=false}={}){
   const base={obra_id:u.obra,ejercicio:u.d.expediente.ejercicio},msg=t=>{if(vigente(u)&&$a('msg'))$a('msg').textContent=t;};
-  msg('Buscando bajas con aguinaldo pagado…');
-  const c=await rpcFiniquitos('CANDIDATOS',base);if(!vigente(u))return;
-  const r=await porTandas(c.trabajadores||[],ids=>rpcFiniquitos('PREVISUALIZAR',{...base,trabajadores:ids}),{vivo:()=>vigente(u),progreso:(k,n)=>msg(`Revisando finiquitos: ${k} de ${n}…`)});
-  if(!r||!vigente(u))return;
-  const ficha=id=>(typeof WORKERS!=='undefined'?WORKERS:[]).find(w=>w.id===id)||{};
-  const filas=r.hechas.flatMap(x=>x.filas||[]).concat(r.fallas.map(f=>{const w=ficha(f.id);return {trabajador_id:f.id,numero:w.no_trab,nombre:w.id?fullName(w):'',fecha_baja:w.fecha_baja,monto_actual:w.monto_finiquito,estado:'SIN_LEER',motivo:f.motivo};}));
-  u.finiquitos={filas,puede_confirmar:!!c.puede_confirmar,por_actualizar:filas.filter(x=>x.estado==='ACTUALIZAR').length};
-  msg('');pintar(u);
+  let f=seguir?u.finiquitos:null;
+  if(!f){
+   msg('Buscando bajas con aguinaldo pagado…');
+   const c=await rpcFiniquitos('CANDIDATOS',base);if(!vigente(u)||base.ejercicio!==u.d.expediente.ejercicio)return;
+   const ids=recientesPrimero(c.trabajadores||[]);
+   f=u.finiquitos={filas:[],pendientes:ids,total:ids.length,puede_confirmar:!!c.puede_confirmar,por_actualizar:0,revision:null};
+  }
+  const turno=f.revision={},vivo=()=>vigente(u)&&u.finiquitos===f&&f.revision===turno;
+  const anotar=(ids,filas)=>{if(!vivo())return;const s=new Set(ids);f.pendientes=f.pendientes.filter(id=>!s.has(id));f.filas=f.filas.concat(filas);f.por_actualizar=f.filas.filter(x=>x.estado==='ACTUALIZAR').length;};
+  const avance=()=>{if(!vivo())return;msg(`Revisando finiquitos: ${f.total-f.pendientes.length} de ${f.total}…`);pintarFiniquitos(u);};
+  avance();
+  await porTandas([...f.pendientes],async ids=>{
+   try{const x=await rpcFiniquitos('PREVISUALIZAR',{...base,trabajadores:ids});anotar(ids,x.filas||[]);return x;}
+   catch(e){if(ids.length===1){const w=fichaFin(ids[0]);anotar(ids,[{trabajador_id:ids[0],numero:w.no_trab,nombre:w.id?fullName(w):'',fecha_baja:w.fecha_baja,monto_actual:w.monto_finiquito,estado:'SIN_LEER',motivo:e.message}]);}throw e;}
+  },{vivo,progreso:avance});
+  if(!vivo())return;
+  f.revision=null;msg('');pintarFiniquitos(u);
  }
  async function actualizarFiniquitos(u){
   const f=u.finiquitos;if(!f)return;const xs=f.filas.filter(x=>x.estado==='ACTUALIZAR');if(!xs.length)throw Error('No hay finiquitos por actualizar.');
   const dif=xs.reduce((s,x)=>s+Number(x.monto_actual)-Number(x.monto_nuevo),0);
   if(!confirm(`Actualizar ${xs.length} finiquito(s): el aguinaldo ya pagado se resta y el total baja $${money(dif)}. Se crea una nueva revisión de cada papel (la anterior se conserva), se corrige la ficha y el cheque pendiente. ¿Continuar?`))return;
+  f.revision=null;
   const base={obra_id:u.obra,ejercicio:u.d.expediente.ejercicio},de=new Map(xs.map(x=>[x.trabajador_id,x]));
   const r=await porTandas([...de.keys()],ids=>rpcFiniquitos('CONFIRMAR',{...base,trabajadores:ids,huellas:Object.fromEntries(ids.map(id=>[id,de.get(id).huella]))}),
    {vivo:()=>vigente(u),progreso:(k,n)=>{if($a('msg'))$a('msg').textContent=`Actualizando finiquitos: ${k} de ${n}…`;}});
   if(!r)return;
   const hechos=new Set(r.hechas.flatMap(x=>x.trabajadores||[])),mal=new Map(r.fallas.map(x=>[x.id,x.motivo]));
-  f.filas=f.filas.map(x=>hechos.has(x.trabajador_id)?{...x,estado:'AL_CORRIENTE',monto_actual:x.monto_nuevo,motivo:'Actualizado ahora'}:mal.has(x.trabajador_id)?{...x,estado:'SIN_LEER',motivo:'No se actualizó: '+mal.get(x.trabajador_id)}:x);
+  f.filas=f.filas.map(x=>hechos.has(x.trabajador_id)?{...x,estado:'AL_CORRIENTE',monto_actual:x.monto_nuevo,motivo:'Actualizado ahora',hecho:true}:mal.has(x.trabajador_id)?{...x,estado:'SIN_LEER',motivo:'No se actualizó: '+mal.get(x.trabajador_id)}:x);
   f.por_actualizar=f.filas.filter(x=>x.estado==='ACTUALIZAR').length;
   if($a('msg'))$a('msg').textContent='';
-  toast(`${hechos.size} finiquito(s) actualizados con el aguinaldo ya pagado.`+(mal.size?` ${mal.size} no se pudo actualizar: revisa el motivo en la lista.`:''),mal.size?'err':'ok');pintar(u);
+  toast(`${hechos.size} finiquito(s) actualizados con el aguinaldo ya pagado.`+(mal.size?` ${mal.size} no se pudo actualizar: revisa el motivo en la lista.`:''),mal.size?'err':'ok');pintarFiniquitos(u);
+  if(f.pendientes.length&&vigente(u)&&u.finiquitos===f)return revisarFiniquitos(u,{seguir:true});
+ }
+ // Lo que pide una decisión va arriba; dentro de cada grupo se conserva el orden de la revisión.
+ const ORDEN_FIN={ACTUALIZAR:1,SIN_LEER:2,BLOQUEADO:3},ordenFin=x=>x.hecho?0:ORDEN_FIN[x.estado]||4;
+ function barraFiniquitos(u){
+  const f=u.finiquitos,lect=u.d.solo_lectura;
+  return (f?.revision?'':boton(f?'Volver a revisar':'Revisar finiquitos','finiquitos-revisar'))+(f&&f.por_actualizar&&f.puede_confirmar&&!lect?boton(`Actualizar ${f.por_actualizar} finiquito(s)`,'finiquitos-actualizar','',false,true):'')
+   +(f?.revision?'<span class="fhint">Empieza por las bajas más recientes. Puedes actualizar las que ya aparecen sin esperar a que termine.</span>':'');
+ }
+ function tablaFiniquitos(u){
+  const f=u.finiquitos;if(!f)return '';
+  const filas=[...f.filas].sort((a,b)=>ordenFin(a)-ordenFin(b)).map(x=>`<tr><td>#${esc(x.numero??'')} ${esc(x.nombre||'')}</td><td>${fmtD(x.fecha_baja)}</td><td>${$m(x.pagado_extraordinaria)}</td><td>${$m(x.aguinaldo_antes)}</td><td>${$m(x.aguinaldo_despues)}</td><td>${Number(x.excedente_no_descontado)>0?$m(x.excedente_no_descontado):'—'}</td><td>${$m(x.monto_actual)}</td><td><b>${$m(x.monto_nuevo)}</b></td><td>${esc(ESTADO_FIN[x.estado]||x.estado)}${x.motivo?'<br><small>'+esc(x.motivo)+'</small>':''}</td></tr>`);
+  if(!filas.length)return f.revision?'':'<p class="fhint">No hay bajas con aguinaldo pagado en esta nómina antes de su fecha de baja.</p>';
+  return tabla(['No. / trabajador','Baja','Pagado aguinaldo','Aguinaldo antes','Aguinaldo finiquito','Pagado de más (no se descuenta)','Finiquito actual','Finiquito nuevo','Situación'],filas)
+   +(f.por_actualizar&&!f.puede_confirmar?'<p class="fhint">Actualizar requiere administración o la contadora autorizada (corrige el importe de cheques pendientes).</p>':'');
+ }
+ // Durante la revisión sólo cambia lo que tiene algo nuevo: los botones no se reemplazan mientras se van a pulsar.
+ function pintarFiniquitos(u){
+  if(!vigente(u))return;
+  for(const [id,html] of [['fin-barra',barraFiniquitos(u)],['fin-tabla',tablaFiniquitos(u)]]){const c=$a(id);if(c&&c._html!==html){c.innerHTML=html;c._html=html;}}
  }
  function panelFiniquitos(u){
-  const f=u.finiquitos,lect=u.d.solo_lectura;
-  const filas=f?f.filas.map(x=>`<tr><td>#${esc(x.numero??'')} ${esc(x.nombre||'')}</td><td>${fmtD(x.fecha_baja)}</td><td>${$m(x.pagado_extraordinaria)}</td><td>${$m(x.aguinaldo_antes)}</td><td>${$m(x.aguinaldo_despues)}</td><td>${Number(x.excedente_no_descontado)>0?$m(x.excedente_no_descontado):'—'}</td><td>${$m(x.monto_actual)}</td><td><b>${$m(x.monto_nuevo)}</b></td><td>${esc(ESTADO_FIN[x.estado]||x.estado)}${x.motivo?'<br><small>'+esc(x.motivo)+'</small>':''}</td></tr>`):[];
   return `<h4 style="margin-top:14px">Finiquitos de bajas con aguinaldo pagado</h4>
    <p class="fhint">El aguinaldo del finiquito se recalcula a la fecha de baja y se le resta lo pagado en esta nómina extraordinaria. Si lo pagado excede lo devengado, el aguinaldo del finiquito queda en $0 y el excedente no se descuenta de otros conceptos. Sólo se actualizan finiquitos sin pago (cheque pendiente o sin cheque).</p>
-   <div class="cg-toolbar">${boton(f?'Volver a revisar':'Revisar finiquitos','finiquitos-revisar')}${f&&f.por_actualizar&&f.puede_confirmar&&!lect?boton(`Actualizar ${f.por_actualizar} finiquito(s)`,'finiquitos-actualizar','',false,true):''}</div>
-   ${f?(f.filas.length?tabla(['No. / trabajador','Baja','Pagado aguinaldo','Aguinaldo antes','Aguinaldo finiquito','Pagado de más (no se descuenta)','Finiquito actual','Finiquito nuevo','Situación'],filas)
-    +(f.por_actualizar&&!f.puede_confirmar?'<p class="fhint">Actualizar requiere administración o la contadora autorizada (corrige el importe de cheques pendientes).</p>':'')
-    :'<p class="fhint">No hay bajas con aguinaldo pagado en esta nómina antes de su fecha de baja.</p>'):''}`;
+   <div class="cg-toolbar" id="cag-fin-barra">${barraFiniquitos(u)}</div><div id="cag-fin-tabla">${tablaFiniquitos(u)}</div>`;
  }
  // Evidencia de cada pago: comprobante BBVA, cheque o dispersión declarada (sin comprobante, anulada o ya vinculada a uno).
  function evidencias(d){
