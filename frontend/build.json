@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.11",
-  "entry": "assets/platinum-app.144a417d6b2c08b5.js",
-  "sha256": "144a417d6b2c08b50d5851a362dcdb9553237574e57a838af27834c06c151a6e",
-  "integrity": "sha384-EqyWayku769tZAAcPf5hoS3t6vEUINhahEnC9gTiO0XV5tDCaBLy4t4qhirZjKFm",
+  "version": "2026-12-29.12",
+  "entry": "assets/platinum-app.492cad08715659d5.js",
+  "sha256": "492cad08715659d54d7cc2383bef01517242796c289c69b91e4676759ec444e2",
+  "integrity": "sha384-u7fj8jFNmBiMh90nSTHWukQYEFZ0zDb10azszRKmwNItkirfFuQjj7NOo3tUeLF2",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "442c0551224476d6a9fd360e983195088e397cf56e24425141e123d9a2d8e638",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "76a2495185de3d602b0b9ff8990cc825a4a8e66d9bef5ae7c0592c9fb5bef0d1"
+      "sha256": "ea7e03a622fd79640d491c24fff8e1dc1dcd2b88f57b76cfbd3cc60ce13b406b"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -329,7 +329,7 @@
     },
     {
       "path": "frontend/modulos/88-conciliador-aguinaldo.js",
-      "sha256": "a7aae4eddcab9346f5c52f7ce2048d25556435071eff65f1f8ef7d7bf0e94296"
+      "sha256": "7b650f7ea15b0494a334e53c2f501d9feb4859eb263cecad231fc105261f0ed7"
     },
     {
       "path": "frontend/modulos/78-banco-historico-servicio.js",

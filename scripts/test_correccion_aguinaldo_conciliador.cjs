@@ -74,6 +74,34 @@ const filas=wb=>XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,d
  const tandas=[],r=await P.porTandas(['a','b','c','d','e'],async xs=>{tandas.push(xs.length);if(xs.length>1)throw Error('tiempo agotado');if(xs[0]==='c')throw Error('sin papel de finiquito');return xs[0];});
  eq([r.hechas,r.fallas],[['a','b','d','e'],[{id:'c',motivo:'sin papel de finiquito'}]],'todas se intentan y se dice cuál falló y por qué');
  eq(await P.porTandas(['a'],async()=>1,{vivo:()=>false}),null,'si se cierra la ventana se detiene');
+ // 5b) «3. Actualizar finiquitos»: primero las bajas más recientes, cada una aparece en cuanto se calcula y se actualiza sin
+ // esperar al resto; la revisión sigue después con las que faltan y no repite a nadie.
+ {const bajas={t1:'2026-12-07',t2:'2026-12-07',t3:'2026-12-14',t4:'2026-12-28',t5:'2026-12-21',t6:'2026-12-28'};
+  for(const w of WS)Object.assign(w,{estatus:'BAJA',fecha_baja:bajas[w.id],monto_finiquito:603.32});
+  const vistos=[],confirmados=[];let soltar=null;
+  const filaDe=id=>({trabajador_id:id,numero:Number(id[1]),nombre:NOMBRES[id[1]-1],fecha_baja:bajas[id],pagado_extraordinaria:476.06,aguinaldo_antes:178.52,aguinaldo_despues:0,monto_actual:603.32,monto_nuevo:424.8,huella:'h-'+id,estado:id==='t6'?'ACTUALIZAR':'AL_CORRIENTE'});
+  responder=(fn,acc,d)=>{if(acc==='LISTAR')return {data:{expedientes:[]},error:null};if(fn!=='control_finiquitos_aguinaldo_pagado')return null;
+   if(acc==='CANDIDATOS')return {data:{trabajadores:WS.map(w=>w.id),puede_confirmar:true},error:null};
+   if(acc==='CONFIRMAR'){confirmados.push(d);return {data:{actualizados:d.trabajadores.length,trabajadores:d.trabajadores},error:null};}
+   vistos.push(d.trabajadores);
+   if(d.trabajadores.includes('t2')&&d.trabajadores.length>1)return {data:null,error:{message:'canceling statement due to statement timeout'}};
+   if(d.trabajadores[0]==='t2')return {data:null,error:{message:'sin papel de finiquito'}};
+   const r={data:{filas:d.trabajadores.map(filaDe)},error:null};return d.trabajadores[0]==='t5'&&!soltar?new Promise(x=>{soltar=()=>x(r);}):r;};
+  CA.abrirFiniquitos();await tick();cag('finiquitos-revisar');await tick();
+  eq(vistos[0],['t4','t6'],'la primera tanda son las bajas más recientes');
+  const panel=()=>$('cag-panel').textContent,boton=q('[data-cag="finiquitos-actualizar"]');
+  ok(soltar&&$('cag-msg').textContent.includes('2 de 6')&&panel().includes('424.80')&&boton?.textContent.includes('Actualizar 1 finiquito'),'lo ya revisado se ve y se puede actualizar mientras sigue la revisión');
+  ok(!q('[data-cag="finiquitos-revisar"]')&&panel().includes('sin esperar a que termine'),'durante la revisión no se ofrece empezar otra');
+  ok(panel().indexOf('MORA INES')<panel().indexOf('RUIZ EVA'),'lo que se puede actualizar va arriba');
+  cag('finiquitos-actualizar');await tick();
+  eq(confirmados.map(d=>[d.trabajadores,d.huellas]),[[['t6'],{t6:'h-t6'}]],'se actualiza sólo esa persona, con su huella');
+  ok(toasts.at(-1).s.includes('1 finiquito(s) actualizados')&&panel().includes('Actualizado ahora'),'se avisa y queda señalado');
+  soltar();await tick(30);
+  eq([...new Set(vistos.flat())].sort(),['t1','t2','t3','t4','t5','t6'],'la revisión siguió con las que faltaban');
+  ok(vistos.slice(1).every(x=>!x.includes('t4')&&!x.includes('t6')),'sin repetir a las ya revisadas');
+  eq(document.querySelectorAll('#cag-fin-tabla tbody tr').length,6,'cada persona sale una sola vez aunque la tanda interrumpida contestó tarde');
+  ok(panel().includes('sin papel de finiquito')&&panel().includes('Volver a revisar')&&!q('[data-cag="finiquitos-actualizar"]')&&!$('cag-msg').textContent,'la que falla dice su motivo y al terminar se puede volver a revisar');
+  box.closeModal?.();responder=()=>null;for(const w of WS){w.estatus='ACTIVO';delete w.fecha_baja;delete w.monto_finiquito;}}
  // 6) Envío de varios centros: el que falla se dice y sólo ése se reintenta.
  const w2={...WS[0],id:'z1',obra_id:'O2',no_trab:50},entrada={ejercicio:2026,salario_base:400,dias_pactados:15,corte:'2026-12-31',hoy:'2026-12-10',tramos:[{desde:'2026-08-01',hasta:null}],ausencias:{digitales:[],rangos:[],historicas:[]},fiscal_anual:{exento_usado:0,pendientes:[]},fecha_pago:'2026-12-11',metodo_isr:'ART174',ingreso_mensual_ordinario:12160,tarifa_mensual:[[0.01,1e12,0,10]]};
  const fila=box.PLATINUM_AGUINALDO.calcularComponentes(entrada,null,'REGISTRADO',[]),pr=box.PLATINUM_AGUINALDO_UI._pruebas.armarProyeccion([WS[0],w2].map(w=>({w,fila,x:{},dest:{fecha_pago:'2026-12-11'},puede_aplicar:true})),{p:{ejercicio:2026,centro:'EMPRESA',metodo_isr:'ART174',componentes:'REGISTRADO'},empresa:'PLATINUM',pago:{partes:1,fecha1:'2026-12-11'}});
