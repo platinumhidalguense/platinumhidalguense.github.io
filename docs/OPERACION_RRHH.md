@@ -95,3 +95,15 @@ En bajas, la causa del IMSS se propone según el motivo de la ficha; «Mutuo acu
 5. **Excel** descarga el comparativo por puesto, el detalle por empleado y la tabla completa, con los montos elegidos.
 
 El costo por semana es sólo salario (siete días), sin cuotas del IMSS, INFONAVIT ni prestaciones. Los montos de esta pantalla son de consulta: la nómina toma el salario mínimo de **Sistema › Valores fiscales**, y la pantalla avisa si el de 2027 falta o no coincide. La tabla de cada año se agrega con una actualización de la plataforma.
+
+## 10. Funciones por puesto
+
+Al elegir el puesto en un alta se proponen sus funciones, tenga o no sueldo en el tabulador. Son las que salen en la cláusula PRIMERA del contrato.
+
+1. Lo que se escribe a mano se conserva aunque cambie el puesto; el enlace **Usar el texto del puesto** lo reemplaza. Si el puesto nuevo no tiene texto, sólo se quita la sugerencia anterior.
+2. Abrir una ficha no cambia sus funciones. Al cambiarle el puesto se conservan las guardadas y se ofrece el texto del puesto nuevo.
+3. Los textos se editan en el **Catálogo central de puestos NOI**, con el enlace **Textos por puesto** junto al campo Funciones o desde **Altas para contadora › Catálogo y equivalencias**. Sólo una cuenta con acceso total puede cambiarlos. No modifica fichas ni contratos existentes.
+4. Cada texto pertenece a una clave NOI y lo comparten todas sus variantes: «CARPINTERO» y «OFICIAL CARPINTERO» usan el mismo. Un puesto sin clave NOI no tiene sugerencia.
+5. Es un solo párrafo, sin punto final. Al guardar pasa a mayúsculas y se quitan los saltos de línea.
+
+Se guardan en `config`, clave `funciones_puestos`: `{v, puestos:{claveNOI: texto}}`. No requiere migración; la bitácora de configuración conserva el valor anterior. Las demás sesiones abiertas toman un texto nuevo al recargar la página.

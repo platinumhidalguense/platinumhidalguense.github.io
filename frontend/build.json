@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.3",
-  "entry": "assets/platinum-app.bae0cbb2145d4a87.js",
-  "sha256": "bae0cbb2145d4a87aec3dbf50285dbeda1236df69dfba75a2f0a37e0a2cc0325",
-  "integrity": "sha384-lnQbXVlAqgZn80ZsNbV2oNrkwgYOe1D3+RbxW8w6r7JO1uSU9m6XmfyUTuFbGatT",
+  "version": "2026-12-29.5",
+  "entry": "assets/platinum-app.a3ed8405a1aa9bc1.js",
+  "sha256": "a3ed8405a1aa9bc1f414260b7210fd352ca2236c44e0a2aa0412b6bbc2e2cfa4",
+  "integrity": "sha384-kOolwnSTFzcpfqdNZWp62u9gyHaq9TnA+zH4xlgEecDQfbUUCO/kyqC3M/qbmpIs",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "2220a218d7f863989e0c9e064bb0ad083d677a80596276fc6932c2050ad413b7"
+      "sha256": "e1dae17b2942a7bc56c3a7157c1a2bb97b3c9d5ac2bafdb7f64a5dc3165e1505"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "1641e350a1e6bd78b9082cef87a35129d6d0a06fba61bfaa2d3a13e0054094b9"
+      "sha256": "f18e5ad5d961eac98b505a8ca845334397226936d4ab8b1189dd3840e458c654"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -341,7 +341,7 @@
     },
     {
       "path": "frontend/modulos/80-puestos-central.js",
-      "sha256": "3e9c1df2cee4937b1c59761ed2b02629d3c7ad483acc150d2dd61cab8367ba60"
+      "sha256": "c8d07069854a4a5f29cb917e6e6211fa6708759e6b22634f76d554caff667bb5"
     },
     {
       "path": "frontend/modulos/81-prestaciones-fuentes.js",
