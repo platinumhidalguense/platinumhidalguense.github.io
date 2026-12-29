@@ -10,7 +10,7 @@ const box={Date,Math,Number,String,Object,Array,JSON,console,window:{},consultas
  DIFS:[{trabajador_id:'w1',semana:'S36',monto:500,activo:true},{trabajador_id:'w2',semana:'S25',monto:785.28,activo:true},{trabajador_id:'w3',semana:'S36',monto:300,activo:true},{trabajador_id:'w1',semana:'S25',monto:9999,activo:true}],
  redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,normSem:s=>String(s||'').replace(/\D/g,''),motorNominaDe:()=>'SEMANAL_V1',motorNominaConfiguracion:()=>null,
  proyRetenciones:(w,sem)=>{box.consultas.push([w.id,sem]);return [];},proyFiniquito:w=>({w,fin:true,costo:0,neto:0,items:[]}),finTransDe:()=>false};
-box.window=box;box.calendarioConParametros=()=>null;vm.createContext(box);
+box.window=box;box.calendarioConParametros=()=>null;box.sueldoDelPeriodo=w=>w.sal_semanal;vm.createContext(box);
 vm.runInContext(pick('frontend/modulos/00-configuracion-utilidades.js',['SEMANA1'])+pick('frontend/modulos/29-bajas-creditos-motor.js',['isoWeekDe'])
  +pick('frontend/modulos/13-control-salarial-diferenciales.js',['pcSemanaTrabajador'])+pick('frontend/modulos/10-proyeccion-nomina.js',['proyModelo','proySueldoPeriodo','proyInicioVigencia','proyOrdenRetencion','proyRepartirRetenciones','proySumarRetenciones']),box);
 vm.runInContext("function difDe(tid,sem){const ns=normSem(sem);const d=(DIFS||[]).find(x=>x.activo!==false&&x.trabajador_id===tid&&String(x.semana).replace(/\\D/g,'')===ns);return d?Number(d.monto):0;}",box);

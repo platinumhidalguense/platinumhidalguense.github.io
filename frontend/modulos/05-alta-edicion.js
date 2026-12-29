@@ -429,10 +429,12 @@ function wfNetoAviso(){
   const sal=$('f-sal_semanal'),ayuda=$('h-sal_semanal');if(!sal||!ayuda)return;
   const n=wfNetoCalculado(),v=Number(sal.value)||0,previo=$('wf-neto');
   if(n==null||Math.abs(v-n)<1){previo?.remove();return;}
-  const texto=`Con el salario diario escrito y los valores fiscales de hoy, el neto calculado es $${money(n)}; la nómina paga el importe de este campo.`;
+  // Un neto que calculó la plataforma con otros valores no hay que cambiarlo: la nómina lo recalcula en cada fecha de pago.
+  const t=trabajadorNominaFormulario(),sola=netoSeRecalcula({...t,sd:Number($('f-sd').value),sdi:Number($('f-sdi').value),sal_semanal:v},today());
+  const texto=`Con el salario diario escrito y los valores fiscales de hoy, el neto calculado es $${money(n)}; ${sola?'este importe se calculó con otros valores y la nómina lo recalcula sola en cada fecha de pago.':'la nómina paga el importe de este campo.'}`;
   if(previo?.dataset.texto===texto)return;
   previo?.remove();
-  ayuda.insertAdjacentHTML('afterend',`<div class="fhint" id="wf-neto" aria-live="polite" style="color:var(--amber)">${esc(texto)} <a href="#" onclick="event.preventDefault();wfUsarNeto()">Usar ese neto</a></div>`);
+  ayuda.insertAdjacentHTML('afterend',`<div class="fhint" id="wf-neto" aria-live="polite" style="color:var(--${sola?'mut':'amber'})">${esc(texto)} <a href="#" onclick="event.preventDefault();wfUsarNeto()">Usar ese neto</a></div>`);
   $('wf-neto').dataset.texto=texto;
 }
 function wfUsarNeto(){

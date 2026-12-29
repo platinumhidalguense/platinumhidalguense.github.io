@@ -257,11 +257,9 @@ function proyVistaParametros(sem,act,periodo){
   const ws=act.filter(w=>periodoPago(w)==='SEMANAL'),mano=ws.filter(w=>sueldoPeriodoDiferencia(w,calendarioConParametros(w,sem))!==0);
   return `<div class="fhint" data-py-parametros style="margin-top:8px;color:var(--txt)"><b>Nómina de ${p.parametros.dias_pago} días</b> (${fmtD(p.desde)} al ${fmtD(p.hasta)}), se paga el ${fmtD(p.fecha_pago)}. Sueldo, ISR, subsidio, IMSS y créditos van por esos días${p.parametros.subsidio==='NO'?', <b>sin subsidio al empleo</b>':''}.${mano.length?` ${mano.length} persona${mano.length===1?' tiene':'s tienen'} un neto capturado distinto al del cálculo: su diferencia se paga en proporción a los días.`:''}${abrir('Ver parámetros')}</div>`;
 }
-/* Valores fiscales del día de pago: cuáles faltan por capturar, quién quedó debajo del salario mínimo de ese día y a quién se
-   le paga el neto que su ficha guardó con valores anteriores (sólo cuando la semana paga ese neto tal cual; si va por días se
-   recalcula, y la quincena lo dice al revisar su ISR). La ficha calcula el neto con los valores del día en que se cambia: por
-   eso se dice desde cuándo, y no se pide actualizarlo mientras falte un valor del que depende. Son avisos: no cambian importes
-   ni detienen la nómina. */
+/* Valores fiscales del día de pago: cuáles faltan por capturar, quién quedó debajo del salario mínimo de ese día, a cuántos se les
+   recalculó el neto con esos valores y quién tiene en su ficha un neto menor al de su salario. La ficha calcula el neto con los valores
+   del día en que se cambia: por eso se dice desde cuándo actualizar un salario. Son avisos: no cambian importes ni detienen la nómina. */
 function proyVistaFiscales(act,sem){
   const dias=new Map(),NETO=clavesDelNeto(),creditos=DESC.filter(x=>x.activo&&x.recurrente&&String(x.tipo||'').toUpperCase()==='INFONAVIT');
   for(const w of act){
@@ -271,17 +269,17 @@ function proyVistaFiscales(act,sem){
     if(!g){
       const f=FISC(d),sm=f.sm;void[f.uma,f.tarifa,f.subsidio_pct,f.subsidio_tope_mensual];
       const rige=['SM_GENERAL',...NETO].map(k=>vigenciaFiscal(k,d)?.desde||'').sort().at(-1);
-      g={f,sm,rige,bajos:[],viejos:[],falta:0,cortos:[],menos:0,previas:vigenciasAnterioresNeto(d)};dias.set(d,g);
+      g={f,sm,rige,bajos:[],alDia:[],suma:0,cortos:[],menos:0};dias.set(d,g);
     }
     // La retención por días se calcula de nuevo con el seguro de daños y, si el crédito va en veces la UMI, con ella.
     if(c.parametros)for(const x of creditos)if(x.trabajador_id===w.id&&infonavitPeriodoParametros(x,w,c)!=null)void[g.f.seg,String(infonavitCreditoAFecha(x,c.hasta).modalidad||'').toUpperCase()==='VSM_UMI'&&g.f.umi];
     if(sd>0&&sd<g.sm){g.bajos.push(w);continue;}
     const neto=redondearCentavos(Number(w.sal_semanal)||0);if(periodoPago(w)==='QUINCENAL'||!(neto>0)||!(sd>0))continue;
-    // Siete días pagan el neto de la ficha tal cual; por días se recalcula y sólo cuenta la parte que el motor toma como capturada a mano.
-    const con=fecha=>nominaSemanal(w,{faltas:0,fecha}).neto,porDias=c.parametros&&sueldoPeriodoSemanal(w,c)!==neto;
-    const dif=redondearCentavos(porDias?-sueldoPeriodoDiferencia(w,c):con(d)-neto);if(porDias?!dif:Math.abs(dif)<1)continue;
-    if(g.previas.some(h=>Math.abs(con(h)-neto)<1)){g.viejos.push(w);g.falta=redondearCentavos(g.falta+dif);}
-    else if(dif>0){g.cortos.push(w);g.menos=redondearCentavos(g.menos+dif);}
+    // Un neto calculado por la plataforma se paga con los valores de este día (el que va por días ya lo dice en su recuadro).
+    if(netoSeRecalcula(w,d)){const mas=c.parametros?0:redondearCentavos(sueldoPeriodoSemanal(w,c)-neto);if(Math.abs(mas)>=1){g.alDia.push(w);g.suma=redondearCentavos(g.suma+mas);}continue;}
+    // Los demás cobran el de su ficha; por días sólo cuenta la parte que el motor toma como capturada a mano.
+    const porDias=c.parametros&&sueldoPeriodoSemanal(w,c)!==neto,dif=redondearCentavos(porDias?-sueldoPeriodoDiferencia(w,c):nominaSemanal(w,{faltas:0,fecha:d}).neto-neto);
+    if(dif>=(porDias?.01:1)){g.cortos.push(w);g.menos=redondearCentavos(g.menos+dif);}
   }
   const gente=n=>n===1?'1 persona tiene':n+' personas tienen';
   const quienes=ws=>esc(ws.slice(0,12).map(w=>'#'+(w.no_trab??'—')).join(', '))+(ws.length>12?` y ${ws.length-12} más`:'');
@@ -292,8 +290,7 @@ function proyVistaFiscales(act,sem){
     return (faltan.length?aviso('faltan','red',`<b>Falta capturar para el ${fmtD(d)}: ${nombres(faltan)}.</b> Se está usando el último valor registrado; el administrador los captura en Sistema → Valores fiscales.`):'')
     +(g.bajos.length?aviso('minimo','red',`<b>${gente(g.bajos.length)} un salario diario menor al mínimo de $${money(g.sm)} que rige el ${fmtD(d)}.</b> Actualiza en su ficha el salario diario, el SDI y el neto antes de generar ésta, cuando la nómina anterior ya esté autorizada${cuando}: ${quienes(g.bajos)}.`):'')
     +(g.cortos.length?aviso('menor','red',`<b>${gente(g.cortos.length)} en su ficha un neto menor al que da su salario diario: en este periodo se les pagarían $${money(g.menos)} menos entre todos, sin contar faltas.</b> Pasa cuando se sube el salario y no el neto. Revisa su ficha y elige «Usar ese neto»; si es un sueldo pactado, déjalo: ${quienes(g.cortos)}.`):'')
-    +(g.viejos.length?aviso('neto','amber',`<b>${gente(g.viejos.length)} en su ficha un sueldo neto calculado con valores fiscales anteriores.</b> Con los ${delNeto.length?'capturados hasta hoy':'del '+fmtD(d)} ${g.falta<0?'serían':'les corresponden'} $${money(Math.abs(g.falta))} ${g.falta<0?'menos':'más'} entre todos por el periodo completo, sin faltas. ${delNeto.length?
-      `No actualices el neto todavía: puede volver a cambiar cuando se capture lo que falta (${nombres(delNeto)}). Son`:`Elige «Usar ese neto» en su ficha cuando la nómina anterior ya esté autorizada${cuando}`}: ${quienes(g.viejos)}.`):'');}).join('');
+    +(g.alDia.length?aviso('neto','txt',`<b>${g.alDia.length===1?'El neto de 1 persona se recalculó':'El neto de '+g.alDia.length+' personas se recalculó'} con los valores ${delNeto.length?'capturados hasta hoy':'del '+fmtD(d)}: $${money(Math.abs(g.suma))} ${g.suma<0?'menos':'más'} entre todos por el periodo completo, sin faltas.</b> Ya está en estos importes; no hay que cambiar su ficha. Los netos pactados se pagan como están.${delNeto.length?` Puede volver a cambiar cuando se capture lo que falta (${nombres(delNeto)}).`:''}`):'');}).join('');
 }
 /* Sólo quien ve el control interno salarial puede saber que hay diferenciales sugeridos sin guardar. No bloquea: son
    opcionales. En la segunda quincena el control interno ya puede entrar con el ajuste de ISR, así que no se avisa. */
@@ -394,7 +391,7 @@ function proyFiniquito(w,audits){
    naturales de vigencia, del ingreso al fin del periodo, con el MISMO motor semanal y sin cambiar sus fórmulas: los días
    previos al ingreso entran como días sin pago dentro del periodo (sin séptimo y sin cotización, LSS art. 15), y la
    tarifa de ISR y el subsidio siguen siendo los del periodo semanal de pago, como en las incapacidades. El ajuste respeta
-   un sueldo semanal capturado a mano (mismo contrato que descuentoFaltasSemanal: sal_semanal − (neto completo − neto
+   un sueldo semanal capturado a mano (mismo contrato que descuentoFaltasSemanal: sueldo − (neto completo − neto
    con vigencia)). En la quincena no hay un caso NOI documentado que fije la regla: no se paga completa en silencio ni se
    recorta por cuenta propia. Se propone la parte de los días trabajados y una persona confirma el importe
    (proyIngresoParcial); mientras falte esa confirmación, la proyección no se exporta ni se fotografía. */
@@ -404,7 +401,7 @@ function proyInicioVigencia(w,desde,hasta){
   return ini&&ini>desde?ini:'';
 }
 function proySueldoPeriodo(w,sw){
-  const esp=sw?calendarioConParametros(w,sw):null,completo=esp?sueldoPeriodoSemanal(w,esp):redondearCentavos(Number(w.sal_semanal)||0);
+  const esp=sw?calendarioConParametros(w,sw):null,completo=esp?sueldoPeriodoSemanal(w,esp):sw?sueldoDelPeriodo(w,sw):redondearCentavos(Number(w.sal_semanal)||0);
   if(!sw||!(w.fecha_alta||w.fecha_reingreso))return {sueldo:completo};
   const p=esp||calendarioNominaDe(w,sw),ini=p&&proyInicioVigencia(w,p.desde,p.hasta);
   if(!ini)return {sueldo:completo};
@@ -412,7 +409,7 @@ function proySueldoPeriodo(w,sw){
   const sinVigencia=Math.round((retFecha(ini)-retFecha(p.desde))/86400000),dias=p.dias-sinVigencia;
   const op=esp?{faltas:0,dias:p.dias,parametros:p.parametros,fecha:p.fecha_pago}:{faltas:0,desde:p.desde};
   const N=nominaSemanal(w,op),V=nominaSemanal(w,{...op,incapacidadIMSS:sinVigencia});
-  const base=(esp?completo:Number(w.sal_semanal))||N.neto;
+  const base=completo||N.neto;
   return {sueldo:redondearCentavos(Math.max(0,base-(N.neto-V.neto))),vigencia:{desde:ini,hasta:p.hasta,dias,
     sueldo_semana_completa:completo,criterio:'DIAS_NATURALES_DESDE_INGRESO_PERIODO_SEMANAL'}};
 }

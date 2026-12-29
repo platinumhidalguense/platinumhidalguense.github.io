@@ -103,8 +103,9 @@ function difSugerido(w,sem){
   const si=sueldoInternoDe(w.id);
   if(!si||si.sueldo_real==null||si.sueldo_imss==null)return null;
   // Periodo con parámetros propios: el sueldo real por sus días menos lo que se paga por nómina en esos mismos días.
-  const esp=sem?calendarioConParametros(w,'S'+String(sem).replace(/\D/g,'')):null;
-  const dif=esp?Number(si.sueldo_real)*esp.dias/7-sueldoPeriodoSemanal({...w,sal_semanal:si.sueldo_imss},esp):Number(si.sueldo_real)-Number(si.sueldo_imss);
+  // En una semana normal, lo que se paga por nómina es el neto con los valores de su fecha de pago: el total sigue siendo el sueldo real.
+  const S=sem?'S'+String(sem).replace(/\D/g,''):null,esp=S?calendarioConParametros(w,S):null,imss={...w,sal_semanal:si.sueldo_imss};
+  const dif=esp?Number(si.sueldo_real)*esp.dias/7-sueldoPeriodoSemanal(imss,esp):Number(si.sueldo_real)-(S&&periodoPago(w)!=='QUINCENAL'?sueldoDelPeriodo(imss,S):Number(si.sueldo_imss));
   if(!(dif>0))return null;                       // sin diferencia, nada que sugerir
   return Math.round(dif*100)/100;
 }

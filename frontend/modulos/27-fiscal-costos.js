@@ -45,6 +45,15 @@ function vigenciaFiscal(clave,fecha){return valoresFiscalesDe(clave).find(v=>v.d
    calculó antes de un cambio de valores y no es un sueldo pactado. */
 function clavesDelNeto(){return ['ISR_MENSUAL','UMA','SUBSIDIO_PCT','SUBSIDIO_TOPE'];}
 function vigenciasAnterioresNeto(d){return [...new Set(clavesDelNeto().flatMap(k=>valoresFiscalesDe(k)).map(v=>v.hasta).filter(h=>h<d&&h>=retSumarDias(d,-400)))];}
+/* Último día de todas las vigencias que ya terminaron: el neto de una ficha puede llevar años sin cambiar. */
+function vigenciasVencidasNeto(d){return [...new Set(clavesDelNeto().flatMap(k=>valoresFiscalesDe(k)).map(v=>v.hasta).filter(h=>h<d))].sort().reverse();}
+/* Hace la cuenta como si ese valor aún no se hubiera capturado, con el anterior. Si no hay uno anterior no aplica. */
+function sinValorFiscal(clave,fecha,cuenta){
+  const filas=valoresFiscalesDe(clave),v=filas.find(x=>x.desde<=fecha&&fecha<=x.hasta),antes=FISC.valores;
+  if(!v||!filas.some(x=>x.hasta<v.desde))return false;
+  FISC.valores=(antes||FISC.base).filter(x=>x!==v);
+  try{return cuenta();}finally{FISC.valores=antes;}
+}
 async function cargarValoresFiscales(intentos=1){
   const yo=cargarValoresFiscales;
   for(let i=1;;i++){
