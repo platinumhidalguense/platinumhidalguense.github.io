@@ -39,7 +39,7 @@ function pestana(nombre,{db,ls,rango=S39,escribe=true,sinRed=false}){
   sb:cliente(db,perfil),USER:{id:'u-'+nombre,email:'usuario.ficticio@ejemplo.test'},puedeEditarTrabajador:()=>perfil.escribe,
   $:id=>document.getElementById(id),esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
   fullName:w=>w.nombres,fmtD:f=>f,toast:(m,t)=>toasts.push([t,m]),dl:(wb,nom)=>descargas.push({wb,nom}),setTimeout:()=>0,
-  modal:html=>{document.body.innerHTML=html;},closeModal:()=>{},weekBounds:()=>rango.slice(),semObra:()=>39,isoWeekDe:()=>39,
+  modal:html=>{document.body.innerHTML=html;},closeModal:()=>{},today:()=>rango[0],weekBounds:()=>rango.slice(),semObra:()=>39,isoWeekDe:()=>39,semanaValida:n=>Number.isInteger(n)&&n>0,
   semRange:()=>rango.slice(),rangoTexto:(a,b)=>`DEL ${a} AL ${b}`,puestoNombre:()=>'',
   asGruposCuadrilla:lst=>lst.length?[{contratista:'CONTRATISTA FICTICIO',cuadrilla:'C1',lider:'',gente:lst}]:[],
   asPaginas:gs=>gs.map((g,i)=>({grupo:g,gente:g.gente,parte:1,partes:1,numero:i+1}))};

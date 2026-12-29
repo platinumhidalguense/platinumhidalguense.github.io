@@ -1,5 +1,5 @@
 // Ficha → Faltas históricas: el soporte tiene que ser un PDF o una imagen de verdad, y si se corta el internet no se dice «guardado» cuando
-// lo último que se escribió no quedó. Código real de 72, 74, 75, 77, 113 y 114; persona ficticia, sin red.
+// lo último que se escribió no quedó. Código real de 72, 74, 75, 77, 113 y 116; persona ficticia, sin red.
 'use strict';
 const assert=require('node:assert/strict'),{pagina,partes,modulo,espera}=require('./soporte_interfaz.cjs'),{red}=require('./soporte_documentos_red.cjs');
 let n=0;const J=v=>v===undefined?null:JSON.parse(JSON.stringify(v)),eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;},ok=(c,m)=>{assert(c,m);n++;};

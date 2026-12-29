@@ -70,7 +70,8 @@
   if(periodicidad==='QUINCENAL'){const q=quincenaMotor(inicio);return {semana:n,periodicidad:'QUINCENAL',desde:q.desde,hasta:q.hasta,fecha_pago:q.hasta};}
   return {semana:n,periodicidad:'SEMANAL',desde:inicio,hasta:sumar(inicio,6),fecha_pago:sumar(inicio,4)};
  }
- const semanaInterna=(obra,fecha)=>{const p=(obra?.periodos_noi||[]).filter(p=>p.clase==='ORDINARIO'&&p.desde<=fecha&&p.hasta>=fecha);if(p.length===1)return p[0].semana;if(obra?.empresa_codigo==='JIRE')throw Error('Periodo NOI no documentado o ambiguo');return Math.floor(difDias(inicioObra(obra),fecha)/7)+1;};
+ // Una nómina partida (Parámetros de nómina) convive con quincenas documentadas del mismo centro: aquí se numera la semanal.
+ const semanaInterna=(obra,fecha)=>{let p=(obra?.periodos_noi||[]).filter(p=>p.clase==='ORDINARIO'&&p.desde<=fecha&&p.hasta>=fecha);if(p.length>1)p=p.filter(x=>x.parametros);if(p.length===1)return p[0].semana;if(obra?.empresa_codigo==='JIRE')throw Error('Periodo NOI no documentado o ambiguo');return Math.floor(difDias(inicioObra(obra),fecha)/7)+1;};
  /* Rangos con nombre. `ahora` ISO; hoy = fecha de Ciudad de México. */
  function rango(tipo,ahora,p={}){
   const hoy=fechaLocal(ahora),x=dUTC(hoy),y=x.getUTCFullYear(),m=x.getUTCMonth()+1,mm=String(m).padStart(2,'0');

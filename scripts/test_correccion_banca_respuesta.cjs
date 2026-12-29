@@ -2,7 +2,7 @@
 // lleva sólo a quien tiene en su ficha la cuenta que contestó el banco. Ejecuta el módulo 18 real con archivos ficticios.
 'use strict';const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const XLSX=require('xlsx-js-style');const R=path.join(__dirname,'..');
-const src=fs.readFileSync(path.join(R,'frontend/modulos/18-exportacion-banca-tarjetas.js'),'utf8')+'\n'+fs.readFileSync(path.join(R,'frontend/modulos/114-guardado-confirmado.js'),'utf8');
+const src=fs.readFileSync(path.join(R,'frontend/modulos/18-exportacion-banca-tarjetas.js'),'utf8')+'\n'+fs.readFileSync(path.join(R,'frontend/modulos/116-guardado-confirmado.js'),'utf8');
 const dv=c=>{const s=[...c].reduce((t,d,i)=>t+(d*[3,7,1][i%3])%10,0);return c+(10-s%10)%10;},clabe=cta=>dv('0121800'+cta);
 const curp=n=>`PEGJ8001${String(n).padStart(2,'0')}HHGRRN0${n%10}`;
 const ficha=(n,o={})=>({id:'t'+n,curp:curp(n),nombre:'PERSONA '+n,obra_id:'o1',estatus:'ACTIVO',cuenta:'CREAR',clabe:'',banco:'',observaciones:'',contratista:'C1',updated_at:'v'+n,...o});

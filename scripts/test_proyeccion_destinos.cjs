@@ -31,12 +31,12 @@ const box={console,Date,Number,Math,Error,Set,Map,Uint8Array,window:{},DESC:ds,D
  dl:async(wb,name)=>{box.downloads.push({wb,name});},downloads:[],registrarBitacoraNomina:async rs=>{box.audits.push(rs);return true;},audits:[],
  buildSheet:(rows,styles,widths,merges,hs)=>{const ws={'!rows':hs,'!cols':widths.map(w=>({wch:w})),'!merges':merges,_rows:rows};rows.forEach((row,r)=>row.forEach((v,c)=>ws[String.fromCharCode(65+c)+(r+1)]={t:typeof v==='number'?'n':'s',v,s:Array.isArray(styles[r])?styles[r][c]:styles[r]}));return ws;},
  fetchAllRows:async()=>({data:[audit],error:null}),sb:{from:()=>({select(){return this;},in(){return this;},eq(){return this;},order(){return this;}})},
- asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true};
+ asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true,isrAplicarAjustes:async m=>m};
 box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
 vm.runInContext(require('./soporte_interfaz.cjs').partes('20',['movMotivo']),box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 box.periodoPago=w=>w.periodo_pago||'SEMANAL';
-vm.runInContext(['descuentoVigenteSemana','rangoRetencion','retFecha','retISO','retSumarDias','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('function pcSemanaTrabajador(')+'\n'+fn('async function pcVersiones(')+'\n'+fn('function pcSemanasCentros(')+'\n'+fn('async function exportProyContratista('),box);
+vm.runInContext(['descuentoVigenteSemana','rangoRetencion','retFecha','retISO','retSumarDias','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesFueraDeCalendario','retencionesDePeriodo'].map(n=>fn('function '+n+'(')).join('\n')+'\n'+fn('function proyFiniquitosSemana(')+'\n'+fn('function descuentosDe(')+'\n'+block('function proySelector(','function buildProyWS(')+'\n'+fn('async function exportProyeccion(')+'\n'+fn('function pcSemanaTrabajador(')+'\n'+fn('async function pcVersiones(')+'\n'+fn('async function calendariosDeCentros(')+'\n'+fn('function pcExigirMismasFechas(')+'\n'+fn('function pcSemanasCentros(')+'\n'+fn('async function exportProyContratista('),box);
 // Post-proceso y columnas de aguinaldo (módulo 73): sin aplicaciones, mismas hojas y totales.
 vm.runInContext(fs.readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),box);vm.runInContext(fs.readFileSync('frontend/modulos/95-jornada-extra-integracion.js','utf8'),box);
 const model=box.proyModelo(workers.slice(0,2),[workers[2]],'S28',[audit]);

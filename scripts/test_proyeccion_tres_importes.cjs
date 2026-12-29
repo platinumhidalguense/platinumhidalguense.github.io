@@ -6,8 +6,10 @@ vm.createContext(caja);vm.runInContext(excel.slice(0,excel.indexOf('function dlP
 vm.runInContext(fuente.slice(fuente.indexOf('function proySelector('),fuente.indexOf('function buildProyWS(')),caja);
 vm.runInContext(require('./soporte_interfaz.cjs').partes('20',['movMotivo']),caja);
 const tomar=(src,nombres)=>{for(const x of acorn.parse(src,{ecmaVersion:'latest'}).body)if(nombres.includes(x.id?.name))vm.runInContext(src.slice(x.start,x.end),caja);};
-tomar(fuente,['pyPreview','proySinSueldo','proyNombresSinSueldo','proyVistaSinSueldo','proyAvisoFechas','proyVistaBajasSinFiniquito','proyVistaDiferenciales','proyVistaIngresos','proyVistaNoAlcanzo']);
+tomar(fuente,['pyPreview','proySinSueldo','proyNombresSinSueldo','proyVistaSinSueldo','proyAvisoFechas','proyVistaParametros','proyVistaFiscales','proyPeriodoParametros','proyVistaBajasSinFiniquito','proyVistaDiferenciales','proyVistaIngresos','proyVistaNoAlcanzo']);
+tomar(fs.readFileSync('frontend/modulos/27-fiscal-costos.js','utf8'),['clavesDelNeto']);
 tomar(fs.readFileSync('frontend/modulos/48-isr-mensual-quincenal.js','utf8'),['isrQVistaPendientes','isrQVistaResumen']);
+tomar(fs.readFileSync('frontend/modulos/115-isr-anual-semanal.js','utf8'),['isrAVistaPendientes','isrAVistaResumen']);caja.isrAplicarAjustes=async m=>m;
 Object.assign(caja,{esVip:()=>false,asSinServicioSemana:()=>new Set(),semRange:()=>['2026-11-09','2026-11-15'],fmtD:x=>x,WORKERS:[]});
 let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};const round=caja.redondearCentavos;
 function fila(no,sueldo,prevision,inc=0,credito=0,otras=0,op={}){
@@ -36,7 +38,7 @@ for(const empresa of ['PLATINUM','JIRE'])for(const destino of ['CONTRATISTA','DI
 eq(new Set(montos).size,1);eq(JSON.stringify(modelo),original,'no muta el modelo ni aplica retenciones otra vez');
 const vista=caja.proyVistaTresImportes(modelo);for(const a of esperado)for(const v of a)assert(vista.includes('$'+v.toFixed(2)));assert(vista.includes(modelo.neto.toFixed(2)));n++;
 const e={'py-prev':{innerHTML:''},'py-btn':{},'py-ambas':{},'py-sem':{value:'33'},'py-destino':{value:'CONTRATISTA'},'py-d1':{value:'2026-11-09'},'py-d2':{value:'2026-11-15'},'py-periodo':{value:'SEMANAL'}};
-Object.assign(caja,{$:id=>e[id],semObra:()=>33,OBRA:{id:'o'},pyCandidatos:()=>({act:[],fins:[]}),proyLeerFiniquitos:async()=>[],proyModelo:()=>modelo,aguinaldoAplicarModelo:m=>m,aguinaldoSinFila:()=>[],jornadaAplicarModelo:m=>m,jornadaSinFila:()=>[]});
+Object.assign(caja,{$:id=>e[id],DESC:[],semObra:()=>33,OBRA:{id:'o'},pyCandidatos:()=>({act:[],fins:[]}),proyLeerFiniquitos:async()=>[],proyModelo:()=>modelo,aguinaldoAplicarModelo:m=>m,aguinaldoSinFila:()=>[],jornadaAplicarModelo:m=>m,jornadaSinFila:()=>[]});
 vm.runInContext(fs.readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),caja);
 (async()=>{await caja.pyPreview();assert(e['py-prev'].innerHTML.includes(vista));assert(e['py-prev'].innerHTML.includes('Neto total a pagar'));eq(e['py-btn'].disabled,false);
  e['py-destino'].value='DISPERSION';await caja.pyPreview();assert(e['py-prev'].innerHTML.includes(vista));eq(modelo.neto,35975);

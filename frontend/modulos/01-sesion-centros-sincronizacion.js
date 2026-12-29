@@ -541,6 +541,8 @@ async function selectObra(id,pestana=''){
     const conciliador=pestana&&window.PLATINUM_CONCILIADOR_SEMANAL;
     if(conciliador?.[pestana]){conciliador.salir();VIEW='trab';conciliador[pestana]();}else setView('trab');
     activarPadronProgramado(id).catch(e=>{if(OBRA?.id===id)toast(e.message,'err');});
+    // Los calendarios de los demás centros se leen después, sin detener la pantalla.
+    if(window.PLATINUM_PERIODOS?.precargar)setTimeout(()=>window.PLATINUM_PERIODOS.precargar(OBRAS.filter(o=>o.activa!==false).map(o=>o.id)),3000);
   }catch(e){if(!revertido)revertir();toast('No se pudo abrir el centro: '+e.message,'err');}
   finally{NAV_BUSY=false;$('nav-loading').classList.add('hide');renderObraBar();if(typeof window!=='undefined'&&window._PLATINUM_RT)window._PLATINUM_RT.resume();}
 }
@@ -974,7 +976,7 @@ async function loadConfig(){
   const leer=async()=>{try{const {data,error}=await sb.from('config').select('*');if(error||!Array.isArray(data))return false;data.forEach(c=>CFGEMP[c.clave]=c.valor);return true;}catch(e){return false;}};
   let ok=await leer();
   for(const ms of [600,1500]){if(ok)break;await new Promise(r=>setTimeout(r,ms));ok=await leer();}
-  await cargarValoresFiscales();
+  if(!await cargarValoresFiscales()&&!cargarValoresFiscales.negado)cargarValoresFiscales(3); // sigue intentando sin detener la entrada; la nómina los vuelve a leer antes de calcular
   return ok;
 }
 
@@ -986,7 +988,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-29.3';
+const APP_VERSION='2026-12-29.4';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 /* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */
@@ -1018,7 +1020,7 @@ async function chequearVersionPublicada(){
 }
 function vigilarVersion(){
   if(vigilarVersion.activo)return;vigilarVersion.activo=true;
-  setInterval(chequearVersionPublicada,900000);
+  setInterval(()=>{chequearVersionPublicada();cargarValoresFiscales();},900000); // también los valores fiscales que se capturen mientras la pestaña sigue abierta
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)chequearVersionPublicada();});
   chequearVersionPublicada();
 }

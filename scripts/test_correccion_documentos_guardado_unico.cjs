@@ -1,5 +1,5 @@
 // Documentos y pantallas de oficina: un corte de internet, un doble clic o una respuesta lenta no repiten el registro, no culpan a otra
-// persona y no borran la captura siguiente. Código real de 17, 24, 31 y 114; personas y empresas ficticias, sin red.
+// persona y no borran la captura siguiente. Código real de 17, 24, 31 y 116; personas y empresas ficticias, sin red.
 'use strict';
 const assert=require('node:assert/strict'),{pagina,partes,modulo,espera}=require('./soporte_interfaz.cjs'),{red}=require('./soporte_documentos_red.cjs');
 let n=0;const J=v=>v===undefined?null:JSON.parse(JSON.stringify(v)),eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;},ok=(c,m)=>{assert(c,m);n++;};

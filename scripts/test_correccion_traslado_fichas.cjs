@@ -38,7 +38,7 @@ function caja(extra={}){
  c.modal=c.modal2=h=>{document.getElementById('modals').innerHTML=h;};c.closeModal=c.closeModal2=()=>{document.getElementById('modals').innerHTML='';};
  return vm.createContext(c);
 }
-const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-motor.js',['exigeEdicion','guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura'])+'\n'+fs.readFileSync(path.join(__dirname,'../frontend/modulos/114-guardado-confirmado.js'),'utf8');
+const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-motor.js',['exigeEdicion','guardadoSinConfirmar','unaVez','motivoNoGuardado','guardarCaptura'])+'\n'+fs.readFileSync(path.join(__dirname,'../frontend/modulos/116-guardado-confirmado.js'),'utf8');
 (async()=>{
  // ---------- 1. Traslado: una operación del servidor, resultado por persona ----------
  {const c=caja();c.document.body.innerHTML+='<div id="tr-revision"></div>';const llamadas=[];let corte=1;
@@ -65,12 +65,13 @@ const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-moto
   hoy.telefono='222';await correr(c,'restoreVersion(1,false)');hoy.updated_at='otra';await correr(c,'confirmarRestauracion()');ok(hoy.telefono==='222'&&/alguien cambió la ficha/.test(c.avisos.at(-1)[0]),'si otra persona guardó entre la revisión y la confirmación, no pisa nada');
  }
  // ---------- 3. Verificador contra NOI ----------
- {const c=caja({sueldoNetoPeriodo:sd=>({neto:sd*7-100})});
+ {const c=caja({sueldoNetoPeriodo:sd=>({neto:sd*7-100}),netoDeValoresAnteriores:w=>w.sal_semanal===1980});
   correr(c,GUARDAS+'\n'+tomar('29-bajas-creditos-motor.js',['fichaDeNOI','vnFicha','vnNeto','vnRiesgos','vnOpciones','aplicarVN']));
   const f=correr(c,`vnFicha([{id:'vieja',curp:'C',obra_id:'A',estatus:'BAJA'},{id:'otro',curp:'C',obra_id:'B',estatus:'ACTIVO'},{id:'buena',curp:'C',obra_id:'A',estatus:'ACTIVO'}],{curp:'C'},'A')`);
   eq([f.w.id,f.otras.map(x=>x.id)],['buena',['otro','vieja']],'elige la ficha activa del centro del reporte');
   eq(correr(c,`vnNeto({sd:300,sal_semanal:2000},{sd:350,sdi:360},true,true,false)`),{actual:2000,nuevo:2350,segunSalario:true},'neto actual y nuevo');
   ok(correr(c,`vnNeto({sd:300,sal_semanal:2600},{sd:350,sdi:360},true,true,false)`).segunSalario===false,'sueldo pactado: el neto no se marca solo');
+  ok(correr(c,`vnNeto({sd:300,sal_semanal:1980},{sd:350,sdi:360},true,true,false)`).segunSalario===true,'neto calculado con los valores del año anterior: no es un sueldo pactado');
   const e=correr(c,`_VN=[{w:{id:'w1',nombres:'UNO',obra_id:'A',estatus:'ACTIVO',updated_at:'v1'},e:{clave:9,sd:350,sdi:360},numDif:true,sdDif:true,neto:{actual:2000,nuevo:2350,segunSalario:true}},{w:{id:'w2',nombres:'DOS',obra_id:'A',estatus:'BAJA',updated_at:'v2'},e:{clave:8},numDif:true}];_VN.map(vnOpciones).join('')`);
   c.document.body.innerHTML+=e+'<button id="vn-aplicar"></button><div id="vn-out"></div>';
   ok(/hoy \$2000\.00 → quedará \$2350\.00/.test(c.document.body.textContent)&&!c.$('vn-n-1').hasAttribute('checked')&&/CENTRO A · BAJA/.test(c.document.body.textContent),'muestra centro, estado y neto; una ficha en BAJA no va marcada');

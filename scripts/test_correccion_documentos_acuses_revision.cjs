@@ -1,6 +1,6 @@
 // Acuses del IMSS: uno de otra empresa, de otra persona o con una fecha que no puede ser llega sin marcar y con el motivo; si el acuse dice
 // más movimientos de los que se leyeron, se avisa; y un corte de internet no deja el mismo acuse dos veces. Código real de 04, 14, 21, 29 y
-// 114. Texto, nombres, NSS y registros patronales ficticios, sin red.
+// 116. Texto, nombres, NSS y registros patronales ficticios, sin red.
 'use strict';
 const assert=require('node:assert/strict'),{webcrypto}=require('node:crypto'),{pagina,partes,modulo}=require('./soporte_interfaz.cjs'),{red}=require('./soporte_documentos_red.cjs');
 let n=0;const J=v=>v===undefined?null:JSON.parse(JSON.stringify(v)),eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;},ok=(c,m)=>{assert(c,m);n++;};

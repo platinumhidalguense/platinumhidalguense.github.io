@@ -44,7 +44,7 @@ vm.runInContext(`
  function toast(m,t){__toasts.push([m,t]);}
  async function pyDatosFrescos(){globalThis._PY_FRESCOS=true;return true;}
  async function proyLeerFiniquitos(){return [];}
- async function isrQAplicarModelo(m){return m;}
+ async function isrAplicarAjustes(m){return m;}
  function proyLibro(m,d,meta){__modelos.push({sem:m.sem,rotulo:m.rotulo,destino:d,titulo:meta.titulo,pie:meta.pie});return {SheetNames:[]};}
  async function registrarBitacoraNomina(){return true;}
  async function dl(wb,nombre){__descargas.push(nombre);}

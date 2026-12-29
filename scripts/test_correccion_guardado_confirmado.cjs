@@ -13,7 +13,7 @@ function mundo({perder=[],fuera=[]}={}){
       else {const f=[...filas.values()].find(cumple);r={data:f?{...f}:null,error:null};}
       return perder.includes(i)?{data:null,error:{message:'TypeError: Failed to fetch',code:''}}:r;
     }).then(si,no);}};return o;};
-  let k=0;const c={console:{warn(){}},sb:{from:tabla},_uuid:()=>'id-'+(++k),textoError:e=>String(e?.message??e)};vm.createContext(c);vm.runInContext(lee('114-guardado-confirmado.js'),c);
+  let k=0;const c={console:{warn(){}},sb:{from:tabla},_uuid:()=>'id-'+(++k),textoError:e=>String(e?.message??e)};vm.createContext(c);vm.runInContext(lee('116-guardado-confirmado.js'),c);
   return {c,filas,registro};
 }
 (async()=>{
@@ -45,7 +45,7 @@ function mundo({perder=[],fuera=[]}={}){
    assert.match(f,/if\(!cierra&&!\/\^\(←\\s\*\)\?volver\$\/i\.test\(texto\)\)return;/);assert.match(f,/const pregunta=cierra&&aviso\(raiz\);/);
    assert.doesNotMatch(f.slice(f.indexOf('function closeModal('),f.indexOf('/* CAPTURA SIN GUARDAR')),/capaGuardando/);}
   // Archivo NOI.
-  {const c={};vm.createContext(c);vm.runInContext(lee('115-contexto-archivo-noi.js'),c);
+  {const c={};vm.createContext(c);vm.runInContext(lee('117-contexto-archivo-noi.js'),c);
    const obras=[{id:1,nombre:'SAN CRISTÓBAL'},{id:2,nombre:'JARDINES DE SAN CRISTÓBAL'},{id:3,nombre:'VILLAS DE LAS TORRES'}],bien={desde:'2026-12-21',hasta:'2026-12-27',numeros:[39,53],obraId:1,obraNombre:'SAN CRISTÓBAL'};
    const ver=(filas,nombre,e=bien)=>[...c.contradiccionesNOI(c.contextoArchivoNOI({filas,nombre,obras}),e)];
    const otra=ver([['NOMINA SEMANA 38 DEL 14/12/2026 AL 20/12/2026'],['CENTRO DE TRABAJO: JARDINES DE SAN CRISTOBAL']],'REPORTE NOI SEMANA 38 JARDINES.xlsx');assert.equal(otra.length,2);assert.match(otra[0],/14\/12\/2026 al 20\/12\/2026/);assert.match(otra[1],/JARDINES/);

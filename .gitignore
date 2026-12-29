@@ -150,3 +150,9 @@ supabase/migrations/*_banco_noi_conciliado*.sql
 
 # ISR quincenal automático y opción de ajuste anual: SQL privado de producción.
 supabase/migrations/*_isr_quincenal_automatico*.sql
+
+# Parámetros de nómina (días y fecha de pago por periodo): SQL privado de producción.
+supabase/migrations/*_parametros_nomina*.sql
+
+# Ajuste anual de ISR en la última nómina semanal del año: SQL privado de producción.
+supabase/migrations/*_isr_anual_semanal*.sql

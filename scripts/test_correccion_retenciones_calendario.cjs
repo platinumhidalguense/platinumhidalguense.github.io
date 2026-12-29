@@ -1,5 +1,5 @@
 /* Calendario de la persona: si se corta la conexión al guardar, no afirma que falló ni repite el movimiento al volver a guardar;
-   un préstamo igual al que ya tiene se pregunta. Código real de 29, 57, 96 y 114 con un servidor en memoria. */
+   un préstamo igual al que ya tiene se pregunta. Código real de 29, 57, 96 y 116 con un servidor en memoria. */
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),{parseHTML}=require('linkedom'),core=require('../frontend/modulos/56-calendario-core.js');
 const lee=f=>fs.readFileSync('frontend/modulos/'+f,'utf8');let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepStrictEqual(JSON.parse(JSON.stringify(a)),b,m);n++;};
 async function montar(){
@@ -18,8 +18,8 @@ async function montar(){
   else if(k==='ANULAR'){const e=m.eventos.find(e=>e.id===j.id);e.estado='ANULADO';d={};}
   return d instanceof Error?{error:{code:'P0001',message:d.message}}:f?.[1]==='perdida'?{error:ERR}:{data:JSON.parse(JSON.stringify(d))};};
  const box={window,document,crypto,console:{warn(){}},_uuid:()=>crypto.randomUUID(),USER:{id:'u'},OBRA:{id:'o'},WORKERS:[w],DESC:[],VAC:[],vacEsAjuste:()=>false,today:()=>'2026-11-06',fmtD:s=>String(s).slice(0,10).split('-').reverse().join('/'),fechaClara:s=>String(s).slice(0,10).split('-').reverse().join('/'),fullName:x=>x.nombres,esc:v=>String(v??''),argJs:v=>JSON.stringify(String(v)),money:x=>Number(x).toFixed(2),puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,markWrite(){},
-  modal2:h=>$('m2').innerHTML=h,closeModal2:()=>$('m2').innerHTML='',modal:h=>$('m1').innerHTML=h,closeModal(){},openDetail(){},toast:x=>m.avisos.push(x),confirm:t=>{m.preguntas.push(t);return m.confirma;},prompt:()=>'MOTIVO DE PRUEBA',loadObraData:async()=>{},FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),perDe:()=>({dias:7}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),textoError:e=>String(e?.message??e),sb:{rpc}};
- window.PLATINUM_CALENDARIO_CORE=core;vm.createContext(box);vm.runInContext(lee('114-guardado-confirmado.js')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]+'\n'+lee('57-calendario-trabajador.js'),box);
+  modal2:h=>$('m2').innerHTML=h,closeModal2:()=>$('m2').innerHTML='',modal:h=>$('m1').innerHTML=h,closeModal(){},openDetail(){},toast:x=>m.avisos.push(x),confirm:t=>{m.preguntas.push(t);return m.confirma;},prompt:()=>'MOTIVO DE PRUEBA',loadObraData:async()=>{},FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),perDe:()=>({dias:7}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),textoError:e=>String(e?.message??e),sb:{rpc}};
+ window.PLATINUM_CALENDARIO_CORE=core;vm.createContext(box);vm.runInContext(lee('116-guardado-confirmado.js')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]+'\n'+lee('57-calendario-trabajador.js'),box);
  const C=window.PLATINUM_CALENDARIO,espera=()=>new Promise(r=>setImmediate(r)),error=()=>$('cal-error').textContent,previa=()=>$('cal-previa').textContent;
  await C.montar('w','2026-11');
  return Object.assign(m,{$,box,document,error,previa,espera,vivos:()=>m.eventos.filter(e=>e.estado==='APLICADO').map(e=>e.monto_valor),

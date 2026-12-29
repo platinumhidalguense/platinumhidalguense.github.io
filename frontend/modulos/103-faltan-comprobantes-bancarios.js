@@ -17,7 +17,8 @@
  const nombreDe=w=>typeof fullName==='function'?fullName(w):[w.primer_apellido,w.segundo_apellido,w.nombres].filter(Boolean).join(' ');
  const ORDEN={REGISTRADO:4,LEIDO:3,BANCO_PENDIENTE:2,RECHAZADO:1,FALTA:0};
  const ETIQUETA={REGISTRADO:'Pago registrado',LEIDO:'Leído · sin registrar',BANCO_PENDIENTE:'Pendiente en el banco',RECHAZADO:'Rechazada por el banco',FALTA:'FALTA'};
- const esQuincena=([d1,d2]=[])=>!!d1&&!!d2&&(Date.parse(d2)-Date.parse(d1))/864e5>7;
+ // Una quincena va del 1 al 15 o del 16 al último día del mes; una nómina semanal con parámetros puede tener hasta trece días y no lo es.
+ const esQuincena=([d1,d2]=[])=>!!d1&&!!d2&&(Date.parse(d2)-Date.parse(d1))/864e5>7&&(/-01$/.test(d1)&&/-15$/.test(d2)||/-16$/.test(d1)&&new Date(Date.parse(d2)+864e5).getUTCDate()===1);
  // Sin cierre, la regla de «Faltan recibos» sólo trae al personal semanal: en una quincena se toma al quincenal vigente.
  function esperadosDe(sem,rango){
   const xs=ctrlEsperadosPagoSemana(sem);if(!esQuincena(rango)||xs.some(e=>e.cierre))return xs;const [d1,d2]=rango;

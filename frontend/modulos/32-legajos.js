@@ -394,7 +394,9 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   if(String(w.periodo_pago||'SEMANAL')==='QUINCENAL')return [];
   const hoyW=isoWeekDe(OBRA,new Date());
   const base=new Date(semanaBaseObra(OBRA)+'T12:00');
-  const monISO=W=>{const d=new Date(base);d.setDate(base.getDate()+(W-1)*7);return d.toISOString().slice(0,10);};
+  // Una nómina con días propios (Parámetros de nómina) empieza en su fecha, no en lunes.
+  const propio=W=>typeof calendarioConParametros==='function'?calendarioConParametros(w,'S'+W)?.desde:null;
+  const monISO=W=>{const p=propio(W);if(p)return p;const d=new Date(base);d.setDate(base.getDate()+(W-1)*7);return d.toISOString().slice(0,10);};
   const sW=Math.max(1,isoWeekDe(OBRA,new Date(w.fecha_alta+'T12:00')));
   /* BAJAS: se procesan en LUNES. Si la baja cae en el lunes de la semana X, esa
      semana YA NO se le exige —no trabajó ni un día— ni ninguna posterior. Si la
@@ -404,7 +406,7 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   let eW=hoyW-1;
   if(w.estatus==='BAJA'&&w.fecha_baja){
     const wB=isoWeekDe(OBRA,new Date(w.fecha_baja+'T12:00'));
-    eW=Math.min(eW,(w.fecha_baja===lunesDe(w.fecha_baja))?wB-1:wB);
+    eW=Math.min(eW,(w.fecha_baja===(propio(wB)||lunesDe(w.fecha_baja)))?wB-1:wB);
   }
   const falt=[];
   for(let W=sW;W<=eW;W++){

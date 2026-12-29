@@ -1,7 +1,7 @@
 // Simulación de calendario/RPC, sin navegador, red ni trabajadores reales.
 const fs=require('fs'),vm=require('vm'),acorn=require('acorn'),assert=require('node:assert/strict');
 const source=fs.readFileSync('frontend/modulos/36-imss-sin-servicio-st7.js','utf8'),ast=acorn.parse(source,{ecmaVersion:'latest'});
-const comunes=fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8')+require('./soporte_correccion_cheques.cjs').tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlNoGuardado']);
+const comunes=fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')+require('./soporte_correccion_cheques.cjs').tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlNoGuardado']);
 const code=comunes+'\n'+ast.body.filter(n=>n.type==='FunctionDeclaration'&&['ctrlFechasIMSS','ctrlTopeIMSS','ctrlImporteIMSSPeriodo','ctrlPreviaSemanaIMSS','ctrlAplicarSemanaIMSS'].includes(n.id.name)).map(n=>source.slice(n.start,n.end)).join('\n');
 const days=(n,a)=>Array.from({length:n},(_,i)=>({fecha:'2026-11-'+String(a+i).padStart(2,'0'),pagador:'IMSS'}));
 const w={id:'w',obra_id:'o',estatus:'ACTIVO',periodo_pago:'SEMANAL',sal_semanal:2400.26},s1={id:'s1',semana:32,estado:'APLICADO',dias_pagados_empresa:0,dias_sin_salario_patronal:2,detalle_dias:days(2,2)},s2={id:'s2',semana:32,estado:'PENDIENTE',dias_pagados_empresa:0,dias_sin_salario_patronal:5,detalle_dias:days(5,4)};

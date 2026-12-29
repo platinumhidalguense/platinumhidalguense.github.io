@@ -10,7 +10,7 @@ const box={console,Date,Math,Number,String,Object,Array,JSON,Map,Set,Error,RegEx
  esc:s=>String(s??''),argJs:v=>"'"+v+"'",fmtD:s=>String(s).split('-').reverse().join('/'),money:v=>Number(v||0).toFixed(2),fullName:w=>w.nombres,redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,
  puedeEditarTrabajador:()=>true,esVip:()=>false,motorNominaDe:()=>'FICTICIO',motorNominaConfiguracion:()=>null,finTransDe:()=>false,proyFiniquito:w=>({w,fin:true,costo:0,neto:0,items:[]}),
  difDe:()=>0,difSugerido:()=>null,asSinServicioSemana:()=>new Set(),retenciones:{},periodos:{}};
-box.globalThis=box;vm.createContext(box);
+box.globalThis=box;box.calendarioConParametros=()=>null;vm.createContext(box);
 box.proyRetenciones=w=>box.retenciones[w.id]||[];box.calendarioNominaDe=(w)=>box.periodos[w.periodo_pago||'SEMANAL'];
 vm.runInContext(tomar('08-retenciones-incidencias.js',['retFecha','periodoPago'])+'\n'+tomar('10-proyeccion-nomina.js',['proyModelo','proySueldoPeriodo','proyInicioVigencia','proyIngresoParcial','proyExigirIngresos','proyOrdenRetencion',
  'proyRepartirRetenciones','proySumarRetenciones','proyVistaNoAlcanzo','proyVistaIngresos','proyIngresoCampos','proyQuincenasDeLaSemana','proyQuincenaDeOtroCiclo','proyVistaQuincenasFuera','pyCandidatos','proyFiniquitosSemana','proyAvisoFechas','proyVistaBajasSinFiniquito'])

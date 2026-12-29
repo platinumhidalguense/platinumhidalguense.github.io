@@ -151,7 +151,7 @@ const b={window,document,$,console,setTimeout,clearTimeout,setImmediate,OBRA:O1,
  exportados:null};
 vm.createContext(Object.assign(b,require('./soporte_semana_operativa.cjs')));
 vm.runInContext([/^const fechaMexico=.*$/m,/^const today=.*$/m].map(re=>leer('00-configuracion-utilidades.js').match(re)[0]).join('\n'),b);
-for(const f of ['114-guardado-confirmado.js','89-cheques-preregistro.js','63-gestion-cheques.js','86-cancelacion-reposicion-cheques.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
+for(const f of ['116-guardado-confirmado.js','89-cheques-preregistro.js','63-gestion-cheques.js','86-cancelacion-reposicion-cheques.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
 vm.runInContext(funciones(leer('12-bloques-entregas.js'),['expedirChequeReunion']),b);
 b.exportCheques=rs=>{b.exportados=rs;};
 const ultimo=(nombre,accion)=>llamadas(nombre,accion).at(-1)?.args;
@@ -330,7 +330,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  {const src=leer('06-movimientos-historial.js'),h={window:{_HIST:[{id:1,accion:'CHEQUE_MODIFICADO',datos_antes:{id:'q1'},trabajador_nombre:'X',fecha:'2026-12-01'},{id:2,accion:'MODIFICACION',datos_antes:{id:'w1',telefono:'1',estatus:'PENDIENTE'},datos_despues:{id:'w1',telefono:'2',estatus:'ACTIVO'},trabajador_id:'w1',trabajador_nombre:'Y',fecha:'2026-12-01'}]},IGNORE_H:[],escritas:[],msgs:[],
   toast:m=>h.msgs.push(m),confirm:()=>true,markWrite(){},closeModal(){},loadObraData:async()=>{},refreshCounts(){},OBRA:{id:'o1'},OBRAS:[],USER:{email:'prueba@e2e.invalid'},CAMPOS_BANCO:['cuenta'],esc:String,fmtD:String,fullName:()=>'Y',puedeEditarTrabajador:()=>true,modal2:x=>{h.revision=x;},closeModal2(){},$:id=>id==='hist-restaurar'?h.boton:null,boton:{disabled:false},
   sb:{from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{id:'w1',telefono:'2',estatus:'ACTIVO',cuenta:'99',updated_at:'v1'}})})}),update:d=>{const f=[],q={eq:(k,v)=>{f.push([k,v]);return q;},select:async()=>{h.escritas.push([t,d,f]);return{data:[{id:'w1'}]};}};return q;}})}};
-  vm.createContext(h);vm.runInContext(src.slice(src.indexOf("const CHEQUE_SIN_RESTAURAR"),src.indexOf('/* ---------- CONTROL DE CAMBIOS DE SALARIO'))+leer('114-guardado-confirmado.js')+
+  vm.createContext(h);vm.runInContext(src.slice(src.indexOf("const CHEQUE_SIN_RESTAURAR"),src.indexOf('/* ---------- CONTROL DE CAMBIOS DE SALARIO'))+leer('116-guardado-confirmado.js')+
    leer('29-bajas-creditos-motor.js').match(/function exigeEdicion[\s\S]*?\n}\n|function motivoNoGuardado[^\n]*\n|async function guardarCaptura[\s\S]*?\n}\n|async function unaVez[\s\S]*?\n}\n/g).join(''),h);
   await h.restoreVersion(1,true);ok(!h.escritas.length&&h.msgs.at(-1).includes('folios, importe, cancelar o reponer'),'Cheque: sin restauración directa, con explicación');
   await h.restoreVersion(2,false);ok(!h.escritas.length&&h.revision.includes('Quedará')&&h.revision.includes('Teléfono'),'Trabajador: primero muestra lo que va a cambiar');

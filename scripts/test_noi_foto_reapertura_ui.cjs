@@ -51,7 +51,7 @@ function escenario(op={}){
   modal:h=>$('modal').innerHTML=h,closeModal(){},toast:(m,t)=>avisos.push(t+':'+m),confirm,semObra:()=>39,razonSocialEmpresa:()=>'PLATINUM',empresaDeObra:()=>'PLATINUM',puedeEditarTrabajador:()=>true,esAdmin:()=>true,openImportPago(){},openCfdiImport(){},setView(){}};
  box.today=()=>dia(0);vm.createContext(box);
  // Mismo orden que la plataforma: 35 y stepper; el conciliador semanal es opcional; el flujo integrado al final.
- for(const p of ['35-centro-control','115-contexto-archivo-noi','60-conciliador-general-stepper',...(op.semanal===false?[]:['62-conciliador-semanal-interfaz'])])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box,{filename:p});
+ for(const p of ['35-centro-control','117-contexto-archivo-noi','60-conciliador-general-stepper',...(op.semanal===false?[]:['62-conciliador-semanal-interfaz'])])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box,{filename:p});
  vm.runInContext(fs.readFileSync('platinum-workflows.js','utf8'),Object.assign(box,{Intl,Date}),{filename:'platinum-workflows'});
  const flow=window.PLATINUM_FLOWS||box.PLATINUM_FLOWS;window.PLATINUM_FLOWS=box.PLATINUM_FLOWS=flow;
  let capturas=0;

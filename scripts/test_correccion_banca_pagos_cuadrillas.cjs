@@ -14,8 +14,8 @@ function app({editor=true,filas=null,servidor=()=>({data:{},error:null}),confirm
  c.globalThis=c;vm.createContext(c);return {c,$,rpc,escritos,avisos,carga:(...ns)=>{for(const n of ns)vm.runInContext(n,c);return this;}};
 }
 // Lo que las cuadrillas usan para guardar: 114 y las piezas comunes de 36.
-const guardado=lee('114-guardado-confirmado.js')+require('./soporte_correccion_cheques.cjs').tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlCambioConVersion']);
-const bloquePagos=()=>{const s=lee('15-banca-conciliacion.js'),i=s.indexOf('/* ============ CORREGIR A QUIÉN PERTENECE');assert(i>0,'Existe la corrección de pagos');return lee('114-guardado-confirmado.js')+s.slice(i);};
+const guardado=lee('116-guardado-confirmado.js')+require('./soporte_correccion_cheques.cjs').tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlCambioConVersion']);
+const bloquePagos=()=>{const s=lee('15-banca-conciliacion.js'),i=s.indexOf('/* ============ CORREGIR A QUIÉN PERTENECE');assert(i>0,'Existe la corrección de pagos');return lee('116-guardado-confirmado.js')+s.slice(i);};
 (async()=>{let n=0;
  {const saldo=s=>({por_pagar:1500,saldo:s,transferencias:1500-s,cheques:0,cierre:'AUTORIZADO'});let version='v1';
   const servidor=(f,{p_accion:a,p_datos:d})=>a==='CORREGIR'?{data:{aplicado:true},error:null}:{data:{pago:{id:'p1',importe:1500,fecha:'2026-12-22',folio:'F1',titular:'PERSONA DOS',semana:39},version,aplicado:1500,bloqueos:d.trabajador_id==='w3'?['Esa persona no tiene relación con este centro.']:[],avisos:[],antes:{trabajador_id:'w1',numero:1,nombre:'PERSONA UNO',semana:39,saldos:saldo(0)},despues:d.trabajador_id?{nombre:'PERSONA DOS',semana:d.semana,saldos:saldo(1500)}:null},error:null};
@@ -41,7 +41,7 @@ const bloquePagos=()=>{const s=lee('15-banca-conciliacion.js'),i=s.indexOf('/* =
   const b=app({editor:false});b.carga(lee('21-cuadrillas.js'));b.c.CUADS=[{id:'c1',contratista:'CONTRATISTA',nombre:'UNO',activa:true}];b.c.openCuadrillas();assert.match(b.$('modals').textContent,/es de consulta/);assert.doesNotMatch(b.$('modals').innerHTML,/borrarCuadrilla/);n++;}
  {const s=lee('57-calendario-trabajador.js'),i=s.indexOf(' function prestamosActuales('),j=s.indexOf(' window.PLATINUM_PRESTAMOS=');assert(i>0&&j>i);let ver=3;
   const a=app({servidor:()=>({data:{},error:null})});a.c.estado={id:'w1',mes:'2026-12',w:a.c.WORKERS[0],datos:{prestamos:[{id:'l1',version:3,fecha:'2026-12-20',monto_inicial:1500,saldo:1500,reservado:0,autorizacion_referencia:'CARTA'},{id:'l2',version:1,fecha:'2026-12-01',monto_inicial:900,saldo:400,reservado:0}]}};
-  a.c.exigeEdicion=()=>true;a.carga(lee('114-guardado-confirmado.js')+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]);
+  a.c.exigeEdicion=()=>true;a.carga(lee('116-guardado-confirmado.js')+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]);
   a.carga('let guardando=false;const el=id=>document.getElementById("cal-"+id),contexto=()=>true,montar=async()=>{window.montado=1};'+s.slice(i,j)+';window.api={prestamosActuales,corregirPrestamo};');
   assert.match(a.c.window.api.prestamosActuales(a.c.estado),/PLATINUM_PRESTAMOS\.corregir\('l1'\)/);a.c.window.api.corregirPrestamo('l2');assert.equal(a.$('cal-pc-cancelar'),null,'Con cuotas no se cancela');assert.match(a.$('modals2').textContent,/cuotas por \$500\.00/);
   a.c.window.api.corregirPrestamo('l1');await a.$('cal-pc-guardar').onclick();assert.equal(a.rpc.length,0);assert.match(a.$('cal-pc-error').textContent,/motivo/);

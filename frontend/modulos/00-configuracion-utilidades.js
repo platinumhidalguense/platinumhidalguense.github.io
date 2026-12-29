@@ -348,8 +348,13 @@ function isoWeek(d=new Date()){
    Bienestar coincide con isoWeek(); para Jardines u otras da su semana real.
    Se usa como default en listas de asistencia y proyección de nómina. */
 function semObra(){try{const w=isoWeekDe(OBRA,new Date());return w>0?w:isoWeek();}catch(e){return isoWeek();}}
-/* Lunes y domingo de la semana en curso (fecha de México). */
-function weekBounds(){const d=new Date(today()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const lunes=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);return[lunes,d.toISOString().slice(0,10)];}
+/* Lunes y domingo de la semana en curso (fecha de México), o los días exactos de la nómina de hoy si el centro abierto la
+   partió en «Parámetros de nómina». */
+function weekBounds(){
+  const p=typeof window!=='undefined'&&typeof OBRA!=='undefined'&&OBRA?window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:today(),periodicidad:'SEMANAL'}):null;
+  if(p?.parametros)return[p.desde,p.hasta];
+  const d=new Date(today()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const lunes=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);return[lunes,d.toISOString().slice(0,10)];
+}
 function periodoCorto(n){
   const [d1,d2]=semRange(n);
   const a=new Date(d1+'T12:00'),b=new Date(d2+'T12:00');

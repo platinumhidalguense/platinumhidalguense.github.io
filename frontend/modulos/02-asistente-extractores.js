@@ -221,7 +221,8 @@ async function proyModeloVigente(sem,periodo=proyPeriodoCentro()){
   if(OBRA?.id!==obra.id)throw Error('Cambió el centro durante el cálculo.');
   // Un ISR pendiente sólo detiene la consulta si el renglón sigue abierto; el de un cierre autorizado ya es el sellado.
   const abiertos=(pendientes||[]).filter(p=>snapshot.modelo.filas.some(f=>!f.fin&&f.w.id===p.id&&modelo.filas.includes(f)));
-  if(abiertos.length)throw Error(abiertos.map(p=>p.quien+': '+p.motivo).join('; ')+'. Revísalo en «ISR mensual quincenal».');
+  const anual=p=>/anual de ISR \(/.test(p.motivo),ventanas=[abiertos.some(p=>!anual(p))?'«ISR mensual quincenal»':'',abiertos.some(anual)?`«${ISRA_NOMBRE}»`:''].filter(Boolean).join(' y ');
+  if(abiertos.length)throw Error(abiertos.map(p=>p.quien+': '+p.motivo).join('; ')+`. Revísalo en ${ventanas}.`);
   return {modelo,snapshot,periodo};
 }
 /* Momento de los datos: acompaña a cada cálculo para que la respuesta diga a qué hora corresponde. */

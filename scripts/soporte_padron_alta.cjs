@@ -52,6 +52,7 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
   saldoVac:()=>({saldo:0,derecho:12,anios:0}),fueraHoy:()=>null,esReciboPdf:()=>false,esCfdiXml:()=>false,normSem:s=>String(s||'').replace(/\D/g,''),
   bankFromClabe:x=>/^\d{18}$/.test(String(x||''))?(bancos[String(x).slice(0,3)]||''):'',
   // Motor simulado: el neto exacto se prueba en las pruebas de nómina; aquí sólo importa qué campo se llena o se conserva.
+  redondearCentavos:v=>Math.round((Number(v)||0)*100)/100,
   sueldoNetoPeriodo:(sd,sdi,w)=>({neto:Number(sd)*6,bruto:Number(sd)*7,isr:Number(sd)/2,imss:Number(sd)/4,sub:0,periodo:(w?.periodo_pago||'SEMANAL')}),
   trabajadorNominaFormulario:()=>({periodo_pago:$('f-periodo_pago')?.value||'SEMANAL'}),nominaFormularioPeriodo(){},
   toast:m=>toasts.push(m),confirm:()=>true,markWrite(){},refreshCounts(){},actualizarFiltrosPadron(){},navPuedeCambiar:()=>true,navSeguirModal(){},
@@ -70,7 +71,7 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
  vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(c)||c);
  cargar('00-configuracion-utilidades.js',['RX','isoADMY','dmyAiso','edad','fetchAllRows','fechaDMYinput','sirocsObra','sirocDe','sirocEtiqueta']);
  cargar('07-exportacion-corporativa.js',['_uuid']);
- cargar('114-guardado-confirmado.js');
+ cargar('116-guardado-confirmado.js');
  cargar('01-sesion-centros-sincronizacion.js',['conCentroCompleto']);
  cargar('03-navegacion-presentacion.js',['sbGo']);
  require('./soporte_contratos_campos.cjs').instalar(c);

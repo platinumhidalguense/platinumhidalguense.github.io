@@ -369,8 +369,7 @@ select ok(pana(3301)='false:0' and pana(3302)='false:0' and (select count(*) fro
 select cierre(cid(40),40,'2026-12-28');
 select original(aid(3401),jsonb_build_array(op(295,monto(295),'2026-12-23'),op(296,monto(296),'2026-12-23')),40,'TODOS','SEMANAL','{"anio":2027}');
 select original(aid(3402),jsonb_build_array(op(297,monto(297),'2026-12-23')),39,'TODOS','SEMANAL','{"anio":2027}');
-select confirma(aid(3402),array['VINCULACION_PENDIENTE']);
-select ok(ex2(3401)='LISTO/NOMINA40,LISTO/NOMINA40' and pana(3402,2027)='false:0','E34 S40 con 2027 queda lista; S39 con 2027 no se anuncia: '||ex2(3401)||' '||coalesce(pana(3402,2027),'-'));
+select ok(ex2(3401)='LISTO/NOMINA40,LISTO/NOMINA40' and ex2(3402)='LISTO/NOMINA39','E34 S40 y S39 con 2027 quedan listas: '||ex2(3401)||' '||ex2(3402));
 -- E35. NOI corregida después de dispersar y antes de autorizar: la conciliación semanal muestra la diferencia
 select original(aid(3501),jsonb_build_array(op(10,monto(10),'2026-10-02'),op(11,monto(11),'2026-10-02')),27);select confirma(aid(3501));
 update control_conciliacion_noi set monto_platinum=monto_platinum+case trabajador_numero when 10 then 150 else -150 end,monto_noi=monto_noi+case trabajador_numero when 10 then 150 else -150 end where cierre_id=cid(27) and trabajador_numero in(10,11);
@@ -396,6 +395,13 @@ select ok(pana(3801)='false:0','E38 registrado, no se anuncia sin fin: '||pana(3
 select original(aid(3802),jsonb_build_array(op(24,monto(24),'2026-08-21')),21);select confirma(aid(3802));select original(aid(3803),jsonb_build_array(op(24,monto(24),'2026-08-14')),20);select confirma(aid(3803));
 select ok(pana(3801)='true:1' and ex2(3801)='LISTO/NOMINA22','E38 pagada la anterior, vuelve a la lista: '||pana(3801)||' '||ex2(3801));
 `;
+// 29/12/2026: en enero el importador abre con el año nuevo y la nómina de fin de diciembre debe seguir apareciendo.
+const ENERO=String.raw`
+select original(aid(3901),jsonb_build_array(op(60,monto(60),'2026-12-23')),39,'TODOS','SEMANAL','{"anio":2027}');
+select ok(ex2(3901) in('LISTO/NOMINA39','YA_REGISTRADA/NOMINA39','DUPLICADO/NOMINA39') or ex2(3901) like '%NOMINA39%','E39 una semana que terminó el 27 de diciembre se encuentra con el año 2027: '||ex2(3901));
+select original(aid(3902),jsonb_build_array(op(61,monto(61),'2026-12-10')),37,'TODOS','SEMANAL','{"anio":2027}');
+select ok(ex2(3902) not like '%NOMINA37%','E39 una que terminó el 13 de diciembre, no: '||ex2(3902));
+`;
 // Sentencias de primer nivel: respeta cuerpos $función$…$función$, $$…$$ y textos entre comillas.
 function bloques(t){const out=[];let a='',q=null,d=null;for(let i=0;i<t.length;i++){const c=t[i];if(d){if(t.startsWith(d,i)){a+=d;i+=d.length-1;d=null;}else a+=c;continue;}
   if(!q&&c==='-'&&t[i+1]==='-'){while(i<t.length&&t[i]!=='\n')i++;a+='\n';continue;}if(!q&&c==='$'){const m=/^\$[a-z_]*\$/i.exec(t.slice(i,i+30));if(m){d=m[0];a+=d;i+=d.length-1;continue;}}
@@ -406,7 +412,11 @@ function bloques(t){const out=[];let a='',q=null,d=null;for(let i=0;i<t.length;i
  for(const s of bloques(fs.readFileSync(base,'utf8')))try{await db.exec(s);}catch(e){if(process.env.VER_BASE)console.log(e.message,'·',s.slice(0,90));}
  await db.exec(DATOS);
  for(const m of mig)await db.exec('begin;'+fs.readFileSync(path.join(dir,m),'utf8')+';commit;');
- for(const s of bloques(ESCENARIOS))try{await db.exec(s);}catch(e){await db.query('insert into resultados(ok,m) values(false,$1)',['error: '+e.message+' · '+s.slice(0,120)]);}
+ // Ajuste posterior del año (29/12/2026).
+ const pn=fs.readdirSync(dir).filter(n=>/_parametros_nomina\.sql$/.test(n)).map(n=>fs.readFileSync(path.join(dir,n),'utf8'))[0],trozo=pn&&[/create or replace function pg_temp\.pn_parche[\s\S]*?end\$f\$;/,/select pg_temp\.pn_parche\('platinum_internal\.banco_fuentes_filtro[\s\S]*?\$b\$\);/].map(r=>r.exec(pn)?.[0]);
+ if(trozo){assert(trozo.every(Boolean));// La base local sólo difiere de producción en el límite de semanas (1 a 53 en lugar de semana_valida).
+  trozo[1]=trozo[1].replace('f57897008415da8c2876a0b180520791','46257d548d937390f7050a5b0eb4761c');for(const s of trozo)await db.exec(s);}
+ for(const s of bloques(ESCENARIOS+(trozo?ENERO:'')))try{await db.exec(s);}catch(e){await db.query('insert into resultados(ok,m) values(false,$1)',['error: '+e.message+' · '+s.slice(0,120)]);}
  const r=(await db.query('select ok,m from resultados order by n')).rows,mal=r.filter(x=>!x.ok);
  for(const x of mal)console.error('FALLA '+x.m.slice(0,400));
  assert.equal(mal.length,0,mal.length+' escenarios fallan');assert.ok(r.length>=110,'escenarios ejecutados: '+r.length);

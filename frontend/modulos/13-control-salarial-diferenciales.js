@@ -98,11 +98,13 @@ async function siBorrar(id){
      no se asoma por ningún lado.
    La misma fórmula está en diferencial_sugerido() del Script 64, para que
    la app y la base no den números distintos. */
-function difSugerido(w){
+function difSugerido(w,sem){
   if(!w||!esVip())return null;
   const si=sueldoInternoDe(w.id);
   if(!si||si.sueldo_real==null||si.sueldo_imss==null)return null;
-  const dif=Number(si.sueldo_real)-Number(si.sueldo_imss);
+  // Periodo con parámetros propios: el sueldo real por sus días menos lo que se paga por nómina en esos mismos días.
+  const esp=sem?calendarioConParametros(w,'S'+String(sem).replace(/\D/g,'')):null;
+  const dif=esp?Number(si.sueldo_real)*esp.dias/7-sueldoPeriodoSemanal({...w,sal_semanal:si.sueldo_imss},esp):Number(si.sueldo_real)-Number(si.sueldo_imss);
   if(!(dif>0))return null;                       // sin diferencia, nada que sugerir
   return Math.round(dif*100)/100;
 }
@@ -117,7 +119,7 @@ function openDiferenciales(){
   /* `tocado` guarda a quién le movió el usuario el campo. Lo capturado a
      mano SIEMPRE gana sobre lo sugerido — incluso si lo dejó vacío. */
   window._DF={sem,obra:OBRA.id,gente,tocado:{},inicial:Object.fromEntries(gente.map(w=>[w.id,difDe(w.id,sem)]))};
-  const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w)).length;
+  const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w,sem)).length;
   modal2(`
     <div class="m-head"><h2>➕ Diferenciales · Semana ${esc(sem)}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
@@ -149,7 +151,7 @@ function dfValor(w){
   if(st.tocado[w.id]!==undefined)return st.tocado[w.id];
   const ya=difDe(w.id,st.sem);
   if(ya)return String(ya);
-  const sug=difSugerido(w);
+  const sug=difSugerido(w,st.sem);
   return sug?String(sug):'';
 }
 function dfMarcaTocado(id){
@@ -165,7 +167,7 @@ function dfRecalcular(){
   const st=window._DF; if(!st)return;
   let n=0;
   st.gente.forEach(w=>{
-    const sug=difSugerido(w); if(!sug)return;
+    const sug=difSugerido(w,st.sem); if(!sug)return;
     st.tocado[w.id]=undefined; delete st.tocado[w.id];
     const e=$('df-m-'+w.id); if(e)e.value=String(sug);
     n++;
@@ -182,13 +184,13 @@ function dfPinta(){
   $('df-out').innerHTML = vis.length
     ? `<div class="imp-row head" style="grid-template-columns:52px 1.7fr 1fr 1fr"><span>No.</span><span>Trabajador</span><span>Sueldo del periodo</span><span>Diferencial</span></div>`+
       vis.map(w=>{
-        const v=valor(w), sug=difSugerido(w);
+        const v=valor(w), sug=difSugerido(w,st.sem);
         // "auto" solo si el valor que se muestra ES el sugerido y nadie lo tocó
         const esAuto=!!sug&&!difDe(w.id,st.sem)&&st.tocado[w.id]===undefined&&String(v)===String(sug);
         return `<div class="imp-row" style="grid-template-columns:52px 1.7fr 1fr 1fr">
         <span>${w.no_trab??'—'}</span>
         <span><b>${esc(fullName(w))}</b>${w.estatus==='BAJA'?' <span class="badge BAJA" style="font-size:9.5px">BAJA</span>':''}</span>
-        <span>$${money(w.sal_semanal||0)}</span>
+        <span>$${money(periodoPago(w)==='QUINCENAL'?w.sal_semanal||0:sueldoDelPeriodo(w,'S'+st.sem))}</span>
         <span style="display:flex;align-items:center;gap:6px">
           <input type="number" step="0.01" min="0" id="df-m-${w.id}" value="${esc(String(v))}"
               placeholder="0.00" oninput="dfMarcaTocado('${w.id}')" style="padding:4px 8px;font-size:12.5px">
@@ -291,7 +293,7 @@ async function exportProyeccion(eleccion){
     try{DESC=fuentes.DESC;DIFS=fuentes.DIFS;FINTRANS=fuentes.FINTRANS;m=proyModelo(act,fins,sem,audits);}
     finally{DESC=actual.DESC;DIFS=actual.DIFS;FINTRANS=actual.FINTRANS;}
     proyExigirIngresos(m);
-    if(m.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))m=await isrQAplicarModelo(m,{guardar:true});
+    m=await isrAplicarAjustes(m,{guardar:true});
     m=jornadaAplicarModelo(aguinaldoAplicarModelo(m,globalThis._PY_AGUINALDOS),globalThis._PY_JORNADAS);
     if(window.__PLATINUM_REQUIERE_FLUJO&&!window.PLATINUM_FLOWS)throw Error('El módulo de coordinación no cargó. Recarga la plataforma.');
     if(window.PLATINUM_FLOWS)m=await window.PLATINUM_FLOWS.versionarModelo(m,{obras:[obra.id],sem,periodo,desde:d1,hasta:d2,versiones});
@@ -323,10 +325,26 @@ async function exportProyeccion(eleccion){
   }catch(e){toast('No se generó la proyección: '+e.message,'err');}
   finally{window._PROY_EXPORTANDO=false;if($('py-prev')&&globalThis._PY_FRESCOS!==false)pyPreview();}
 }
+/* Los días y la fecha de pago de cada nómina salen del calendario de cada centro: se leen antes de calcular varios centros. */
+async function calendariosDeCentros(ids){
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
+  if(P?.cargar)await Promise.all([...new Set(ids)].map(id=>P.cargar(id,null,true)));
+}
+/* Un libro no mezcla nóminas de distintos días: si algún centro tiene parámetros para esas fechas, todos deben tener las mismas. */
+function pcExigirMismasFechas(ids,desde,hasta){
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;if(!P?.resolver)return;
+  const xs=[...new Set(ids)].map(id=>{const o=OBRAS.find(x=>x.id===id),p=P.resolver(id,{fecha:desde,periodicidad:'SEMANAL'});return {o,p};});
+  const esp=xs.filter(x=>x.p?.parametros);if(!esp.length)return;
+  const mal=esp.find(x=>x.p.desde!==desde||x.p.hasta!==hasta);
+  if(mal)throw Error(`En ${mal.o?.nombre||'un centro'} la nómina es del ${fmtD(mal.p.desde)} al ${fmtD(mal.p.hasta)} (Parámetros de nómina). Usa esas fechas.`);
+  const sin=xs.find(x=>!x.p?.parametros);
+  if(sin)throw Error(`${sin.o?.nombre||'Un centro'} no tiene parámetros de nómina para el ${fmtD(desde)} al ${fmtD(hasta)}. Regístralos o elige un solo centro.`);
+}
 /* Contratistas de una sola razón social, con filtro de obra opcional. */
 async function pcDatosFrescos(codigo){
   const ids=obrasEmpresa(codigo).map(o=>o.id);
   if(!ids.length)throw Error('Esta empresa no tiene centros de trabajo disponibles.');
+  await Promise.all([calendariosDeCentros(ids),valoresFiscalesFrescos()]);
   const rs=await Promise.all([
     fetchAllRows(()=>sb.from('trabajadores').select('*').in('obra_id',ids).eq('eliminado',false)),
     fetchAllRows(()=>sb.from('descuentos').select('*').in('obra_id',ids)),
@@ -438,6 +456,7 @@ async function exportProyContratista(eleccion){
       return {ct,act,fins,ids:new Set(personal.map(w=>w.id))};
     });
     if(!candidatos.length)throw Error('No hay personal para esos contratistas y fechas.');
+    if(periodo!=='QUINCENAL')pcExigirMismasFechas(candidatos.flatMap(c=>c.act).filter(w=>periodoPago(w)==='SEMANAL').map(w=>w.obra_id),d1,d2);
     const versiones=await pcVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,d1,d2,periodo);
     if(versiones)candidatos.forEach(c=>Object.assign(c,window.PLATINUM_FLOWS.filtrarAbiertos(c.act,c.fins,versiones)));
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
@@ -452,7 +471,7 @@ async function exportProyContratista(eleccion){
     // Primero validar y construir TODOS; un desglose incompleto no deja un lote parcial.
     for(const c of modelos){
       let m=c.modelo;
-      if(m.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))m=await isrQAplicarModelo(m,{guardar:true});
+      m=await isrAplicarAjustes(m,{guardar:true});
       m=jornadaAplicarModelo(aguinaldoAplicarModelo(m,datos.aguinaldos),datos.jornadas);
       if(window.__PLATINUM_REQUIERE_FLUJO&&!window.PLATINUM_FLOWS)throw Error('El módulo de coordinación no cargó. Recarga la plataforma.');
       if(window.PLATINUM_FLOWS)m=await window.PLATINUM_FLOWS.versionarModelo(m,{obras:oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,periodo,contratista:c.ct,desde:d1,hasta:d2,versiones});

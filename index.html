@@ -703,7 +703,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261229.3">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261229.4">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 <style>
 /* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */
@@ -914,8 +914,10 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 <section class="nav-group" data-nav-section="Cálculo y proyecciones" aria-labelledby="nav-grupo-nomina-0">
   <h3 id="nav-grupo-nomina-0">Cálculo y proyecciones</h3>
   <div class="nav-tools"><button data-nav-primary="" class="sb-item" type="button" data-nav-label="Proyección de nómina" onclick="sbGo(openProyeccion,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calc" /></svg><span class="nav-action-label">Proyección de nómina</span></button>
+    <button class="sb-item" type="button" data-nav-label="Parámetros de nómina" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_PARAMETROS.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-settings" /></svg><span class="nav-action-label">Parámetros de nómina</span></button>
     <button class="sb-item" type="button" data-nav-label="Dispersión a otros bancos" data-nav-lectura="directa" onclick="sbGo(()=>PLATINUM_OTROS_BANCOS.abrir(),this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-card" /></svg><span class="nav-action-label">Dispersión a otros bancos</span></button>
-    <button class="sb-item" type="button" data-nav-label="ISR mensual quincenal" onclick="sbGo(openISRQuincenal,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calc" /></svg><span class="nav-action-label">ISR mensual quincenal</span></button></div>
+    <button class="sb-item" type="button" data-nav-label="ISR mensual quincenal" onclick="sbGo(openISRQuincenal,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calc" /></svg><span class="nav-action-label">ISR mensual quincenal</span></button>
+    <button class="sb-item" type="button" data-nav-label="Ajuste anual de ISR semanal" onclick="sbGo(openISRAnualSemanal,this)"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#pl-icon-calc" /></svg><span class="nav-action-label">Ajuste anual de ISR semanal</span></button></div>
 </section>
 <section class="nav-group" data-nav-section="Retenciones y prestaciones" aria-labelledby="nav-grupo-nomina-1">
   <h3 id="nav-grupo-nomina-1">Retenciones y prestaciones</h3>
@@ -1240,11 +1242,11 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 </div>
 
 <script src="platinum-sync.js?v=acad4e354e7d"></script>
-<script src="platinum-workflows.js?v=b84a93f5d218"></script>
+<script src="platinum-workflows.js?v=32a8a5a964c2"></script>
 <script src="platinum-rrhh.js?v=157e6374dbd1"></script>
 <script src="platinum-pagos-sabado.js?v=80e63f4f23b5"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
-<script src="assets/platinum-app.6b48a8e5a29720db.js" integrity="sha384-8cqIYd1Hb0sF1iy2jstLXO4Nxg6E4keoG3Q3+IgagdfGWlUoxOOSa53Oky5+ry0S" crossorigin="anonymous"></script>
+<script src="assets/platinum-app.bcc6bfb2d09d7d97.js" integrity="sha384-O94tifDen5AXBHviRQVRnJuSJMSkAfp62+ORUUKRXOvRj6d10nEnzdxG6aZ0kbDY" crossorigin="anonymous"></script>
 <script src="concentrado-contratistas.js?v=a33864d4a528"></script>
 </body>
 </html>

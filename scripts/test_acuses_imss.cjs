@@ -69,7 +69,7 @@ async function main(){
   c.fetchAllRows=async()=>({data:[],error:{message:'fallo de red'}});const cached=JSON.stringify(c.DOCSX);assert.equal(await c.refrescaDocsDe('w'),null);assert.equal(JSON.stringify(c.DOCSX),cached);
   const failed=await c.cargarAcusesTrabajadores(workers);assert.equal(failed.data.length,0);assert.equal(failed.error.message,'fallo de red');c.fetchAllRows=originalFetch;
   // Importar historia no debe sobrescribir la ficha de un reingreso nuevo.
-  vm.runInContext(fs.readFileSync('frontend/modulos/114-guardado-confirmado.js','utf8')+'\n'+fn('pdfDudas')+'\n'+fn('archivarPdfs')+'\nfunction textoError(e){return String(e?.message??e);}\n'+'\n'+fn('unaVez').replace('!exigeEdicion()','false')+'\n'+fn('applyPdfImport')+'\n'+fn('guardadoSinConfirmar'),c);
+  vm.runInContext(fs.readFileSync('frontend/modulos/116-guardado-confirmado.js','utf8')+'\n'+fn('pdfDudas')+'\n'+fn('archivarPdfs')+'\nfunction textoError(e){return String(e?.message??e);}\n'+'\n'+fn('unaVez').replace('!exigeEdicion()','false')+'\n'+fn('applyPdfImport')+'\n'+fn('guardadoSinConfirmar'),c);
   const controls={'pdf-cat':{value:'ACUSE_IMSS'},'pdf-sub':{value:'ALTA'},'pdf-sem':{value:''},'pdf-fecha':{value:''},'pdf-btn':{}};
   Object.assign(c,{$:id=>controls[id],USER:{email:'prueba@example.test'},OBRA:{id:'obra'},Blob,confirm:()=>true,markWrite(){},closeModal(){},toast(m,t){if(t==='err')console.error('AVISO',m);},_uuid:()=>'u'+Math.random(),loadObraData:async()=>{},fullName:()=> 'PRUEBA',SUBTIPO_ACUSE:t=>t==='BAJA'?'BAJA':t==='MODIFICACION SALARIAL'?'MODIFICACION SALARIAL':'ALTA',dmyISO:v=>v.split('/').reverse().join('-')});
   async function importCheck(worker,date,updatesExpected){

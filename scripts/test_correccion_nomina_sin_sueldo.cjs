@@ -7,7 +7,7 @@ const pago=(n,importe,q={})=>({id:'p'+n,trabajador_id:'w'+n,semana:'S39',importe
 function caja(extra={}){
  const c=pagina('',{OBRA:{id:'o',nombre:'CENTRO FICTICIO'},WORKERS:[],CHEQUES:[],PAGOS:[],CIERRES:[],CTRLNOI:[],FINTRANS:[],DESC:[],DIFS:[],avisos:[],esc:x=>String(x??''),money:x=>Number(x).toFixed(2),fullName:w=>w.nombre,
   redondearCentavos:x=>Math.round(Number(x)*100)/100,normSem:s=>String(s??'').replace(/\D/g,''),textoError:e=>e.message,today:()=>'2026-12-28',semRange:()=>['2026-12-21','2026-12-27'],semanaValida:n=>n>0,
-  metodoPagoPredeterminado:()=>'TRANSFERENCIA',asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true,difDe:()=>0,perDe:()=>({cve:'SEMANAL',dias:7}),periodoPago:()=>'SEMANAL',incAuditarCalculoGuardado:()=>null,retencionesDePeriodo:()=>({total:0}),descuentosDe:()=>[],
+  metodoPagoPredeterminado:()=>'TRANSFERENCIA',asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true,difDe:()=>0,perDe:()=>({cve:'SEMANAL',dias:7}),periodoPago:()=>'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal)||0,retencionesFueraDeCalendario:()=>[],incAuditarCalculoGuardado:()=>null,retencionesDePeriodo:()=>({total:0}),descuentosDe:()=>[],
   esVip:()=>false,puedeEditarTrabajador:()=>true,centroSoloQuincenal:()=>false,...extra});
  c.$=id=>c.document.getElementById(id);c.toast=(m,t)=>c.avisos.push([m,t]);c.modal=h=>{c.$('modals').innerHTML=h;};c.closeModal=()=>{};
  return c;

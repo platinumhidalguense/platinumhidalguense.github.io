@@ -26,6 +26,7 @@ let refreshed = 0;
 const box = {
   OBRA: { id: worker.obra_id }, WORKERS: [worker], DESC: [old], DIFS: [],
   perDe: () => ({ cve: 'SEMANAL', dias: 7 }),
+  perDePeriodo: () => ({ cve: 'SEMANAL', dias: 7 }), retencionesFueraDeCalendario: () => {},
   difDe: () => 0, redondearCentavos: n => Math.round((n + Number.EPSILON) * 100) / 100,
   fullName: () => 'PERSONA FICTICIA DE PRUEBA', empresaDeTrabajador: () => 'EMPRESA FICTICIA',
   OBRAS: [], ST: Object.fromEntries(['title','sub','head','cellC','cell','money','fin',
@@ -40,8 +41,9 @@ const box = {
       table === 'descuentos' ? [updated] : [], error: null };
   }
 };
+let fiscales=0,sinFiscales=false;Object.assign(box,{esc:x=>String(x),cargarValoresFiscales:async()=>{fiscales++;return sinFiscales?null:{};}});
 box.ALTAS_CORTAS=[];box.FINTRANS=[];vm.createContext(box);
-vm.runInContext([...['descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')),fn('function descuentosDe('),fn('async function proyLeerFiniquitos('),fn('async function proyCargarHistoricos('),fn('async function proyLeerBajasHistoricas('), fn('async function pyDatosFrescos('),
+vm.runInContext([...['descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionesDePeriodo'].map(n=>fn('function '+n+'(')),fn('function descuentosDe('),fn('async function proyLeerFiniquitos('),fn('async function proyCargarHistoricos('),fn('async function proyLeerBajasHistoricas('), fn('async function valoresFiscalesFrescos('),fn('async function pyDatosFrescos('),
   fn('function buildProyWS(')].join('\n'), box);
 vm.runInContext(fs.readFileSync('frontend/modulos/73-aguinaldo-integracion.js','utf8'),box);
 vm.runInContext(fn('function jornadaSinEsquema(')+'\n'+fn('async function jornadaLeerEventos('),box);
@@ -66,6 +68,18 @@ vm.runInContext(fn('function jornadaSinEsquema(')+'\n'+fn('async function jornad
   if (await box.pyDatosFrescos() || !elements['py-btn'].disabled)
     throw new Error('Export was not blocked on refresh failure');
   console.log('OK falla de actualización bloquea Excel obsoleto');
+  const leer=box.fetchAllRows;box.fetchAllRows=async query=>({data:query().table==='trabajadores'?[worker]:[],error:null});
+  const antes=fiscales;if(!await box.pyDatosFrescos()||fiscales!==antes+1)throw Error('No volvió a leer los valores fiscales');
+  sinFiscales=true;const previos=box.WORKERS;elements['py-btn'].disabled=false;
+  if(await box.pyDatosFrescos()||!elements['py-btn'].disabled||box._PY_FRESCOS!==false||box.WORKERS!==previos||!/valores fiscales vigentes/.test(elements['py-prev'].innerHTML))throw Error('Sin valores fiscales no se bloqueó la nómina');
+  // Una apertura anterior que falla tarde no borra la más reciente, que ya está lista.
+  {let soltar;const lento=new Promise(r=>soltar=r);let vez=0;const original=box.cargarValoresFiscales;box.cargarValoresFiscales=async()=>++vez===1?lento:{};
+   const primera=box.pyDatosFrescos();await new Promise(r=>setImmediate(r));if(!await box.pyDatosFrescos())throw Error('La segunda apertura debía quedar lista');
+   elements['py-prev'].innerHTML='LISTA';elements['py-btn'].disabled=false;soltar(null);
+   if(await primera||elements['py-prev'].innerHTML!=='LISTA'||elements['py-btn'].disabled)throw Error('La apertura anterior borró la vigente');
+   box.cargarValoresFiscales=original;console.log('OK una apertura anterior que falla tarde no borra la vigente');}
+  sinFiscales=false;box.fetchAllRows=leer;
+  console.log('OK valores fiscales releídos; sin ellos no se calcula ni se exporta');
   const reentry={...worker,estatus:'ACTIVO',fecha_baja:'2026-10-05',fecha_reingreso:'2026-10-12'};
   box.fetchAllRows=async build=>({data:build().table==='trabajadores'?[reentry]:[],error:['historial','historial_laboral_efectivo'].includes(build().table)?{message:'historial inaccesible'}:null});
   if(await box.pyDatosFrescos()||!elements['py-btn'].disabled||box._PY_FRESCOS!==false)

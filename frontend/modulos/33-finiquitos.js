@@ -119,7 +119,7 @@ function prFormulario(w,fecha,unificado=false,diasSemana=null){
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
         <div><label>Fecha de cálculo / baja</label><input id="pr-fecha" type="date" value="${esc(fecha)}" ${unificado?'readonly':''} oninput="calcPrestaciones('${id}')"></div>
         ${fld('pr-dias','Días trabajados sin pagar',diasSemana?Number(diasSemana.propuestos)||0:0,{type:'number',extra:`oninput="prDiasCambiaron('${id}')" min="0"`})}
-        ${infoDesc?fld('pr-info-dias','Días INFONAVIT no retenidos','',{type:'number',ph:'Auto: 1 si baja lunes',extra:`oninput="calcPrestaciones('${id}')" min="0" max="31" step="1"`})
+        ${infoDesc?fld('pr-info-dias','Días INFONAVIT no retenidos','',{type:'number',ph:'Auto en baja de lunes',extra:`oninput="calcPrestaciones('${id}')" min="0" max="31" step="1"`})
           :'<div><label>Crédito INFONAVIT</label><div class="fhint" style="margin-top:5px">No hay crédito activo. No se propone ni aplica retención.</div></div>'}
         <div><label>Escenario de separación</label><select id="pr-despido" onchange="prCambiarEscenario('${id}')"><option value="NO">Finiquito ordinario (renuncia/término)</option><option value="SI">Despido injustificado · art. 48</option><option value="ART50">Supuesto arts. 49 / 52 / 947 · art. 50</option><option value="JUSTIFICADO">Despido justificado · prima art. 162</option><option value="DEFUNCION">Defunción · prima art. 162</option><option value="RENUNCIA15">Renuncia con 15 años o más · art. 162</option></select></div>
       </div>
@@ -501,7 +501,7 @@ function calcPrestaciones(id){
     if($('pr-usar'))$('pr-usar').disabled=true;
     return;
   }
-  const diasInfo=infoDesc?(infoManual?diasCapturados:(fin.getDay()===1?1:0)):0;
+  const diasInfo=infoDesc?(infoManual?diasCapturados:diasInfonavitBaja(w,f)):0;
   let infoAplicado=0,infoOrigen=infoDesc?(infoManual?'CAPTURA_MANUAL':'AUTO_LUNES_BAJA'):'SIN_CREDITO';
   if(infoDesc){
     const numero=numeroCreditoInfonavit(infoDesc);

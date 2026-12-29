@@ -21,6 +21,7 @@ eq([h.cols,h.horas.slice(-2)],[15,['9:00','13:00']],'formato de semana completa 
 h=encabezado('2026-11-16','2026-11-18');eq([h.dias.length,h.cols],[3,9],'rango corto');
 // Sólo domingo: ningún día de firma.
 eq(box.asDiasRango('2026-11-22','2026-11-22').length,0,'domingo no genera columna');
+eq(box.asDiasRango('2026-12-21','2027-01-03').length,6,'un rango de dos semanas nunca pasa de las seis columnas de la hoja');
 // Hoja de nuevo ingreso con el mismo rango.
 const nb=XLSX.utils.sheet_to_json(box.asSheet([],{obra:'O',periodo:'P',d1:'2026-11-17',d2:'2026-11-21',h1:'8:00',h2:'17:00',h3:'9:00',h4:'13:00'},true),{header:1,defval:''});
 eq(nb[4].slice(2).filter(Boolean)[0],'MARTES\n17/NOV','nuevo ingreso con el mismo rango');

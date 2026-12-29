@@ -1,5 +1,5 @@
 /* Editar un centro sin regresar lo que otra persona corrigió, y el botón Atrás del navegador: cierra la ventana, regresa a la
-   pantalla anterior y sólo sale desde la primera al volver a pulsarlo. Código real de 01, 03 y 114; datos ficticios. */
+   pantalla anterior y sólo sale desde la primera al volver a pulsarlo. Código real de 01, 03 y 116; datos ficticios. */
 'use strict';
 const assert=require('node:assert/strict'),{partes,pagina,espera}=require('./soporte_interfaz.cjs');
 const CORTE={message:'TypeError: Failed to fetch',code:''};

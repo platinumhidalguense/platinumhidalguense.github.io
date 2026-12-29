@@ -91,22 +91,27 @@
    const dias=x=>(Date.parse(hoy+'T12:00:00Z')-Date.parse(x.hasta+'T12:00:00Z'))/86400000;
    return [...g.values()].filter(x=>x.restantes<MINIMO_PERIODOS&&dias(x)<=180);
   }
+  /* Nóminas con días propios (Parámetros de nómina), de la más reciente a la más antigua. */
+  function especiales(o){return lista(o).filter(p=>p.parametros).map(p=>contrato(p,o)).sort((a,b)=>b.desde.localeCompare(a.desde));}
   /* Siguientes periodos consecutivos: el servidor los propone y, ya revisados por la persona, los agrega. */
   async function siguientes(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'SIGUIENTES',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(typeof textoError==='function'?textoError(r.error):r.error.message);return r.data;}
   async function agregarSiguientes(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'AGREGAR_SIGUIENTES',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(typeof textoError==='function'?textoError(r.error):r.error.message);memorias.delete(key(o,null));await cargar(o,null,true);return r.data;}
   /* Consulta qué número interno recibiría un periodo, sin guardarlo. */
   async function previsar(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'INCORPORAR',p_datos:{obra_id:o,...datos,previsar:true}});if(r.error)throw Error(r.error.message);return r.data;}
   async function incorporar(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'INCORPORAR',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(r.error.message);memorias.delete(key(o,null));await cargar(o,null,true);return r.data;}
-  return Object.freeze({cargar,lista,estado,candidatos,resolver,porRango,propuesta,porAgotarse,siguientes,agregarSiguientes,previsar,incorporar,invalidar:()=>{generacion++;memorias.clear();pendientes.clear();estados.clear();}});
+  return Object.freeze({cargar,lista,estado,candidatos,resolver,porRango,propuesta,porAgotarse,especiales,siguientes,agregarSiguientes,previsar,incorporar,invalidar:()=>{generacion++;memorias.clear();pendientes.clear();estados.clear();}});
  }
  const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
  const rango=(d,h)=>{const [a,m,x]=String(d).split('-').map(Number),[b,n,y]=String(h).split('-').map(Number);
   return a===b&&m===n?`${x}–${y} ${MESES[m-1]} ${a}`:a===b?`${x} ${MESES[m-1]} – ${y} ${MESES[n-1]} ${a}`:`${x} ${MESES[m-1]} ${a} – ${y} ${MESES[n-1]} ${b}`;};
  const perTexto=p=>p==='QUINCENAL'?'Quincenal':p==='SEMANAL'?'Semanal':p==='MENSUAL'?'Mensual':String(p||'');
- /* Texto visible: número NOI, rango, periodicidad y ejercicio. La clave operativa sólo aparece si no hay número NOI documentado. */
- const visible=p=>`${p.numero_noi?'NOI '+p.numero_noi:'Clave histórica S'+p.semana+' · NOI sin documentar'} · ${rango(p.desde,p.hasta)} · ${perTexto(p.periodicidad)} · Ejercicio ${p.anio}`;
  const dma=v=>String(v??'').split('-').reverse().join('/');
- const etiqueta=(o,p)=>`${o.empresa_codigo} · ${o.nombre} · Ejercicio ${p.anio} · ${p.numero_noi?'Periodo NOI '+p.numero_noi:'Clave histórica S'+p.semana+' · NOI sin documentar'} · ${dma(p.desde)} al ${dma(p.hasta)}`;
+ /* Texto visible: número NOI, rango, periodicidad y ejercicio. La clave operativa sólo aparece si no hay número NOI documentado.
+    Una nómina con días propios dice cuántos son y cuándo se paga. */
+ const propios=p=>p.parametros?` · ${p.parametros.dias_pago} días, pago ${dma(p.fecha_pago)}`:'';
+ const nombreNoi=(p,noi)=>p.numero_noi?noi+p.numero_noi:p.parametros?'Semana '+p.semana:'Clave histórica S'+p.semana+' · NOI sin documentar';
+ const visible=p=>`${nombreNoi(p,'NOI ')} · ${rango(p.desde,p.hasta)}${propios(p)} · ${perTexto(p.periodicidad)} · Ejercicio ${p.anio}`;
+ const etiqueta=(o,p)=>`${o.empresa_codigo} · ${o.nombre} · Ejercicio ${p.anio} · ${nombreNoi(p,'Periodo NOI ')} · ${dma(p.desde)} al ${dma(p.hasta)}${propios(p)}`;
  const rotulo=p=>p?.numero_noi?`NOI ${p.numero_noi}`:`SEMANA ${p?.semana??''}`;
  const estricto=o=>o?.empresa_codigo==='JIRE';
  const fechaLocal=d=>fechaMexico(d);
@@ -131,6 +136,8 @@
  function de(o,solicitud){const p=servicio.resolver(o?.id,solicitud);if(!p&&estricto(o))throw Error(motivo(o,solicitud));return p;}
  async function cargar(o,an=null,forzar=false){const d=await servicio.cargar(o,an,forzar);if(typeof OBRAS!=='undefined'){const centro=OBRAS.find(x=>x.id===o);if(centro&&centro.empresa_codigo===d.empresa_codigo)centro.periodos_noi=d.periodos;}return d;}
 
+ /* Calendarios de los demás centros en segundo plano: varias pantallas los consultan sin abrir el centro. Un fallo no detiene nada. */
+ async function precargar(ids){for(const id of ids)if(servicio.estado(id).estado==='SIN_CARGAR')await cargar(id).catch(()=>null);}
  /* ---------- Selector de periodo documentado (proyección y demás capturas por periodo) ----------
     Centros con calendario estricto (JIRE): lista de periodos documentados (NOI, rango, periodicidad, ejercicio). La clave
     operativa viaja en el campo oculto `<prefijo>-sem`, que siguen leyendo los consumidores históricos. Otros centros
@@ -199,8 +206,11 @@
   document.addEventListener('input',e=>{
    const m=/^(.+)-d[12]$/.exec(e.target?.id||'');if(!m||!document.getElementById(m[1]+'-per'))return;
    const x=m[1],o=centroDe(x),per=document.getElementById(x+'-periodo')?.value;
-   aplicar(x,servicio.porRango(o?.id,document.getElementById(x+'-d1').value,document.getElementById(x+'-d2').value,per),{fechas:false});
+   const de=document.getElementById(x+'-d1').value,ha=document.getElementById(x+'-d2').value;let p=servicio.porRango(o?.id,de,ha,per);
+   // La lista de asistencia se firma de lunes a domingo aunque la nómina de esos días esté partida: su número es el de esa nómina.
+   if(!p&&x==='as'&&de&&typeof root.asSemanaNatural==='function'){const q=servicio.resolver(o?.id,{fecha:de,periodicidad:'SEMANAL'});if(q?.parametros&&String(root.asSemanaNatural(null,q))===de+','+ha)p=q;}
+   aplicar(x,p,{fechas:false});
   },true);
  }
- root.PLATINUM_PERIODOS=Object.freeze({...servicio,cargar,crear,contrato,etiqueta,visible,rotulo,estricto,de,motivo,fechaLocal,campo,montar,aplicar,seleccionado,opciones,avisoVigencia,abrirCalendario});
+ root.PLATINUM_PERIODOS=Object.freeze({...servicio,cargar,precargar,crear,contrato,etiqueta,visible,rotulo,estricto,de,motivo,fechaLocal,campo,montar,aplicar,seleccionado,opciones,avisoVigencia,abrirCalendario});
 })(typeof window!=='undefined'?window:globalThis);

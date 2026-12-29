@@ -1,6 +1,6 @@
 // Reproduce residuos de cálculo guardados con una identidad enteramente ficticia.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
-const names=['PERIODOS','periodoPago','perDe','ISR_M','isrTarifa','F_SEM','factorISR','isrPeriodo','FISC','redondearCentavos','nominaPeriodo','descuentoFaltasNOI','incAuditarCalculoGuardado','retencionesDePeriodo'];
+const names=['PERIODOS','periodoPago','perDe','ISR_M','isrTarifa','F_SEM','factorISR','isrPeriodo','FISC','redondearCentavos','nominaPeriodo','descuentoFaltasNOI','incAuditarCalculoGuardado','retencionesFueraDeCalendario','retencionesDePeriodo'];
 let src='';for(const file of ['08-retenciones-incidencias','27-fiscal-costos','29-bajas-creditos-motor']){
  const s=fs.readFileSync('frontend/modulos/'+file+'.js','utf8');for(const n of acorn.parse(s,{ecmaVersion:'latest'}).body)
  if(n.type==='FunctionDeclaration'&&names.includes(n.id.name)||n.type==='VariableDeclaration'&&n.declarations.some(d=>names.includes(d.id.name)))src+=s.slice(n.start,n.end)+'\n';

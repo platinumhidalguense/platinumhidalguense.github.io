@@ -30,13 +30,13 @@ async function rrhhVistaActual(id,sem,permisos){
   const [desde,hasta]=semRange(sem),c=pyCandidatos(desde,hasta,'TODOS'),act=c.act.filter(w=>w.id===id),fins=c.fins.filter(w=>w.id===id),audits=await proyLeerFiniquitos(fins);
   if(OBRA?.id!==obra.id)throw Error('Cambió el centro durante la carga.');
   let modelo=proyModelo(act,fins,'S'+sem,audits);
-  if(modelo.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))modelo=await isrQAplicarModelo(modelo);
+  modelo=await isrAplicarAjustes(modelo);
   modelo=aguinaldoAplicarModelo(modelo,(globalThis._PY_AGUINALDOS||[]).filter(l=>l.trabajador_id===id));
   modelo=jornadaAplicarModelo(modelo,(globalThis._PY_JORNADAS||[]).filter(e=>e.trabajador_id===id));
   const f=modelo.filas[0];
   if(!f)throw Error('Este trabajador no es candidato a nómina o finiquito de esa semana según las fuentes actuales. No se inventará un importe.');
   const referencias=rrhhReferenciasModelo(modelo.filas,audits,'S'+sem,before.fuente).trabajadores[id];
-  if(f.isr_mensual)referencias.isr_mensual=f.isr_mensual;
+  for(const k of ['isr_mensual','isr_anual'])if(f[k])referencias[k]=f[k];
   const after=await window.PLATINUM_FLOWS.call('FUENTE',{obra_id:obra.id,semana:sem});
   if(OBRA?.id!==obra.id||before.fuente!==after.fuente)throw Error('Una fuente cambió durante la lectura. Actualiza antes de revisar.');
   if(!permisos.vip)delete referencias.prevision;if(!permisos.salud)delete referencias.finiquito_detalle;

@@ -27,6 +27,75 @@ Las proyecciones siguen componiendo salarios y retenciones registrados, más el
 ISR de la quincena. Sus fotografías nuevas incluyen el motor y el perfil
 utilizados como metadatos. Las fotografías históricas permanecen intactas.
 
+## Parámetros de nómina: periodos semanales de otros días
+
+`114-parametros-nomina.js` (Nómina → Parámetros de nómina) fija, por centro, los
+días y la fecha de pago de dos nóminas seguidas. Sirve para el cambio de año: la
+semana que lo cruza se paga en dos partes (por ejemplo, 4 y 10 días) en lugar de
+dos semanas de 7. Sin parámetros guardados, todo se calcula en siete días como
+siempre, al centavo.
+
+| Concepto | Regla en un periodo de N días |
+| --- | --- |
+| Sueldo, IMSS e ISR | N días. El ISR eleva el gravable al mes con N × 12 ÷ 365, como en la semana. |
+| Subsidio para el empleo | UMA mensual × porcentaje ÷ 30.4 × N, con el tope de ingreso mensual llevado a N días. |
+| Valores fiscales | Los vigentes en la fecha de pago. Si falta alguno, la pantalla y la proyección lo dicen; no se inventan. |
+| Faltas | Cada una descuenta 7/6 de día con seis días laborables; nunca más que los días del periodo. |
+| INFONAVIT y FONACOT | En proporción a los días. |
+| Préstamos y descuentos fijos | Completos, o en proporción si así se elige. |
+| Neto registrado a mano | Su diferencia con el cálculo se paga en proporción a los días. |
+
+- La numeración de semanas no cambia: las dos partes ocupan las semanas que ya
+  tenían, con otras fechas.
+- El calendario guardado es la única fuente de los días. Proyección, faltas,
+  incapacidades, créditos, banco y conciliación lo consultan; ninguna pantalla
+  recalcula por su cuenta de lunes a domingo.
+- Lo capturado con las fechas anteriores (incapacidades, suspensiones y ajustes de
+  crédito) no se aplica en silencio: se mueve con su nómina o la detiene con un
+  aviso de qué volver a guardar.
+- Los días de un certificado IMSS van a la nómina de su fecha. Si ésta no tenía
+  esa incapacidad se crea ahí, pendiente de recalcular, y si la otra se queda sin
+  días se retira: ningún día sin salario se pierde al partir ni al volver a siete.
+- El importe de una incapacidad semanal usa los valores fiscales del día de pago
+  de su nómina, igual que el sueldo, y no los del día en que se captura.
+- Una fecha de pago documentada en Calendario NOI es informativa: sólo la que se
+  captura en Parámetros de nómina cambia los valores fiscales del periodo.
+- No se puede cambiar una semana con cierre autorizado, faltas, horas extra o
+  aguinaldo ya aplicados con los días anteriores: primero se anulan. Los pagos
+  bancarios y los diferenciales guardados sólo se avisan.
+
+## Mes de 30.4 días por centro
+
+NOI lleva el ingreso semanal al mes para aplicar la tarifa. En casi todos los centros lo
+hace con 365 ÷ 12 días, igual que el motor; en alguno está configurado con 30.4 y el ISR
+de la semana cambia unos centavos. Ese dato se guarda por centro en
+`config.motores_nomina.SEMANAL.por_obra.<centro>.dias_mes`. Con él, el subsidio es la parte
+proporcional del subsidio mensual y el tope se compara con el ingreso llevado al mes. Sin
+él, el cálculo es el de siempre. Sólo se registra después de comprobarlo con recibos
+timbrados del centro. `desde` indica la primera nómina a la que aplica: las anteriores ya se
+pagaron y sus faltas guardadas conservan su importe.
+
+## Ajuste anual de ISR en la última nómina semanal del año
+
+«Ajuste anual de ISR semanal» importa el «Desglose de ISR» Anual de NOI. Lo lleva sólo
+quien viene en el archivo; los demás conservan la retención normal de la semana.
+
+- La última nómina del año es la que contiene el 31 de diciembre o, si ésa se paga en
+  enero, la anterior. La determina el servidor con el calendario del centro.
+- De NOI se guardan el gravable, el subsidio aplicado y el ISR retenido en el año. Al
+  gravable se le resta el de esta nómina, para sumarle el que resulte al final: una falta
+  que NOI no traía y se captura después recalcula sola el ajuste. Si NOI ya la traía hay que
+  importar otra vez; la nómina avisa cuando lo ganado cambió después de importar.
+- ISR de la nómina = ISR del año con la tarifa anual oficial − subsidio aplicado − ISR ya
+  retenido. Si sale negativo, no se retiene nada y la diferencia queda como saldo a favor.
+- La previsión no absorbe el cambio: lo refleja el neto de la persona.
+- Si NOI calculó con otra tarifa anual (se comprueba reproduciendo su importe con los
+  límites que trae el archivo), se avisa, se pide confirmar y se aplica la oficial. Un
+  importe que no se puede reproducir no se guarda.
+- La fotografía de la nómina se rechaza si falta el ajuste de alguien, si trae uno que ya
+  no está guardado o si su importe no corresponde. Con el periodo autorizado no se cambia, tampoco
+  desde otro centro al que se haya trasladado la persona.
+
 ## ISR de cada quincena
 
 La plataforma lo calcula sola con las tarifas oficiales vigentes (Anexo 8 de la
@@ -93,6 +162,21 @@ aguinaldo, horas extra e ISR de segunda quincena se detienen e indican qué falt
 desde cuándo y quién lo captura. Los ya usados no se editan; un error se anula con
 motivo. No se anotan proyecciones ni valores sin publicar.
 
+La tabla se lee al entrar, cada quince minutos y antes de calcular una nómina. Si no se
+puede leer, la nómina no se calcula ni se exporta: el respaldo del programa sólo trae
+2025 y 2026. En lo que sigue abierto, la proyección avisa sin cambiar importes: qué
+valor de los que mueven ese pago falta (el seguro de daños y la UMI, sólo si la
+retención va por días), quién quedó debajo del salario mínimo del día de pago y a quién
+se le paga un neto que su ficha guardó con valores anteriores. La ficha calcula el neto
+con los valores del día en que se cambia: se actualiza cuando los nuevos ya rigen y la
+nómina anterior ya está autorizada, porque mientras siga abierta un salario nuevo
+también la cambia. Si falta un valor del que depende el neto, no se pide actualizarlo.
+
+La nómina paga el neto registrado en la ficha, no el que resulta del salario diario.
+Si los dos no coinciden, la ficha lo dice y ofrece «Usar ese neto»; nunca lo cambia sola,
+porque puede ser pactado. Al guardar un salario diario nuevo con el neto anterior pide
+confirmarlo, y la proyección señala a quien tiene un neto menor al de su salario.
+
 Pruebas principales:
 
 - `test_motores_nomina_separados.cjs`: huella de 8,064 escenarios semanales
@@ -109,6 +193,9 @@ Pruebas principales:
   persona, lectura de los tres desgloses, nómina y pantalla.
 - `test_isr_quincenal_automatico_pg.cjs`: el servidor y el navegador calculan lo
   mismo; guardado, permisos y fotografía (requiere las definiciones privadas).
+- `test_isr_anual_semanal.cjs` y `test_isr_anual_semanal_pg.cjs`: mes de 30.4 días, lectura del
+  desglose anual, nómina, pantalla, servidor y fotografía (el segundo requiere las
+  definiciones privadas).
 - `test_modularizacion.cjs`: integridad de funciones y composición monetaria.
 
 Los reportes y los cruces con datos reales se conservan en el espacio privado

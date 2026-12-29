@@ -32,7 +32,7 @@ box.PDFLib=window.PDFLib={PDFDocument:{load:async b=>({hojas:leerPdf(b)}),create
 box.pdfjsLib=window.pdfjsLib={getDocument:({data})=>({promise:(async()=>{const h=leerPdf(data);return{numPages:h.length,destroy:async()=>{},getPage:async p=>({getTextContent:async()=>({items:h[p-1].startsWith('IMG:')?[]:[{str:h[p-1]}]}),getViewport:({scale})=>({width:612*scale,height:792*scale}),render:({canvasContext})=>{canvasContext.lienzo.texto=h[p-1].slice(4);return{promise:Promise.resolve()};}})};})()})};
 box.createImageBitmap=async()=>({width:100,height:200,close(){}});
 const crear=document.createElement.bind(document);document.createElement=t=>{const e=crear(t);if(t==='canvas'){e.getContext=()=>({lienzo:e,fillRect(){},drawImage(){}});e.toBlob=r=>r(new Blob(['jpg']));}return e;};
-vm.createContext(box);for(const m of ['114-guardado-confirmado','113-contratos-firmados'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
+vm.createContext(box);for(const m of ['116-guardado-confirmado','113-contratos-firmados'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
 const C=window.PLATINUM_CONTRATOS_FIRMADOS,centro=G.filter(w=>w.obra_id==='centro'),quien=(o,p=centro)=>C.identificar(o,p).w?.id||null;
 const pdf=(n,t)=>new File(['%PDF'+t],n),jpg=(n,t='')=>new File([Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.from(t)])],n);
 const $=id=>document.getElementById(id),filas=()=>[...document.querySelectorAll('[data-cf-fila]')],espera=async(f,q)=>{for(let i=0;i<400;i++){if(f())return;await new Promise(r=>setTimeout(r,5));}assert.fail('no terminó: '+q);};

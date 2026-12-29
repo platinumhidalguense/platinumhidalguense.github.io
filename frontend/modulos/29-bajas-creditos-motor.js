@@ -143,14 +143,15 @@ function vnFicha(todas,e,centro){
   return {w,otras:w?todas.filter(x=>x!==w&&(x.curp===e.curp||x.nss&&x.nss===e.nss)).sort((a,b)=>(b.estatus==='ACTIVO')-(a.estatus==='ACTIVO')):[]};
 }
 /* Al cambiar SD o SDI, el neto que paga la nómina también cambia: se calcula con el mismo motor y se guarda junto.
-   Si hoy cobra algo distinto a lo que da su salario diario, no se marca solo: puede ser un neto pactado. */
+   Si hoy cobra algo distinto a lo que da su salario diario (con los valores de hoy o con los del año anterior), no se marca solo:
+   puede ser un neto pactado. */
 function vnNeto(w,e,sdDif,sdiDif,quinDif){
   if(!sdDif&&!sdiDif||quinDif||e.quincenal!=null)return null;
   try{
     const actual=Number(w.sal_semanal)||0,nuevo=Math.round(sueldoNetoPeriodo(e.sd,e.sdi??w.sdi,w).neto*100)/100;
     if(!(nuevo>0)||Math.abs(nuevo-actual)<=.01)return null;
     const antes=sueldoNetoPeriodo(w.sd,w.sdi,w).neto,bruto=(Number(w.sd)||0)*(w.periodo_pago==='QUINCENAL'?15:7);
-    return {actual,nuevo,segunSalario:!actual||Math.abs(actual-antes)<=1||Math.abs(actual-bruto)<=1};
+    return {actual,nuevo,segunSalario:!actual||Math.abs(actual-antes)<=1||Math.abs(actual-bruto)<=1||netoDeValoresAnteriores(w)};
   }catch(_){return null;}
 }
 function vnOpciones(d,i){
@@ -184,6 +185,7 @@ function smAssist(extra){
   if(!sal.value||(sal.dataset?.sugerido!=null&&sal.value===sal.dataset.sugerido)){sal.value=neto;(sal.dataset||(sal.dataset={})).sugerido=neto;}
   else if(Number(sal.value)!==Number(neto))salAviso=` <span style="color:var(--amber)">Se conservó el salario del periodo capturado ($${money(Number(sal.value))}).</span>`;
   $('h-sd').innerHTML=`<b>SD $${money(sd)} = $${money(f.sm)} + $${extra}</b> · ${f.texto} · <b>${nn.periodo.toLowerCase()} NETO estimado $${money(nn.neto)}</b> (bruto − ISR/subsidio − IMSS, con su motor correspondiente).${salAviso}`;
+  if(typeof wfNetoAviso==='function')wfNetoAviso();
 }
 
 /* --- BAJAS CON MOTIVO LEGAL Y DOCUMENTO SEGÚN MOTIVO --- */
@@ -476,7 +478,7 @@ function nominaPeriodo(w,opts){
 /* Diferencia de NETO entre semana normal y semana con faltas — esto es lo que se descuenta
    en la proyección para cuadrar AL CENTAVO con el neto de NOI. */
 function descuentoFaltasNOI(w,faltas,premios,dias,incapacidadIMSS,contexto){
-  return periodoPago(w)==='QUINCENAL'?descuentoFaltasQuincenal(w,faltas,premios,dias,incapacidadIMSS,contexto):descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contexto);
+  return periodoPago(w)==='QUINCENAL'?descuentoFaltasQuincenal(w,faltas,premios,dias,incapacidadIMSS,contexto):descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contextoSemanalExacto(w,contexto));
 }
 
 /* ---------- v11: EXPORT ALTAS PARA CONTADORA (NOI + SUA + TXT) ---------- */

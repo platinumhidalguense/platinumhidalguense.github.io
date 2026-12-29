@@ -16,11 +16,11 @@ function sesion(tabla,{borrar=true}={}){
    return {data:J(van),error:null};}).then(a,b)};return q;};
  const box={document,console,Number,Math,String,Object,Array,Map,Set,Date,Promise,Error,JSON,avisos,escrito,OBRA:{id:'o'},USER:{email:'prueba@ficticio.test'},DIFS:J(tabla),sb:{from},fetchAllRows:f=>f(),
   esc:s=>String(s??''),argJs:v=>"'"+v+"'",money:v=>Number(v||0).toFixed(2),fmtD:x=>x,fullName:w=>w.nombres,toast:(m,t)=>avisos.push([t,m]),markWrite(){},closeModal2(){box.cerrada=true;},
-  modal2:h=>{document.getElementById('m').innerHTML=h;},difSugerido:()=>null,sueldosInternosCarga:async()=>{},esVip:()=>false,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,pyPreview(){},
+  modal2:h=>{document.getElementById('m').innerHTML=h;},difSugerido:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),sueldosInternosCarga:async()=>{},esVip:()=>false,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,pyPreview(){},
   pyCandidatos:()=>({act:[...gente],fins:[baja]}),pySemanaSel:()=>39,conCentroCompleto:f=>f(),setTimeout:f=>f&&0};
  box.window=box;box.$=id=>document.getElementById(id);vm.createContext(box);
  box.difDe=(id,s)=>Number(box.DIFS.find(x=>x.trabajador_id===id&&String(x.semana)===String(s).replace(/\D/g,''))?.monto)||0;
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../frontend/modulos/114-guardado-confirmado.js'),'utf8')+/async function unaVez[\s\S]*?\n}/.exec(fs.readFileSync(path.join(__dirname,'../frontend/modulos/29-bajas-creditos-motor.js'),'utf8'))[0]+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}",box);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../frontend/modulos/116-guardado-confirmado.js'),'utf8')+/async function unaVez[\s\S]*?\n}/.exec(fs.readFileSync(path.join(__dirname,'../frontend/modulos/29-bajas-creditos-motor.js'),'utf8'))[0]+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}",box);
  vm.runInContext(cod.join('\n'),box);
  box.document.body.insertAdjacentHTML('beforeend','<input id="py-sem" value="39"><input id="py-d1" value="2026-12-21"><input id="py-d2" value="2026-12-27"><select id="py-periodo"></select>');
  // La ventana real, con la gente que da la proyección.

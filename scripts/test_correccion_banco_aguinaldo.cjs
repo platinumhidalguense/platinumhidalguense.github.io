@@ -38,7 +38,7 @@ const money=v=>v==null||v===''?'':Number(v).toLocaleString('es-MX',{minimumFract
 const fmtD=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'';
 const today=()=>'2026-12-10';
 `+code.join('\n'),box);
-for(const m of ['58-conciliador-core','44-respaldo-recibos','72-aguinaldo-nucleo','74-aguinaldo-corrida','114-guardado-confirmado','115-contexto-archivo-noi','88-conciliador-aguinaldo'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
+for(const m of ['58-conciliador-core','44-respaldo-recibos','72-aguinaldo-nucleo','74-aguinaldo-corrida','116-guardado-confirmado','117-contexto-archivo-noi','88-conciliador-aguinaldo'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
 Object.assign(box,{modal:h=>{document.getElementById('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';},toast:(s,t)=>toasts.push({s,t}),puedeEditarTrabajador:()=>true,razonSocialEmpresa:()=>'RAZÓN FICTICIA',pdfBytesToText:async b=>{const t=new TextDecoder().decode(b);if(t==='DAÑADO')throw Error('El PDF está dañado');return t;}});
 const CA=box.PLATINUM_CONCILIADOR_AGUINALDO,P=CA._pruebas,$=id=>document.getElementById(id),q=s=>document.querySelector(s);
 const click=el=>{assert(el,'elemento inexistente');el.dispatchEvent(new window.Event('click',{bubbles:true}));},cag=(a,x='')=>click(q(`[data-cag="${a}"]${x}`));

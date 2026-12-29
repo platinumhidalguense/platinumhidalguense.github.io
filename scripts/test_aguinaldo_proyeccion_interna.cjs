@@ -8,7 +8,7 @@ const tarifa=[[0.01,1e12,0,10]],fiscal={uma:117.31,subsidio_pct:15.02,subsidio_t
 const box={window:null,XLSX,console,Date,Math,Number,String,Array,Object,Set,Map,JSON,redondearCentavos:r2,ISR_M:tarifa,
  fullName:w=>w.nombres,periodoPago:w=>w.periodo_pago,OBRAS:[{id:'o',nombre:'CENTRO PLATINUM'},{id:'j',nombre:'CENTRO JIRE'}],razonSocialEmpresa:()=>'EMPRESA FICTICIA',
  fmtD:v=>String(v).split('-').reverse().join('/'),today:()=>'2026-12-03',money:v=>Number(v).toFixed(2),esc:v=>String(v??''),
- FISC:()=>fiscal,nominaSemanal:w=>{llamadas.push('SEMANAL');return{bruto:w.sd*7};},nominaQuincenal:w=>{llamadas.push('QUINCENAL');return{bruto:w.sd*15};},
+ FISC:()=>fiscal,calendarioConParametros:()=>null,calendarioSemanalFechas:(o,desde,hasta)=>({desde,hasta}),nominaSemanal:w=>{llamadas.push('SEMANAL');return{bruto:w.sd*7};},nominaQuincenal:w=>{llamadas.push('QUINCENAL');return{bruto:w.sd*15};},
  perfilNominaQuincenal:()=>({dias_fiscales:15}),isrPeriodo:b=>b*.1,isrOrdinarioQuincenal:b=>({isr:r2(b*.1),subsidio:0})};
 box.window=box;box.PLATINUM_AGUINALDO=A;vm.createContext(box);
 const excel=fs.readFileSync('frontend/modulos/07-exportacion-corporativa.js','utf8');vm.runInContext(excel.slice(0,excel.indexOf('function dlPlain')),box);

@@ -402,7 +402,7 @@
   return {isrBrutoRaw,isrBruto,subsidio,isr};
  }
  function isrArt96Semanal(o,fiscal,isrPeriodo){
-  const b=isrSemanalMotor(o.bruto_ordinario,o.dias,fiscal,isrPeriodo),c=isrSemanalMotor(r2(o.bruto_ordinario+o.gravado),o.dias,fiscal,isrPeriodo);
+  const q=o.motor||(x=>isrSemanalMotor(x,o.dias,fiscal,isrPeriodo)),b=q(o.bruto_ordinario),c=q(r2(o.bruto_ordinario+o.gravado)); // motor: cálculo propio del centro
   return {metodo:'ART96',periodicidad:'SEMANAL',bruto_ordinario:o.bruto_ordinario,dias:o.dias,isr_ordinario:b.isr,subsidio_ordinario:b.subsidio,
    isr_con_aguinaldo:c.isr,subsidio_con_aguinaldo:c.subsidio,isr:r2(Math.max(0,c.isr-b.isr)),
    efecto_subsidio:r2(b.subsidio-c.subsidio)};

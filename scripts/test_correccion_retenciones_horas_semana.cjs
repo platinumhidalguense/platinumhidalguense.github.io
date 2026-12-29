@@ -1,6 +1,6 @@
 /* Horas extra de la semana en una sola rejilla: importes antes de guardar, guardado en orden de fecha y resultado por renglón.
    También: al guardar faltas se llega al Excel de NOI en su misma nómina, y al terminar un aviso INFONAVIT se vuelve a la lista.
-   Código real de 29, 37, 57, 94 y 114 con un servidor en memoria. Datos ficticios. */
+   Código real de 29, 37, 57, 94 y 116 con un servidor en memoria. Datos ficticios. */
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto'),{parseHTML}=require('linkedom');
 // Tabla de valores de la prueba: los de 2027 son inventados, sólo para poder calcular esa semana.
 globalThis.valoresFiscalesDe=clave=>({SM_GENERAL:[['2026-01-01','2027-12-31',300]],UMA:[['2026-01-01','2027-12-31',110]]}[clave]||[]).map(([desde,hasta,valor])=>({desde,hasta,valor,fuente:'PRUEBA'}));
@@ -33,10 +33,10 @@ function montar({hoy='2026-12-27',lunes='2026-12-21',menu=true}={}){
   $:id=>document.getElementById(id),esc:s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fmtD:s=>String(s||'').split('-').reverse().join('/'),fechaClara:s=>String(s),money:v=>Number(v||0).toFixed(2),fullName:w=>w.nombres,today:()=>hoy,textoError:e=>e.message,puedeEscribir:()=>true,
   toast:(t,c)=>avisos.push([c,t]),confirm:t=>{preguntas.push(t);return true;},modal:h=>{document.getElementById('m').innerHTML=h;},modal2(){},closeModal(){document.getElementById('m').innerHTML='';},closeModal2(){},openDetail(){},markWrite(){},loadObraData:async()=>{},puedeEditarTrabajador:()=>m.edita,exigeEdicion:()=>m.edita,conCentroCompleto:f=>f(),fetchAllRows:f=>f(),
   weekBounds:()=>[lunes,domingo],isoWeekDe:()=>39,asActivosSemana:()=>[...box.WORKERS],asVigenteSemana:(w,f)=>w.fecha_alta<=f,asGruposCuadrilla:g=>[{contratista:'C',cuadrilla:'1',gente:g}],asExcluidosEn:()=>['2026-12-25'],vacEsAjuste:()=>false,detalleDiasVac:()=>({laborables:[]}),
-  FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),perDe:()=>({dias:7}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),retencionDiasExtra:()=>0,descuentoFaltasNOI:(w,f)=>({monto:300*f,normal:{neto:2300},conFaltas:{neto:2300-300*f}}),
+  FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),perDe:()=>({dias:7}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),retencionDiasExtra:()=>0,descuentoFaltasNOI:(w,f)=>({monto:300*f,normal:{neto:2300},conFaltas:{neto:2300-300*f}}),
   navBoton:e=>menu?{e}:null,navIrA:async e=>{m.navego.push(e);},sb:{rpc,from}};
  Object.assign(window,{PLATINUM_CALENDARIO_CORE:core,PLATINUM_JORNADA:J,PLATINUM_JORNADA_UI:{}});vm.createContext(box);
- vm.runInContext(lee('114-guardado-confirmado.js')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]+'\n'+lee('57-calendario-trabajador.js'),box);
+ vm.runInContext(lee('116-guardado-confirmado.js')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(lee('29-bajas-creditos-motor.js'))[0]+'\n'+lee('57-calendario-trabajador.js'),box);
  const $=id=>document.getElementById(id),tick=async(k=60)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r));},casilla=(id,f)=>[...document.querySelectorAll('[data-k]')].find(b=>b.getAttribute('data-k')===id+'|'+f);
  return Object.assign(m,{$,tick,casilla,texto:()=>$('flt-cuerpo').textContent.replace(/\s+/g,' '),
   async abrir(op={}){await window.PLATINUM_CALENDARIO.faltasSemana({modo:'HORAS',...op});await tick();},
@@ -83,6 +83,15 @@ function sumar(f,k){const d=new Date(f+'T12:00Z');d.setUTCDate(d.getUTCDate()+k)
  {const m=montar({hoy:'2027-01-10',lunes:'2027-01-04'}),lista=globalThis.valoresFiscalesDe;let leidos=0;
   try{globalThis.valoresFiscalesDe=k=>leidos?lista(k):lista(k).map(v=>({...v,hasta:'2026-12-31'}));m.box.cargarValoresFiscales=async()=>{leidos++;};
    await m.abrir();m.pon('w1','2027-01-05','2');m.pon('w2','2027-01-05','2');await m.importes();eq(leidos,1,'una sola lectura para todos');eq(m.palomitas(),[true,true],'no dice que falta el salario mínimo');ok(!/No hay salario mínimo/.test(m.texto()),m.texto());}finally{globalThis.valoresFiscalesDe=lista;}}
+ // 6c) Nómina partida en «Parámetros de nómina»: la rejilla de horas tiene sus días exactos; dobles y triples siguen contando de lunes a domingo.
+ {const m=montar({hoy:'2027-01-03',lunes:'2026-12-28'}),partes=[{desde:'2026-12-28',hasta:'2026-12-31',parametros:{dias_pago:4}},{desde:'2027-01-01',hasta:'2027-01-03',parametros:{dias_pago:3}}];
+  m.box.window.PLATINUM_PERIODOS={resolver:(_,{fecha})=>partes.find(p=>fecha>=p.desde&&fecha<=p.hasta)||null};
+  await m.abrir();const dias=()=>[...m.document.querySelectorAll('#flt-caja thead th')].length-2,ancho=()=>m.document.querySelector('#flt-caja .flt-g td').getAttribute('colspan');
+  eq([dias(),ancho()],[4,'6'],'cuatro días y su total');ok(m.casilla('w1','2026-12-31')&&!m.casilla('w1','2027-01-01'),'no enseña días de la otra nómina');
+  for(const f of ['2026-12-28','2026-12-29','2026-12-30'])m.pon('w3',f,'3');await m.importes();await m.guardar();eq(m.eventos.length,3,'guardadas');
+  const nav=d=>m.$('flt-cuerpo').onclick({target:m.document.querySelector(`[data-flt="${d}"]`)});await m.$('flt-otra').onclick();await m.tick();nav('despues');await m.tick();
+  eq([dias(),ancho()],[3,'5'],'la siguiente nómina, en horas extra');ok(m.$('flt-cuerpo').querySelector('[data-modo="HORAS"]').getAttribute('aria-pressed')==='true','conserva horas extra');
+  m.pon('w3','2027-01-02','2');await m.importes();ok(/0 h dobles y 2 h triples/.test(m.texto()),'cuenta las 9 h de la otra parte de la semana: '+m.texto());}
  // 7) Faltas guardadas → Excel de NOI en la misma nómina; sin esa ventana en el menú no aparece el botón.
  for(const menu of [true,false]){const m=montar({menu});await m.abrir({modo:'FALTAS'});m.$('flt-cuerpo').onclick({target:m.casilla('w1','2026-12-22')});await m.importes();await m.guardar();eq(m.faltas.length,1,'falta guardada');
   if(!menu){ok(!m.$('flt-excel'),'sin menú no se ofrece');continue;}

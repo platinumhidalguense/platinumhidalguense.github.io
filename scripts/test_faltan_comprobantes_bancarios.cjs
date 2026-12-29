@@ -55,6 +55,10 @@ function contexto({originalesLeidos=originales,error=null}={}){
  eq(ops.map(o=>o.archivo_id+':'+o.fila),['o1:1','o1:2','o1:3','o1:4','o2:1'],'semana completa + «Varios periodos» dentro del periodo; sin fragmentos, errores, otra semana, otro año ni quincena');
  eq(api.operacionesDeSemana(originales,37,2026,null).map(o=>o.archivo_id),['o1','o1','o1','o1'],'sin rango, los originales sin semana no aportan operaciones');
 
+ // Una nómina semanal con parámetros puede tener hasta trece días: no es quincena. La quincena sí conserva la suya.
+ const varios=p=>[{id:'v',nombre:'v',estado:'REVISION',contexto:{periodicidad:p,anio:2026},records:[{fecha:'2026-12-22',estado:'EXITOSO'}]}],n=(p,r)=>api.operacionesDeSemana(varios(p),52,2026,r).length;
+ eq([n('SEMANAL',['2026-12-21','2026-12-31']),n('QUINCENAL',['2026-12-21','2026-12-31'])],[1,0],'once días de nómina semanal');
+ eq([n('SEMANAL',['2026-12-16','2026-12-31']),n('QUINCENAL',['2026-12-16','2026-12-31'])],[0,1],'segunda quincena');
  const r=api.clasificar({esperados,pagos,originales,sem:'S37',anio:2026,rango});
  const estado=Object.fromEntries(r.filas.map(f=>[f.w.id,f.estado]));
  eq(estado,{a:'REGISTRADO',b:'LEIDO',c:'RECHAZADO',d:'LEIDO',e:'FALTA',g:'FALTA'},'precedencia: pago registrado > leído > rechazado > falta');
