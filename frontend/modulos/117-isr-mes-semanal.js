@@ -30,8 +30,8 @@ function isrMSemanas(obra_id,u){
   return out;
 }
 /* Gravable e ISR retenido de cada persona en esas nóminas, con las faltas y sueldos registrados. El ISR se lleva al mes con los días de NOI en
-   este centro (los de la última nómina), que es como se timbraron. Va persona por persona: lo que impide calcular a una no detiene a las demás.
-   sin: personas que no hace falta calcular (las que llevan el anual). */
+   este centro (los de la última nómina) y con su cuenta exacta, que es como se timbraron. Va persona por persona: lo que impide calcular a una
+   no detiene a las demás. sin: personas que no hace falta calcular (las que llevan el anual). */
 function isrMAcumular(obra_id,u,sin=new Set()){
   const inicio=u.fecha_pago.slice(0,4)+'-12-01',r4=v=>Math.round(v*1e4)/1e4,out=new Map();
   for(const c of isrMSemanas(obra_id,u)){
@@ -41,7 +41,7 @@ function isrMAcumular(obra_id,u,sin=new Set()){
       try{
         const f=proyModelo([w],[],sem,[]).filas[0];if(!f)continue;
         if(f.vigencia||f.ingreso_por_confirmar)x.motivos.push('entró en diciembre');
-        const b=isrABase(f.w,c,f.sueldo,redondearCentavos(f.sueldo-f.incidencias)),isr=b.gravable>0?isrOrdinarioSemanal(b.gravable,c.dias,FISC(c.fecha_pago),{sinSubsidio:c.parametros?.subsidio==='NO',diasMes:perfilNominaSemanal(f.w,u.fecha_pago).dias_mes}):{isr:0,subsidio:0};
+        const b=isrABase(f.w,c,f.sueldo,redondearCentavos(f.sueldo-f.incidencias)),isr=b.gravable>0?isrOrdinarioSemanal(b.gravable,c.dias,FISC(c.fecha_pago),{sinSubsidio:c.parametros?.subsidio==='NO',diasMes:perfilNominaSemanal(f.w,u.fecha_pago).dias_mes,exacta:true}):{isr:0,subsidio:0};
         x.gravable=r4(x.gravable+b.gravable*parte);x.isr=r4(x.isr+isr.isr*parte);x.dias+=dias;if(isr.subsidio>0)x.subsidio=true;
         if(b.sin_pago)x.notas.push(sem+' sin pago');else if(b.ausencias)x.notas.push(sem+' con faltas u otros descuentos');
       }catch(e){x.motivos.push(/incidencia automática guardada/.test(e.message)?`${sem}: su falta se guardó con otro salario o SDI`:sem+': '+e.message.replace(/\.$/,''));}

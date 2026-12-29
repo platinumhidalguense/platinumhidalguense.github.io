@@ -390,10 +390,11 @@
  }
 
  /* ---------- ISR ----------
-    Art. 96 LISR (semanal): espejo de los pasos de ISR y subsidio del motor
-    52, sin modificarlo. Con gravado 0 reproduce el ISR del motor; la prueba
-    lo compara contra el motor real escenario por escenario. */
+    Art. 96 LISR (semanal): la cuenta de ISR y subsidio del motor 52. Con gravado
+    0 reproduce el ISR de la nómina; la prueba lo compara escenario por escenario.
+    Sin el motor cargado queda la copia de sus pasos anteriores al 28/12/2026. */
  function isrSemanalMotor(bruto,dias,fiscal,isrPeriodo){
+  if(typeof isrOrdinarioSemanal==='function')return isrOrdinarioSemanal(bruto,dias,fiscal,{sinSubsidio:!(Number(fiscal.subsidio_pct)>0)});
   const f=fiscal,isrBrutoRaw=isrPeriodo(bruto,dias,true,f.fecha),isrBruto=r2(isrBrutoRaw);
   const subPct=Number(f.subsidio_pct),subTopeM=Number(f.subsidio_tope_mensual);
   const topeSem=Math.round(subTopeM/30.4*dias*100)/100,subDia=Math.floor(subPct/100*f.uma*100)/100,subSem=Math.round(subDia*dias*100)/100;

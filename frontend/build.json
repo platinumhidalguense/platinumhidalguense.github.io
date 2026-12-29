@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.4",
-  "entry": "assets/platinum-app.6afaa6e06ae4172f.js",
-  "sha256": "6afaa6e06ae4172fdf6646b62cbffb6ae29176e2ab3680218c8a16d86b8ef76e",
-  "integrity": "sha384-k+AwghR4eXEhlaQHajOztLcEPw29qoo2f+a/pNeKUW1D8v3znv2bCYtF1ulEBunD",
+  "version": "2026-12-29.7",
+  "entry": "assets/platinum-app.c19173afefbe855f.js",
+  "sha256": "c19173afefbe855fb5903e3289d628eae775d0c436fb6e4dc88351efb123729a",
+  "integrity": "sha384-SDYVmFs24kyq2/nJmIgLgTwQLTNrpA3E8btNZxNeWO2eU90FtIUrWCLCY5WII4Bp",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "1fac99f5439f08191997cd60b3636df06e1c024cd1078aad7940ea53e19cf57d"
+      "sha256": "3557541aabb6e48715166c7f8063865eea4037ceb87ee03ebb1b31c69cb0b50c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -221,7 +221,7 @@
     },
     {
       "path": "frontend/modulos/52-motor-nomina-semanal.js",
-      "sha256": "248e4f1fd05ccd843b3daff92b55d9f06546dde6a3ffc7f4a58e27461c565b24"
+      "sha256": "1fe09283826d0920030f2e8c94a64af5c1070ade69480ae07c50013d9044a585"
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
@@ -301,7 +301,7 @@
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
-      "sha256": "879311d994e63a97a24701d3b16d954d05d5297ae9b7a8df795c47efd2907e4d"
+      "sha256": "08fa4614a319411a68aa1d033fdf5423b756ad632584e523134906dafbfc2e36"
     },
     {
       "path": "frontend/modulos/73-aguinaldo-integracion.js",
@@ -469,7 +469,7 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "d841fe041a2f741d796c59cc4a2674cf2b32ef881788082feea34d88bfe1d21c"
+      "sha256": "76550c7dcc36f942fdd8ee2393f2a847e48699def97904c50bf6d4b1c42f888f"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",
@@ -477,7 +477,7 @@
     },
     {
       "path": "frontend/modulos/117-isr-mes-semanal.js",
-      "sha256": "fb851cce2ba1ce3aed9e216ba567387c96f63cabd6a0e46ca8122aa7e2e044cb"
+      "sha256": "514da40b44d97fd7562f13b0bffdafa64b3b3f7652bc38e8b7dbc59fb87d0c01"
     }
   ]
 }
