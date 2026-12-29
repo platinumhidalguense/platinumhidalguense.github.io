@@ -26,20 +26,22 @@ const c4={desde:'2026-12-28',hasta:'2026-12-31',fecha_pago:'2026-12-30',parametr
 const cent=x=>Math.round((x+1e-9)*100)/100;
 /* Tarifa mensual de ISR 2026 (Anexo 8 RMF 2026): límite inferior, cuota fija y tasa de los primeros renglones. */
 const T=box.FISC('2026-12-30').tarifa.map(t=>[t[0],t[2],t[3]]);
+/* NOI: ingreso llevado al mes, excedente sobre el límite superior del renglón anterior, subsidio del mes en proporción y un solo redondeo. */
+const CUOTA={15.02:535.65,17.82:635.5};
 function manual({sd,sdi},dias,pct,tope,faltas=0){
  const pagados=dias-faltas*7/6,bruto=cent(sd*pagados),imss=cent(cent((Math.max(0,sdi-3*117.31)*.004+sdi*.02375)*1e6)/1e6*pagados),k=dias*12/365,mensual=bruto/k;
- const t=T.filter(r=>mensual>=r[0]).at(-1),isr=(t[1]+(mensual-t[0])*t[2]/(t[2]>1?100:1))*k,sub=bruto<=cent(tope/30.4*dias)?Math.min(cent(Math.floor(pct/100*117.31*100)/100*dias),cent(isr)):0;
- return {bruto,imss,isr:cent(isr),sub,neto:bruto-imss-Math.max(0,isr-sub)};
+ const t=T.filter(r=>mensual>=r[0]).at(-1),limite=t[0]>.01?t[0]-.01:t[0],impuesto=(t[1]+(mensual-limite)*t[2]/100)*k,sub=mensual<=tope?Math.min(CUOTA[pct]*k,impuesto):0;
+ return {bruto,imss,sub:cent(sub),isr:cent(impuesto-sub)};
 }
-eq([Math.floor(15.02*117.31)/100,Math.floor(17.82*117.31)/100],[17.61,20.9],'subsidio diario de diciembre y de enero');
+eq([box.FISC('2026-12-30').subsidio_mensual,box.FISC('2027-01-08').subsidio_mensual],[CUOTA[15.02],CUOTA[17.82]],'subsidio del mes de diciembre y de enero');
 const casos=[[315.04,330.58],[329,345.2247],[362,379.8521],[376,394.5425],[410.74,430.989482],[450,472.2],[500,524.66],[671,704.09],[1200,1259.18]];
 for(const [sd,sdi] of casos)for(const [c,pct,tope] of [[c4,15.02,11492.66],[c10,17.82,12699.39]])for(const faltas of [0,1,2]){
  const w={id:'w',obra_id:O,no_trab:1,periodo_pago:'SEMANAL',sd,sdi},dias=c.parametros.dias_pago,r=box.nominaSemanal(w,{dias,faltas,parametros:c.parametros,fecha:c.fecha_pago}),m=manual(w,dias,pct,tope,faltas),t=`SD ${sd}, ${dias} días, ${faltas} faltas`;
- eq([r.dias,r.bruto,r.subsidio],[dias,m.bruto,m.sub],t);ok(Math.abs(r.imssObr-m.imss)<=.011&&Math.abs(r.isrBruto-m.isr)<=.011&&Math.abs(r.neto-m.neto)<=.03,`${t}: ${JSON.stringify([r,m])}`);
+ eq([r.dias,r.bruto,r.subsidio,r.isr,r.isrBruto],[dias,m.bruto,m.sub,m.isr,cent(m.isr+m.sub)],t);ok(Math.abs(r.imssObr-m.imss)<=.011,`${t}: ${JSON.stringify([r,m])}`);
  eq(r.neto,cent(r.bruto-r.isr-r.imssObr),t+': cuadra al centavo');
 }
 {const w={id:'w',obra_id:O,no_trab:1,periodo_pago:'SEMANAL',sd:362,sdi:379.8521};
- eq(box.nominaSemanal(w,{dias:4,parametros:c4.parametros,fecha:c4.fecha_pago}).subsidio,70.44,'4 × 17.61');eq(box.nominaSemanal(w,{dias:10,parametros:c10.parametros,fecha:c10.fecha_pago}).subsidio,209,'10 × 20.90');
+ eq(box.nominaSemanal(w,{dias:4,parametros:c4.parametros,fecha:c4.fecha_pago}).subsidio,70.44,'535.65 × 4 × 12 ÷ 365');eq(box.nominaSemanal(w,{dias:10,parametros:c10.parametros,fecha:c10.fecha_pago}).subsidio,208.93,'635.50 × 10 × 12 ÷ 365');
  eq(box.nominaSemanal(w,{dias:10,parametros:{...c10.parametros,subsidio:'NO'},fecha:c10.fecha_pago}).subsidio,0,'sin subsidio');
  eq([5,6,7].map(d=>box.nominaSemanal(w,{dias:4,faltas:1,parametros:{...c4.parametros,dias_laborables:d},fecha:c4.fecha_pago}).diasPag),[2.6,2.8333,3],'séptimo día proporcional');
  falla(()=>box.nominaSemanal(w,{dias:10}),/siete/,'sin parámetros nunca más de siete días');falla(()=>box.nominaSemanal(w,{dias:10,parametros:c4.parametros}),/siete/,'los parámetros de otro periodo no sirven');}
@@ -58,8 +60,8 @@ eq(box.sueldoPeriodoSemanal(gente[4],cal(c4)),0,'sin sueldo registrado no se inv
 
 /* ---------- Valores que usa cada nómina y cuáles faltan ---------- */
 {const d=P.fiscales('2026-12-30',4),e=P.fiscales('2027-01-08',10);
- eq([d.pct,d.porDia,d.subsidio,d.topePeriodo,d.faltan],[15.02,17.61,70.44,1512.19,[]]);
- eq([e.pct,e.porDia,e.subsidio,e.topePeriodo,e.sm],[17.82,20.9,209,4177.43,348.12]);eq(e.faltan,['ISR_MENSUAL'],'la tarifa de ISR de 2027 todavía no se captura: se dice');}
+ eq([d.pct,d.porDia,d.subsidio,d.topePeriodo,d.faltan],[15.02,17.61,70.44,1511.36,[]]);
+ eq([e.pct,e.porDia,e.subsidio,e.topePeriodo,e.sm],[17.82,20.89,208.93,4175.14,348.12]);eq(e.faltan,['ISR_MENSUAL'],'la tarifa de ISR de 2027 todavía no se captura: se dice');}
 
 /* ---------- Retenciones e incidencias del periodo ---------- */
 const lista=[{...c4,semana:40},{...c10,semana:41}],sin=[];let activos=lista;

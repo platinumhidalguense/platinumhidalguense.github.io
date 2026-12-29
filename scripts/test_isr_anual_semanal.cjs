@@ -105,7 +105,7 @@ const DATA=()=>({ejercicio:2026,ultima:S.ULTIMA,filas:J(filas)});
  rpcs=[];await B.isrAConfirmar({});eq(rpcs[0][0],'GUARDAR');eq([rpcs[0][1].tarifa_oficial,rpcs[0][1].confirmado,rpcs[0][1].desde,rpcs[0][1].hasta,rpcs[0][1].filas.length],[true,true,'2026-12-28','2026-12-31',4]);ok(!('neto' in rpcs[0][1].filas[0]),'sólo viajan los datos del archivo');
  ok(/4 de 6 con ajuste anual/.test(txt())&&/Quitar/.test(txt()));await B.isrAQuitar({},w(2).id);ok(/3 de 6 con ajuste anual/.test(txt()));
  // Importar un archivo con menos personas conserva a las demás y lo dice.
- await archivo(S.libro([datos(w(1))]));ok(/Conservan el ajuste anual importado antes: #3, #4/.test(txt())&&/Guardar el ajuste de 1 persona(?! con)/.test(txt()),txt().slice(-600));
+ await archivo(S.libro([datos(w(1))]));ok(/Conservan el ajuste guardado antes: #3, #4/.test(txt())&&/Guardar el ajuste de 1 persona(?! con)/.test(txt()),txt().slice(-600));
  await archivo(S.libro([datos(w(1))],{tipo:'Mensual'}));ok(/tipo de cálculo Anual/.test(txt()));
  // Sólo lectura: ve, no importa ni quita.
  B.puedeEditarTrabajador=()=>false;await B.openISRAnualSemanal();ok(!doc.getElementById('ia-file')&&!/Quitar/.test(txt())&&/3 de 6/.test(txt()));B.puedeEditarTrabajador=()=>true;

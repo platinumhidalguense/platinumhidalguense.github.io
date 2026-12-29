@@ -133,12 +133,14 @@ for(const p of JSON.parse(fs.readFileSync('frontend/modulos.json')).modules){
 const fiscal={anio:2026,sm:315.04,uma:117.31,umi:100.81,subsidio_pct:15.02,subsidio_tope_mensual:11492.66};
 const box={window:{},CFGEMP:{fiscal},DESC:[],DIFS:[],FINTRANS:[],OBRA:{id:'o',fecha_inicio:'2026-03-30'}};vm.createContext(box);vm.runInContext(code.join('\n'),box);
 let casos=0;
+// Primero la copia del núcleo contra un pago anterior al 28/12/2026; después, como en la página, con la cuenta del motor cargado.
+for(const fecha of ['2026-12-18','2026-12-30']){if(fecha>'2026-12-28')globalThis.isrOrdinarioSemanal=box.isrOrdinarioSemanal;
 for(let sd=278.80;sd<=1400;sd+=23.37)for(const faltas of [0,1,2,3])for(const premios of [0,150]){
  const w={id:'w',obra_id:'o',periodo_pago:'SEMANAL',sd:Math.round(sd*100)/100,sdi:Math.round(sd*1.0493*100)/100};
- const N=box.nominaSemanal(w,{faltas,premios});
- const esp=A.isrArt96Semanal({bruto_ordinario:N.bruto,dias:7,gravado:0},box.FISC(),box.isrPeriodo);
+ const N=box.nominaSemanal(w,{faltas,premios,fecha});
+ const esp=A.isrArt96Semanal({bruto_ordinario:N.bruto,dias:7,gravado:0},box.FISC(fecha),box.isrPeriodo);
  assert.equal(esp.isr_ordinario,N.isr,`espejo ≠ motor sd=${w.sd} faltas=${faltas}`);assert.equal(esp.subsidio_ordinario,N.subsidio);assert.equal(esp.isr,0);casos++;
-}
+}}
 n+=casos;
 const N=box.nominaSemanal({id:'w',obra_id:'o',periodo_pago:'SEMANAL',sd:362,sdi:379.85},{});
 const i96=A.isrArt96Semanal({bruto_ordinario:N.bruto,dias:7,gravado:480.70},box.FISC(),box.isrPeriodo);

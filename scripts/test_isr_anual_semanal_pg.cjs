@@ -20,10 +20,10 @@ create table if not exists public.bitacora_prueba(obra uuid,accion text,id uuid,
 create or replace function platinum_internal.auditar(p_obra uuid,p_accion text,p_id uuid,p_detalle jsonb) returns void language sql as $$insert into public.bitacora_prueba values(p_obra,p_accion,p_id,p_detalle)$$;
 create or replace function platinum_internal.nombre_noi(v text) returns text language sql immutable set search_path to '' as $$select string_agg(x,' ' order by x) from regexp_split_to_table(regexp_replace(translate(upper(coalesce(v,'')),'ÁÉÍÓÚÜÑ','AEIOUUN'),'[^A-Z0-9 ]',' ','g'),'[[:space:]]+') x where x<>''$$;
 select set_config('t.uid','aaaaaaaa-0000-0000-0000-000000000001',false);`);
- for(const v of B.FISC.base.filter(v=>v.clave==='ISR_ANUAL'))await db.query('insert into platinum_internal.valores_fiscales(clave,desde,hasta,valor,fuente,actor_email) values($1,$2,$3,$4,$5,$6)',[v.clave,v.desde,v.hasta,JSON.stringify(v.valor),'DOF','SISTEMA']);
+ for(const v of B.FISC.base.filter(v=>/^ISR_(ANUAL|MENSUAL)$/.test(v.clave)&&!(v.hasta<'2026-01-01')))await db.query('insert into platinum_internal.valores_fiscales(clave,desde,hasta,valor,fuente,actor_email) values($1,$2,$3,$4,$5,$6)',[v.clave,v.desde,v.hasta,JSON.stringify(v.valor),'DOF','SISTEMA']);
  await db.query("insert into obras(id,nombre,empresa_codigo,fecha_inicio) values($1,'OBRA BANCOMER','JIRE','2026-07-27'),($2,'OTRO CENTRO','PLATINUM','2026-03-30')",[O,O2]);
  await db.query(`insert into platinum_internal.periodos_nomina(obra_id,empresa_codigo,ejercicio,periodicidad,numero_noi,desde,hasta,clave_operativa,procedencia) select $1,'JIRE',2026,'SEMANAL',31+k,date '2026-07-27'+(k-1)*7,date '2026-07-27'+(k-1)*7+6,k,'{"tipo":"DOC"}' from generate_series(1,23) k`,[O]);
- for(const m of mig)await db.exec(fs.readFileSync(path.join(dir,m),'utf8'));
+ await db.exec(S.TABLAS_AGUINALDO);for(const m of mig)await db.exec(fs.readFileSync(path.join(dir,m),'utf8'));
  const ultima=async(o,a=2026)=>(await q('select platinum_internal.nomina_semanal_ultima($1,$2) u',[o,a]))[0].u;
  eq((await q("select valor from config where clave='motores_nomina'"))[0].valor,{SEMANAL:{dias:7,motor:'SEMANAL_V1',por_obra:{[O]:{dias_mes:30.4,desde:'2026-12-28'}}},QUINCENAL:{por_obra:{x:1}}},'sólo se agrega el mes de 30.4 días de ese centro');
  // Semana completa del 28 dic al 3 ene con pago el viernes 1 de enero: la última del año es la anterior.

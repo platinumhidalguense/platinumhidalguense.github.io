@@ -42,8 +42,8 @@
  /* Valores fiscales que usará una fecha de pago y cuáles faltan por capturar. */
  function fiscales(fecha,dias){
   const f=FISC(fecha),v={sm:f.sm,uma:f.uma,pct:f.subsidio_pct,tope:f.subsidio_tope_mensual,tarifa:f.tarifa};
-  const porDia=Math.floor(v.pct/100*v.uma*100)/100;
-  return {...v,porDia,subsidio:Math.round(porDia*dias*100)/100,topePeriodo:Math.round(v.tope/30.4*dias*100)/100,faltan:[...f.provisional]};
+  const exacto=isrSemanalExacto(fecha),r=redondearCentavos,porDia=exacto?r(f.subsidio_mensual*12/365):Math.floor(v.pct/100*v.uma*100)/100; // la misma cuenta del motor semanal
+  return {...v,porDia,subsidio:exacto?r(f.subsidio_mensual*factorISR(dias)):r(porDia*dias),topePeriodo:r(exacto?v.tope*factorISR(dias):v.tope/30.4*dias),faltan:[...f.provisional]};
  }
  /* Pares ya configurados de un centro, por el lunes en que empiezan. */
  function pares(centro){

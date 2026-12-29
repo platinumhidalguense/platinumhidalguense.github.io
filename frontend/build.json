@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.5",
-  "entry": "assets/platinum-app.a3ed8405a1aa9bc1.js",
-  "sha256": "a3ed8405a1aa9bc1f414260b7210fd352ca2236c44e0a2aa0412b6bbc2e2cfa4",
-  "integrity": "sha384-kOolwnSTFzcpfqdNZWp62u9gyHaq9TnA+zH4xlgEecDQfbUUCO/kyqC3M/qbmpIs",
+  "version": "2026-12-29.8",
+  "entry": "assets/platinum-app.369249037e83150b.js",
+  "sha256": "369249037e83150b91accc10eb9859e978737a89608db471a85ccb617a41b954",
+  "integrity": "sha384-HfnDvzzbkK1KGzd7WFjCAXAcFC2IYZtv+49WdgkOONVjtfc7c7G/whXDL37mzlvt",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "e1dae17b2942a7bc56c3a7157c1a2bb97b3c9d5ac2bafdb7f64a5dc3165e1505"
+      "sha256": "d0cddfc10be55947b7a5f3ce7fef6f060f53d3ace65742d144e028f9085e4511"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "3f5782bbac51c3f2b66d697c0bacd0b503f38c779b524e5145a56da0f0a71bf6"
+      "sha256": "e46771362e18432ebc0cdfb03cfb71db46460c70f31ab4d9784c1b2dcc502c8f"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "368afaeb0ee6e550d9cf58630e8be15a41d5b4afebef49b35d1b22a3781bf721"
+      "sha256": "16eaf4f91721746fc381b980405b46e459db2754d28e4a2ecd32beef8c5d218c"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -221,7 +221,7 @@
     },
     {
       "path": "frontend/modulos/52-motor-nomina-semanal.js",
-      "sha256": "248e4f1fd05ccd843b3daff92b55d9f06546dde6a3ffc7f4a58e27461c565b24"
+      "sha256": "1fe09283826d0920030f2e8c94a64af5c1070ade69480ae07c50013d9044a585"
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
@@ -301,7 +301,7 @@
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
-      "sha256": "879311d994e63a97a24701d3b16d954d05d5297ae9b7a8df795c47efd2907e4d"
+      "sha256": "08fa4614a319411a68aa1d033fdf5423b756ad632584e523134906dafbfc2e36"
     },
     {
       "path": "frontend/modulos/73-aguinaldo-integracion.js",
@@ -469,11 +469,15 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "d841fe041a2f741d796c59cc4a2674cf2b32ef881788082feea34d88bfe1d21c"
+      "sha256": "76550c7dcc36f942fdd8ee2393f2a847e48699def97904c50bf6d4b1c42f888f"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",
-      "sha256": "83108a6c06cec519c2f458e38e10e1eaaa6ece09d846f6d3f3e4c8dd7eec1111"
+      "sha256": "c19b546824233b5efdd670b5924de8b3bfb760563230628abf5ef4efbb1f95e3"
+    },
+    {
+      "path": "frontend/modulos/117-isr-mes-semanal.js",
+      "sha256": "514da40b44d97fd7562f13b0bffdafa64b3b3f7652bc38e8b7dbc59fb87d0c01"
     }
   ]
 }
