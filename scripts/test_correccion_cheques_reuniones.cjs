@@ -1,6 +1,6 @@
 // Reuniones de entrega (varios a la vez, sin presentarse, cierre con pendientes) y totales del Excel y del acta. Código real de 12 y 19.
 const {tomar,caja,base,correr,plano,settle,assert}=require('./soporte_correccion_cheques.cjs');
-const RE=['reError','reFechaHora','reObraNombre','reFilas','reResumen','reFila','reRefrescar','reBuscar','reSeleccionar','reSeleccionarTodos','rePintarDetalle','entregarSeleccionReunion','RE_MOTIVOS','reMotivoHtml','reMotivo','openLiberarChequesReunion','liberarChequesReunion','openCerrarConPendientes','cerrarConPendientes','exportReunionEntrega'];
+const RE=['rePuedeEscribir','reAbierta','reAccion','reLinea','reCerrada','reError','reFechaHora','reObraNombre','reFilas','reResumen','reFila','reRefrescar','reBuscar','reSeleccionar','reSeleccionarTodos','rePintarDetalle','entregarSeleccionReunion','RE_MOTIVOS','reMotivoHtml','reMotivo','openLiberarChequesReunion','liberarChequesReunion','openCerrarConPendientes','cerrarConPendientes','exportReunionEntrega'];
 const ST=new Proxy({},{get:(_,k)=>String(k)});
 const cheque=(id,n,x={})=>({id,no_trab:n,nombre:'PERSONA '+id,obra_id:'A',semana:'S37',importe:100*n,num_cheque:'50'+n,consecutivo:'50'+n,estatus:'EXPEDIDO',contratista:'C',tipo_pago:'NOMINA',...x});
 function preparar(respuesta){

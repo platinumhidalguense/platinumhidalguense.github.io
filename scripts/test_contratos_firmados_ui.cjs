@@ -32,7 +32,7 @@ box.PDFLib=window.PDFLib={PDFDocument:{load:async b=>({hojas:leerPdf(b)}),create
 box.pdfjsLib=window.pdfjsLib={getDocument:({data})=>({promise:(async()=>{const h=leerPdf(data);return{numPages:h.length,destroy:async()=>{},getPage:async p=>({getTextContent:async()=>({items:h[p-1].startsWith('IMG:')?[]:[{str:h[p-1]}]}),getViewport:({scale})=>({width:612*scale,height:792*scale}),render:({canvasContext})=>{canvasContext.lienzo.texto=h[p-1].slice(4);return{promise:Promise.resolve()};}})};})()})};
 box.createImageBitmap=async()=>({width:100,height:200,close(){}});
 const crear=document.createElement.bind(document);document.createElement=t=>{const e=crear(t);if(t==='canvas'){e.getContext=()=>({lienzo:e,fillRect(){},drawImage(){}});e.toBlob=r=>r(new Blob(['jpg']));}return e;};
-vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/113-contratos-firmados.js','utf8'),box);
+vm.createContext(box);for(const m of ['121-guardado-confirmado','113-contratos-firmados'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
 const C=window.PLATINUM_CONTRATOS_FIRMADOS,centro=G.filter(w=>w.obra_id==='centro'),quien=(o,p=centro)=>C.identificar(o,p).w?.id||null;
 const pdf=(n,t)=>new File(['%PDF'+t],n),jpg=(n,t='')=>new File([Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.from(t)])],n);
 const $=id=>document.getElementById(id),filas=()=>[...document.querySelectorAll('[data-cf-fila]')],espera=async(f,q)=>{for(let i=0;i<400;i++){if(f())return;await new Promise(r=>setTimeout(r,5));}assert.fail('no terminó: '+q);};
@@ -80,6 +80,7 @@ const pulsar=s=>{const b=typeof s==='string'?document.querySelector(s):s;assert(
  assert.deepEqual(JSON.parse(JSON.stringify(g)),[[0,1,'w1'],[2,3,'w2'],[4,5,'w4']]);assert.equal(C.partir([ini+'NSS 13958800001','anexo',ini+'NSS 13958800001'],centro).length,1,'un anexo de la misma persona no se separa');
  /* ---------- Carga del centro ---------- */
  await C.abrir();assert.match($('cf-totales').textContent,/6 activos.*0 con contrato firmado.*6 sin contrato firmado/s);assert.equal(document.querySelectorAll('[data-cf-trabajador]').length,6,'por omisión sólo activos del centro');
+ assert.match($('cf-contrato').parentElement.parentElement.getAttribute('style'),/repeat\(auto-fit,minmax\(150px,1fr\)\)/,'en el teléfono los filtros bajan de renglón en vez de salirse');
  const contrato=ini+'NSS 13958800001 '+'clausulas '.repeat(6);
  await elegir('cf-archivos',[pdf('a.pdf',contrato),pdf('b.pdf',contrato),pdf('Escaneo.pdf','IMG:|IMG:NSS 13958800002|IMG:'),pdf('OROZCO SOLIS BRENDA.pdf','IMG:nada'),pdf('lote.pdf',ini+'NSS 13958800004 '+'x'.repeat(50)+'|'+ini+'NSS 13958800003 '+'x'.repeat(50)),new File(['<html>'],'pagina.pdf'),pdf('danado.pdf','ROTO'),pdf('ajeno.pdf','NSS 13958800008 '+'x'.repeat(50)),new File([],'vacio.pdf'),new File(['ftypheic'],'foto.heic')]);
  const texto=filas().map(f=>f.textContent.replace(/\s+/g,' ')),de=n=>texto.find(t=>t.includes(n));
@@ -126,6 +127,7 @@ const pulsar=s=>{const b=typeof s==='string'?document.querySelector(s):s;assert(
  // Se registró pero la respuesta se perdió: al reintentar se reconoce, sin un segundo contrato ni hojas sueltas.
  await limpia();const real=box.sb.from;let perder=true;box.sb.from=t=>{const c=real(t),ins=c.insert;c.insert=x=>{ins(x);const t2=c.then;c.then=(ok,no)=>t2.call(c,v=>v).then(v=>perder?(perder=false,Promise.reject(Error('Failed to fetch'))):v).then(ok,no);return c;};return c;};
  pulsar('[data-cf-trabajador="w2"] [data-cf="subir"]');await elegir('cf-uno',[jpg('h1.jpg','a'),jpg('h2.jpg','b'),jpg('h3.jpg','c')]);pulsar('#cf-guardar');await espera(()=>!C._estado.ocupado&&/FALTÓ/.test(estado('h1.jpg')),'respuesta perdida');assert.equal(docs.length,1);
+ assert.match(estado('h1.jpg'),/no sabemos si el contrato quedó guardado/);assert.doesNotMatch(estado('h1.jpg'),/no quedó en el expediente/);assert.match(avisos.at(-1)[1],/ 1 quedó pendiente: revisa el motivo/);
  pulsar('#cf-guardar');await espera(()=>!C._estado.ocupado&&/GUARDADO/.test(estado('h3.jpg')),'reconocido');assert.equal(docs.length,1);assert.equal(subidas.length,1);assert.match(avisos.at(-1)[1],/^1 contrato\(s\) guardado/);assert.match($('cf-totales').textContent,/1 con contrato firmado/);box.sb.from=real;
  await limpia();pulsar('[data-cf-trabajador="w2"] [data-cf="subir"]');await elegir('cf-uno',[jpg('h1.jpg','a'),jpg('h2.jpg','b')]);assert.match(estado('h2.jpg'),/Otra hoja de este contrato ya está guardada.*REPETIDO/);assert($('cf-guardar').disabled,'subir otra vez las mismas fotos no crea un contrato incompleto');
  // Segunda revisión: la hoja ya guardada en OTRA persona detiene el lote completo, y quitar ese contrato lo libera.

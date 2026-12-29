@@ -118,6 +118,8 @@
     "frontend/modulos/113-contratos-firmados.js",
     "frontend/modulos/114-parametros-nomina.js",
     "frontend/modulos/115-isr-anual-semanal.js",
+    "frontend/modulos/121-guardado-confirmado.js",
+    "frontend/modulos/122-contexto-archivo-noi.js",
     "frontend/modulos/117-isr-mes-semanal.js",
     "frontend/modulos/119-isr-saldo-favor.js",
     "frontend/modulos/116-ajuste-salarios.js",

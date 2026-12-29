@@ -81,6 +81,7 @@ function openCuadrillas(verInactivas=false){
     ||(a.orden??9999)-(b.orden??9999)||String(a.nombre).localeCompare(String(b.nombre),'es'));
   const cuenta=id=>(WORKERS||[]).filter(w=>w.id_cuadrilla===id&&w.estatus==='ACTIVO').length;
   const contrs=[...new Set((WORKERS||[]).map(w=>String(w.contratista||'').trim()).filter(Boolean))].sort();
+  window._CUADOP=null; // cada ventana estrena operación al guardar (ver 114)
   modal(`
     <div class="m-head"><h2>👷 Cuadrillas · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -94,16 +95,16 @@ function openCuadrillas(verInactivas=false){
             ${(WORKERS||[]).filter(w=>w.estatus==='ACTIVO').sort((a,b)=>fullName(a).localeCompare(fullName(b),'es'))
               .map(w=>`<option value="${w.id}">${esc(fullName(w))}</option>`).join('')}</select></div>
         <div><label>Orden</label><input id="cu-orden" type="number" min="1" placeholder="1"></div>
-        <div><button class="btn dark" onclick="guardarCuadrilla()">➕ Agregar</button></div>
+        <div><button class="btn dark" onclick="unaVez(this,guardarCuadrilla)">➕ Agregar</button></div>
       </div>`}
       <div class="sect" style="margin-top:16px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>${conInactivas?'Cuadrillas activas e inactivas':'Cuadrillas activas'} (${cs.length})</span>${inactivas.length?`<button class="btn" onclick="openCuadrillas(${!conInactivas})">${conInactivas?'Ocultar inactivas':'Ver inactivas ('+inactivas.length+')'}</button>`:''}</div>
       ${cs.length?`<div class="tbl-wrap"><table class="tb"><thead><tr><th>Contratista</th><th>Cuadrilla</th><th>Cabeza</th><th style="text-align:right">Activos</th><th></th></tr></thead><tbody>
         ${cs.map(c=>`<tr><td><b>${esc(c.contratista)}</b></td><td>${esc(c.nombre)}${c.activa===false?' <span class="badge BAJA">Inactiva</span>':''}</td>
           <td>${esc(cuadLider(c)||'—')}</td><td style="text-align:right">${cuenta(c.id)}</td>
           <td style="text-align:right;white-space:nowrap">${!escribe?'':`
-            ${c.activa===false?`<button class="btn" style="padding:3px 8px" onclick="reactivarCuadrilla('${c.id}')">Reactivar</button>`:''}
+            ${c.activa===false?`<button class="btn" style="padding:3px 8px" onclick="unaVez(this,()=>reactivarCuadrilla('${c.id}'))">Reactivar</button>`:''}
             <button class="btn" style="padding:3px 8px" onclick="openEditCuadrilla('${c.id}')" title="Cambiar nombre, cabeza u orden">✎</button>
-            ${quita?`<button class="btn" style="padding:3px 8px" onclick="borrarCuadrilla('${c.id}')" title="Borrar">🗑</button>`:''}`}</td></tr>`).join('')}
+            ${quita?`<button class="btn" style="padding:3px 8px" onclick="unaVez(this,()=>borrarCuadrilla('${c.id}'))" title="Borrar">🗑</button>`:''}`}</td></tr>`).join('')}
         </tbody></table></div>`:'<div class="empty"><div class="big">👷</div>Todavía no hay cuadrillas en esta obra.</div>'}
     </div>
     <div class="m-foot">
@@ -116,15 +117,16 @@ async function guardarCuadrilla(){
   const contr=($('cu-contr').value||'').trim().toUpperCase();
   const nom=($('cu-nom').value||'').trim().toUpperCase();
   if(!contr||!nom){toast('Falta el contratista o el nombre de la cuadrilla.','err');return;}
-  const {error}=await sb.from('cuadrillas').insert({obra_id:obraId,contratista:contr,nombre:nom,
-    lider_id:$('cu-lider').value||null, orden:parseInt($('cu-orden').value)||null, creado_por:USER.email});
-  if(error){toast(/ux_cuadrilla/.test(error.message)?`Ya existe una cuadrilla "${nom}" de ${contr} en esta obra.`:'Error: '+error.message,'err');return;}
+  const op=window._CUADOP||(window._CUADOP=nuevaOperacion()),ventana=ctrlVentana();markWrite();
+  const {error}=await guardarNuevo('cuadrillas',{obra_id:obraId,contratista:contr,nombre:nom,
+    lider_id:$('cu-lider').value||null, orden:parseInt($('cu-orden').value)||null, creado_por:USER.email},op,{que:'la cuadrilla'});
+  if(error){toast(/ux_cuadrilla/.test(error.message)?`Ya existe una cuadrilla "${nom}" de ${contr} en esta obra.`:error.message,'err');return;}
   const {data,error:recargaError}=await fetchAllRows(()=>sb.from('cuadrillas').select('*').eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
   if(recargaError){toast('La cuadrilla sí se guardó, pero faltó actualizar la lista. Recarga el centro; no la vuelvas a crear.','err');return;}
   CUADS=data||CUADS;
   toast(`Cuadrilla ${nom} de ${contr} creada.`,'ok');
-  openCuadrillas();
+  await ctrlTrasGuardar(ventana,openCuadrillas);
 }
 /* Editar una cuadrilla: nombre, cabeza, orden y si sigue activa.
    Cambiar el nombre NO desasigna a nadie: la gente apunta al id, no al texto. */
@@ -139,6 +141,7 @@ function openEditCuadrilla(id){
   const cands=(WORKERS||[]).filter(w=>w.id!==actual?.id&&w.estatus!=='BAJA'&&(dentro(w)||mismo(w))).sort((a,b)=>dentro(b)-dentro(a)||num(a,b));if(actual)cands.unshift(actual);
   const nota=w=>w.estatus==='BAJA'?' (dado de baja)':dentro(w)?'':' (no está en esta cuadrilla)';
   const destinos=cuadsDe(c.contratista).filter(x=>x.id!==id&&x.activa!==false);
+  window._CUADED={version:c.updated_at,enviados:[]};
   modal2(`
     <div class="m-head"><h2>✎ ${esc(c.contratista)} · ${esc(c.nombre)}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
@@ -157,7 +160,7 @@ function openEditCuadrilla(id){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal2()">Cancelar</button>
-      <button class="btn dark" onclick="guardarEditCuadrilla('${id}')">Guardar cambios</button>
+      <button class="btn dark" onclick="unaVez(this,()=>guardarEditCuadrilla('${id}'))">Guardar cambios</button>
     </div>`,'md');
 }
 async function guardarEditCuadrilla(id){
@@ -170,38 +173,48 @@ async function guardarEditCuadrilla(id){
   // Una cuadrilla inactiva no conserva gente. Primero se guarda la cuadrilla: si el servidor la rechaza, nadie se mueve.
   const ids=fila.activa?[]:(WORKERS||[]).filter(w=>w.id_cuadrilla===id).map(w=>w.id),destino=$('ec-mover')?.value||null;
   if(ids.length&&!confirm(`¿Inactivar ${nom}? Sus ${ids.length} integrantes ${destino?'pasan a '+(CUADS||[]).find(x=>x.id===destino)?.nombre:'quedan sin cuadrilla'}. No se da de baja a nadie.`))return;
-  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update(fila).eq('id',id).eq('obra_id',obraId));
-  if(fallo){toast(/ux_cuadrilla/.test(fallo)?`Ya hay otra cuadrilla con el nombre "${nom}" en ese contratista.`:'Error: '+fallo,'err');return;}
+  // La ventana escribe todos sus datos: si otra persona cambió o inactivó la cuadrilla después de abrirla, se avisa y no se pisa.
+  const ventana=ctrlVentana();markWrite();
+  const {error,ajeno,actual}=await ctrlCambioConVersion('cuadrillas',id,fila,window._CUADED,{que:'la cuadrilla',filtro:q=>q.eq('obra_id',obraId)});
+  if(error){
+    if(actual)Object.assign((CUADS||[]).find(x=>x.id===id)||{},actual); // al abrirla otra vez ya se ve como está
+    toast(/ux_cuadrilla/.test(error.message)?`Ya hay otra cuadrilla con el nombre "${nom}" en ese contratista.`
+      :ajeno&&actual?`No se guardó: otra persona cambió esta cuadrilla mientras la tenías abierta${actual.activa===false&&fila.activa?' y ahora está inactiva':''}. Cierra esta ventana y vuelve a abrirla con ✎ para ver lo nuevo.`:error.message,'err');return;}
   if(ids.length){
-    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('obra_id',obraId);
-    if(eg){toast('La cuadrilla ya quedó inactiva, pero no se movió a su gente: '+eg.message+'. Vuelve a guardar.','err');return;}
-    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id))w.id_cuadrilla=destino;});
+    // Sólo se mueve a quien sigue en esta cuadrilla.
+    const {error:eg}=await sb.from('trabajadores').update({id_cuadrilla:destino}).in('id',ids).eq('id_cuadrilla',id).eq('obra_id',obraId).then(x=>x,e=>({error:e}));
+    if(eg){toast(sinRespuesta(eg)?'La cuadrilla ya quedó inactiva, pero se cortó la conexión al mover a su gente. Vuelve a guardar: no se repite nada.':'La cuadrilla ya quedó inactiva, pero no se movió a su gente: '+textoError(eg)+' Vuelve a guardar.','err');return;}
+    (WORKERS||[]).forEach(w=>{if(ids.includes(w.id)&&w.id_cuadrilla===id)w.id_cuadrilla=destino;});
   }
   const {data,error:recargaError}=await fetchAllRows(()=>sb.from('cuadrillas').select('*').eq('obra_id',obraId));
   if(OBRA?.id!==obraId)return;
   if(recargaError){toast('La cuadrilla sí se actualizó, pero faltó refrescar la lista. Recarga el centro.','err');return;}
   CUADS=data||CUADS;
-  closeModal2(); openCuadrillas();
+  if(ctrlVentana()===ventana){closeModal2();openCuadrillas();}
   toast('Cuadrilla actualizada.','ok');
 }
 async function reactivarCuadrilla(id){
-  const obraId=OBRA.id,c=(CUADS||[]).find(x=>x.id===id);if(!c)return;
-  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').update({activa:true}).eq('id',id).eq('obra_id',obraId));
+  const obraId=OBRA.id,c=(CUADS||[]).find(x=>x.id===id),ventana=ctrlVentana();if(!c)return;
+  markWrite();const {data,error}=await guardarCambio('cuadrillas',id,{activa:true},null,{que:'la cuadrilla',filtro:q=>q.eq('obra_id',obraId)});
   if(OBRA?.id!==obraId)return;
-  if(fallo){toast('No se reactivó: '+fallo,'err');return;}
-  c.activa=true;toast(`${c.contratista} · ${c.nombre} está activa otra vez. Asigna su gente en la ficha o importando el PDF.`,'ok');
-  openCuadrillas((CUADS||[]).some(x=>x.activa===false));
+  if(error){toast(error.message,'err');return;}
+  Object.assign(c,data?.[0],{activa:true});toast(`${c.contratista} · ${c.nombre} está activa otra vez. Asigna su gente en la ficha o importando el PDF.`,'ok');
+  await ctrlTrasGuardar(ventana,()=>openCuadrillas((CUADS||[]).some(x=>x.activa===false)));
 }
 async function borrarCuadrilla(id){
   const c=(CUADS||[]).find(x=>x.id===id); if(!c)return;
   const n=(WORKERS||[]).filter(w=>w.id_cuadrilla===id).length;
   if(!confirm(`¿Borrar la cuadrilla ${c.contratista} · ${c.nombre}?` +
     (n?`\n\n${n} trabajador(es) quedarán SIN cuadrilla. No se borra a nadie.`:'')))return;
-  const fallo=await guardadoSinConfirmar(sb.from('cuadrillas').delete().eq('id',id));
-  if(fallo){toast('Error: '+fallo,'err');return;}
+  const ventana=ctrlVentana();markWrite();const {data,error}=await sb.from('cuadrillas').delete().eq('id',id).select('id').then(x=>x,e=>({error:e}));
+  if(error||!data?.length){ // si ya no está, el borrado sí llegó aunque se haya perdido la respuesta
+    const l=await sb.from('cuadrillas').select('id').eq('id',id).maybeSingle().then(x=>x,e=>({error:e}));
+    if(!sinRespuesta(error)||l.error||l.data){toast(error&&!sinRespuesta(error)?'No se borró: '+textoError(error):l.error?avisoDudoso('el borrado'):error?'No se borró porque se cortó la conexión. Vuelve a intentarlo.'
+      :l.data?'No se borró: tu usuario no puede borrar esta cuadrilla.':'Esa cuadrilla ya no existe o tu usuario no puede verla. Actualiza la pantalla.','err');return;}
+  }
   CUADS=(CUADS||[]).filter(x=>x.id!==id);
   (WORKERS||[]).forEach(w=>{if(w.id_cuadrilla===id)w.id_cuadrilla=null;});
-  toast('Cuadrilla borrada.','ok'); openCuadrillas();
+  toast('Cuadrilla borrada.','ok'); await ctrlTrasGuardar(ventana,openCuadrillas);
 }
 
 /* ============================================================
@@ -349,7 +362,7 @@ function openImportCuadrillas(){
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn" id="ic-orf" style="display:none" onclick="icExportarOrfanos()">⬇ Reporte de no encontrados</button>
-      <button class="btn dark" id="ic-ok" style="display:none" onclick="icAplicar()">💾 Aplicar lo seleccionado</button>
+      <button class="btn dark" id="ic-ok" style="display:none" onclick="unaVez(this,icAplicar)">💾 Aplicar lo seleccionado</button>
     </div>`,'lg');
 }
 async function icLeer(ev){
@@ -388,13 +401,20 @@ async function icLeer(ev){
   const usados=new Set();
   IMPCU={contratista:contrFinal,umbral,sueltos:doc.sueltos,grupos:doc.grupos.map(g=>({...g,filas:g.nombres.map(n=>{
     const nom=n.nombre;
-    let mejor=null,score=0,segundo=0;
-    padron.forEach(w=>{const sc=simNombre(nom,fullName(w));
-      if(sc>score){segundo=score;score=sc;mejor=w;}else if(sc>segundo)segundo=sc;});
-    const dup=mejor&&usados.has(mejor.id);
-    if(mejor&&score>=umbral&&!dup)usados.add(mejor.id);
-    return {pdf:nom, cabeza:!!n.cabeza, w:(score>=umbral&&!dup)?mejor:null, cand:mejor, score, segundo,
-            dup:!!dup, aceptar:score>=umbral&&!dup};
+    const puntos=padron.map(w=>({w,s:simNombre(nom,fullName(w))})).filter(p=>p.s>0).sort((a,b)=>b.s-a.s);
+    const score=puntos[0]?.s||0,exacto=score>=0.999;
+    let mejor=puntos[0]?.w||null,opciones=null;
+    /* Dos personas con el mismo nombre (o casi): el parecido no dice cuál es. Se propone a la del contratista del PDF si es una
+       sola; si no, no se marca a nadie y se elige en pantalla. */
+    const empate=puntos.filter(p=>p.s>=umbral&&(exacto?p.s>=0.999:score-p.s<0.05)),libres=empate.filter(p=>!usados.has(p.w.id));
+    if(empate.length>1&&libres.length){
+      const suyos=libres.filter(p=>String(p.w.contratista||'').trim().toUpperCase()===contrFinal);
+      opciones=libres;mejor=suyos.length===1?suyos[0].w:null;
+    }
+    const dup=mejor&&usados.has(mejor.id),listo=!!mejor&&score>=umbral&&!dup;
+    if(listo)usados.add(mejor.id);
+    return {pdf:nom, cabeza:!!n.cabeza, w:listo?mejor:null, cand:puntos[0]?.w||null, score, opciones, exacto,
+            dup:!!dup, aceptar:listo};
   })}))};
   icPinta();
 }
@@ -404,28 +424,38 @@ function icPinta(){
   const orf=[];
   const html=IMPCU.grupos.map((g,gi)=>{
     const filas=g.filas.map((f,fi)=>{
-      if(!f.w)orf.push({cuadrilla:g.cuadrilla,pdf:f.pdf,parecido:f.cand?fullName(f.cand):'',score:f.score,dup:f.dup});
+      if(!f.w)orf.push({cuadrilla:g.cuadrilla,pdf:f.pdf,parecido:f.cand?fullName(f.cand):'',score:f.score,dup:f.dup,elegir:!!f.opciones});
       const col=f.w?'var(--green)':(f.score>=0.6?'var(--amber)':'var(--red)');
       const otro=f.w&&String(f.w.contratista||'').toUpperCase()!==IMPCU.contratista;
+      const quien=f.opciones?`${f.opciones.length>1?`hay ${f.opciones.length} personas`:'queda una persona'} con ${f.exacto?'este nombre':'un nombre parecido'}: ${f.opciones.map(o=>'#'+(o.w.no_trab??'—')).join(', ')}. `:'';
       return `<tr>
         <td style="text-align:center"><input type="checkbox" ${f.aceptar?'checked':''} ${f.w?'':'disabled'}
           onchange="IMPCU.grupos[${gi}].filas[${fi}].aceptar=this.checked;icResumen()"></td>
         <td>${esc(f.pdf)}${f.cabeza?' <span class="badge ACTIVO" style="font-size:10px">CABEZA</span>':''}</td>
-        <td>${f.w?esc(fullName(f.w))+` <span style="color:var(--mut)">#${f.w.no_trab??'—'}</span>`
+        <td>${f.opciones?`<select id="ic-el-${gi}-${fi}" style="min-width:210px" aria-label="Quién es ${esc(f.pdf)}" onchange="icElegir(${gi},${fi},this.value)"><option value="">Elige a la persona…</option>${f.opciones.map(o=>`<option value="${o.w.id}" ${o.w.id===f.w?.id?'selected':''}>#${o.w.no_trab??'—'} · ${esc(fullName(o.w))} · ${esc(o.w.contratista||'sin contratista')}</option>`).join('')}</select>`
+              :f.w?esc(fullName(f.w))+` <span style="color:var(--mut)">#${f.w.no_trab??'—'}</span>`
               :(f.cand?`<span style="color:var(--mut)">¿${esc(fullName(f.cand))}?</span>`:'<span style="color:var(--mut)">—</span>')}</td>
         <td style="text-align:right;color:${col};font-weight:700">${pct(f.score)}</td>
         <td style="font-size:11.5px;color:var(--mut)">${f.dup?'ya emparejado con otro renglón'
-          :(otro?'ojo: hoy está como '+esc(f.w.contratista):(f.w?'':'sin coincidencia clara'))}</td></tr>`;
+          :quien+(otro?'ojo: hoy está como '+esc(f.w.contratista):f.w?(quien?'Se propone la de '+esc(IMPCU.contratista)+'.':''):quien?'Elige cuál es.':'sin coincidencia clara')}</td></tr>`;
     }).join('');
     const ok=g.filas.filter(f=>f.aceptar).length;
     return `<div class="sect">${esc(g.cuadrilla)}${g.lider?' — cabeza: '+esc(g.lider):''} <span style="color:var(--mut);font-weight:400">(${ok}/${g.filas.length} emparejados)</span></div>
-      <table class="tb"><thead><tr><th style="width:34px"></th><th>Como viene en el PDF</th><th>En la plataforma</th><th style="text-align:right">Confianza</th><th>Nota</th></tr></thead><tbody>${filas}</tbody></table>`;
+      <div class="tbl-wrap"><table class="tb"><thead><tr><th style="width:34px"></th><th>Como viene en el PDF</th><th>En la plataforma</th><th style="text-align:right">Confianza</th><th>Nota</th></tr></thead><tbody>${filas}</tbody></table></div>`;
   }).join('');
   IMPCU.orfanos=orf;
   $('ic-out').innerHTML=`<div id="ic-res"></div>${html}`;
   $('ic-ok').style.display='';
   $('ic-orf').style.display=orf.length?'':'none';
   icResumen();
+}
+/* Con varias personas del mismo nombre la decide quien importa; la misma persona no puede ir en dos renglones. */
+function icElegir(gi,fi,id){
+  const f=IMPCU?.grupos[gi]?.filas[fi];if(!f?.opciones)return;
+  const w=f.opciones.find(o=>o.w.id===id)?.w||null;
+  if(w&&IMPCU.grupos.some(g=>g.filas.some(x=>x!==f&&x.w?.id===w.id)))toast(`#${w.no_trab??'—'} ya está elegido en otro renglón del PDF.`,'err');
+  else{f.w=w;f.aceptar=!!w;}
+  icPinta();$('ic-el-'+gi+'-'+fi)?.focus();
 }
 function icResumen(){
   if(!IMPCU)return;
@@ -445,7 +475,7 @@ async function icAplicar(){
   if(!aplicar.length){toast('No hay nada marcado.','err');return;}
   const total=aplicar.reduce((n,x)=>n+x.filas.length,0);
   if(!confirm(`Se va a asignar la cuadrilla a ${total} trabajador(es) de ${contr}.\n\nEl contratista NO se modifica. ¿Continuar?`))return;
-  const btn=$('ic-ok'); if(btn){btn.disabled=true;btn.textContent='Guardando...';}
+  const obra=OBRA.id,ventana=ctrlVentana();markWrite();
   let creadas=0,asignados=0,errores=[];
   for(const {g,filas} of aplicar){
     try{
@@ -459,28 +489,32 @@ async function icAplicar(){
         let lider=(filas.find(f=>f.cabeza)||{}).w||null;
         if(!lider&&g.lider){let mej=0;filas.forEach(f=>{const sc=simNombre(g.lider,fullName(f.w));
           if(sc>mej&&sc>=0.7){mej=sc;lider=f.w;}});}
-        const {data,error}=await sb.from('cuadrillas').insert({obra_id:OBRA.id,contratista:contr,
-          nombre:g.cuadrilla,lider_id:lider?lider.id:null,creado_por:USER.email}).select().single();
+        const {data,error}=await guardarNuevo('cuadrillas',{obra_id:obra,contratista:contr,
+          nombre:g.cuadrilla,lider_id:lider?lider.id:null,creado_por:USER.email},g.op||(g.op=nuevaOperacion()),{que:'la cuadrilla'});
         if(error)throw error;
-        cu=data; CUADS.push(cu); creadas++;
+        cu=data[0]; CUADS.push(cu); creadas++;
       }
       const pedidos=filas.map(f=>f.w.id);
-      const {data:hechos,error:e2}=await sb.from('trabajadores').update({id_cuadrilla:cu.id}).in('id',pedidos).select('id');
-      if(e2)throw e2;
+      let {data:hechos,error:e2}=await sb.from('trabajadores').update({id_cuadrilla:cu.id}).in('id',pedidos).select('id').then(x=>x,e=>({error:e}));
+      if(e2&&!sinRespuesta(e2))throw e2;
+      if(e2){ // sin respuesta: se cuenta lo que de verdad quedó
+        const l=await sb.from('trabajadores').select('id').in('id',pedidos).eq('id_cuadrilla',cu.id).then(x=>x,e=>({error:e}));
+        if(l.error)throw new Error(avisoDudoso('la asignación'));hechos=l.data;
+      }
       const ids=(hechos||[]).map(x=>x.id);
       if(ids.length<pedidos.length)errores.push(`${g.cuadrilla}: ${pedidos.length-ids.length} sin guardar (cambiaron o tu usuario no puede modificarlos)`);
       ids.forEach(id=>{const w=(WORKERS||[]).find(x=>x.id===id);if(w)w.id_cuadrilla=cu.id;});
       asignados+=ids.length;
     }catch(e){errores.push(`${g.cuadrilla}: ${typeof textoError==='function'?textoError(e):e.message||e}`);}
   }
-  if(btn){btn.disabled=false;btn.textContent='💾 Aplicar lo seleccionado';}
   const orf=(IMPCU.orfanos||[]).length;
   toast(`${asignados} trabajador(es) asignados · ${creadas} cuadrilla(s) creada(s)`+
-    (orf?` · ${orf} sin emparejar (revisa el reporte)`:'')+(errores.length?` · ${errores.length} error(es)`:''),
+    (orf?` · ${orf} sin emparejar (revisa el reporte)`:'')+(errores.length?` · Falta: ${errores.slice(0,3).join('; ')}`:''),
     errores.length?'err':'ok');
   if(errores.length)console.warn('Cuadrillas — errores:',errores);
   renderTable&&renderTable();
-  if(!orf)closeModal(); else icPinta();
+  // Con algo pendiente la lista se queda abierta: se puede volver a aplicar sin repetir lo que ya quedó.
+  if(ctrlVentana()===ventana){if(!orf&&!errores.length)closeModal(); else icPinta();}
 }
 /* REPORTE DE NO ENCONTRADOS: exactamente los del PDF que no casaron con nadie. */
 function icExportarOrfanos(){
@@ -491,7 +525,7 @@ function icExportarOrfanos(){
   rows.push(['CUADRILLA','NOMBRE COMO VIENE EN EL PDF','PARECIDO MÁS CERCANO','CONFIANZA','MOTIVO']); styles.push(ST.head);
   const r=[ST.cell,ST.cell,ST.cell,ST.cellC,ST.cell];
   orf.forEach(o=>{rows.push([o.cuadrilla,o.pdf,o.parecido||'—',Math.round(o.score*100)+'%',
-    o.dup?'El parecido ya se usó para otro renglón del PDF':'Ninguna coincidencia pasó la confianza mínima']);styles.push(r);});
+    o.dup?'El parecido ya se usó para otro renglón del PDF':o.elegir?'Hay varias personas con ese nombre: falta elegir cuál es':'Ninguna coincidencia pasó la confianza mínima']);styles.push(r);});
   rows.push([`TOTAL SIN EMPAREJAR: ${orf.length}`]); styles.push(ST.total);
   const ws=buildSheet(rows,styles,[22,34,34,12,44],
     [{s:{r:0,c:0},e:{r:0,c:4}},{s:{r:rows.length-1,c:0},e:{r:rows.length-1,c:4}}],[{hpt:26},{hpt:22}]);

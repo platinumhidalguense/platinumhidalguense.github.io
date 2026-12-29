@@ -2,14 +2,15 @@
 // lleva sólo a quien tiene en su ficha la cuenta que contestó el banco. Ejecuta el módulo 18 real con archivos ficticios.
 'use strict';const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const XLSX=require('xlsx-js-style');const R=path.join(__dirname,'..');
-const src=fs.readFileSync(path.join(R,'frontend/modulos/18-exportacion-banca-tarjetas.js'),'utf8');
+const src=fs.readFileSync(path.join(R,'frontend/modulos/18-exportacion-banca-tarjetas.js'),'utf8')+'\n'+fs.readFileSync(path.join(R,'frontend/modulos/121-guardado-confirmado.js'),'utf8');
 const dv=c=>{const s=[...c].reduce((t,d,i)=>t+(d*[3,7,1][i%3])%10,0);return c+(10-s%10)%10;},clabe=cta=>dv('0121800'+cta);
 const curp=n=>`PEGJ8001${String(n).padStart(2,'0')}HHGRRN0${n%10}`;
 const ficha=(n,o={})=>({id:'t'+n,curp:curp(n),nombre:'PERSONA '+n,obra_id:'o1',estatus:'ACTIVO',cuenta:'CREAR',clabe:'',banco:'',observaciones:'',contratista:'C1',updated_at:'v'+n,...o});
 function app(gente,{duplicada={},editor=true,conflictoVersion=new Set(),sinTabla=false}={}){
  const el={},$=id=>el[id]=el[id]||{id,innerHTML:'',value:'39',classList:{s:new Set(),add(c){this.s.add(c)},remove(c){this.s.delete(c)},toggle(c,v){v?this.s.add(c):this.s.delete(c)},contains(c){return this.s.has(c)}},closest(){return el.pie=el.pie||{innerHTML:''};}};
  const reg={upd:[],rpc:[],acuses:[],avisos:[],preguntas:[]};
- const sb={from:t=>({update:u=>{const f={};const q={eq:(k,v)=>(f[k]=v,q),select:async()=>{const w=gente.find(w=>w.id===f.id);if(conflictoVersion.has(f.id)||(f.updated_at&&w.updated_at!==f.updated_at))return {data:[],error:null};reg.upd.push([f.id,u]);Object.assign(w,u);return {data:[{id:f.id}],error:null};}};return q;}}),
+ const sb={from:t=>({update:u=>{const f={};const q={eq:(k,v)=>(f[k]=v,q),select:async()=>{const w=gente.find(w=>w.id===f.id);if(conflictoVersion.has(f.id))w.updated_at='otra';if(f.updated_at&&w.updated_at!==f.updated_at)return {data:[],error:null};reg.upd.push([f.id,u]);Object.assign(w,u);return {data:[{id:f.id}],error:null};}};return q;},
+   select:()=>{const q={eq:(k,v)=>(q.id=v,q),maybeSingle:async()=>({data:gente.find(w=>w.id===q.id)||null,error:null})};return q;}}),
   rpc:async(n,p)=>{reg.rpc.push([n,p]);if(n==='trabajador_cuenta_duplicada')return {data:duplicada[p.p_cuenta]||{clabe:0,cuenta:0},error:null};return sinTabla?{data:null,error:{message:'no existe'}}:{data:1,error:null};}};
  const c={console,TextDecoder,Uint8Array,BigInt,Promise,XLSX,sb,$,OBRA:{id:'o1',nombre:'OBRA'},USER:{id:'u'},CFGEMP:{},BORD:{},ST:new Proxy({},{get:()=>({})}),RX:{curp:/^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/,clabe:/^\d{18}$/},
   bankFromClabe:k=>({'012':'BBVA','072':'BANORTE'})[String(k||'').slice(0,3)]||'',PUEDE_EDITAR_TRABAJADORES:editor,puedeEditarTrabajador:()=>editor,

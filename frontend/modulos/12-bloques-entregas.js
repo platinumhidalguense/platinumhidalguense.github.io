@@ -2,6 +2,8 @@
    Un bloque agrupa los cheques vigentes de una obra y semana. Supabase lo
    crea al expedir el primer cheque y conserva la hora real. Las reuniones
    toman una fotografía de los cheques incluidos para marcarlos uno a uno. */
+// Misma regla que aplica el servidor: quien sólo consulta ve fechas y reuniones, pero no llena formularios que se rechazarán al final.
+const rePuedeEscribir=()=>typeof puedeEditarTrabajador!=='function'||puedeEditarTrabajador();
 function bloquesDatos(){
   const porSem=new Map();
   (CHEQUES||[]).forEach(c=>{
@@ -36,6 +38,11 @@ function openBloques(){
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
   bqPinta();
 }
+/* «Semana 37», o «NOI 1» donde se paga por quincena: la clave 2701 no se muestra. */
+function bqPeriodo(s){
+  const b=typeof periodoBreve==='function'?periodoBreve(s,OBRA?.id):'S'+s;
+  return b==='S'+s?'Semana '+s:b;
+}
 function bqPinta(){
   const out=$('bq-out'); if(!out)return;
   const bs=bloquesDatos();
@@ -44,10 +51,10 @@ function bqPinta(){
     const r=b.reg;
     return `<div class="card-bq" style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
-        <b style="font-size:16px">Semana ${esc(b.sem)}</b>
+        <b style="font-size:16px">${esc(bqPeriodo(b.sem))}</b>
         ${r?'':'<span class="badge PENDIENTE" style="font-size:9.5px">SIN FECHAS</span>'}
         <span style="margin-left:auto">
-          <button class="btn" style="padding:3px 12px;font-size:12px" onclick="openBloqueFechas('${b.sem}')">${r?'✎ Editar fechas':'📅 Capturar fechas'}</button>
+          ${rePuedeEscribir()?`<button class="btn" style="padding:3px 12px;font-size:12px" onclick="openBloqueFechas('${b.sem}')">${r?'✎ Editar fechas':'📅 Capturar fechas'}</button>`:''}
         </span>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
@@ -69,10 +76,13 @@ function bqPinta(){
     </div>`;
   }).join('');
 }
+const bqVer=r=>({f1:String(r.fecha_creacion||'').slice(0,10),f2:String(r.fecha_entrega||'').slice(0,10),notas:r.notas||''});
 function openBloqueFechas(sem){
   const r=(BLOQUES||[]).find(x=>String(x.semana)===String(sem))||{};
+  // Lo que se vio al abrir: si otra persona lo cambia mientras tanto, se avisa en vez de encimarlo.
+  window._BQ={obra:OBRA.id,semana:Number(normSem(sem)),reg:r.id?r:null,op:nuevaOperacion()};
   modal2(`
-    <div class="m-head"><h2>📅 Entrega · Semana ${esc(sem)}</h2><button class="x" onclick="closeModal2()">×</button></div>
+    <div class="m-head"><h2>📅 Entrega · ${esc(bqPeriodo(sem))}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);font-size:12.5px;margin-bottom:12px">Solo las fechas y las notas: las cantidades y los montos salen de los cheques y no se capturan.</p>
       <div class="grid" style="grid-template-columns:1fr 1fr">
@@ -80,32 +90,49 @@ function openBloqueFechas(sem){
         <div><label>Entrega programada</label><input id="bq-f2" type="date" value="${r.fecha_entrega?String(r.fecha_entrega).slice(0,10):''}"></div>
       </div>
       <div class="fld" style="margin-top:10px"><label>Notas (opcional)</label><input id="bq-notas" value="${esc(r.notas||'')}" placeholder="Referencia o comentario"></div>
+      <p id="bq-otro" role="alert" style="color:var(--red);font-size:12.5px;margin-top:10px"></p>
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal2()">Cancelar</button>
-      ${r.id?`<button class="btn danger" onclick="bqBorrar('${r.id}')">Limpiar datos manuales</button>`:''}
-      <button class="btn dark" onclick="bqGuardar('${sem}')">Guardar</button>
+      ${r.id?`<button class="btn danger" onclick="bqBorrar(this)">Limpiar datos manuales</button>`:''}
+      <button class="btn dark" onclick="bqGuardar(this)">Guardar</button>
     </div>`,'sm');
 }
-async function bqGuardar(sem){
-  const semana=Number(normSem(sem)),previo=(BLOQUES||[]).some(b=>Number(b.semana)===semana);
-  const fila={obra_id:OBRA.id, semana,
-    fecha_creacion:$('bq-f1').value||today(), fecha_entrega:$('bq-f2').value||null,
-    notas:$('bq-notas').value.trim()||null, updated_at:new Date().toISOString(), ...(previo?{}:{creado_por:USER.email})};
-  // Se anuncia «guardado» sólo con la fila que devuelve la base.
-  const {data,error}=await sb.from('bloques_cheques').upsert(fila,{onConflict:'obra_id,semana'}).select('*');
-  if(error||!data?.length){toast('No se pudo guardar: '+(error?.message||'tu usuario no tiene permiso para modificar este centro'),'err');return;}
-  BLOQUES=[...(BLOQUES||[]).filter(b=>Number(b.semana)!==semana),data[0]];
-  closeModal2(); bqPinta();
-  toast(`Fechas de entrega de la semana ${sem} guardadas.`,'ok');
+/* Muestra lo que guardó la otra persona: lo que aquí no se había tocado toma su valor y lo escrito se conserva.
+   Volver a guardar ya es una decisión hecha con los dos datos a la vista. */
+function bqAjeno(x,actual){
+  const antes=bqVer(x.reg||{}),ahora=bqVer(actual),f=v=>v?fmtD(v):'sin fecha';
+  [['bq-f1','f1'],['bq-f2','f2'],['bq-notas','notas']].forEach(([id,k])=>{if($(id).value.trim()===antes[k]||(!x.reg&&k==='f1'))$(id).value=ahora[k];});
+  x.reg=actual;BLOQUES=[...(BLOQUES||[]).filter(b=>b.id!==actual.id&&Number(b.semana)!==x.semana),actual];bqPinta();
+  $('bq-otro').textContent=`Otra persona guardó esta semana mientras la tenías abierta: creación ${f(ahora.f1)}, entrega ${f(ahora.f2)}, notas ${ahora.notas?`«${ahora.notas}»`:'vacías'}. Todavía no se guarda lo tuyo: revisa y presiona Guardar para dejar lo que ves aquí.`;
 }
-async function bqBorrar(id){
+async function bqAplicar(boton,cambio,listo){
+  const x=window._BQ;if(!x||x.obra!==OBRA?.id)return;
+  await ocupado(boton,async()=>{
+    markWrite();const que='las fechas';
+    let r=x.reg?await guardarCambio('bloques_cheques',x.reg.id,{...cambio,updated_at:new Date().toISOString()},x.reg.updated_at,{que,filtro:q=>q.eq('obra_id',x.obra)})
+      :await guardarNuevo('bloques_cheques',{obra_id:x.obra,semana:x.semana,...cambio,updated_at:new Date().toISOString(),creado_por:USER.email},x.op,{que});
+    // La semana se registró por otro lado mientras se capturaba (al expedir su primer cheque, u otra persona).
+    if(r.error?.code==='23505'){
+      const l=await sb.from('bloques_cheques').select('*').eq('obra_id',x.obra).eq('semana',x.semana).maybeSingle();
+      if(l.data)r=l.data.fecha_entrega||l.data.notas?{...r,ajeno:true,actual:l.data}:await guardarCambio('bloques_cheques',l.data.id,{...cambio,updated_at:new Date().toISOString()},l.data.updated_at,{que});
+    }
+    const aqui=window._BQ===x&&!!$('bq-otro');
+    if(r.error){
+      if(r.ajeno&&r.actual&&aqui&&OBRA?.id===x.obra){bqAjeno(x,r.actual);return;}
+      toast(r.error.code?'No se pudo guardar: '+textoError(r.error):r.error.message,'err');return;
+    }
+    if(OBRA?.id===x.obra)BLOQUES=[...(BLOQUES||[]).filter(b=>b.id!==r.data[0].id&&Number(b.semana)!==x.semana),r.data[0]];
+    if(aqui)closeModal2();bqPinta();toast(listo,'ok');
+  });
+}
+function bqGuardar(boton){
+  const x=window._BQ;if(!x)return;
+  return bqAplicar(boton,{fecha_creacion:$('bq-f1').value||today(),fecha_entrega:$('bq-f2').value||null,notas:$('bq-notas').value.trim()||null},`Fechas de entrega de ${bqPeriodo(x.semana).replace(/^Semana/,'la semana')} guardadas.`);
+}
+async function bqBorrar(boton){
   if(!confirm('¿Limpiar la fecha programada y las notas? La semana y sus cheques se conservan.'))return;
-  const {data,error}=await sb.from('bloques_cheques').update({fecha_entrega:null,notas:null,updated_at:new Date().toISOString()}).eq('id',id).eq('obra_id',OBRA.id).select('id');
-  if(error||!data?.length){toast('No se pudo quitar: '+(error?.message||'tu usuario no tiene permiso para modificar este centro'),'err');return;}
-  BLOQUES=(BLOQUES||[]).map(x=>x.id===id?{...x,fecha_entrega:null,notas:null}:x);
-  closeModal2(); bqPinta();
-  toast('Fecha programada y notas limpiadas. La semana y sus cheques se conservan.','ok');
+  return bqAplicar(boton,{fecha_entrega:null,notas:null},'Fecha programada y notas limpiadas. La semana y sus cheques se conservan.');
 }
 /* ---------- REUNIONES DE ENTREGA DE CHEQUES (v78) --------------------
    EXPEDIDO significa que el pago ya está cubierto y deja de ser faltante.
@@ -121,11 +148,21 @@ async function reLeerIds(tabla,ids){
   }
   return {data:out,error:null};
 }
+/* Las acciones de la reunión no llevan una clave que evite repetirlas. Por eso, ante un error se vuelve a leer la reunión: si ya tiene
+   lo que se pidió, quedó hecho; si no, se dice lo que respondió el servidor; y si tampoco se pudo leer, no se afirma nada. */
+async function reAccion(id,nombre,datos,listo,que='el cambio'){
+  let r;try{r=await sb.rpc(nombre,datos);}catch(e){r={error:e};}
+  if(!r.error)return {data:r.data};
+  const corte=sinRespuesta(r.error),n=await reCargar(id).catch(error=>({error}));
+  if(!n.error&&listo(n))return {releida:n,ajena:!corte};
+  return {releida:n.error?null:n,texto:!corte?reError(r.error):n.error?avisoDudoso(que):'No se guardó porque se cortó la conexión. Vuelve a intentarlo.',dudoso:corte&&!!n.error};
+}
+const reLinea=(n,cid)=>n.lineas.find(l=>l.cheque_id===cid);
 function reObraNombre(id){return (OBRAS.find(o=>o.id===id)||{}).nombre||'Centro sin identificar';}
 async function openReunionesEntrega(){
   if(!OBRA){toast('Selecciona un centro de trabajo.','err');return;}
   modal(`<div class="m-head"><h2>🤝 Reuniones de entrega de cheques</h2><span style="font-size:11px;color:var(--mut)">${esc((EMPRESAS[EMPRESA_ACTIVA]||{}).nombre||EMPRESA_ACTIVA)}</span><button class="x" onclick="closeModal()">×</button></div>
-    <div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn dark" onclick="openNuevaReunionEntrega()">＋ Programar reunión</button><button class="btn" onclick="openBloques()">📦 Ver cheques por semana</button></div>
+    <div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${rePuedeEscribir()?'<button class="btn dark" onclick="openNuevaReunionEntrega()">＋ Programar reunión</button>':''}<button class="btn" onclick="openBloques()">📦 Ver cheques por semana</button></div>
       <p style="font-size:12.5px;color:var(--mut);margin-bottom:12px"><b>Expedido</b> ya cuenta como pago cubierto. Esta pantalla documenta la entrega física: selecciona las semanas, registra la reunión y marca cada cheque al entregarlo.</p>
       <div id="re-list"><div class="empty"><span class="spin"></span> Cargando reuniones...</div></div></div>
     <div class="m-foot"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
@@ -135,12 +172,16 @@ async function openReunionesEntrega(){
   $('re-list').innerHTML=rows.length?`<div class="tbl-card" style="overflow:auto"><table><thead><tr><th>Fecha y hora</th><th>Lugar</th><th>Responsable</th><th>Estado</th><th>Creada por</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${reFechaHora(r.fecha_hora)}</b></td><td>${esc(r.lugar||'—')}</td><td>${esc(r.responsable)}</td><td>${ctrlEstado(r.estado)}</td><td>${esc(r.creada_por_email||'—')}</td><td><button class="btn" style="padding:3px 9px" onclick="openReunionEntrega('${r.id}')">Abrir</button></td></tr>`).join('')}</tbody></table></div>`
     :'<div class="empty"><div class="big">🤝</div>No hay reuniones registradas para esta razón social.</div>';
 }
-async function openNuevaReunionEntrega(){
+/* `semanas`: al terminar de expedir se abre con esas semanas del centro ya marcadas. El responsable y el lugar se toman de la última
+   reunión de la razón social y se pueden cambiar. */
+async function openNuevaReunionEntrega({semanas=null}={}){
+  if(!rePuedeEscribir()){toast('Tu usuario sólo puede consultar las reuniones de entrega.','err');return;}
   const obraIds=obrasEmpresa().map(o=>o.id); if(!obraIds.length){toast('Esta razón social no tiene centros activos.','err');return;}
-  const [br,qr,resr]=await Promise.all([
+  const [br,qr,resr,ur]=await Promise.all([
     fetchAllRows(()=>sb.from('bloques_cheques').select('*').in('obra_id',obraIds),'id'),
     fetchAllRows(()=>sb.from('cheques').select('*').in('obra_id',obraIds).in('estatus',['PENDIENTE','EXPEDIDO']).or('eliminado.eq.false,eliminado.is.null'),'id'),
-    fetchAllRows(()=>sb.from('reunion_cheques_entrega').select('id,cheque_id').eq('entregado',false).eq('activo',true),'id')
+    fetchAllRows(()=>sb.from('reunion_cheques_entrega').select('id,cheque_id').eq('entregado',false).eq('activo',true),'id'),
+    (async()=>sb.from('reuniones_entrega_cheques').select('lugar,responsable').eq('empresa_codigo',EMPRESA_ACTIVA).order('created_at',{ascending:false}).limit(1))().catch(()=>null)
   ]);
   const error=br.error||qr.error||resr.error;if(error){toast(reError(error),'err');return;}
   const reservados=new Set((resr.data||[]).map(x=>x.cheque_id));
@@ -149,20 +190,41 @@ async function openNuevaReunionEntrega(){
     return {...b,cheques:q,total:q.reduce((s,x)=>s+(Number(x.importe)||0),0)};
   }).filter(b=>b.cheques.length).sort((a,b)=>Number(b.semana)-Number(a.semana)||reObraNombre(a.obra_id).localeCompare(reObraNombre(b.obra_id),'es'));
   window._RE_BLOQUES=bloques;
+  const previa=(ur?.data||[])[0]||{},marcar=b=>b.obra_id===OBRA.id&&(semanas?semanas.includes(Number(b.semana)):b===bloques[0]);
+  // Una reunión programada antes de expedir ya apartó los cheques de la semana: se abre la lista en vez de ofrecer otra.
+  if(semanas&&!bloques.some(marcar)&&(qr.data||[]).some(x=>x.obra_id===OBRA.id&&semanas.includes(Number(normSem(x.semana)))&&reservados.has(x.id))){
+    toast('Esos cheques ya están en una reunión de entrega. Ábrela en esta lista para registrar la entrega.');return openReunionesEntrega();
+  }
   if(!bloques.length){toast('No hay semanas con cheques disponibles para programar.','err');return;}
   modal2(`<div class="m-head"><h2>＋ Programar entrega de cheques</h2><button class="x" onclick="closeModal2()">×</button></div>
-    <div class="m-body"><div class="grid" style="grid-template-columns:1fr 1fr"><div><label>Fecha y hora *</label><input id="re-fecha" type="datetime-local" value="${reAhoraLocal()}"></div><div><label>Responsable *</label><input id="re-resp" value="${esc((USER&&USER.email)||'')}"></div><div class="c2"><label>Lugar</label><input id="re-lugar" placeholder="Oficina, sala o punto de entrega"></div><div class="c2"><label>Notas</label><input id="re-notas" placeholder="Indicaciones opcionales"></div></div>
-      <div class="sect" style="margin-top:14px">Semanas a entregar</div><p style="font-size:11.5px;color:var(--mut);margin:6px 0 10px">Solo aparecen cheques pendientes o expedidos que no están pendientes en otra reunión.</p>
-      <div style="max-height:310px;overflow:auto">${bloques.map((b,i)=>`<label style="display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:7px;cursor:pointer"><input class="re-bloque" type="checkbox" style="width:auto;flex:none" value="${b.id}" ${i===0&&b.obra_id===OBRA.id?'checked':''}><span style="flex:1"><b>${esc(reObraNombre(b.obra_id))} · ${typeof periodoBreve==='function'?periodoBreve(b.semana,b.obra_id):'S'+b.semana}</b><small style="display:block;color:var(--mut)">${b.cheques.length} cheque(s) disponibles · $${money(b.total)}${b.generado_en?' · bloque detectado '+reFechaHora(b.generado_en):''}</small></span></label>`).join('')}</div></div>
+    <div class="m-body"><div class="grid" style="grid-template-columns:1fr 1fr"><div><label>Fecha y hora *</label><input id="re-fecha" type="datetime-local" value="${reAhoraLocal()}"></div><div><label>Responsable *</label><input id="re-resp" value="${esc(previa.responsable||(USER&&USER.email)||'')}"></div><div class="c2"><label>Lugar</label><input id="re-lugar" placeholder="Oficina, sala o punto de entrega" value="${esc(previa.lugar||'')}">${previa.responsable||previa.lugar?'<small style="display:block;color:var(--mut)">Responsable y lugar de la última reunión programada: cámbialos si no corresponden.</small>':''}</div><div class="c2"><label>Notas</label><input id="re-notas" placeholder="Indicaciones opcionales"></div></div>
+      <div class="sect" style="margin-top:14px">Semanas a entregar</div><p style="font-size:11.5px;color:var(--mut);margin:6px 0 10px">Solo aparecen cheques pendientes o expedidos que no están pendientes en otra reunión. La reunión toma todos los de cada semana marcada.</p>
+      <div style="max-height:310px;overflow:auto">${bloques.map(b=>`<label style="display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:7px;cursor:pointer"><input class="re-bloque" type="checkbox" style="width:auto;flex:none" value="${b.id}" ${marcar(b)?'checked':''}><span style="flex:1"><b>${esc(reObraNombre(b.obra_id))} · ${typeof periodoBreve==='function'?periodoBreve(b.semana,b.obra_id):'S'+b.semana}</b><small style="display:block;color:var(--mut)">${b.cheques.length} cheque(s) disponibles${b.cheques.some(x=>x.estatus==='PENDIENTE')?` (${b.cheques.filter(x=>x.estatus==='PENDIENTE').length} sin expedir)`:''} · $${money(b.total)}${b.generado_en?' · bloque detectado '+reFechaHora(b.generado_en):''}</small></span></label>`).join('')}</div></div>
     <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="re-crear" onclick="crearReunionEntrega()">Crear reunión</button></div>`,'md');
 }
+/* La reunión que quedó creada en un intento cuya respuesta se perdió: mismos datos, mismas semanas y mismo usuario. undefined = no se pudo leer. */
+async function reYaCreada(d){
+  const {data,error}=await sb.from('reuniones_entrega_cheques').select('*').eq('empresa_codigo',d.p_empresa).eq('fecha_hora',d.p_fecha_hora).eq('creada_por_email',USER.email).eq('estado','PROGRAMADA');
+  if(error)return;
+  for(const r of (data||[]).filter(r=>r.responsable===d.p_responsable&&(r.lugar||'')===d.p_lugar&&(r.notas||null)===d.p_notas)){
+    const b=await sb.from('reunion_bloques_cheques').select('bloque_id').eq('reunion_id',r.id);if(b.error)return;
+    if((b.data||[]).length===d.p_bloques.length&&b.data.every(x=>d.p_bloques.includes(x.bloque_id)))return r.id;
+  }
+  return null;
+}
 async function crearReunionEntrega(){
-  const bloques=[...document.querySelectorAll('.re-bloque:checked')].map(x=>x.value),fecha=$('re-fecha').value,resp=$('re-resp').value.trim();
+  const btn=$('re-crear'),bloques=[...document.querySelectorAll('.re-bloque:checked')].map(x=>x.value),fecha=$('re-fecha').value,resp=$('re-resp').value.trim();
   if(!bloques.length){toast('Selecciona al menos una semana.','err');return;}if(!fecha){toast('Indica fecha y hora.','err');return;}if(!resp){toast('Indica a la persona responsable.','err');return;}
-  $('re-crear').innerHTML='<span class="spin"></span> Creando...';markWrite();
-  const {data,error}=await sb.rpc('reunion_crear_entrega',{p_empresa:EMPRESA_ACTIVA,p_fecha_hora:new Date(fecha).toISOString(),p_lugar:$('re-lugar').value.trim(),p_responsable:resp,p_notas:$('re-notas').value.trim()||null,p_bloques:bloques});
-  if(error){$('re-crear').textContent='Crear reunión';toast(reError(error),'err');return;}
-  closeModal2();await ctrlAuditar('REUNION_CHEQUES','CREAR',{empresa:EMPRESA_ACTIVA,bloques,fecha_hora:fecha},'reunion_entrega',data);toast('Reunión programada con sus semanas.','ok');await openReunionEntrega(data);
+  await ocupado(btn,async()=>{
+    const d={p_empresa:EMPRESA_ACTIVA,p_fecha_hora:new Date(fecha).toISOString(),p_lugar:$('re-lugar').value.trim(),p_responsable:resp,p_notas:$('re-notas').value.trim()||null,p_bloques:bloques};markWrite();
+    let {data,error}=await sb.rpc('reunion_crear_entrega',d);
+    if(error){
+      const ya=await reYaCreada(d).catch(()=>{});
+      if(!ya){toast(!sinRespuesta(error)?reError(error):ya===null?'No se creó la reunión porque se cortó la conexión. Vuelve a intentarlo.':avisoDudoso('la reunión'),'err');return;}
+      data=ya;
+    }
+    if($('re-crear')===btn)closeModal2();await ctrlAuditar('REUNION_CHEQUES','CREAR',{empresa:EMPRESA_ACTIVA,bloques,fecha_hora:fecha},'reunion_entrega',data);toast('Reunión programada con sus semanas.','ok');await openReunionEntrega(data);
+  },'Creando…');
 }
 async function reCargar(id){
   const [rr,lr,br]=await Promise.all([
@@ -179,8 +241,9 @@ async function openReunionEntrega(id){
 }
 /* Situación de cada cheque de la reunión. Sólo los activos sin entregar detienen el cierre: un cheque liberado (con su
    motivo) o cancelado ya no se va a entregar aquí. */
+const reAbierta=r=>['PROGRAMADA','EN_CURSO'].includes(r.estado)&&rePuedeEscribir();
 function reFilas(st){
-  const qm=new Map(st.cheques.map(q=>[q.id,q])),abierta=['PROGRAMADA','EN_CURSO'].includes(st.reunion.estado);
+  const qm=new Map(st.cheques.map(q=>[q.id,q])),abierta=reAbierta(st.reunion);
   return st.lineas.map(l=>{const q=qm.get(l.cheque_id)||{},activo=l.activo!==false,cancelado=!l.entregado&&(q.estatus==='CANCELADO'||!!q.eliminado),
     porEntregar=activo&&!l.entregado&&!cancelado;
     return {l,q,activo,cancelado,porEntregar,puede:abierta&&porEntregar&&q.estatus==='EXPEDIDO'&&!!q.num_cheque&&!!q.consecutivo};})
@@ -206,15 +269,15 @@ function rePintarDetalle(){
 }
 function reFila(r,x,st){
   const l=x.l,q=x.q,b='style="padding:3px 8px"',falla=st.fallas.get(l.cheque_id);
-  return `<tr data-re-cheque="${esc(l.cheque_id)}"><td>${x.puede?`<input type="checkbox" class="re-sel" style="width:auto" aria-label="Seleccionar a ${esc(q.nombre)}" ${st.sel.has(q.id)?'checked':''} onchange="reSeleccionar('${q.id}',this.checked)">`:''}</td><td>${esc(reObraNombre(q.obra_id))}<small style="display:block;color:var(--mut)">${esc(typeof periodoBreve==='function'?periodoBreve(normSem(q.semana),q.obra_id):'S'+normSem(q.semana))} · ${l.origen==='MANUAL'?'Añadido':'Semana completa'}</small></td><td><b>#${q.no_trab??'—'} ${esc(q.nombre||'Cheque no disponible')}</b><small style="display:block;color:var(--mut)">${esc(q.tipo_pago||'—')} · ${esc(q.contratista||'—')}</small></td><td>${q.num_cheque?`<b>${esc(q.num_cheque)}</b><small style="display:block;color:var(--mut)">Consecutivo ${esc(q.consecutivo||'—')}</small>`:'<b style="color:var(--amber)">Sin expedir</b>'}</td><td>$${money(q.importe)}</td><td>${!x.activo?ctrlEstado('LIBERADO'):l.entregado?ctrlEstado('ENTREGADO'):x.cancelado?ctrlEstado('CHEQUE CANCELADO'):ctrlEstado(q.estatus||'PENDIENTE')}</td><td>${l.entregado?`${reFechaHora(l.entregado_en)}<small style="display:block;color:var(--mut)">${esc(l.entregado_por_email||'—')}</small>`:!x.activo?`${esc(l.observaciones||'Liberado al cancelar la reunión')}<small style="display:block;color:var(--mut)">${reFechaHora(l.liberado_en)}</small>`:falla?`<small style="color:var(--red)">${esc(falla)}</small>`:'—'}</td><td style="white-space:nowrap">${st.abierta&&x.porEntregar&&q.estatus==='PENDIENTE'?`<button class="btn" ${b} onclick="openExpedirChequeReunion('${r.id}','${q.id}')">✎ Expedir</button> `:''}${x.puede?`<button class="btn dark" ${b} data-re-entregar onclick="marcarChequeEntregado('${r.id}','${q.id}',this)">✔ Entregar</button> `:''}${st.abierta&&x.porEntregar?`<button class="btn" ${b} onclick="openLiberarChequesReunion('${r.id}',['${q.id}'])">No se presentó</button> `:''}${st.abierta&&x.porEntregar&&l.origen==='MANUAL'?`<button class="btn danger" ${b} onclick="quitarChequeReunion('${r.id}','${q.id}')">Quitar</button>`:''}</td></tr>`;
+  return `<tr data-re-cheque="${esc(l.cheque_id)}"><td>${x.puede?`<input type="checkbox" class="re-sel" style="width:auto" aria-label="Seleccionar a ${esc(q.nombre)}" ${st.sel.has(q.id)?'checked':''} onchange="reSeleccionar('${q.id}',this.checked)">`:''}</td><td>${esc(reObraNombre(q.obra_id))}<small style="display:block;color:var(--mut)">${esc(typeof periodoBreve==='function'?periodoBreve(normSem(q.semana),q.obra_id):'S'+normSem(q.semana))} · ${l.origen==='MANUAL'?'Añadido':'Semana completa'}</small></td><td><b>#${q.no_trab??'—'} ${esc(q.nombre||'Cheque no disponible')}</b><small style="display:block;color:var(--mut)">${esc(q.tipo_pago||'—')} · ${esc(q.contratista||'—')}</small></td><td>${q.num_cheque?`<b>${esc(q.num_cheque)}</b><small style="display:block;color:var(--mut)">Consecutivo ${esc(q.consecutivo||'—')}</small>`:'<b style="color:var(--amber)">Sin expedir</b>'}</td><td>$${money(q.importe)}</td><td>${!x.activo?ctrlEstado('LIBERADO'):l.entregado?ctrlEstado('ENTREGADO'):x.cancelado?ctrlEstado('CHEQUE CANCELADO'):ctrlEstado(q.estatus||'PENDIENTE')}</td><td>${l.entregado?`${reFechaHora(l.entregado_en)}<small style="display:block;color:var(--mut)">${esc(l.entregado_por_email||'—')}</small>`:!x.activo?`${esc(l.observaciones||'Liberado al cancelar la reunión')}<small style="display:block;color:var(--mut)">${reFechaHora(l.liberado_en)}</small>`:falla?`<small style="color:var(--red)">${esc(falla)}</small>`:'—'}</td><td style="white-space:nowrap">${st.abierta&&x.porEntregar&&q.estatus==='PENDIENTE'?`<button class="btn" ${b} onclick="openExpedirChequeReunion('${r.id}','${q.id}')">✎ Expedir</button> `:''}${x.puede?`<button class="btn dark" ${b} data-re-entregar onclick="marcarChequeEntregado('${r.id}','${q.id}',this)">✔ Entregar</button> `:''}${st.abierta&&x.porEntregar?`<button class="btn" ${b} onclick="openLiberarChequesReunion('${r.id}',['${q.id}'])">No se presentó</button> `:''}${st.abierta&&x.porEntregar&&l.origen==='MANUAL'?`<button class="btn danger" ${b} onclick="quitarChequeReunion('${r.id}','${q.id}',this)">Quitar</button>`:''}${st.abierta&&x.activo&&l.entregado&&q.estatus==='ENTREGADO'?`<button class="btn" ${b} data-re-corregir onclick="corregirEntregaReunion('${r.id}','${q.id}')">Corregir entrega</button>`:''}</td></tr>`;
 }
 /* Repinta sólo el contenido: la ventana, el buscador y la posición de la lista se conservan al entregar cada cheque. */
 function reRefrescar(){
-  const st=window._REUNION_ENTREGA,tb=$('re-tb');if(!st||!tb)return;const r=st.reunion;st.abierta=['PROGRAMADA','EN_CURSO'].includes(r.estado);
+  const st=window._REUNION_ENTREGA,tb=$('re-tb');if(!st||!tb)return;const r=st.reunion;st.abierta=reAbierta(r);
   const filas=reFilas(st),z=reResumen(filas),lista=$('re-lista'),alto=lista.scrollTop;
   for(const id of [...st.sel])if(!filas.some(x=>x.q.id===id&&x.puede))st.sel.delete(id);
   const t=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(),f=t(st.q.trim()),
-    ver=filas.filter(x=>!f||t([x.q.nombre,x.q.no_trab,x.q.num_cheque,x.q.consecutivo,'S'+normSem(x.q.semana),reObraNombre(x.q.obra_id),x.q.contratista].join(' ')).includes(f));
+    ver=filas.filter(x=>!f||t([x.q.nombre,x.q.no_trab,x.q.num_cheque,x.q.consecutivo,typeof periodoBreve==='function'?periodoBreve(normSem(x.q.semana),x.q.obra_id):'S'+normSem(x.q.semana),reObraNombre(x.q.obra_id),x.q.contratista].join(' ')).includes(f));
   const s=(n,l,c='')=>`<div class="stat ${c}" style="min-width:110px;flex:1 1 110px"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   $('re-estado').innerHTML=ctrlEstado(r.estado);
   $('re-resumen').innerHTML=s(filas.length,'Incluidos')+s(z.sinExpedir,'Sin expedir','a')+s(z.expedidos.length,'Expedidos por entregar','g')+s(z.entregados.length,'Entregados · $'+money(z.montoEntregado),'b')
@@ -226,16 +289,16 @@ function reRefrescar(){
   lista.scrollTop=alto;
   $('re-aviso').innerHTML=st.abierta&&z.sinExpedir?'<p style="font-size:11.5px;color:var(--amber);margin-top:9px">Los cheques sin expedir deben recibir número y consecutivo antes de marcarse entregados.</p>':'';
   const p=z.porEntregar.length;
-  $('re-pie').innerHTML=`<button class="btn" onclick="openReunionesEntrega()">← Reuniones</button>${st.abierta&&!z.entregados.length?`<button class="btn danger" onclick="cancelarReunionEntrega('${r.id}')">Cancelar reunión</button>`:''}${st.abierta&&z.entregados.length?(p?`<button class="btn dark" onclick="openCerrarConPendientes('${r.id}')">Cerrar con ${p} pendiente${p===1?'':'s'}</button>`:`<button class="btn dark" onclick="cerrarReunionEntrega('${r.id}')">Cerrar reunión</button>`):''}<button class="btn" onclick="closeModal()">Cerrar ventana</button>`;
+  $('re-pie').innerHTML=`<button class="btn" onclick="openReunionesEntrega()">← Reuniones</button>${st.abierta&&!z.entregados.length?`<button class="btn danger" onclick="cancelarReunionEntrega('${r.id}',this)">Cancelar reunión</button>`:''}${st.abierta&&z.entregados.length?(p?`<button class="btn dark" onclick="openCerrarConPendientes('${r.id}')">Cerrar con ${p} pendiente${p===1?'':'s'}</button>`:`<button class="btn dark" onclick="cerrarReunionEntrega('${r.id}',this)">Cerrar reunión</button>`):''}<button class="btn" onclick="closeModal()">Cerrar ventana</button>`;
 }
 function reBuscar(v){const st=window._REUNION_ENTREGA;if(!st)return;st.q=v;reRefrescar();}
 function reSeleccionar(id,si){const st=window._REUNION_ENTREGA;if(!st)return;si?st.sel.add(id):st.sel.delete(id);reRefrescar();}
 function reSeleccionarTodos(si){const st=window._REUNION_ENTREGA;if(!st)return;document.querySelectorAll('#re-tb .re-sel').forEach(x=>{const id=x.closest('tr').dataset.reCheque;si?st.sel.add(id):st.sel.delete(id);});reRefrescar();}
 /* Vuelve a leer la reunión sin cerrar la ventana. Lo guardado ya quedó en la base aunque esta lectura falle. */
-async function reActualizar(id){
+async function reActualizar(id,seguro=true){
   const st=window._REUNION_ENTREGA;if(!st||st.reunion.id!==id)return openReunionEntrega(id);
   const n=await reCargar(id);if(window._REUNION_ENTREGA!==st)return;
-  if(n.error){toast('El cambio se guardó, pero no se pudo actualizar la lista: '+reError(n.error),'err');return;}
+  if(n.error){toast((seguro?'El cambio se guardó, pero no':'No')+' se pudo actualizar la lista: '+reError(n.error),'err');return;}
   Object.assign(st,{reunion:n.reunion,lineas:n.lineas,cheques:n.cheques,bloques:n.bloques});if(typeof chqIncorporar==='function')n.cheques.forEach(q=>{const c=q.obra_id===OBRA?.id&&CHEQUES.find(x=>x.id===q.id);if(c&&c.estatus!==q.estatus)chqIncorporar(q);});
   $('re-tb')?reRefrescar():rePintarDetalle();
 }
@@ -251,12 +314,16 @@ function reFiltrarAgregar(){
   out.innerHTML=l.length?l.map(q=>`<label style="display:flex;gap:9px;align-items:center;border-bottom:1px solid var(--border);padding:8px"><input class="re-ag-check" type="checkbox" style="width:auto;flex:none" value="${q.id}"><span style="flex:1"><b>#${q.no_trab??'—'} ${esc(q.nombre)}</b><small style="display:block;color:var(--mut)">${esc(reObraNombre(q.obra_id))} · ${esc(typeof periodoBreve==='function'?periodoBreve(normSem(q.semana),q.obra_id):'S'+normSem(q.semana))} · ${esc(q.estatus)} ${q.num_cheque?'#'+esc(q.num_cheque):''} · $${money(q.importe)}</small></span></label>`).join(''):'<div class="empty">No hay cheques disponibles.</div>';
 }
 async function agregarChequesReunion(id){
-  const ids=[...document.querySelectorAll('.re-ag-check:checked')].map(x=>x.value);if(!ids.length){toast('Selecciona al menos un cheque.','err');return;}$('re-ag-btn').innerHTML='<span class="spin"></span> Añadiendo...';markWrite();let ok=0,errores=[];
-  for(const cid of ids){const {error}=await sb.rpc('reunion_agregar_cheque',{p_reunion:id,p_cheque:cid});error?errores.push(reError(error)):ok++;}
-  closeModal2();await ctrlAuditar('REUNION_CHEQUES','AGREGAR_MANUAL',{cheques:ids,agregados:ok},'reunion_entrega',id);toast(errores.length?`Añadidos ${ok}; ${errores.length} no se pudieron añadir: ${[...new Set(errores)].slice(0,2).join(' · ')}`:`${ok} cheque(s) añadidos.`,errores.length?'err':'ok');await reActualizar(id);
+  const btn=$('re-ag-btn'),ids=[...document.querySelectorAll('.re-ag-check:checked')].map(x=>x.value);if(!ids.length){toast('Selecciona al menos un cheque.','err');return;}
+  await ocupado(btn,async()=>{
+    markWrite();let ok=0,errores=[];
+    for(const cid of ids){const r=await reAccion(id,'reunion_agregar_cheque',{p_reunion:id,p_cheque:cid},n=>reLinea(n,cid)?.activo===true,'el cheque añadido');r.texto?errores.push(r.texto):ok++;}
+    if($('re-ag-btn')===btn)closeModal2();await ctrlAuditar('REUNION_CHEQUES','AGREGAR_MANUAL',{cheques:ids,agregados:ok},'reunion_entrega',id);toast(errores.length?`Añadidos ${ok}; ${errores.length} no se pudieron confirmar: ${[...new Set(errores)].slice(0,2).join(' · ')}`:`${ok} cheque(s) añadidos.`,errores.length?'err':'ok');await reActualizar(id,!errores.length);
+  },'Añadiendo…');
 }
-async function quitarChequeReunion(id,cid){
-  if(!confirm('¿Quitar este cheque añadido manualmente de la reunión? El cheque no se elimina.'))return;markWrite();const {error}=await sb.rpc('reunion_quitar_cheque',{p_reunion:id,p_cheque:cid});if(error){toast(reError(error),'err');return;}await ctrlAuditar('REUNION_CHEQUES','QUITAR_MANUAL',{cheque_id:cid},'reunion_entrega',id);toast('Cheque quitado de la reunión.','ok');await reActualizar(id);
+async function quitarChequeReunion(id,cid,boton){
+  if(!confirm('¿Quitar este cheque añadido manualmente de la reunión? El cheque no se elimina.'))return;
+  await ocupado(boton,async()=>{markWrite();const r=await reAccion(id,'reunion_quitar_cheque',{p_reunion:id,p_cheque:cid},n=>!reLinea(n,cid));if(r.texto){toast(r.texto,'err');return;}await ctrlAuditar('REUNION_CHEQUES','QUITAR_MANUAL',{cheque_id:cid},'reunion_entrega',id);toast('Cheque quitado de la reunión.','ok');await reActualizar(id);});
 }
 function openExpedirChequeReunion(id,cid){
   const st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q)return;
@@ -270,34 +337,46 @@ async function expedirChequeReunion(id,cid){
   const btn=$('re-exp-btn'),st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q||!btn||btn.disabled)return;
   const num=$('re-num').value.trim(),con=$('re-con').value.trim();if(!num||!con){toast('Captura el número de cheque y el consecutivo.','err');return;}
   const servicio=window.PLATINUM_CHEQUES_PRERREGISTRO?.servicio?.();if(!servicio){toast('El módulo de cheques no terminó de cargar. Recarga la página.','err');return;}
-  const listo=()=>window._REUNION_ENTREGA===st&&$('re-exp-btn')===btn,restaurar=()=>{if(listo()){btn.disabled=false;btn.textContent='Guardar folios y expedir';}};
-  btn.disabled=true;btn.innerHTML='<span class="spin"></span> Guardando...';markWrite();
-  let actual,out,folios=false;
-  try{
-    // Versión y permisos del servidor (PERMISOS); la fila de la reunión puede estar desactualizada.
-    const p=await servicio.permisos(q.id);actual={...q,version:p.version||q.updated_at};
-    const cambia=String(q.num_cheque||'').trim()!==num||String(q.consecutivo||'').trim()!==con;
-    if(cambia&&!p.puede.capturar)throw Error(p.motivo.capturar);
-    if(!cambia&&!p.puede.expedir)throw Error(p.motivo.expedir);
-    if(cambia){
-      actual=await servicio.capturarFolios({id:q.id,version:actual.version,estatus:q.estatus},num,con);folios=true;
-      Object.assign(q,actual);if(typeof chqIncorporar==='function')chqIncorporar(actual);
-      if(actual.expedido)out=actual;
+  await ocupado(btn,async()=>{
+    const listo=()=>window._REUNION_ENTREGA===st&&$('re-exp-btn')===btn,tiene=x=>String(x.num_cheque||'').trim()===num&&String(x.consecutivo||'').trim()===con;markWrite();
+    let actual,out,folios=false;
+    try{
+      // Versión y permisos del servidor (PERMISOS); la fila de la reunión puede estar desactualizada.
+      const p=await servicio.permisos(q.id);actual={...q,version:p.version||q.updated_at};
+      const cambia=String(q.num_cheque||'').trim()!==num||String(q.consecutivo||'').trim()!==con;
+      if(cambia&&!p.puede.capturar)throw Error(p.motivo.capturar);
+      if(!cambia&&!p.puede.expedir)throw Error(p.motivo.expedir);
+      if(cambia){
+        actual=await servicio.capturarFolios({id:q.id,version:actual.version,estatus:q.estatus},num,con);folios=true;
+        Object.assign(q,actual);if(typeof chqIncorporar==='function')chqIncorporar(actual);
+        if(actual.expedido)out=actual;
+      }
+    }catch(error){
+      // Si la respuesta se perdió, el cheque ya puede estar expedido con esos folios: se comprueba antes de decir que no.
+      const r=await chqTrasError(error,q.id,x=>tiene(x)&&x.estatus==='EXPEDIDO','No se guardaron folios ni se expidió: ','los folios');
+      if(!r.q){toast(r.texto,'err');return;}
+      Object.assign(q,r.q);if(typeof chqIncorporar==='function')chqIncorporar(r.q);out=r.q;
     }
-  }catch(error){restaurar();toast('No se guardaron folios ni se expidió: '+error.message,'err');return;}
-  if(!out)try{
-    out=await servicio.expedir({id:q.id,version:actual.version??actual.updated_at});
-    Object.assign(q,out);if(typeof chqIncorporar==='function')chqIncorporar(out);
-  }catch(error){restaurar();toast((folios?'Folios guardados, pero ':'')+'la expedición no se completó: '+error.message,'err');if(folios&&listo()){closeModal2();await reActualizar(id);}return;}
-  if(listo())closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);const m=typeof chqMensajeExpedido==='function'?chqMensajeExpedido(out):{tipo:'ok',texto:'Cheque expedido.'};toast(m.texto+' Confirma la entrega en la reunión.',m.tipo);await reActualizar(id);
+    if(!out)try{
+      out=await servicio.expedir({id:q.id,version:actual.version??actual.updated_at});
+      Object.assign(q,out);if(typeof chqIncorporar==='function')chqIncorporar(out);
+    }catch(error){
+      const r=await chqTrasError(error,q.id,x=>x.estatus==='EXPEDIDO','','la expedición');
+      if(!r.q){toast((folios?'Folios guardados, pero ':'')+'la expedición no se completó: '+r.texto,'err');if(folios&&listo()){closeModal2();await reActualizar(id);}return;}
+      out=r.q;Object.assign(q,out);
+    }
+    if(listo())closeModal2();await ctrlAuditar('REUNION_CHEQUES','EXPEDIR',{cheque_id:cid,num_cheque:num,consecutivo:con},'reunion_entrega',id);const m=typeof chqMensajeExpedido==='function'?chqMensajeExpedido(out):{tipo:'ok',texto:'Cheque expedido.'};toast(m.texto+' Confirma la entrega en la reunión.',m.tipo);await reActualizar(id);
+  });
 }
 async function marcarChequeEntregado(id,cid,boton){
   const st=window._REUNION_ENTREGA,q=st&&st.cheques.find(x=>x.id===cid);if(!q||st.guardando)return;
   if(!confirm(`¿Confirmar que se entregó físicamente el cheque ${q.num_cheque} a ${q.nombre}?`))return;
-  st.guardando=true;if(boton){boton.disabled=true;boton.innerHTML='<span class="spin"></span> Guardando...';}markWrite();
-  let error;try{({error}=await sb.rpc('reunion_marcar_entregado',{p_reunion:id,p_cheque:cid}));}catch(e){error=e;}finally{st.guardando=false;}
-  if(error){toast(reError(error),'err');reRefrescar();return;}
-  st.fallas?.delete(cid);await ctrlAuditar('REUNION_CHEQUES','ENTREGAR',{cheque_id:cid,num_cheque:q.num_cheque},'reunion_entrega',id);toast(`Entrega de ${q.nombre} registrada.`,'ok');await reActualizar(id);
+  st.guardando=true;markWrite();let r;
+  const marcar=async()=>{r=await reAccion(id,'reunion_marcar_entregado',{p_reunion:id,p_cheque:cid},n=>!!reLinea(n,cid)?.entregado,'la entrega');};
+  try{await(boton?ocupado(boton,marcar):marcar());}finally{st.guardando=false;}
+  if(!r)return;
+  if(r.texto){toast(r.texto,'err');if(r.releida)await reActualizar(id,false);else reRefrescar();return;}
+  st.fallas?.delete(cid);await ctrlAuditar('REUNION_CHEQUES','ENTREGAR',{cheque_id:cid,num_cheque:q.num_cheque},'reunion_entrega',id);toast(`Entrega de ${q.nombre} registrada.`,'ok',{texto:'Deshacer',hacer:()=>deshacerEntregasReunion(id,[cid])});await reActualizar(id);
 }
 /* Entrega de varios con una sola confirmación. El servidor valida cada cheque por separado y devuelve su resultado. */
 async function entregarSeleccionReunion(id){
@@ -305,20 +384,50 @@ async function entregarSeleccionReunion(id){
   const x=reFilas(st).filter(f=>f.puede&&st.sel.has(f.q.id)).map(f=>f.q);if(!x.length){toast('Selecciona al menos un cheque expedido.','err');return;}
   const total=x.reduce((a,q)=>a+(Number(q.importe)||0),0),nombres=x.slice(0,12).map(q=>`${q.num_cheque} · ${q.nombre} · $${money(q.importe)}`).join('\n');
   if(!confirm(`¿Confirmar que se entregaron físicamente estos ${x.length} cheques por $${money(total)}?\n\n${nombres}${x.length>12?`\n… y ${x.length-12} más`:''}`))return;
-  const b=$('re-entregar-sel');st.guardando=true;st.fallas.clear();let hechos=[];markWrite();
-  try{
+  const b=$('re-entregar-sel');st.guardando=true;st.fallas.clear();let hechos=[],dudosos=0;markWrite();
+  const enviar=async()=>{
     for(let i=0;i<x.length;i+=20){
-      if(b){b.disabled=true;b.innerHTML=`<span class="spin"></span> Guardando ${Math.min(i+20,x.length)} de ${x.length}...`;}
-      const parte=x.slice(i,i+20),{data,error}=await sb.rpc('reunion_marcar_entregados',{p_reunion:id,p_cheques:parte.map(q=>q.id)});
-      if(error){parte.forEach(q=>st.fallas.set(q.id,reError(error)));continue;}
-      for(const q of parte){const z=(data||[]).find(d=>d.cheque_id===q.id);z?.entregado?hechos.push(q):st.fallas.set(q.id,z?.motivo||'Sin confirmación del servidor');}
+      if(b)b.innerHTML=`<span class="spin"></span> Guardando ${Math.min(i+20,x.length)} de ${x.length}...`;
+      const parte=x.slice(i,i+20),r=await reAccion(id,'reunion_marcar_entregados',{p_reunion:id,p_cheques:parte.map(q=>q.id)},()=>false,'la entrega');
+      for(const q of parte){
+        // Con la respuesta perdida, manda lo que ya dice la reunión de cada cheque.
+        if(r.texto){if(r.releida&&reLinea(r.releida,q.id)?.entregado)hechos.push(q);else{if(r.dudoso)dudosos++;st.fallas.set(q.id,r.dudoso?'No sabemos si quedó entregado: se cortó la conexión.':r.texto);}continue;}
+        const z=(r.data||[]).find(d=>d.cheque_id===q.id);z?.entregado?hechos.push(q):st.fallas.set(q.id,z?.motivo||'Sin confirmación del servidor');
+      }
     }
-  }catch(e){x.filter(q=>!hechos.includes(q)&&!st.fallas.has(q.id)).forEach(q=>st.fallas.set(q.id,reError(e)));}
-  finally{st.guardando=false;}
+    return true;
+  };
+  try{if(!await(b?ocupado(b,enviar):enviar()))return;}finally{st.guardando=false;}
   hechos.forEach(q=>st.sel.delete(q.id));
   if(hechos.length)await ctrlAuditar('REUNION_CHEQUES','ENTREGAR_VARIOS',{cheques:hechos.map(q=>q.id),numeros:hechos.map(q=>q.num_cheque)},'reunion_entrega',id);
-  toast(st.fallas.size?`Se entregaron ${hechos.length} de ${x.length}. Los demás conservan su estado y muestran el motivo en la lista.`:`${hechos.length} entregas registradas.`,st.fallas.size?'err':'ok');
-  await reActualizar(id);
+  toast(dudosos?`Quedaron registradas ${hechos.length} de ${x.length} entregas. De ${dudosos} no sabemos: se cortó la conexión. Vuelve a abrir la reunión y revisa antes de repetirlas.`:st.fallas.size?`Se entregaron ${hechos.length} de ${x.length}. Los demás conservan su estado y muestran el motivo en la lista.`:`${hechos.length===1?'1 entrega registrada':hechos.length+' entregas registradas'}.`,st.fallas.size?'err':'ok',hechos.length?{texto:'Deshacer',hacer:()=>deshacerEntregasReunion(id,hechos.map(q=>q.id))}:null);
+  await reActualizar(id,!dudosos);
+}
+/* Entrega marcada por error con la reunión abierta: el cheque vuelve a «Expedido» y su renglón queda otra vez por entregar. */
+function corregirEntregaReunion(id,cid){
+  const q=window._REUNION_ENTREGA?.cheques.find(x=>x.id===cid);if(!q)return;
+  return chqCorregirEntrega(q,async()=>{await ctrlAuditar('REUNION_CHEQUES','CORREGIR_ENTREGA',{cheque_id:cid,num_cheque:q.num_cheque},'reunion_entrega',id);await reActualizar(id);});
+}
+async function deshacerEntregasReunion(id,ids){
+  const st=window._REUNION_ENTREGA;if(!st||st.reunion.id!==id||st.guardando){toast('Abre la reunión y usa «Corregir entrega» en el renglón del cheque.','err');return;}
+  st.guardando=true;markWrite();const mal=[];let bien=0,quedan=0,ajenas=[];
+  try{
+    const n=await reCargar(id);if(n.error)throw n.error;
+    const lista=n.cheques.filter(x=>ids.includes(x.id)&&x.estatus==='ENTREGADO');quedan=lista.length;
+    // Si otra persona registró esa entrega antes que tú, la suya se conserva: sólo se deshace lo que marcaste.
+    ajenas=lista.filter(q=>{const de=n.lineas?.find(l=>l.cheque_id===q.id)?.entregado_por_email;return de&&de!==USER?.email;});
+    for(const q of lista.filter(x=>!ajenas.includes(x))){
+      let out;try{out=await chqServicio().corregirEntrega({id:q.id,version:q.updated_at},'Deshecho al momento: se marcó por error');}
+      catch(e){const r=await chqTrasError(e,q.id,x=>x.estatus==='EXPEDIDO','','el cambio');out=r.q;if(!out)mal.push([q.nombre,r.texto,r.dudoso]);}
+      if(out){bien++;chqIncorporar(out);}
+    }
+  }catch(e){mal.push(['',reError(e)]);}finally{st.guardando=false;}
+  if(bien)await ctrlAuditar('REUNION_CHEQUES','DESHACER_ENTREGAS',{cheques:ids,corregidos:bien},'reunion_entrega',id);
+  const motivos=[...new Set(mal.map(x=>x[1]))].slice(0,3).map(m=>{const de=mal.filter(x=>x[1]===m&&x[0]);return (de.length===1?de[0][0]+': ':'')+m;});
+  const otras=ajenas.length?`${ajenas.length===1?'La entrega de '+ajenas[0].nombre+' la registró otra persona y se conserva':ajenas.length+' entregas las registró otra persona y se conservan'}.`:'';
+  toast([mal.length?`${mal.some(x=>x[2])?'Comprobados: ':''}${bien} de ${ids.length} volvieron a «Expedido». ${motivos.join(' · ')}`:!quedan?`${ids.length===1?'Esa entrega ya no estaba registrada':'Esas entregas ya no estaban registradas'}: no se cambió nada.`:!bien?'':bien===1?'El cheque volvió a «Expedido».':`${bien} cheques volvieron a «Expedido».`,otras].filter(Boolean).join(' '),mal.length?'err':'ok');
+  // Si ya se cerró la ventana de la reunión no se reabre: taparía lo que se esté capturando.
+  if($('re-tb'))await reActualizar(id);
 }
 const RE_MOTIVOS=['No se presentó','Se entregará otro día','El cheque tiene un dato por corregir'];
 function reMotivoHtml(){return `<label>Motivo *</label><select id="re-mot">${RE_MOTIVOS.map(m=>`<option>${m}</option>`).join('')}<option value="">Otro (escríbelo)</option></select><input id="re-mot-otro" maxlength="300" placeholder="Detalle (obligatorio si eliges Otro)" style="margin-top:8px">`;}
@@ -329,10 +438,11 @@ function openLiberarChequesReunion(id,ids){
 }
 async function liberarChequesReunion(id){
   const st=window._REUNION_ENTREGA,b=$('re-lib-btn'),ids=st?.liberar||[];if(!ids.length||!b||b.disabled)return;const motivo=reMotivo();if(!motivo)return;
-  b.disabled=true;b.innerHTML='<span class="spin"></span> Guardando...';markWrite();
-  const {data,error}=await sb.rpc('reunion_liberar_cheques',{p_reunion:id,p_cheques:ids,p_motivo:motivo});
-  if(error){b.disabled=false;b.textContent='Guardar motivo';toast(reError(error),'err');return;}
-  closeModal2();await ctrlAuditar('REUNION_CHEQUES','LIBERAR',{cheques:ids,motivo},'reunion_entrega',id);toast(`${data} cheque(s) quedaron sin entregar: ${motivo}.`,'ok');await reActualizar(id);
+  await ocupado(b,async()=>{
+    markWrite();const r=await reAccion(id,'reunion_liberar_cheques',{p_reunion:id,p_cheques:ids,p_motivo:motivo},n=>ids.every(c=>{const l=reLinea(n,c);return l&&l.activo===false&&!l.entregado&&l.observaciones===motivo;}),'el motivo');
+    if(r.texto){toast(r.texto,'err');return;}
+    if($('re-lib-btn')===b)closeModal2();await ctrlAuditar('REUNION_CHEQUES','LIBERAR',{cheques:ids,motivo},'reunion_entrega',id);toast(`${r.data??ids.length} cheque(s) quedaron sin entregar: ${motivo}.`,'ok');await reActualizar(id);
+  });
 }
 function openCerrarConPendientes(id){
   const st=window._REUNION_ENTREGA;if(!st)return;const z=reResumen(reFilas(st));
@@ -340,22 +450,26 @@ function openCerrarConPendientes(id){
 }
 async function cerrarConPendientes(id){
   const b=$('re-cerrar-btn');if(!b||b.disabled)return;const motivo=reMotivo();if(!motivo)return;
-  b.disabled=true;b.innerHTML='<span class="spin"></span> Cerrando...';markWrite();
-  const {data,error}=await sb.rpc('reunion_cerrar_con_pendientes',{p_reunion:id,p_motivo:motivo});
-  if(error){b.disabled=false;b.textContent='Cerrar la reunión';toast(reError(error),'err');return;}
-  closeModal2();await ctrlAuditar('REUNION_CHEQUES','CERRAR',{sin_entregar:data,motivo},'reunion_entrega',id);toast(`Reunión cerrada. ${data} cheque(s) quedaron por entregar.`,'ok');await reActualizar(id);
+  await ocupado(b,async()=>{
+    markWrite();const r=await reAccion(id,'reunion_cerrar_con_pendientes',{p_reunion:id,p_motivo:motivo},reCerrada,'el cierre');
+    if(r.texto){toast(r.texto,'err');return;}
+    if($('re-cerrar-btn')===b)closeModal2();if(!r.ajena)await ctrlAuditar('REUNION_CHEQUES','CERRAR',{sin_entregar:r.data??null,motivo},'reunion_entrega',id);toast(r.data==null?'La reunión quedó cerrada. Revisa en la lista los cheques sin entregar.':`Reunión cerrada. ${r.data} cheque(s) quedaron por entregar.`,'ok');await reActualizar(id);
+  },'Cerrando…');
 }
-async function cerrarReunionEntrega(id){
-  if(!confirm('¿Cerrar la reunión? Después no se podrán añadir ni modificar entregas.'))return;markWrite();const {error}=await sb.rpc('reunion_cerrar_entrega',{p_reunion:id});if(error){toast(reError(error),'err');return;}await ctrlAuditar('REUNION_CHEQUES','CERRAR',{},'reunion_entrega',id);toast('Reunión cerrada: no quedan cheques pendientes.','ok');await reActualizar(id);
+const reCerrada=n=>n.reunion.estado==='CERRADA';
+async function cerrarReunionEntrega(id,boton){
+  if(!confirm('¿Cerrar la reunión? Después no se podrán añadir ni modificar entregas.'))return;
+  await ocupado(boton,async()=>{markWrite();const r=await reAccion(id,'reunion_cerrar_entrega',{p_reunion:id},reCerrada,'el cierre');if(r.texto){toast(r.texto,'err');return;}if(!r.ajena)await ctrlAuditar('REUNION_CHEQUES','CERRAR',{},'reunion_entrega',id);toast(r.releida?'La reunión quedó cerrada.':'Reunión cerrada: no quedan cheques pendientes.','ok');await reActualizar(id);},'Cerrando…');
 }
-async function cancelarReunionEntrega(id){
-  if(!confirm('¿Cancelar esta reunión? Los cheques se conservan y podrán incluirse en otra reunión.'))return;markWrite();const {error}=await sb.rpc('reunion_cancelar_entrega',{p_reunion:id});if(error){toast(reError(error),'err');return;}await ctrlAuditar('REUNION_CHEQUES','CANCELAR',{},'reunion_entrega',id);toast('Reunión cancelada; los cheques quedaron disponibles.','ok');await reActualizar(id);
+async function cancelarReunionEntrega(id,boton){
+  if(!confirm('¿Cancelar esta reunión? Los cheques se conservan y podrán incluirse en otra reunión.'))return;
+  await ocupado(boton,async()=>{markWrite();const r=await reAccion(id,'reunion_cancelar_entrega',{p_reunion:id},n=>n.reunion.estado==='CANCELADA','la cancelación');if(r.texto){toast(r.texto,'err');return;}if(!r.ajena)await ctrlAuditar('REUNION_CHEQUES','CANCELAR',{},'reunion_entrega',id);toast('Reunión cancelada; los cheques quedaron disponibles.','ok');await reActualizar(id);},'Cancelando…');
 }
 async function exportReunionEntrega(){
   const st=window._REUNION_ENTREGA;if(!st)return;
   const r=st.reunion,filas=reFilas(st),empresa=EMPRESAS[r.empresa_codigo]||{};
   const rows=[],styles=[],hs=[];rows.push(['ACTA DE ENTREGA DE CHEQUES','','','','','','','','','','','']);styles.push(ST.title);hs.push({hpt:26});rows.push([`${empresa.nombre||r.empresa_codigo} · ${reFechaHora(r.fecha_hora)} · ${r.lugar||'Lugar no capturado'} · Responsable: ${r.responsable}`,'','','','','','','','','','','']);styles.push(ST.sub);hs.push({hpt:22});rows.push(['CENTRO','SEMANA','NO. TRAB.','TRABAJADOR','CONTRATISTA','TIPO','NÚMERO CHEQUE','CONSECUTIVO','IMPORTE','ORIGEN','ESTADO ENTREGA','ENTREGADO POR']);styles.push(ST.head);hs.push({hpt:25});
-  filas.forEach(({l,q,activo,cancelado})=>{rows.push([reObraNombre(q.obra_id),'S'+normSem(q.semana),q.no_trab??'',q.nombre||'',q.contratista||'',q.tipo_pago||'',q.num_cheque||'',q.consecutivo||'',Number(q.importe)||0,l.origen,!activo?'LIBERADO: '+(l.observaciones||'reunión cancelada'):cancelado?'CHEQUE CANCELADO':l.entregado?'ENTREGADO '+reFechaHora(l.entregado_en):q.estatus||'PENDIENTE',l.entregado_por_email||'']);styles.push([ST.cell,ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cellC,ST.cellC,ST.cell]);hs.push(null);});
+  filas.forEach(({l,q,activo,cancelado})=>{rows.push([reObraNombre(q.obra_id),typeof periodoBreve==='function'?periodoBreve(normSem(q.semana),q.obra_id):'S'+normSem(q.semana),q.no_trab??'',q.nombre||'',q.contratista||'',q.tipo_pago||'',q.num_cheque||'',q.consecutivo||'',Number(q.importe)||0,l.origen,!activo?'LIBERADO: '+(l.observaciones||'reunión cancelada'):cancelado?'CHEQUE CANCELADO':l.entregado?'ENTREGADO '+reFechaHora(l.entregado_en):q.estatus||'PENDIENTE',l.entregado_por_email||'']);styles.push([ST.cell,ST.cellC,ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cellC,ST.cellC,ST.cell]);hs.push(null);});
   // El total del acta es lo que sí se entregó; lo pendiente, liberado o cancelado se suma aparte.
   const datos=rows.length,suma=l=>l.reduce((a,x)=>a+(Number(x.q.importe)||0),0),z=reResumen(filas),totales=[['TOTAL ENTREGADO',z.entregados],['POR ENTREGAR',z.porEntregar],['LIBERADOS SIN ENTREGAR',z.liberados],['CHEQUES CANCELADOS',z.cancelados]].filter((x,i)=>!i||x[1].length);
   totales.forEach(([t,l])=>{rows.push(['','','','','','','',`${t} (${l.length})`,suma(l),'','','']);styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total,ST.total,ST.total]);hs.push({hpt:21});});

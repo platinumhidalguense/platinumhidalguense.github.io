@@ -47,7 +47,7 @@
       const cambio=!p?'Sólo en B':!q?'Sólo en A':
         Object.values(diferencia).some(v=>v!=null&&v!==0)?'Cambió':
         Object.values(diferencia).some(v=>v==null)?'Desglose incompleto':'Igual';
-      return {numero:item.numero,nombre:item.nombre,tipo:item.tipo,anterior,actual,diferencia,cambio,
+      return {trabajador_id:item.trabajador_id,numero:item.numero,nombre:item.nombre,tipo:item.tipo,anterior,actual,diferencia,cambio,
         porcentaje:anterior.neto>0&&diferencia.neto!=null?diferencia.neto/anterior.neto*100:null};
     }).sort((p,q)=>(Number(p.numero)||0)-(Number(q.numero)||0)||String(p.tipo).localeCompare(q.tipo));
     return {filas,intervaloDistinto:x.desde!==y.desde||x.hasta!==y.hasta};

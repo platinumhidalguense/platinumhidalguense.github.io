@@ -124,7 +124,7 @@ await caso('Botones de las ventanas según el permiso',async()=>{
  for(const [nombre,html,tiene] of pruebas){ok(tiene(html(true)),nombre+': captura conserva sus botones');const h=html(false);ok(h&&!tiene(h)&&!boton(h,'Guardar nota'),nombre+': consulta no los recibe');}
  // Los demás botones de escritura que se condicionaron: siguen existiendo, detrás del mismo permiso.
  for(const [archivo,accion] of [['08-retenciones-incidencias.js','openAjusteRetencion('],['10-proyeccion-nomina.js','openDiferenciales()'],['17-recepcion-papeles.js','cpCerrarConc('],['17-recepcion-papeles.js','cpCerrarTodasConc()'],['35-centro-control.js','ctrlGuardarCosto()'],['36-imss-sin-servicio-st7.js','openCtrlNuevaAltaCorta()'],['36-imss-sin-servicio-st7.js','openCtrlNuevoIncidente()']]){
-  const src=modulo(archivo),i=src.indexOf('onclick="'+accion);ok(i>0,archivo+' conserva el botón '+accion);ok(/puedeEditarTrabajador\(\)[^\n]*$/.test(src.slice(Math.max(0,i-260),i)),archivo+': '+accion+' depende del permiso');
+  const src=modulo(archivo),i=src.indexOf(accion==='ctrlGuardarCosto()'?'onclick="unaVez(this,ctrlGuardarCosto)':'onclick="'+accion);ok(i>0,archivo+' conserva el botón '+accion);ok(/puedeEditarTrabajador\(\)[^\n]*$/.test(src.slice(Math.max(0,i-260),i)),archivo+': '+accion+' depende del permiso');
  }
 });
 

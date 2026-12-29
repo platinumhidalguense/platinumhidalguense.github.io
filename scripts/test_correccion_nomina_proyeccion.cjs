@@ -14,7 +14,7 @@ box.globalThis=box;box.calendarioConParametros=()=>null;box.sueldoDelPeriodo=w=>
 box.proyRetenciones=w=>box.retenciones[w.id]||[];box.calendarioNominaDe=(w)=>box.periodos[w.periodo_pago||'SEMANAL'];
 vm.runInContext(tomar('08-retenciones-incidencias.js',['retFecha','periodoPago'])+'\n'+tomar('10-proyeccion-nomina.js',['proyModelo','proySueldoPeriodo','proyInicioVigencia','proyIngresoParcial','proyExigirIngresos','proyOrdenRetencion',
  'proyRepartirRetenciones','proySumarRetenciones','proyVistaNoAlcanzo','proyVistaIngresos','proyIngresoCampos','proyQuincenasDeLaSemana','proyQuincenaDeOtroCiclo','proyVistaQuincenasFuera','pyCandidatos','proyFiniquitosSemana','proyAvisoFechas','proyVistaBajasSinFiniquito'])
- +'\n'+tomar('22-asistencia-directorio.js',['asVigenteSemana'])+'\n'+tomar('48-isr-mensual-quincenal.js',['isrQAplicarModelo','isrQVistaPendientes','isrQQuincena','isrQElegir','isrQLeer']),box);
+ +'\n'+tomar('22-asistencia-directorio.js',['asVigenteSemana'])+'\n'+tomar('48-isr-mensual-quincenal.js',['isrQAplicarModelo','isrQVistaPendientes','isrQVistaResumen','isrQTabla','isrQQuincena','isrQElegir','isrQLeer']),box);
 const w=(id,op={})=>({id,no_trab:Number(id.slice(1)),nombres:'PERSONA '+id,obra_id:'o',periodo_pago:'SEMANAL',sal_semanal:2000,sd:400,sdi:420,cuenta:'1234567890',forma_pago:'TRANSFERENCIA',estatus:'ACTIVO',...op});
 const ret=(x,tipo,clase,monto,motivo='')=>({w:x,tipo,clase,monto,motivo,estado:'NORMAL',origen:'FICTICIO'});
 box.periodos={SEMANAL:{desde:'2026-12-21',hasta:'2026-12-27'},QUINCENAL:{desde:'2026-12-16',hasta:'2026-12-31'}};
@@ -67,5 +67,19 @@ box.WORKERS=[w('w7',{estatus:'BAJA',fecha_baja:'2026-12-23'}),w('w8',{estatus:'B
  eq(m.isr_pendientes.map(p=>[p.id,p.motivo]),[['w11','sin capturar'],['w12','sus datos cambiaron; hay que revisarlo otra vez'],['w13','sin capturar']],'los tres pendientes con su motivo');
  const v=box.isrQVistaPendientes(m);ok(/data-isrq-pendientes/.test(v)&&['w11','w12','w13'].every(x=>v.includes('PERSONA '+x)),'se listan juntos');eq(box.isrQVistaPendientes({filas:[]}),'','sin pendientes no hay aviso');
  await assert.rejects(box.isrQAplicarModelo(modelo),e=>['w11','w12','w13'].every(x=>e.message.includes('PERSONA '+x))&&/falta un ajuste ISR mensual vigente/.test(e.message));n++;
- console.log('PASS proyección de nómina: '+n+' comprobaciones; retenciones que no alcanzan, media quincena, quincena una sola vez, avisos e ISR pendiente.');
+ // 7. Cuando el ISR baja, la diferencia se lee «−$343.14», no «$-343.14».
+ {box.ISRQ_METODOS={AJUSTADO:'Retención normal'};const isr=d=>({metodo:'AJUSTADO',isr_quincenal:1000+d,isr_ordinario:1000,delta_isr:d}),ver=d=>box.isrQVistaResumen({filas:[{w:w('w1'),isr_mensual:isr(d)}]});
+  ok(ver(-343.14).includes('diferencia −$343.14.')&&!/\$-/.test(ver(-343.14)),'diferencia a la baja');ok(ver(343.14).includes('diferencia $343.14.'),'diferencia al alza');
+  Object.assign(box,{isrQElegir:()=>({fuente:{resultado:isr(-343.14)}}),isrQCalcular:()=>({}),isrQResumen:()=>({base:1,total:1}),isrQDeNOI:()=>false,isrQImportado:()=>false,isrQNotaSd:()=>'',isrQEtiquetaOrigen:()=>'',puedeEditarTrabajador:()=>false,ctrlTabla:(t,f)=>f.join('')});
+  const t=box.isrQTabla({personal:[w('w1')],filas:[]},{desde:'2026-12-16',segunda:true});ok(t.split('−$343.14').length===3&&!/\$-/.test(t),'también en el renglón y en el total de la tabla');}
+ // Los motivos salen en claro: la referencia interna del calendario no llega a los Excel de retenciones ni a la lista de incidencias aplicadas.
+{const marca=' · CAL:0a1b2c3d-1111-4222-8333-444455556666',a=w('w9',{contratista:'EMPRESA FICTICIA'}),hojas=[];let html='';
+ Object.assign(box,{ST:new Proxy({},{get:()=>({})}),buildSheet:r=>{hojas.push(r);return {};},OBRA:{id:'o',nombre:'CENTRO'},OBRAS:[],XLSX:{utils:{book_new:()=>({}),book_append_sheet(){}}},dl(){},retFechas:()=>'',toast(){},WORKERS:[a],_INCSEM:39,
+  DESC:[{id:'d',trabajador_id:'w9',obra_id:'o',tipo:'PRESTAMO',monto:250,motivo:'ABONO'+marca,activo:true,semana:'S39'}],compararNumeroTrabajador:()=>0,$:id=>id==='inc-exist'?{set innerHTML(v){html=v;}}:id==='inc-sem'?{value:39}:id==='inc-total'?{}:null});
+ const f={w:a,d:box.DESC[0],origen:'INCIDENCIA',estado:'—',monto:250,extra:0,enNomina:true};box.retFilasDe=()=>[f];box.window._CRVISTA={p:{desde:'2026-12-21',hasta:'2026-12-27',periodicidad:'SEMANAL',rotulo:'Semana 39'},filas:[f]};
+ vm.runInContext(tomar('20-movimientos-semanales.js',['movMotivo'])+'\n'+tomar('08-retenciones-incidencias.js',['incTextoBusqueda','incExistentes','buildRetDetalleWS','exportCalendarioRet'])+'\n'+tomar('10-proyeccion-nomina.js',['buildProyRetencionesWS']),box);
+ box.buildProyRetencionesWS({sem:'S39',items:[ret(a,'PRESTAMO','OTRA',250,'ABONO'+marca),ret(a,'FALTA','INCIDENCIA',100,marca.slice(3))]},'CONTRATISTA');eq(hojas[0].slice(2,4).map(r=>r[7]),['FALTA','ABONO'],'proyección: motivo en claro o, sin él, el concepto');
+ box.buildRetDetalleWS([a],'S39','CONTRATISTA');box.exportCalendarioRet();eq([hojas[1][2][7],hojas[2][2][8]],['ABONO','ABONO'],'desglose y registro de retenciones');
+ box.incExistentes();ok(html.includes('ABONO')&&!html.includes('CAL:'),'incidencias aplicadas sin la referencia interna');}
+console.log('PASS proyección de nómina: '+n+' comprobaciones; retenciones que no alcanzan, media quincena, quincena una sola vez, avisos e ISR pendiente.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

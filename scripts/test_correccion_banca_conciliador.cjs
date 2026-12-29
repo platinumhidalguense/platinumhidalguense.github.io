@@ -17,7 +17,7 @@ function stepper({estado='AUTORIZADO',admin=true,noiOk=true,filas=[],total,permi
  const dato=()=>({cierre,diagnostico:{filas:[]},pagos:[],versiones:[],saldos,flujo:{}}),flow={tablaSaldos:()=>'',tablaSolicitudes:()=>''};for(const m of ['transicion','leerRecibos','revisarComprobantes','preparar','crearCierre'])flow[m]=async(...a)=>flujo.push([m,...a]);
  const box={window,document,File,USER:{id:'yo'},OBRA:{id:'o',nombre:'CENTRO'},WORKERS:[{estatus:'ACTIVO',periodo_pago:'QUINCENAL'},{estatus:'BAJA',periodo_pago:'SEMANAL'}],periodoPago:w=>w.periodo_pago,sb,$,esc,money,sha256Hex:async b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'),
   ctrlTabla:(h,r)=>'<table><tbody>'+r.join('')+'</tbody></table>',razonSocialEmpresa:()=>'E',empresaDeObra:()=>'P',puedeEditarTrabajador:()=>permisos.escritura!==false,esAdmin:()=>admin,semObra:()=>39,modal:h=>$('modal').innerHTML=h,toast:(m,t)=>avisos.push([m,t]),confirm:m=>{preguntas.push(m);return box.respuesta!==false;},closeModal(){},PLATINUM_FLOWS:flow,Date,console};
- window.PLATINUM_FLOWS=flow;vm.createContext(box);vm.runInContext(leer('frontend/modulos/60-conciliador-general-stepper.js'),box);const C=window.PLATINUM_CONCILIADOR,d=dato();
+ window.PLATINUM_FLOWS=flow;vm.createContext(box);vm.runInContext(leer('frontend/modulos/121-guardado-confirmado.js'),box);vm.runInContext(leer('frontend/modulos/60-conciliador-general-stepper.js'),box);const C=window.PLATINUM_CONCILIADOR,d=dato();
  const abrir=async pasoN=>{const ctx=contexto?{...contexto,detalle:d,expediente:resp(),cierres:[cierre],semana:39}:undefined;await C.mostrarCierre(d,permisos,{contexto:ctx,expediente:ctx?.expediente,paso:pasoN});await espera();};
  return{box,C,$,d,avisos,preguntas,rpcs,flujo,abrir,click:async s=>{const b=document.querySelector(s);assert(b,'Falta '+s);b.click();await espera();},q:s=>document.querySelector(s),todos:s=>[...document.querySelectorAll(s)],texto:s=>document.querySelector(s)?.textContent.replace(/\s+/g,' ').trim()||''};
 }
@@ -42,7 +42,7 @@ const fila=(i,mas={})=>({obligacion_id:'ob'+i,trabajador_id:'t'+i,numero:i,nombr
   let a=stepper({permisos:lect,contexto:seg()});await a.abrir();assert.equal(a.q('.cg-paso[aria-current]').dataset.paso,'3','Abre donde falta trabajo');assert.match(a.texto('#cg-falta'),/Falta timbrar/);await a.click('[data-cg="timbrado"]');assert.deepEqual(a.flujo.at(-1),['transicion','c','TIMBRADO']);
   assert.equal(a.q('[data-cg="reabrir"]'),null);assert.equal(a.q('[data-cg="eliminar-cierre"]'),null);await a.click('[data-paso="1"]');assert.equal(a.q('[data-cg="preparar"]'),null,'La fotografía no se vuelve a preparar');
   await a.click('[data-paso="4"]');assert.equal(a.q('[data-cg="confirmar-cheques"]'),null,'En una semana pasada no se crean cheques');
-  a=stepper({estado:'TIMBRADO',permisos:lect,contexto:seg({timbrar:false,pagar:true})});await a.abrir();assert.match(a.texto('#cg-falta'),/Faltan 1 pago\(s\) por vincular: \$150\.50/);await a.click('[data-cg="vincular"]');await a.click('[data-cg="pagado"]');assert.deepEqual(a.flujo.map(x=>x[0]),['revisarComprobantes','transicion']);
+  a=stepper({estado:'TIMBRADO',permisos:lect,contexto:seg({timbrar:false,pagar:true})});await a.abrir();assert.match(a.texto('#cg-falta'),/Falta 1 pago por \$150\.50/);await a.click('[data-cg="vincular"]');await a.click('[data-cg="pagado"]');assert.deepEqual(a.flujo.map(x=>x[0]),['revisarComprobantes','transicion']);
   a=stepper({estado:'TIMBRADO',permisos:lect,contexto:seg({timbrar:false,autorizo_yo:true})});await a.abrir();assert.match(a.texto('#cg-falta'),/Tú autorizaste/);assert.equal(a.q('[data-cg="pagado"]'),null);
   a=stepper({estado:'PAGADO',permisos:lect,contexto:ctx});await a.abrir(3);assert.equal(a.q('#cg-falta'),null);assert.equal(a.q('[data-cg="verificar-recibos"]'),null);n++;}
  {// Semana que terminó con pagos aplicados y sin autorizar: se autoriza desde el paso 1 (o se rehace la fotografía); sin acceso total sólo se avisa.
@@ -73,5 +73,8 @@ const fila=(i,mas={})=>({obligacion_id:'ob'+i,trabajador_id:'t'+i,numero:i,nombr
   await f.bandeja(false,true);assert.match(vistas.at(-1),/bandeja\(false,true\)">Mi centro/);f.revisarSolicitud('r1',true);assert.match(vistas.at(-1),/Aplicar \$10\.00 de una transferencia a #7 PERSONA SIETE/);assert.doesNotMatch(vistas.at(-1),/0f0f|zz/);assert.match(vistas.at(-1),/bandeja\(false,true\)/);
   f.comprobantes('ob');assert.match(vistas.at(-1),/PERSONA SIETE/,'El cierre abierto sigue sirviendo después de la bandeja');
   await f.crearCierre({semana:39,periodo:'SEMANAL'});assert.equal(flow('CREAR').at(-1)[1].snapshot.periodo,'SEMANAL');n++;}
+ {// Antes de cargar NOI la lista va en orden de número: el servidor la entrega en el orden interno de las personas.
+  const a=stepper({estado:'BORRADOR',noiOk:false});a.d.diagnostico.filas=[[125,'C'],[null,'Z'],[9,'A'],[102,'B']].map(([numero,nombre])=>({numero,nombre,tipo:'NOMINA',motor:10,noi:null}));
+  await a.abrir(1);assert.deepEqual(a.todos('#cg-panel tr').map(x=>x.querySelectorAll('td')[1]?.textContent).filter(Boolean),['A','B','C','Z']);n++;}
  console.log(`PASS ${n} contratos del Conciliador: lectura, cheques, semana pasada, avisos y solicitudes.`);
 })().catch(e=>{console.error(e);process.exitCode=1;});

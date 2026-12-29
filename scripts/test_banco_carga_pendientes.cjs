@@ -112,7 +112,8 @@ function entorno({resumen=true}={}){
  // Repetir no duplica: CONFIRMAR responde repetido y no hay nuevas resoluciones.
  const resAntes=t.res.size;await box.PLATINUM_IMPORTACION_BANCARIA;e.document.querySelector('#modals [data-bh="pendientes-lote"]').click();await tick(400);await espera(30);await tick(200);
  eq(t.res.size,resAntes,'Repetir el recorrido no crea resoluciones ni pagos nuevos');
- // ---- 2) Carga con errores por archivo.
+ // ---- 2) Carga con errores por archivo (en la semana de esos pagos: S36, 30/11 al 06/12/2026).
+ q('[data-bh-semana]').value='36';q('[data-bh-semana]').dispatchEvent(new window.Event('change',{bubbles:true}));await espera(420);await tick();await espera(20);await tick();
  const fake=(name,size,txt)=>({name,size,type:'application/pdf',arrayBuffer:async()=>new Uint8Array(Buffer.from(txt||'%PDF K5')).buffer});
  const fi=q('[data-bh-files]');Object.defineProperty(fi,'files',{configurable:true,value:[fake('NOTA.txt',10),fake('VACIO.pdf',0),fake('ENORME.pdf',13*1048576),fake('NUEVO_5.pdf',20,'%PDF K5')]});
  fi.dispatchEvent(new window.Event('change',{bubbles:true}));await tick(300);await espera(30);await tick(200);

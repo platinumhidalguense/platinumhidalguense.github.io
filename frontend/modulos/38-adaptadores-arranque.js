@@ -72,6 +72,8 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
     ({act,fins}=pyCandidatos(desde,hasta,periodo));
     if(periodo==='TODOS')act=proyQuincenasDeLaSemana(act,'S'+sem,desde,hasta).act; // misma regla que la proyección
   }finally{WORKERS=padron;globalThis._PY_BAJAS_HISTORICAS=ciclos;}
+  // Al crear o volver a tomar la fotografía: un activo sin sueldo quedaría en $0.00 sin que nadie lo notara.
+  if(op.guardar===true&&!op.solo&&!(await proyConfirmaSinSueldo(act)))throw Error('No se tomó la fotografía. Captura el sueldo que falta en la ficha y vuelve a intentarlo.');
   const sources={DESC,DIFS,FINTRANS},audits=await proyLeerFiniquitos(fins);
   if(OBRA?.id!==obra.id||DESC!==sources.DESC||DIFS!==sources.DIFS||FINTRANS!==sources.FINTRANS)throw Error('Cambió el contexto durante el cálculo. Intenta nuevamente.');
   let live,trazabilidad;

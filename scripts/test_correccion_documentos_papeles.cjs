@@ -4,10 +4,10 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a??null)),
 const db=base({}),avisos=[],preguntas=[],hojas=[];let responde=true;
 const {document}=parseHTML('<body><input id="cp-sem"><div id="cp-sem-ayuda"></div><input id="cp-nom"><input id="cp-puesto"><div id="cp-stats"></div><table><tbody id="cp-body"></tbody></table></body>');
 const SEM={a:39,b:28};
-const c=contexto([['00-configuracion-utilidades.js',['DOCS','docsOk']],['09-documentacion-reportes.js',['rdSemDe']],['05-alta-edicion.js',['cpCerrarPorAlta']],
- ['17-recepcion-papeles.js',['norm_sem','cpSemanaDelCentro','cpSemanaTexto','cpSemanaAyuda','cpEstado','CP_BADGE','cpFaltanDocs','cpFaltanTexto','cpPartirNombre','renderPapeles','cpRegistrar','cpCerrarConc','cpCerrarTodasConc','exportPendientesPapeles']]],{
+const c=contexto([['121-guardado-confirmado.js',['sinRespuesta','avisoDudoso','textoNoGuardado','nuevaOperacion','mismoValor','mismoDato','guardarNuevo','guardarCambio','ocupado']],['29-bajas-creditos-motor.js',['unaVez']],['00-configuracion-utilidades.js',['DOCS','docsOk']],['09-documentacion-reportes.js',['rdSemDe']],['05-alta-edicion.js',['cpCerrarPorAlta']],
+ ['17-recepcion-papeles.js',['norm_sem','cpSemanaDelCentro','cpSemanaTexto','cpSemanaAyuda','cpEstado','CP_BADGE','cpFaltanDocs','cpFaltanTexto','cpPartirNombre','renderPapeles','cpBoton','cpRegistrar','cpCerrarConc','cpCerrarConcUno','cpConcBoton','cpCerrarTodasConc','exportPendientesPapeles']]],{
  document,window:{},$:i=>document.getElementById(i),OBRA:{id:'a',nombre:'CENTRO A'},WORKERS:[],PAPELES:[],USER:{email:'x@prueba.test'},VIEW:'',esc:v=>String(v??''),toast:m=>avisos.push(m),confirm:m=>{preguntas.push(m);return responde;},markWrite(){},exigeEdicion:()=>true,puedeEditarTrabajador:()=>true,
- semRange:s=>['2026-12-21','2026-12-27'],fmtD:v=>v,today:()=>'2026-12-23',cpCargar:async()=>{},cpChecaAlta:async()=>null,cpLimpiaAviso(){},cpAlerta(){},modal(){},closeModal(){},argJs:v=>v,
+ semRange:s=>['2026-12-21','2026-12-27'],fmtD:v=>v,today:()=>'2026-12-23',cpCargar:async()=>{},cpChecaAlta:async()=>null,cpLimpiaAviso(){},cpAlerta(){},modal(){},closeModal(){},argJs:v=>v,textoError:e=>e.message,
  ST:{},buildSheet:(rows,styles)=>{hojas.push([rows,styles]);return {};},dl(){},XLSX:{utils:{book_new:()=>({}),book_append_sheet(){}}},isoWeekDe:()=>0,sb:db});
 c.isoWeek=()=>SEM[c.OBRA.id];
 const val=(i,v)=>{const e=document.getElementById(i);if(v!==undefined)e.value=v;return e.value;};

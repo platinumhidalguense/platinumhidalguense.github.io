@@ -1,7 +1,8 @@
 // Centro de control: una consulta fallida nunca se muestra como cero; documentos, movimientos IMSS, actas y NOM-035 se renuevan,
 // corrigen o anulan con motivo y comprobando la versión. Ejecuta el módulo 35 real con un servidor simulado.
-'use strict';const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');const {parseHTML}=require('linkedom');
-const src=fs.readFileSync(path.join(__dirname,'../frontend/modulos/35-centro-control.js'),'utf8')+';function ctrlListaMovimientos(){return "";}const CTRL_MOV_FICHA={ALTA:"ALTA",REINGRESO:"ALTA",BAJA:"BAJA",MODIFICACION_SALARIO:"MODIFICACION"};',espera=()=>new Promise(r=>setTimeout(r,5));
+'use strict';const {tomar}=require('./soporte_correccion_cheques.cjs'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');const {parseHTML}=require('linkedom');
+const src=fs.readFileSync(path.join(__dirname,'../frontend/modulos/35-centro-control.js'),'utf8')+';function ctrlListaMovimientos(){return "";}const CTRL_MOV_FICHA={ALTA:"ALTA",REINGRESO:"ALTA",BAJA:"BAJA",MODIFICACION_SALARIO:"MODIFICACION"};'
+ +fs.readFileSync(path.join(__dirname,'../frontend/modulos/121-guardado-confirmado.js'),'utf8')+tomar('36-imss-sin-servicio-st7.js',['ctrlVentana','ctrlTrasGuardar','ctrlNoGuardado']),espera=()=>new Promise(r=>setTimeout(r,5));
 function app({falla={},datos={},editor=true}={}){
  const {document}=parseHTML('<html><body><div id="modals"></div></body></html>'),$=id=>document.getElementById(id),rpc=[],avisos=[];
  const pinta=h=>{const d=document.createElement('div');d.className='overlay';d.innerHTML=h;$('modals').appendChild(d);};
@@ -9,7 +10,7 @@ function app({falla={},datos={},editor=true}={}){
  const c={console,document,$,window:{},setTimeout,Promise,OBRA:{id:'o1',nombre:'OBRA'},USER:{id:'u',email:''},EMPRESAS:{P:{nombre:'P'}},empresaDeObra:()=>'P',WORKERS:[w],ACTAS:[{id:'a1',trabajador_id:'w1',tipo:'LLAMADA DE ATENCION',fecha:'2026-12-01',activo:true}],NOM:[],
   esc:x=>String(x??'').replace(/[<>"&]/g,k=>({'<':'&lt;','>':'&gt;','"':'&quot;','&':'&amp;'})[k]),fmtD:x=>String(x||''),fullName:x=>x.nombre,today:()=>'2026-12-22',toast:(m,t)=>avisos.push([m,t]),markWrite(){},renderTable(){},renderActasView(){},renderNomView(){},
   puedeEditarTrabajador:()=>editor,modal:h=>{$('modals').innerHTML='';pinta(h);},modal2:pinta,closeModal(){$('modals').innerHTML='';},closeModal2(){$('modals').lastElementChild?.remove();},
-  fetchAllRows:async f=>f(),sb:{rpc:async(n,p)=>{rpc.push([n,p]);return {data:{ficha_regresada:n==='control_movimiento_ss_corregir'},error:null};},from:t=>{const r=falla[t]?{data:null,error:{message:falla[t]}}:{data:datos[t]||[],error:null};const q={select:()=>q,eq:()=>q,neq:()=>q,insert:()=>q,then:(a,b)=>Promise.resolve(r).then(a,b)};return q;}}};
+  _uuid:()=>'nuevo',fetchAllRows:async f=>f(),sb:{rpc:async(n,p)=>{rpc.push([n,p]);return {data:{ficha_regresada:n==='control_movimiento_ss_corregir'},error:null};},from:t=>{const r=falla[t]?{data:null,error:{message:falla[t]}}:{data:datos[t]||[],error:null};const q={select:()=>q,eq:()=>q,neq:()=>q,insert:()=>q,maybeSingle:async()=>({data:(c.window._CTRLMOV||[])[0]||null,error:null}),then:(a,b)=>Promise.resolve(r).then(a,b)};return q;}}};
  c.globalThis=c;vm.createContext(c);vm.runInContext(src,c);return {c,$,rpc,avisos,texto:()=>$('modals').textContent};
 }
 (async()=>{let n=0;

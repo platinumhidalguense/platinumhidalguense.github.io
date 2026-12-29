@@ -1,6 +1,6 @@
 // Rendimiento de generadores (07 dl, 09 reporte de documentación, 10 proyección, 11 expedientes, 34 tablero, 100 IDSE)
 // en Chromium con datos sintéticos del centro G y Supabase simulado (scripts/soporte_rendimiento.cjs). Compara la versión
-// anterior de ESTOS módulos (git a1c6cfa o BASE_REF; el resto, igual) con la actual: mismo archivo generado (todas las entradas del XLSX:
+// anterior de ESTOS módulos (git 27a3938, lo publicado el 28/12/2026, o BASE_REF; el resto, igual) con la actual: mismo archivo generado (todas las entradas del XLSX:
 // hojas, celdas, estilos resueltos por celda, filas y combinaciones; salvo la fecha de creación de docProps y la hora impresa)
 // y mismo tablero, y mide tareas largas. En la versión actual, además, el tablero ante la falla de cada fuente.
 // Uso: node scripts/test_rendimiento_generadores.cjs   (REPS=n para más repeticiones; BASE_MS=latencia por solicitud)
@@ -12,8 +12,8 @@ try{sim=require('./soporte_rendimiento.cjs');({chromium}=sim.playwright());JSZip
 catch(e){console.log('ALCANCE PÚBLICO test_rendimiento_generadores: falta Playwright/Chromium o el soporte de rendimiento ('+String(e.message).slice(0,80)+'); se omite.');process.exit(0);}
 const MIOS=['07-exportacion-corporativa','09-documentacion-reportes','10-proyeccion-nomina','11-expedientes-excel','34-dashboard-respaldos','100-reporte-idse'].map(n=>'frontend/modulos/'+n+'.js');
 const REPS=Number(process.env.REPS||1),BASE_MS=Number(process.env.BASE_MS||80);
-// Referencia «antes»: main al iniciar la auditoría de rendimiento (BASE_REF para otra). Sin esa versión, se omite.
-const BASE=process.env.BASE_REF||'a1c6cfa';
+// Referencia «antes»: lo publicado el 28/12/2026 (BASE_REF para otra). Sin esa versión, se omite.
+const BASE=process.env.BASE_REF||'27a3938';
 try{execFileSync('git',['cat-file','-e',BASE+':frontend/modulos/11-expedientes-excel.js'],{cwd:RAIZ,stdio:'ignore'});}catch{console.log('ALCANCE PÚBLICO test_rendimiento_generadores: no está la versión de referencia '+BASE+'; se omite.');process.exit(0);}
 function app(version){
  const manifest=JSON.parse(fs.readFileSync(path.join(RAIZ,'frontend/modulos.json'),'utf8'));
@@ -40,7 +40,7 @@ function resolverEstilos(entradas){
  const out={};for(const [n,v] of Object.entries(entradas)){if(n==='xl/styles.xml'){out[n]='(resuelto por celda)';continue;}
   out[n]=/^xl\/worksheets\/sheet\d+\.xml$/.test(n)?v.replace(/<(c|row)\b([^>]*?)\ss="(\d+)"/g,(_,t,pre,i)=>'<'+t+pre+' s=«'+res[+i]+'»'):v;}
  return out;}
-async function contenidoXlsx(b64){const zip=await JSZip.loadAsync(Buffer.from(b64,'base64'));const out={};for(const n of Object.keys(zip.files).sort()){if(zip.files[n].dir||n==='docProps/core.xml')continue;out[n]=(await zip.files[n].async('string')).replace(/\d{1,2}\/\d{1,2}\/\d{4},? \d{1,2}:\d{2}(:\d{2})?\s?[ap]\.\s?m\./g,'FECHA_HORA_EXPORTACION');}return resolverEstilos(out);}
+async function contenidoXlsx(b64){const zip=await JSZip.loadAsync(Buffer.from(b64,'base64'));const out={};for(const n of Object.keys(zip.files).sort()){if(zip.files[n].dir||n==='docProps/core.xml')continue;out[n]=(await zip.files[n].async('string')).replace(/\d{1,2}\/\d{1,2}\/\d{4},? \d{1,2}:\d{2}(:\d{2})?\s?[ap]\.\s?m\./g,'FECHA_HORA_EXPORTACION').replace(/\d{1,2}\/\d{1,2}\/\d{4} \d{2}:\d{2} \(hora de México\)/g,'FECHA_HORA_EXPORTACION');}return resolverEstilos(out);}
 async function correr(version,{datos,G}){
  const {s,base}=await servidor(app(version));const browser=await chromium.launch({headless:true});const res=[];
  try{for(let rep=0;rep<REPS;rep++){
@@ -127,7 +127,10 @@ async function correr(version,{datos,G}){
 const previsto=(k,x)=>k!=='reporte_docs_09'?x:x.replace('<v>ENTREGADOS</v>','<v>CUMPLIDOS</v>').replace(/(SEMANA \d+  —  \d+ trabajador\(es\))  —  \d+ con expediente completo/g,'$1');
 const pct=(xs,p)=>{const a=xs.filter(x=>x!=null).sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.ceil(p/100*a.length)-1)]:null;};
 (async()=>{
- const d=sim.crearDatos();const antes=await correr('antes',d),despues=await correr('despues',d);
+ const d=sim.crearDatos();
+ // Una baja de la semana con INFONAVIT o FONACOT exige su desglose y detiene la proyección: aquí esos créditos son préstamos.
+ {const bajas=new Set(d.datos.trabajadores.filter(w=>w.fecha_baja).map(w=>w.id));for(const x of d.datos.descuentos)if(['INFONAVIT','FONACOT'].includes(x.tipo)&&bajas.has(x.trabajador_id))x.tipo='PRESTAMO';}
+ const antes=await correr('antes',d),despues=await correr('despues',d);
  for(const [n,v] of [['antes',antes],['después',despues]])assert.deepEqual(v.flatMap(x=>x.errores),[],'Errores de página ('+n+')');
  const pasos=Object.keys(despues[0]).filter(k=>!['errores','segundo_plano','tablero_errores','expedientes_cambios'].includes(k));const lineas=[];
  {const x=despues[0].expedientes_cambios;assert(x,'faltan los casos de expedientes con cambios durante la exportación');

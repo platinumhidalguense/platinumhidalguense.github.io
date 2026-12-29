@@ -1257,7 +1257,9 @@
   if(acc==='pago')return archivoDePago();
   if(acc==='proyeccion')return presupuestoInterno();
   if(acc==='sirocs-todas'){S.pago.sirocs=[...porSiroc(filasProyeccion().filas).filter(x=>x.clave).map(x=>x.clave),'GLOBAL'];return pintar();}
-  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');if(!await confirmarAlcance('El envío a conciliación'))return;return window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion({interna:false}));}
+  if(acc==='conciliacion'){if(!window.PLATINUM_CONCILIADOR_AGUINALDO)throw Error('No cargó el conciliador de aguinaldo. Recarga la plataforma.');if(!await confirmarAlcance('El envío a conciliación'))return;
+   // Un segundo clic mientras responde el servidor intentaba crear otra vez el mismo expediente.
+   const enviar=()=>window.PLATINUM_CONCILIADOR_AGUINALDO.enviar(filasProyeccion({interna:false}));return typeof ocupado==='function'?ocupado(b,enviar,'Enviando…'):enviar();}
  }
  function cambio(e){
   const s=e.target.closest('[data-agc-sel]');

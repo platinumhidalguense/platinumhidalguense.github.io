@@ -1,17 +1,17 @@
 // Identidades ficticias. Importador real en VM, sin navegador ni escrituras.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
 const src=fs.readFileSync('frontend/modulos/35-centro-control.js','utf8');
-const names=['ctrlNormHdr','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI'];
+const names=['ctrlNormHdr','ctrlPeriodoEsperadoNOI','ctrlAvisoDescartadasNOI','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI'];
 const code=acorn.parse(src,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>src.slice(n.start,n.end)).join('\n');
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;},el={innerHTML:''},messages=[];
 const w1={id:'a',obra_id:'o',no_trab:7,rfc:'PRUA900101AB1',nss:'01234567890',nombre:'PRUEBA ALFA ANA'},w2={id:'b',obra_id:'o',no_trab:3,rfc:'PRUB900101AB2',nombre:'PRUEBA BETA LUIS'};
 const items=[{trabajador_id:'a',numero:7,nombre:w1.nombre,monto:100,tipo:'NOMINA'},{trabajador_id:'b',numero:3,nombre:w2.nombre,monto:100,tipo:'NOMINA'}];
 const matrix=[['Clave','Nombre del trabajador','RFC','NSS','Neto pagado'],[3,'ANA PRUEBA ALFA',w1.rfc,1234567890,100],[7,'LUIS PRUEBA BETA',w2.rfc,'',100]];
-const box={window:{_CTRL_CIERRE:{id:'c',snapshot:{items}}},OBRA:{id:'o'},WORKERS:[w1,w2],USER:{email:'fixture@test.invalid'},
+const box={window:{_CTRL_CIERRE:{id:'c',snapshot:{items}}},OBRA:{id:'o'},OBRAS:[{id:'o'}],WORKERS:[w1,w2],USER:{email:'fixture@test.invalid'},
  redondearCentavos:n=>Math.round(Number(n)*100)/100,finTransDe:()=>false,esc:String,$:()=>el,ctrlSha:async()=> 'a'.repeat(64),toast:m=>messages.push(m),ctrlRenderConciliacion:r=>{box.preview=r;return '';},ctrlTabla:(headers,rows)=>headers.join(' ')+rows.join(''),
  XLSX:{read:()=>({SheetNames:['FICTICIO'],Sheets:{FICTICIO:matrix}}),utils:{sheet_to_json:s=>s}}};
 box.sb={rpc:async()=>({data:[],error:null})};
-vm.createContext(box);vm.runInContext(code,box);
+vm.createContext(box);vm.runInContext(code+fs.readFileSync('frontend/modulos/122-contexto-archivo-noi.js','utf8'),box);
 const layout=box.ctrlDetectarLayoutNOI(matrix),rows=box.ctrlExtraerFilasNOI(matrix,layout,'FICTICIO'),cross=(r=rows,w=[w1,w2])=>box.ctrlCruzarIdentidadNOI(r,items,w,'o');
 ok(rows[0].nss===1234567890&&rows[0].rfc===w1.rfc,'Conserva identificadores de la fila');
 ok(box.ctrlExtraerFilasNOI([...matrix,[9,'NOMBRE','','','']],layout,'FICTICIO').length===2,'Un neto vacío no se convierte en pago cero');

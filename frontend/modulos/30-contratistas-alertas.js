@@ -52,7 +52,7 @@ async function openContratistas(){
       </div>
       <div class="${editar?'':'hide'}" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn dark" onclick="toggleNuevoContratista()">＋ Añadir contratista</button>
-        <button class="btn" style="white-space:normal" onclick="marcarAbsorbidosMasivo()">✔ Marcar como "Absorbido" a todos los que no tengan REPSE capturado</button>
+        <button class="btn" style="white-space:normal" onclick="unaVez(this,marcarAbsorbidosMasivo)">✔ Marcar como "Absorbido" a todos los que no tengan REPSE capturado</button>
       </div>
       <div id="ctr-nuevo" class="hide" style="border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px;background:var(--bg)">
         <div class="sect" style="margin-top:0">Nuevo contratista</div>
@@ -91,7 +91,7 @@ function contratistaObras(id){
 }
 function contratistaFallo(error){
   if(error.code==='23505')return 'Ese nombre ya está registrado en otro centro. Pide al administrador que lo vincule también al tuyo.';
-  return 'No se guardó el contratista: '+error.message;
+  return motivoNoGuardado(error,'No se guardó el contratista: ');
 }
 function toggleNuevoContratista(){
   const d=$('ctr-nuevo'); d.classList.toggle('hide');
@@ -101,9 +101,10 @@ async function crearContratista(){
   const nombre=($('cn-nombre').value||'').trim().toUpperCase();
   if(!nombre){toast('Escribe el nombre del contratista.','err');return;}
   if(CONTRATISTAS.some(c=>c.nombre===nombre)){toast('Ese contratista ya existe en la lista.','err');return;}
-  const esRepse=$('cn-tipo').value==='REPSE';
+  // Todo se lee antes de guardar: mientras contesta el servidor la ventana puede haberse vuelto a pintar.
+  const esRepse=$('cn-tipo').value==='REPSE',campo=$('cn-nombre'),op=campo._op||(campo._op=nuevaOperacion());
   markWrite();
-  const {error}=await sb.from('contratistas').insert({
+  const {error}=await guardarNuevo('contratistas',{
     nombre,
     rfc:($('cn-rfc').value||'').trim().toUpperCase(),
     repse_no_aplica:!esRepse,
@@ -113,10 +114,14 @@ async function crearContratista(){
     obra_id:esVip()?(esRepse?($('cn-obra').value||null):null):($('cn-centro')?.value||OBRA?.id||null),
     notas:($('cn-notas').value||'').trim().toUpperCase(),
     creado_por:USER.email
-  });
-  if(error){toast(contratistaFallo(error),'err');return;}
-  toast(`Contratista "${nombre}" registrado${esRepse?' con REPSE':' como absorbido'} — ya puedes asignarle trabajadores en las altas.`,'ok');
+  },op,{que:'el contratista'});
+  if(error&&error.code!=='23505'){toast(contratistaFallo(error),'err');return;}
   await cargarContratistas();
+  // El nombre ya existía: sólo es de otro centro si no aparece entre los que este usuario puede ver.
+  if(error&&!CONTRATISTAS.some(c=>c.nombre===nombre)){toast(contratistaFallo(error),'err');return;}
+  toast(error?`"${nombre}" ya estaba registrado en tu lista: no se duplicó. Revisa sus datos abajo.`:`Contratista "${nombre}" registrado${esRepse?' con REPSE':' como absorbido'} — ya puedes asignarle trabajadores en las altas.`,'ok');
+  campo._op=null;
+  if($('cn-nombre')!==campo)return updateAlertas(); // la ventana ya no está: no hay campos que limpiar
   ['cn-nombre','cn-rfc','cn-reg','cn-act','cn-vig','cn-notas'].forEach(id=>{if($(id))$(id).value='';});
   toggleNuevoContratista();
   renderContratistasLista();
@@ -145,7 +150,7 @@ function renderContratistasLista(guardado=null){
   const colEst={VIGENTE:'#1e7b34','POR VENCER':'#b36b00',VENCIDO:'#b3261e','SIN CAPTURAR':'#6b7280','NO APLICA':'#6b7280'};
   $('ctr-lista').innerHTML=rows.length?rows.map((c,i)=>{
     const est=repseEstatus(c);
-    return `<div class="hist-item" data-ctr="${c.id}">
+    return `<div class="hist-item" data-ctr="${c.id}" data-version="${esc(c.updated_at||'')}">
       <div class="hist-top"><span class="who">${esc(c.nombre)}</span><span class="badge" style="background:${colEst[est]};color:#fff">${est==='NO APLICA'?'ABSORBIDO':est}</span></div>
       <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr;margin-top:8px">
         <div><label>RFC</label><input id="ctr-rfc-${i}" data-campo="rfc" ${editar?'':'disabled'} value="${esc(c.rfc||'')}"></div>
@@ -162,10 +167,11 @@ function renderContratistasLista(guardado=null){
       <div style="margin-top:6px"><label>Notas</label><input id="ctr-not-${i}" data-campo="notas" ${editar?'':'disabled'} value="${esc(c.notas||'')}"></div>
       ${editar?`<div style="margin-top:8px;text-align:right"><button class="btn dark" style="padding:4px 12px;font-size:12px" onclick="unaVez(this,()=>guardarContratista('${c.id}',${i}))">💾 Guardar</button></div>`:''}
     </div>`;
-  }).join(''):`<div class="empty">${esVip()?'Sin contratistas registrados todavía — se llenan solos según captures trabajadores.':'Tus centros no tienen contratistas registrados. Usa «Añadir contratista» o pide al administrador que vincule los existentes.'}</div>`;
+  }).join(''):`<div class="empty">${esVip()?'Sin contratistas registrados todavía — se llenan solos según captures trabajadores.':`Tus centros no tienen contratistas registrados. ${editar?'Usa «Añadir contratista» o pide':'Pide'} al administrador que vincule los existentes.`}</div>`;
   CONTRATISTAS_LISTA=new Map(rows.map(c=>[c.id,{rfc:c.rfc||'',repse_registro:c.repse_registro||'',repse_actividad:c.repse_actividad||'',repse_vigencia:(c.repse_vigencia||'').slice(0,10),repse_no_aplica:!!c.repse_no_aplica,obra_id:c.obra_id||'',notas:c.notas||''}]));
   for(const [id,campos] of borradores)for(const [k,v] of campos)CAPTURA.restaurar(document.querySelector(`#ctr-lista [data-ctr="${id}"] [data-campo="${k}"]`),v);
 }
+const CONTRATISTA_CAMPOS={rfc:'RFC',repse_registro:'Folio REPSE',repse_actividad:'Actividad',repse_vigencia:'Vigencia',repse_no_aplica:'Absorbido',obra_id:'Centro',notas:'Notas'};
 async function guardarContratista(id,i){
   markWrite();
   const upd={
@@ -178,8 +184,16 @@ async function guardarContratista(id,i){
     notas:($('ctr-not-'+i).value||'').trim().toUpperCase(),
     actualizado_por:USER.email
   };
-  const fallo=await guardadoSinConfirmar(sb.from('contratistas').update(upd).eq('id',id));
-  if(fallo){toast('No se guardó el contratista: '+fallo.replace(/^no se guardó: /,''),'err');return;}
+  // Se guarda sobre la versión que se está viendo: el folio que otra persona capturó mientras tanto no regresa al anterior.
+  const caja=document.querySelector(`#ctr-lista [data-ctr="${id}"]`),visto=CONTRATISTAS_LISTA.get(id)||{};
+  const {error,ajeno}=await guardarCaptura('contratistas',id,upd,caja?.dataset.version||null,caja?._enviados||(caja?caja._enviados=[]:[]),{que:'el contratista'});
+  if(ajeno){
+    const mio=Object.keys(CONTRATISTA_CAMPOS).filter(k=>String(upd[k]??'')!==String(visto[k]??''));
+    await cargarContratistas();renderContratistasLista();
+    const hoy=CONTRATISTAS_LISTA.get(id),dos=hoy?mio.filter(k=>hoy[k]!==visto[k]):[];
+    toast(hoy?`No se guardó: otra persona cambió este contratista mientras lo tenías abierto. Ya se ve su cambio y se conservó lo que escribiste${dos.length?`. Los dos cambiaron ${dos.map(k=>`${CONTRATISTA_CAMPOS[k]} (ahora dice «${k==='obra_id'?OBRAS.find(o=>o.id===hoy[k])?.nombre||'sin vincular':k==='repse_vigencia'?fmtD(hoy[k])||'sin fecha':typeof hoy[k]==='boolean'?(hoy[k]?'sí':'no'):hoy[k]||'vacío'}»)`).join(', ')}`:''}. Revisa y vuelve a guardar.`:'No se guardó: ese contratista ya no aparece en tu lista.','err');return;
+  }
+  if(error){toast(contratistaFallo(error),'err');return;}
   await cargarContratistas();
   renderContratistasLista(id);
   toast('Contratista actualizado.','ok');

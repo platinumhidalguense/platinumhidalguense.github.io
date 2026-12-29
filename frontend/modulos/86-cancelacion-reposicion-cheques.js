@@ -5,12 +5,13 @@
 (function(root){
  'use strict';
  const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
+  textoEstado=v=>globalThis.textoEstado?.(v)??String(v??''),
   fechaClara=v=>globalThis.fechaClara?.(v)??String(v??'');
  const FRASE={REPOSICION:'CANCELAR Y CREAR REPOSICION',SIN_REPOSICION:'CANCELAR SIN REPOSICION'},MOTIVO_MINIMO=10;
  const TITULO={REPOSICION:'Cancelar cheque y crear reposición',SIN_REPOSICION:'Cancelar cheque sin reposición',CANCELADO:'Reponer cheque cancelado'};
  function crear(dep){
   const claves=new Map(),enCurso=new Map();
-  async function llamar(a,p){const r=await dep.rpc('control_cancelar_reponer_cheque',{p_accion:a,p_datos:p});if(r.error)throw Error(textoError(r.error));if(!r.data?.estado)throw Error('La operación no devolvió confirmación. Reintenta el mismo cheque.');return r.data;}
+  async function llamar(a,p){const r=await dep.rpc('control_cancelar_reponer_cheque',{p_accion:a,p_datos:p});if(r.error)throw Object.assign(Error(textoError(r.error)),{sinRespuesta:!!globalThis.sinRespuesta?.(r.error)});if(!r.data?.estado)throw Error('La operación no devolvió confirmación. Reintenta el mismo cheque.');return r.data;}
   const ruta=(modo,paso)=>modo==='SIN_REPOSICION'?['CANCELAR_SIN_REPOSICION',{paso}]:[paso,{}];
   // La versión es la del servidor: el resumen trae `version`; la fila completa, updated_at.
   const version=q=>q.version??q.updated_at;
@@ -43,7 +44,7 @@
   }
   if(typeof renderChqStats==='function')renderChqStats();root.PLATINUM_GESTION_CHEQUES?.refrescar();
  }
- const obligacionTexto=(o,verbo='queda')=>o?.id||o?.estado?`La obligación ${verbo} ${esc(o.estado||'pendiente')}${o.saldo!=null?' con saldo $'+money(o.saldo):''}.`:'';
+ const obligacionTexto=(o,verbo='queda')=>o?.id||o?.estado?`La obligación ${verbo} ${esc(textoEstado(o.estado||'pendiente').toLowerCase())}${o.saldo!=null?' con saldo $'+money(o.saldo):''}.`:'';
  // Sin modo, primero se elige entre las dos acciones; cada una tiene su propia confirmación concreta.
  function elegir(id,opciones={}){
   modal(`<section id="cr-elegir"><div class="m-head"><h2>Cancelar cheque</h2><button class="x" type="button" id="cr-elegir-cerrar" aria-label="Cerrar">×</button></div><div class="m-body">
@@ -96,10 +97,11 @@
    }else texto.innerHTML=`<p>Se cancelará el cheque <b>${esc(c.num_cheque)}</b>, consecutivo <b>${esc(c.consecutivo)}</b>, de <b>${esc(c.nombre)}</b>, correspondiente a <b>${esc(lugar.slice(0,-1).join(', '))} y ${esc(lugar.at(-1))}</b>, por <b>$${money(c.importe)}</b>. ${reponer?'Se creará su reposición en estado <b>PENDIENTE</b> para capturar un nuevo número y consecutivo.':'<b>No se creará otro cheque</b>: la obligación vuelve a quedar pendiente para pagarse por otro medio.'}</p>${preparado.obligacion?`<p>${obligacionTexto(preparado.obligacion,'está')}</p>`:''}${Number(preparado.aplicaciones_a_retirar)>0?`<p>Se retirará${preparado.aplicaciones_a_retirar>1?'n':''} ${esc(preparado.aplicaciones_a_retirar)} aplicación(es) de pago de este cheque; la obligación vuelve a tener saldo.</p>`:''}<p>El original conservará sus folios e historial, incluida su entrega. Esta confirmación corresponde a un instrumento devuelto, rechazado o anulado, sin cobro efectivo.</p><label>Motivo (${MOTIVO_MINIMO} caracteres o más)<input id="cr-motivo" maxlength="600" placeholder="Ej. devolución por error físico"></label><p id="cr-error" role="alert"></p>`;
    confirmar.disabled=false;confirmar.onclick=async()=>{
     const campo=$('cr-motivo');if(v.ocupado||v.terminado||!campo||!confirmar.isConnected||!valido()||!puede())return;const motivo=campo.value.trim();if(motivo.length<MOTIVO_MINIMO){$('cr-error').textContent=`Describe el motivo de la ${preparado.reposicion_de_cancelado?'reposición':'cancelación'} (${MOTIVO_MINIMO} caracteres o más).`;return;}
-    v.ocupado=true;confirmar.disabled=true;volver.disabled=true;$('cr-error').textContent=preparado.reposicion_de_cancelado?'Creando la reposición…':reponer?'Cancelando el instrumento y preparando su reposición…':'Cancelando el instrumento…';
-    try{markWrite();const r=await obtener().confirmar(preparado,motivo,modo);if(valido())resultado(r);}
-    catch(e){if(valido())$('cr-error').textContent=e.message;}
-    finally{v.ocupado=false;if(valido()){volver.disabled=false;if(!v.terminado)confirmar.disabled=false;}}
+    v.ocupado=true;volver.disabled=true;$('cr-error').textContent=preparado.reposicion_de_cancelado?'Creando la reposición…':reponer?'Cancelando el instrumento y preparando su reposición…':'Cancelando el instrumento…';
+    // La ventana queda ocupada: Escape o el fondo no la cierran mientras el servidor responde.
+    try{markWrite();await ocupado(confirmar,async()=>{const r=await obtener().confirmar(preparado,motivo,modo);if(valido())resultado(r);});}
+    catch(e){if(valido())$('cr-error').textContent=e.sinRespuesta?`Se cortó la conexión y no sabemos si quedó guardado. Vuelve a presionar «${confirmar.textContent}»: no se va a repetir.`:e.message;}
+    finally{v.ocupado=false;if(v.terminado)confirmar.disabled=true;if(valido())volver.disabled=false;}
    };
   }catch(e){if(valido()){texto.textContent=e.message;finalizar();}}
  }

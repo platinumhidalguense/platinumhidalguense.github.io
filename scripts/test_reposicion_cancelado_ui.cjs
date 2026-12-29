@@ -19,7 +19,7 @@ const rpc=async(name,{p_accion:a,p_datos:p})=>{
 const b={window,document,$,sb:{rpc},crypto:{randomUUID:()=> 'operacion-unica'},OBRA:{id:'o',nombre:'CENTRO FICTICIO'},USER:{id:'u'},CHEQUES:[structuredClone(cancelado)],VIEW:'conciliador',
  puedeEditarTrabajador:()=>true,esc:x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money:x=>Number(x).toFixed(2),
  modal:h=>$('modal').innerHTML=h,closeModal:()=>$('modal').innerHTML='',toast:(m,t)=>toasts.push([m,t]),markWrite:()=>{},renderChqStats:()=>{},openChequeForm:id=>opened.push(id)};
-vm.createContext(b);vm.runInContext(fs.readFileSync('frontend/modulos/86-cancelacion-reposicion-cheques.js','utf8'),b);
+vm.createContext(b);vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8'),b);vm.runInContext(fs.readFileSync('frontend/modulos/86-cancelacion-reposicion-cheques.js','utf8'),b);
 (async()=>{
  const api=window.PLATINUM_CHEQUES_REPOSICION;
  // «Cancelar sin reponer» no aplica a un cheque cancelado.

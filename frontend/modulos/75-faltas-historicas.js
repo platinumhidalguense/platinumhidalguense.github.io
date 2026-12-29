@@ -127,12 +127,12 @@
    for(let k=0;k<ts.length-1;k++){const a=ts[k],b=ts[k+1];if(desde<=a.hasta&&corte>=b.desde)return {baja:a.hasta,reingreso:b.desde};}
    return null;
   }
-  function formulario(modo,previo){
+  function formulario(modo,previo,aviso=''){
    const ej=est.ej,hoyEj=ej===ejActual?hoy:`${ej}-12-31`,ts=tramosEj();
    const inicio=(ts.find(t=>t.desde<=hoyEj&&t.hasta>=hoyEj)||ts[ts.length-1])?.desde||`${ej}-01-01`;
    const v=previo||{rango_desde:inicio,fecha_corte:hoyEj,naturaleza:'FALTA_INJUSTIFICADA',fuente:'RESPALDO_PAPEL',fechas:[],total_acreditado:''};
    est.form={modo,previo};
-   $h('fh-form').innerHTML=`<div class="tbl-card" style="padding:12px;margin:10px 0"><div class="sect">${previo?'Corregir registro (nueva versión)':modo==='FECHAS'?'Capturar faltas históricas por fecha':'Corregir total acumulado al corte'}</div>
+   $h('fh-form').innerHTML=`<div class="tbl-card" style="padding:12px;margin:10px 0"><div class="sect">${previo?'Corregir registro (nueva versión)':modo==='FECHAS'?'Capturar faltas históricas por fecha':'Corregir total acumulado al corte'}</div>${aviso?`<p role="alert" style="color:var(--red);font-size:12.5px;font-weight:700;margin-bottom:8px">${esc(aviso)}</p>`:''}
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
      <div><label for="fh-desde">Rango: del</label><input id="fh-desde" type="date" value="${esc(v.rango_desde)}"></div>
      <div><label for="fh-corte">${modo==='FECHAS'?'al':'Fecha de corte'}</label><input id="fh-corte" type="date" value="${esc(v.fecha_corte)}" max="${hoy}"></div>
@@ -142,7 +142,7 @@
      <div><label for="fh-fuente">Fuente</label><select id="fh-fuente">${FUENTES.map(([k,n])=>`<option value="${k}" ${k===v.fuente?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
      <div><label for="fh-ref">Referencia del documento</label><input id="fh-ref" maxlength="200" value="${esc(v.referencia||'')}" placeholder="Folio, semana, hoja…"></div>
      <div style="grid-column:1/-1"><label for="fh-motivo">${previo?'Motivo de la corrección':'Motivo'}</label><input id="fh-motivo" maxlength="500" placeholder="Por qué se registra y qué se revisó"></div>
-     <div><label for="fh-soporte">Soporte (PDF o imagen, privado)</label><input id="fh-soporte" type="file" accept="application/pdf,image/jpeg,image/png"></div>
+     <div><label for="fh-soporte">Soporte (PDF o imagen, privado)</label><input id="fh-soporte" type="file" accept="application/pdf,image/jpeg,image/png"><div class="fhint" id="fh-soporte-listo"></div></div>
     </div><div id="fh-vista" class="fhint" style="margin-top:8px"></div>
     <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn" data-fh="cancelar">Cancelar</button><button type="button" class="btn dark" data-fh="guardar">${previo?'Guardar versión':'Registrar'}</button></div></div>`;
    vista();
@@ -185,35 +185,76 @@
     }
    }catch(e){out.textContent=typeof textoError==='function'?textoError(e):e.message;}
   }
-  async function subirSoporte(){
-   const file=$h('fh-soporte')?.files?.[0];if(!file)return null;
-   if(!['application/pdf','image/jpeg','image/png'].includes(file.type))throw Error('El soporte debe ser PDF, JPG o PNG.');
-   if(file.size>10*1024*1024)throw Error('El soporte no puede pesar más de 10 MB.');
-   const safe=file.name.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-60),ruta=`${w.id}/FALTAS_HISTORICAS/${Date.now()}_${safe}`;
-   const {error}=await sb.storage.from('expedientes').upload(ruta,file,{upsert:false,contentType:file.type});
-   if(error)throw Error('No se pudo guardar el soporte: '+error.message);
-   return ruta;
+  /* El soporte se sube una sola vez por captura: si el guardado se repite, se usa el que ya está arriba. */
+  async function subirSoporte(f){
+   const file=$h('fh-soporte')?.files?.[0];if(!file)return f.soporte?.subido?f.soporte.ruta:null;
+   if(f.soporte?.file!==file){
+    if(!file.size)throw Error('El archivo del soporte está vacío (0 bytes). Elige otro.');
+    if(file.size>10*1024*1024)throw Error('El soporte no puede pesar más de 10 MB.');
+    // El tipo se lee del contenido: un archivo cualquiera con nombre .pdf no sirve como respaldo.
+    const tipo=window.PLATINUM_CONTRATOS_FIRMADOS.tipoReal(new Uint8Array(await file.slice(0,8).arrayBuffer()));
+    if(!tipo)throw Error('El soporte no es un PDF, JPG o PNG, o el archivo está dañado. Ábrelo para revisarlo y elige otro.');
+    f.soporte={file,tipo,ruta:`${w.id}/FALTAS_HISTORICAS/${Date.now()}_${file.name.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-60)}`,subido:false,intentos:0};
+   }
+   const x=f.soporte;if(x.subido)return x.ruta;
+   const {error}=await sb.storage.from('expedientes').upload(x.ruta,file,{upsert:false,contentType:x.tipo});
+   if(error&&!(x.intentos++&&/already exists|duplicate/i.test(error.message||'')))throw Error('No se pudo subir el soporte y no se guardó el registro: '+textoError(error));
+   x.subido=true;return x.ruta;
+  }
+  const cuantas=x=>x.modo==='FECHAS'?`${(x.fechas||[]).length} fecha(s)`:`${Number(x.total_acreditado)} falta(s)`;
+  /* Registros tal como están ahora en el servidor; null si tampoco se pudo leer. */
+  async function releer(){
+   const {data,error}=await sb.rpc('control_faltas_historicas',{p_accion:'LEER',p_datos:{trabajador_id:w.id}});
+   if(error||!data)return null;est.leer=data;return data.registros||[];
   }
   async function guardar(btn){
    const j=datosFormulario(),f=est.form;
    if(f.previo&&!confirm('La corrección crea una versión nueva y conserva la anterior como sustituida. ¿Continuar?'))return;
-   btn.disabled=true;
-   try{
-    const ruta=await subirSoporte();if(!ok())return;
-    const datos={...j,clave_idempotencia:f.clave||(f.clave=crypto.randomUUID()),...(ruta?{soporte_archivo:ruta}:{}),
+   await ocupado(btn,async()=>{
+    const ruta=await subirSoporte(f);if(!ok())return;
+    const enviado={...j,...(ruta?{soporte_archivo:ruta}:{})};
+    const datos={...enviado,clave_idempotencia:f.clave||(f.clave=crypto.randomUUID()),
      ...(f.previo?{id:f.previo.id,version:f.previo.version,motivo_cambio:j.motivo}:{})};
-    const {data,error}=await sb.rpc('control_faltas_historicas',{p_accion:f.previo?'CORREGIR':'REGISTRAR',p_datos:datos});
-    if(error)throw Error(error.message);
+    let {data,error}=await sb.rpc('control_faltas_historicas',{p_accion:f.previo?'CORREGIR':'REGISTRAR',p_datos:datos});
+    if(error&&(sinRespuesta(error)||f.sinConfirmar)){
+     // Pudo guardarse y perderse sólo la respuesta: se busca lo guardado con la clave de esta captura antes de afirmar algo.
+     const registros=await releer();if(!registros){f.sinConfirmar=true;throw Error(avisoDudoso('el registro'));}
+     data=registros.find(x=>x.clave_idempotencia===f.clave);
+     if(data)data={...data,repetido:true};
+     else if(sinRespuesta(error))throw Error('No se guardó porque se cortó la conexión. Vuelve a guardar: no se va a repetir.');
+     else throw Error(error.message);
+    }else if(error)throw Error(error.message);
+    if(!ok())return;
+    if(data?.repetido&&!mismoDato(data,enviado))return pendienteDeCorregir(f,enviado,data);
     toast(data?.discrepancia?'Registrado con discrepancia: revisa cuál dato capturar.':'Registro guardado con su bitácora.',data?.discrepancia?'err':'ok');
     est.form=null;$h('fh-form').innerHTML='';await cargar();
-   }finally{if(btn.isConnected)btn.disabled=false;}
+   });
   }
-  async function revertir(id){
+  /* El primer intento sí se guardó y después se cambió la captura: cada cambio es una versión con motivo, así que no se
+     reemplaza solo ni se dice que quedó. Se abre la corrección con lo que se acaba de escribir. */
+  async function pendienteDeCorregir(f,enviado,guardado){
+   await cargar();if(!ok())return;
+   const que=cuantas(guardado)===cuantas(enviado)?'con los datos anteriores':'con '+cuantas(guardado),vigente=guardado.estado==='VIGENTE';
+   if(vigente&&est.leer?.permisos?.correccion){
+    formulario(f.modo,{...guardado,...enviado},`Tu primer intento sí se guardó ${que}. Este cambio todavía NO está guardado: escribe el motivo y pulsa «Guardar versión».`);
+    if(f.soporte?.subido){est.form.soporte=f.soporte;$h('fh-soporte-listo').textContent='Ya está subido: '+f.soporte.file.name;}
+    $h('fh-motivo').focus();
+   }else{est.form=null;$h('fh-form').innerHTML='';}
+   toast(`Tu primer intento sí se guardó ${que}. `+(!vigente?'Después alguien lo corrigió o lo revirtió: revísalo en la lista.':est.leer?.permisos?.correccion?'Falta guardar la corrección.':`El cambio a ${cuantas(enviado)} NO se guardó: tu usuario no puede corregir registros. Pídelo a quien administra.`),'err');
+  }
+  async function revertir(id,btn){
    const v=(est.leer.registros||[]).find(x=>x.id===id);if(!v)return;
    const motivo=prompt('Motivo para revertir este registro (queda en la bitácora):');if(motivo==null)return;
    if(motivo.trim().length<5)throw Error('Escribe el motivo.');
-   const {error}=await sb.rpc('control_faltas_historicas',{p_accion:'REVERTIR',p_datos:{trabajador_id:w.id,id,version:v.version,motivo_cambio:motivo.trim()}});
-   if(error)throw Error(error.message);toast('Registro revertido; la versión anterior queda en el historial.','ok');await cargar();
+   await ocupado(btn,async()=>{
+    const {error}=await sb.rpc('control_faltas_historicas',{p_accion:'REVERTIR',p_datos:{trabajador_id:w.id,id,version:v.version,motivo_cambio:motivo.trim()}});
+    if(error){
+     if(!sinRespuesta(error))throw Error(error.message);
+     const registros=await releer();if(!registros)throw Error(avisoDudoso('el cambio'));
+     if(registros.find(x=>x.id===id)?.estado!=='REVERTIDA')throw Error('No se revirtió porque se cortó la conexión. Vuelve a intentarlo.');
+    }
+    toast('Registro revertido; la versión anterior queda en el historial.','ok');await cargar();
+   },'Revirtiendo…');
   }
   async function soporte(ruta){
    const {data,error}=await sb.storage.from('expedientes').createSignedUrl(ruta,120);
@@ -228,7 +269,7 @@
     if(a==='corregir'){const v=(est.leer.registros||[]).find(x=>x.id===b.dataset.id);if(v)formulario(v.modo,v);return;}
     if(a==='cancelar'){est.form=null;$h('fh-form').innerHTML='';return;}
     if(a==='guardar')return guardar(b);
-    if(a==='revertir')return revertir(b.dataset.id);
+    if(a==='revertir')return revertir(b.dataset.id,b);
     if(a==='soporte')return soporte(b.dataset.ruta);
    })().catch(x=>toast(x.message,'err'));
   });

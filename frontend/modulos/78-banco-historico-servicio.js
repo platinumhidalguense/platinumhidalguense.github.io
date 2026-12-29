@@ -135,10 +135,23 @@
   async function reprocesar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');
    if(registradas(a).length)throw Error('Este original ya tiene operaciones registradas o conciliadas; su lectura se conserva. Corrige la pendiente desde Resolver operación.');
    await leerInterno(a,await bytesOriginal(a,t),t,'REPROCESO_SOLICITADO');await previaAuto(t);return estado.archivo;});}
-  async function guardar(propuesta,t=secuencia){const a=estado.archivo;estado.archivo=await rpc('PROPUESTA',{archivo_id:a.id,revision:a.revision,propuesta},t);estado.previa=null;avisar();return estado.archivo;}
+  // 29/12/2026: si se pierde la respuesta, o la lectura ya es otra, se relee el original antes de decir que no se guardó. Lo
+  // guardado igual a lo enviado cuenta como guardado; si es distinto queda cargada la versión vigente y se puede volver a guardar.
+  const claro=m=>Object.assign(Error(m),{claro:true}),perdida=e=>globalThis.sinRespuesta?.(e)??/failed to fetch|no hay conexi[oó]n con el servidor/i.test(e?.message||'');
+  async function guardar(propuesta,t=secuencia){const a=estado.archivo;let r;
+   try{r=await rpc('PROPUESTA',{archivo_id:a.id,revision:a.revision,propuesta},t);}
+   catch(e){const cambio=/cambió en otra sesión/.test(e.message||'');if(!cambio&&!perdida(e))throw e;
+    let g;try{g=await rpc('ABRIR',{archivo_id:a.id},t);}catch(x){exigir(t);throw claro('Se cortó la conexión y no sabemos si el cambio quedó guardado. Vuelve a intentarlo: no se duplica.');}
+    if(!globalThis.mismoValor?.(g.propuesta,propuesta)){
+     if(g.revision===a.revision)throw claro('No se guardó porque se cortó la conexión. Vuelve a intentarlo.');
+     estado.archivo=g;estado.previa=null;estado.resultados=g.resoluciones?.map(x=>x.resultado)||[];
+     throw claro('Esta lectura cambió después de que la abriste. Ya se cargó como está guardada ahora: revísala y vuelve a hacer tu cambio.');}
+    r=g;}
+   estado.archivo=r;estado.previa=null;avisar();return estado.archivo;}
+  const nombreArchivo=n=>{const x=Array.from(String(n||''));return x.length>180?x.slice(0,176).join('').trim()+'.pdf':x.join('');};
   async function archivar(bytes,nombre,contexto,t,padre,pagina){
    const sha256=await cfg.hash(bytes);exigir(t);
-   let a=await rpc('INICIAR',{obra_id:estado.obra_id,contexto,nombre,sha256,tamano:bytes.byteLength,mime:'application/pdf',...(padre?{padre_id:padre,paginas:[pagina]}:{})},t);
+   let a=await rpc('INICIAR',{obra_id:estado.obra_id,contexto,nombre:nombreArchivo(nombre),sha256,tamano:bytes.byteLength,mime:'application/pdf',...(padre?{padre_id:padre,paginas:[pagina]}:{})},t);
    if(a.obra_id!==estado.obra_id)throw Error('El original pertenece a otro centro');
    if(a.estado==='SUBIENDO'){
     const r=await cfg.storage.from('conciliacion-nomina').upload(a.ruta,cfg.file(bytes,nombre),{contentType:'application/pdf',upsert:false});exigir(t);
@@ -168,35 +181,97 @@
     const buenas=lectura.records.filter((_,i)=>!malas.has(i));
     if(!buenas.length)throw Error(lectura.validacion.errores.join('. ')||'No se reconocieron operaciones en el fragmento');
     pg.records=combinarPagina(pg.records||[],buenas,cfg.core);if(p.tipo==='GLOBAL'&&p.folio_lote)pg.records=folioDelLote(pg.records,p.folio_lote);pg.fragmento_id=f.id;pg.lector='TRADICIONAL_Y_COMPLEMENTARIO';pg.error=null;
-    pg.pendiente=pg.records.some(r=>!cfg.core.revisarBanco({records:[r]}).ok)||malas.size>0;if(pg.pendiente)pg.error=lectura.validacion.errores.join('. ')||'Lectura complementaria incompleta';
+    pg.pendiente=pg.records.some(r=>!cfg.core.revisarBanco({records:[r]}).ok)||malas.size>0;if(pg.pendiente)pg.error=lectura.validacion.errores.join('. ')||'Lectura complementaria incompleta';else delete pg.sin_interpretar;
    }catch(e){pg.pendiente=true;pg.error=e.message;}
    await prepararAsociacion(p.paginas.flatMap(x=>x.records||[]),t);p.records=reunir(p);p.lector_version=versionLector();
-   p.validacion=cfg.core.revisarBanco({...p,records:p.records},p.paginas.map(x=>x.texto||'').join('\n'));
+   p.validacion=validar(p);
    return guardar(p,t);
   }
-  async function leerInterno(a,bytes,t,motivo=null){
-   if(a.propuesta?.records?.length&&!motivo&&!desactualizada(a)){
-    // Original ya leído (p. ej. el mismo PDF otra vez): se abre con sus propias resoluciones, nunca con las de otro.
-    const abierto=a.resoluciones?a:await rpc('ABRIR',{archivo_id:a.id},t);estado.archivo=abierto;estado.resultados=(abierto.resoluciones||[]).map(r=>r.resultado);avisar();return abierto;}
-   const paginas=await cfg.paginas(bytes.slice(0));exigir(t);
+  function leerPaginas(paginas){
    const global=paginas.some(x=>/RESUMEN GENERAL|GRUPO DE PAGO|TOTAL DE OPERACIONES|NUMERO DE REGISTROS/i.test(String(x.texto).normalize('NFD').replace(/[\u0300-\u036f]/g,'')));
-   let esperados=null,totalEsperado=null,tipo=global?'GLOBAL':'INDIVIDUAL',folioLote='';
-   const pp=[];
+   let esperados=null,totalEsperado=null,folioLote='';const pp=[];
    for(const x of paginas){const text=global&&!/RESUMEN GENERAL|GRUPO DE PAGO/i.test(x.texto)?'RESUMEN GENERAL '+x.texto:x.texto;
     const r=cfg.core.leerTradicional(text,cfg.legacy);if(r.esperados!=null&&global)esperados=r.esperados;if(r.totalEsperado!=null&&global)totalEsperado=r.totalEsperado;
     if(global&&r.folio&&!folioLote)folioLote=r.folio;
     const pendiente=!r.records.length||r.records.some(y=>!cfg.core.revisarBanco({records:[y]}).ok);
-    pp.push({numero:x.numero,texto:x.texto,records:r.records,lector:'TRADICIONAL',pendiente,error:pendiente?'Página con lectura pendiente':null});
+    pp.push({numero:x.numero,texto:x.texto,records:r.records,lector:'TRADICIONAL',pendiente,error:pendiente?'Página con lectura pendiente':null,...(global&&r.sin_interpretar?.length?{sin_interpretar:r.sin_interpretar}:{})});
    }
+   return{global,esperados,totalEsperado,folioLote,pp};}
+  // Los renglones que el lector no entendió se dicen siempre, aunque el PDF no traiga su número de registros.
+  const validar=p=>cfg.core.revisarBanco({...p,sin_interpretar:p.paginas.flatMap(x=>x.sin_interpretar||[])},p.paginas.map(x=>x.texto||'').join('\n'));
+  async function leerInterno(a,bytes,t,motivo=null,previo=null){
+   if(a.propuesta?.records?.length&&!motivo&&!desactualizada(a)){
+    // Original ya leído (p. ej. el mismo PDF otra vez): se abre con sus propias resoluciones, nunca con las de otro.
+    const abierto=a.resoluciones?a:await rpc('ABRIR',{archivo_id:a.id},t);estado.archivo=abierto;estado.resultados=(abierto.resoluciones||[]).map(r=>r.resultado);avisar();return abierto;}
+   const paginas=previo?.paginas||await cfg.paginas(bytes.slice(0));exigir(t);
+   const {global,esperados,totalEsperado,folioLote,pp}=leerPaginas(paginas),tipo=global?'GLOBAL':'INDIVIDUAL';
    const previa=a.propuesta?.records?.length?[{fecha:new Date().toISOString(),revision:a.revision,motivo:motivo||'LECTOR_ACTUALIZADO',anterior:resumenLectura(a.propuesta)}]:[];
    if(global&&folioLote)for(const pg of pp)pg.records=folioDelLote(pg.records,folioLote);
-   let p={tipo,esperados:global?esperados:null,totalEsperado:global?totalEsperado:null,folio_lote:global?folioLote||null:null,paginas:pp,records:[],lector_version:versionLector(),lecturas:[...(a.propuesta?.lecturas||[]),...previa]};
+   const confirmado=previo?.confirmado||a.propuesta?.periodo_confirmado||null;
+   let p={tipo,...(confirmado?{periodo_confirmado:confirmado}:{}),esperados:global?esperados:null,totalEsperado:global?totalEsperado:null,folio_lote:global?folioLote||null:null,paginas:pp,records:[],lector_version:versionLector(),lecturas:[...(a.propuesta?.lecturas||[]),...previa]};
    const crudos=pp.flatMap(pg=>pg.records.map((r,i)=>({...r,pagina:pg.numero,ordinal_pagina:i+1})));await prepararAsociacion(crudos,t);
-   p.records=asociar(crudos);p.validacion=cfg.core.revisarBanco(p,paginas.map(x=>x.texto).join('\n'));
+   p.records=asociar(crudos);p.validacion=validar(p);
    await guardar(p,t);
    for(const pg of pp.filter(x=>x.pendiente)){exigir(t);await completarInterno(pg.numero,t);}
    return estado.archivo;
   }
+  // 29/12/2026: ¿el original es de la semana (o quincena) elegida? Se compara lo que dice su texto o su nombre («semana 38») y la
+  // fecha de cada pago con el periodo. Un pago tardío es legítimo: no se bloquea, pero nada de lo que no parece del periodo se
+  // registra hasta que la persona confirme expresamente que sí lo es. El siguiente día hábil cuenta como del periodo (el banco
+  // aplica el lunes lo dispersado en fin de semana, o el martes si ese lunes es descanso obligatorio). Sin semana fija no hay con
+  // qué comparar: cada operación busca su periodo.
+  const masDias=(d,n)=>iso(new Date(Date.parse(d+'T12:00:00Z')+n*864e5)),habilSiguiente=d=>{let x=masDias(d,1);while([0,6].includes(new Date(x+'T12:00:00Z').getUTCDay())||cfg.inhabil?.(x))x=masDias(x,1);return x;};
+  const claveContexto=c=>[c.periodicidad,c.anio,c.semana||'',c.mes||'',c.quincena||''].join('|');
+  function compararPeriodo(p,contexto,nombre){
+   const per=cfg.periodo?.(contexto,estado.obra_id);if(!per)return null;
+   // Manda lo que dice el PDF; el nombre del archivo lo escribe cualquiera y sólo cuenta si el PDF no dice su semana.
+   const leer=x=>globalThis.contextoArchivoNOI?.(x)||{semanas:[]},pdf=leer({filas:(p.paginas||[]).map(x=>x.texto||'').join(' \n ')}),ctx=pdf.semanas.length||pdf.desde?pdf:leer({nombre}),base={...ctx,anios:[],centros:[]};
+   const texto=[...new Set([base,{...base,desde:'',hasta:''}].flatMap(x=>globalThis.contradiccionesNOI?.(x,per)||[]))];
+   // Si el PDF dice la semana elegida se acepta un pago adelantado o tardío; una fecha muy lejana (otro año) se pregunta igual.
+   const dice=!texto.length&&pdf.semanas.some(n=>per.numeros.includes(n)),min=dice?masDias(per.desde,-7):per.desde,max=dice?masDias(per.hasta,60):habilSiguiente(per.hasta);
+   const ya=p.periodo_confirmado?.periodo===claveContexto(contexto)?p.periodo_confirmado:null,filas=new Set(),antes=new Set(),despues=new Set();let n=0;
+   (p.records||[]).forEach((r,i)=>{const f=esDia(r.fecha||'')?r.fecha:null,otra=contexto.semana&&r.fuente_clave&&r.semana&&Number(r.semana)!==Number(contexto.semana);
+    if(otra)return;const mal=f&&(f<min||f>max);if(mal){n++;(f<min?antes:despues).add(f);}
+    if(texto.length&&!ya?.texto||mal&&!ya?.fechas?.includes(f))filas.add(i+1);});
+   if(!texto.length&&!n)return null;
+   const fechas=xs=>{const v=[...xs].sort().map(fechaMx);return v.length>4?'de '+v[0]+' a '+v[v.length-1]:v.join(', ');};
+   return{per,filas,motivos:[...texto,...(antes.size?['trae pagos con fecha '+fechas(antes)+', antes de que empiece '+per.nombre]:[]),...(despues.size?['trae pagos con fecha '+fechas(despues)+', después de que terminó '+per.nombre]:[])],
+    numero:texto.length?ctx.semanas[0]||null:null,fecha:[...antes,...despues].sort()[0]||(p.records||[]).map(r=>r.fecha).filter(f=>esDia(f||'')).sort()[0]||null,
+    // Lo que queda confirmado si la persona acepta: ese texto y esas fechas; una fecha nueva vuelve a preguntar.
+    acepta:{periodo:claveContexto(contexto),texto:texto.length>0,fechas:[...antes,...despues].sort()}};}
+  let memoPeriodo={a:null,v:null};
+  function otroPeriodo(){const a=estado?.archivo;if(!a?.propuesta?.records?.length)return null;
+   if(memoPeriodo.a!==a)memoPeriodo={a,v:compararPeriodo(a.propuesta,a.contexto||{},a.nombre)};
+   const v=memoPeriodo.v;if(!v?.filas.size)return null;
+   // Lo ya aplicado o rechazado no se vuelve a preguntar.
+   const hechas=new Set((estado.resultados||[]).filter(r=>FIN_ETAPA.has(r?.estado)||r?.estado==='RECHAZADO_REGISTRADO').map(r=>Number(r.fila)));
+   return [...v.filas].some(f=>!hechas.has(f))?v:null;}
+  const mayus=x=>x[0].toUpperCase()+x.slice(1),textoPeriodo=v=>mayus(v.motivos.join('; '))+'. '+mayus(v.per.nombre)+' va del '+fechaMx(v.per.desde)+' al '+fechaMx(v.per.hasta)+'.';
+  function fueraDePeriodo(p){const v=otroPeriodo();return v&&v.filas.has(p.fila)&&p.estado!=='YA_CONCILIADO'?{categoria:'OTRO_PERIODO',motivo:'No parece de '+v.per.nombre+': '+v.motivos.join('; ')+'. Confírmalo en el aviso rojo del original.'}:null;}
+  // La persona confirma que sí son pagos del periodo elegido. Sólo se guarda esa respuesta (quién y cuándo); la lectura no cambia.
+  async function confirmarPeriodo(){return tarea(async t=>{const v=otroPeriodo();if(!v)return estado.archivo;const pv=estado.previa,rev=estado.archivo.revision;
+   await guardar({...copia(estado.archivo.propuesta),periodo_confirmado:{...v.acepta,usuario_id:estado.usuario_id,fecha:new Date().toISOString()}},t);
+   if(pv&&!pv.parcial&&pv.revision===rev){estado.previa={...pv,revision:estado.archivo.revision};avisar();}return estado.archivo;});}
+  // Original archivado en la semana equivocada: cada operación pasa a la obligación de la misma persona en la semana que dice el
+  // archivo, sólo si hay una y coincide al centavo con su nombre y cuenta. Las demás siguen sin registrarse.
+  function paraMover(sem){const a=estado?.archivo,pv=estado?.previa,v=otroPeriodo();if(!v||!sem||!pv||pv.parcial||pv.revision!==a.revision)return [];
+   return pv.filas.flatMap(p=>{const r=a.propuesta.records[p.fila-1];if(!v.filas.has(p.fila)||!r?.trabajador_id||r.estado!=='EXITOSO'||r.fuente_clave)return [];
+    const o=(p.opciones||[]).filter(o=>Number(o.semana)===Number(sem)&&o.trabajador_id===r.trabajador_id&&o.nombre_coincide&&o.cuenta_coincide&&centavos(o.importe)===centavos(r.importe));
+    return o.length===1?[{i:p.fila-1,o:o[0]}]:[];});}
+  async function moverPeriodo(sem){return tarea(async t=>{const xs=paraMover(sem);if(!xs.length)throw Error('Ninguna operación coincide al centavo con lo que se debe en esa semana. Resuélvelas en «Resolver operación».');
+   const p=copia(estado.archivo.propuesta);for(const {i,o} of xs)p.records[i]={...p.records[i],fuente_clave:o.clave,semana:o.semana,concepto:o.concepto};
+   await guardar(p,t);await previaAuto(t);return xs.length;});}
+  // Antes de archivar: el original queda ligado a su semana, así que la pregunta se hace primero. Con varios archivos, la misma
+  // duda se pregunta una sola vez. Si el PDF no se puede leer aquí, se archiva como siempre y se revisa después.
+  async function ubicar(bytes,nombre,t,respuestas,varios=false){
+   if(!cfg.preguntarPeriodo||!cfg.periodo?.(estado.contexto,estado.obra_id))return{contexto:estado.contexto};
+   let paginas,v;try{paginas=await cfg.paginas(bytes.slice(0));exigir(t);const l=leerPaginas(paginas);v=compararPeriodo({paginas:paginas,records:l.pp.flatMap(x=>x.records)},estado.contexto,nombre);}catch(e){if(!vigente(t))throw e;return{contexto:estado.contexto};}
+   if(!v)return{contexto:estado.contexto,paginas};
+   const otro=cfg.sugerirPeriodo?.(estado.contexto,estado.obra_id,{numero:v.numero,fecha:v.fecha})||null,k=JSON.stringify([v.motivos,otro]);
+   if(!respuestas.has(k))respuestas.set(k,await cfg.preguntarPeriodo({nombre,texto:textoPeriodo(v),actual:v.per.nombre,otro:otro?.nombre||null,varios}));exigir(t);
+   const r=respuestas.get(k);if(r==='CAMBIAR'&&otro)return{contexto:otro.contexto,paginas,movido:otro.nombre};
+   if(r==='SI')return{contexto:estado.contexto,paginas,confirmado:{...v.acepta,usuario_id:estado.usuario_id,fecha:new Date().toISOString()}};
+   return null;}
   // Resultado por archivo (08/12/2026): cada original muestra si se archivó, cuántas operaciones se leyeron, cuántas tienen
   // trabajador, cuántas quedaron listas y el error exacto si falló (antes sólo «Hay archivos pendientes; revisa su detalle»).
   const detalleArchivo=(a,nombre)=>{const recs=a?.propuesta?.records||[],pv=estado.previa?.archivo_id===a?.id&&!estado.previa?.parcial?estado.previa:null;
@@ -204,24 +279,29 @@
     incompletas:recs.filter(r=>cfg.core.revisarBanco&&!cfg.core.revisarBanco({records:[r]}).ok).length,paginas_pendientes:(a?.propuesta?.paginas||[]).filter(p=>p.pendiente).length,
     // 11/12/2026: «listas» son sólo las que «Registrar lo listo» registraría; una vinculación pendiente sin nómina del
     // periodo no cuenta como lista (antes se contaban todas y el resultado parecía listo para conciliar).
-    listas:pv?pv.filas.filter(x=>LISTAS.has(x.estado)||vinculoRegistrable(x,recs[x.fila-1]||{})).length:null,
+    listas:pv?pv.filas.filter(x=>LISTAS.has(x.estado)||vinculoRegistrable(x,recs[x.fila-1]||{})).filter(x=>estado.archivo?.id!==a?.id||!fueraDePeriodo(x)).length:null,
+    otro_periodo:estado.archivo?.id===a?.id&&otroPeriodo()?textoPeriodo(otroPeriodo()):null,sin_leer:(a?.propuesta?.paginas||[]).reduce((n,p)=>n+(p.sin_interpretar?.length||0),0),
     sin_fuente:pv?pv.filas.filter(x=>sinFuentePeriodo(x,recs[x.fila-1]||{})).length:null,aviso_periodo:pv&&estado.archivo?.id===a?.id?periodoSinNomina()?.texto||null:null,previa_error:estado.archivo?.id===a?.id?estado.previaError||null:null,
     repetido:!!a?.repetido};};
-  async function subir(files){return tarea(async t=>{const resultados=[];estado.subidos={en_curso:true,total:files.length,filas:resultados};avisar();
+  async function subir(files){return tarea(async t=>{const resultados=[],respuestas=new Map();estado.subidos={en_curso:true,total:files.length,filas:resultados};avisar();
    try{
    for(const file of files){exigir(t);let a;
     try{if(!/\.pdf$/i.test(file.name))throw Error('Sólo se admiten PDF (el archivo «'+file.name+'» no termina en .pdf)');
      if(!(file.size>0))throw Error('El archivo está vacío');if(file.size>12582912)throw Error('El PDF pesa '+(file.size/1048576).toFixed(1)+' MB; el máximo es 12 MB');
      const b=await file.arrayBuffer();
-     a=await archivar(b,file.name,estado.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();await leerInterno(a,b,t);await previaAuto(t);
-     resultados.push({...detalleArchivo(estado.archivo,file.name),repetido:yaLeido});
+     const u=await ubicar(b,file.name,t,respuestas,files.length>1);if(!u){resultados.push({id:null,nombre:file.name,cancelado:true,error:'Elige la semana o quincena de estos pagos y vuelve a subirlo.'});avisar();continue;}
+     a=await archivar(b,file.name,u.contexto,t);const yaLeido=!!a.propuesta?.records?.length;estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);avisar();
+     // El mismo PDF ya archivado conserva su semana: se dice cuál, y la respuesta de ahora no se le aplica a otra.
+     const igual=claveContexto(a.contexto||{})===claveContexto(u.contexto);await leerInterno(a,b,t,null,{...u,confirmado:igual?u.confirmado:null});
+     if(yaLeido&&igual&&u.confirmado&&otroPeriodo())await guardar({...copia(estado.archivo.propuesta),periodo_confirmado:u.confirmado},t);await previaAuto(t);
+     resultados.push({...detalleArchivo(estado.archivo,file.name),repetido:yaLeido,...(igual?{}:{archivado_en:cfg.periodo?.(a.contexto,a.obra_id)?.nombre||'varios periodos'}),...(u.movido?{movido:u.movido}:{})});
     }catch(e){if(!vigente(t))throw e;if(typeof textoError==='function')e=Error(textoError(e));if(a){try{estado.archivo=await rpc('ERROR',{archivo_id:a.id,revision:estado.archivo?.id===a.id?estado.archivo.revision:a.revision,error:e.message},t);}catch{}}resultados.push({id:a?.id||null,nombre:file.name,error:e.message});}
     avisar();
    }
    }finally{if(estado?.subidos)estado.subidos.en_curso=false;}
    avisar();cargarSeccion('resumen',t);return resultados;});}
   async function completar(pagina){return tarea(async t=>{await completarInterno(pagina,t);await previaAuto(t);return estado.archivo;});}
-  async function recuperar(id){return tarea(async t=>{const f=estado.anteriores?.find(x=>x.id===id);if(!f)throw Error('Original anterior no disponible en este contexto');const bytes=await bytesOriginal(f,t);const a=await archivar(bytes,f.nombre,estado.contexto,t);estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);await leerInterno(a,bytes,t);await previaAuto(t);return estado.archivo;});}
+  async function recuperar(id){return tarea(async t=>{const f=estado.anteriores?.find(x=>x.id===id);if(!f)throw Error('Original anterior no disponible en este contexto');const bytes=await bytesOriginal(f,t),u=await ubicar(bytes,f.nombre,t,new Map());if(!u)return estado.archivo;const a=await archivar(bytes,f.nombre,u.contexto,t);estado.archivo=a;estado.previa=null;estado.resultados=[];estado.previaError=null;if(!estado.archivos.some(x=>x.id===a.id))estado.archivos.unshift(a);await leerInterno(a,bytes,t,null,{...u,confirmado:claveContexto(a.contexto||{})===claveContexto(u.contexto)?u.confirmado:null});await previaAuto(t);return estado.archivo;});}
   async function reanudar(){return tarea(async t=>{const a=estado.archivo;if(!a)throw Error('Selecciona un original');await leerInterno(a,await bytesOriginal(a,t),t,a.propuesta?.records?.length?'REINTENTO_SOLICITADO':null);await previaAuto(t);return estado.archivo;});}
   // Cambiar sólo «seleccionado» conserva la vista previa con la nueva revisión para que «Confirmar todas» siga
   // disponible (H8). La huella del servidor sí incluye la casilla: las filas que pasan de desmarcadas a marcadas se
@@ -237,6 +317,7 @@
   async function revisar(){return tarea(async t=>{const a=estado.archivo;estado.previa=await previaPorTramos(a.id,a.revision,t);estado.previaError=null;avisar();return estado.previa;});}
   const TRAMO_PIE=20,esTiempo=e=>e?.code==='57014'||/statement timeout/i.test(e?.message||'');
   async function confirmar(confirmaciones){return tarea(async t=>{const a=estado.archivo;if(!estado.previa||estado.previa.revision!==a.revision||estado.previa.parcial&&confirmaciones.some(c=>!estado.previa.filas.some(x=>x.fila===c.fila)))throw Error('Actualiza la vista previa antes de confirmar');
+   const ajena=estado.previa.filas.filter(p=>confirmaciones.some(c=>c.fila===p.fila)).map(fueraDePeriodo).find(Boolean);if(ajena)throw Error(ajena.motivo);
    // 11/12/2026: por tramos, como el lote. Una sola llamada con cientos de operaciones excedía el límite del servidor
    // (8 s) y se revertía completa sin registrar nada. Un tramo que agota el tiempo se divide; una operación sola que lo
    // agota queda como error recuperable visible. Lo confirmado en tramos anteriores se conserva.
@@ -291,13 +372,13 @@
    const recs=a.propuesta?.records||[],sem=semanaArchivo(),fechas=new Set();let sin=0,res=null;
    const alguna=pv.filas.some(p=>{const r=recs[p.fila-1]||{};return cubrePeriodo(p.fuente,r,sem)||(Array.isArray(p.opciones)?p.opciones:[]).some(o=>cubrePeriodo(o,r,sem));});
    if(!alguna){for(const p of pv.filas){const r=recs[p.fila-1]||{};if(sinFuentePeriodo(p,r)){sin++;if(esDia(r.fecha||''))fechas.add(r.fecha);}}}
-   if(sin){const fs=[...fechas].sort(),periodo=sem?etqSem(sem):'el periodo del '+(fs.length?fs.map(fechaMx).join(', '):'pago');
+   if(sin){const fs=[...fechas].sort(),periodo=sem?etqSem(sem):'el periodo del '+(fs.length?fs.map(fechaMx).join(', '):'pago'),dePeriodo=('de '+periodo).replace('de el ','del ');
     // La previsión social no está en NOI: lo único que falta es autorizar el cierre.
-    if(a.contexto?.concepto==='PREVISION_SOCIAL')res={operaciones:sin,semana:sem,fechas:fs,periodo,motivo:'La previsión social no está en NOI: se concilia al autorizar el cierre de '+periodo+'.',
-     texto:'La previsión social no está en NOI: estas '+sin+' operación(es) quedan con «Vinculación pendiente» hasta que se autorice el cierre de '+periodo+'. Después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF.'};
+    if(a.contexto?.concepto==='PREVISION_SOCIAL')res={operaciones:sin,semana:sem,fechas:fs,periodo,motivo:'La previsión social no está en NOI: se concilia al autorizar el cierre '+dePeriodo+'.',
+     texto:'La previsión social no está en NOI: estas '+sin+' operación(es) quedan con «Vinculación pendiente» hasta que se autorice el cierre '+dePeriodo+'. Después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF.'};
     else res={operaciones:sin,semana:sem,fechas:fs,periodo,
-     motivo:'Sin conciliación NOI guardada ni recibo timbrado de '+periodo+' para esta persona: se concilia al guardar la conciliación NOI de ese periodo; si ya la guardaste, revisa la diferencia de su renglón.',
-     texto:'Ninguna operación de este original tiene obligación de '+periodo+': no hay conciliación NOI guardada, nómina autorizada ni recibos timbrados de ese periodo para estas personas. '
+     motivo:'Sin conciliación NOI guardada ni recibo timbrado '+dePeriodo+' para esta persona: se concilia al guardar la conciliación NOI de ese periodo; si ya la guardaste, revisa la diferencia de su renglón.',
+     texto:'Ninguna operación de este original tiene obligación '+dePeriodo+': no hay conciliación NOI guardada, nómina autorizada ni recibos timbrados de ese periodo para estas personas. '
       +'Por eso '+sin+' operación(es) quedan con «Vinculación pendiente»; no es un error de lectura. Guarda la conciliación NOI '+(sem?('de '+etqSem(sem)).replace('de NOI ','del periodo '):'de ese periodo')
       +' en el Conciliador (no hace falta autorizar ni timbrar) y después usa «Registrar lo listo»: se conciliarán sin volver a cargar el PDF. Si ya la guardaste, revisa ahí la diferencia de su renglón.'};}
    memoSinNomina={pv,rev:a.revision,res};return res;}
@@ -348,6 +429,7 @@
     if(!vinculo&&(!LISTAS.has(p.estado)||p.accion_cheque==='CONFIRMAR_CANCELACION')){
      const b=p.trabajador_id?bloqueoVinculo(p):null;
      excluidas[b?b.categoria:categoria(p)].push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:b?b.motivo:p.explicacion||p.motivo||p.estado});continue;}
+    const otro=r.seleccionado&&fueraDePeriodo(p);if(otro){(excluidas.OTRO_PERIODO||=[]).push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:otro.motivo});continue;}
     // Leída antes de tener fuente: el servidor ya reconoce a la persona, pero la lectura guardada no la tiene ni la marcó.
     if(!r.seleccionado){if(!r.trabajador_id&&p.trabajador_id)excluidas.REVISION.push({fila:p.fila,titular:r.titular||'Titular pendiente',motivo:'La persona se reconoció después de la lectura: marca su casilla para registrarla.'});else desmarcadas++;continue;}
     listas.push({vinculo_pendiente:vinculo,...(p.estado==='PREVISION_POR_AUTORIZAR'?{prevision:true}:{}),fila:p.fila,huella:p.huella,titular:r.titular||'',importe:r.importe});
@@ -357,7 +439,7 @@
   // 09/12/2026 (R-9): POR_AUTORIZAR = pago registrado cuya conciliación espera a un conciliador autorizado (banco_puede_conciliar);
   // no es fallida ni «sin registrar». La clave sólo aparece cuando hay alguna (los totales anteriores conservan su forma).
   const totalesLote=l=>{const t={CONFIRMADO:0,YA_EXISTENTE:0,FALLIDO:0,PENDIENTE:0,total:0,procesados:0};for(const x of Object.values(l.filas)){t.total++;const k=x.estado==='PROCESANDO'?'PENDIENTE':x.estado;t[k]=(t[k]||0)+1;if(!['PENDIENTE','PROCESANDO'].includes(x.estado))t.procesados++;}return t;};
-  const sinPermiso=e=>e?.code==='42501'||/permiso|Cambió el centro o la sesión/i.test(e?.message||'');
+  const sinPermiso=e=>e?.code==='42501'||/permiso|Cambió el centro o la sesión|sesión terminó/i.test(e?.message||'');
   let loteEnCurso=null,numLote=0;
   function confirmarListas(){return loteEnCurso||=loteBanco(false).finally(()=>{loteEnCurso=null;});}
   function reintentarFallidas(){return loteEnCurso||=loteBanco(true).finally(()=>{loteEnCurso=null;});}
@@ -450,12 +532,15 @@
        for(const k of Object.keys(res.excluidas))r.excluidas[k]=(r.excluidas[k]||0)+res.excluidas[k].length;r.desmarcadas+=res.desmarcadas;
        f.excluidas=Object.fromEntries(Object.entries(res.excluidas).map(([k,v])=>[k,v.length]));
        const sinNomina=periodoSinNomina();
-       if(!res.listas.length&&sinNomina&&!res.conciliadas){f.estado='SIN_NOMINA';f.motivo=sinNomina.texto;}
+       if(otroPeriodo())f.otro_periodo=textoPeriodo(otroPeriodo());
+       if(!res.listas.length&&f.otro_periodo){f.estado='OTRO_PERIODO';f.motivo=f.otro_periodo+' Ábrelo y confirma de qué semana es.';}
+       else if(!res.listas.length&&sinNomina&&!res.conciliadas){f.estado='SIN_NOMINA';f.motivo=sinNomina.texto;}
        else if(!res.listas.length){f.estado=res.conciliadas?'SIN_PENDIENTES_LISTAS':'SIN_LISTAS';f.motivo=res.conciliadas?'Lo listo ya estaba registrado; quedan casos por revisar.':'Ninguna operación lista: revisa sus causas en el original.';}
        else{const l=await confirmarListas();
         f.confirmadas=l.totales.CONFIRMADO;f.ya_existentes=l.totales.YA_EXISTENTE;f.fallidas=l.totales.FALLIDO;f.pendientes=l.totales.PENDIENTE;f.por_autorizar=l.totales.POR_AUTORIZAR||0;
         for(const k of Object.keys(r.totales))r.totales[k]+=l.totales[k]||0;
         f.estado=l.detenido?'DETENIDO':l.totales.FALLIDO?'CON_FALLAS':'TERMINADO';f.motivo=l.detenido||null;
+        if(l.totales.FALLIDO)f.falla=l.totales.FALLIDO+' operación(es) con falla'+(m=>m?' ('+m+')':'')(Object.values(l.filas).find(x=>x.estado==='FALLIDO')?.motivo);
         if(l.detenido&&sinPermiso({message:l.detenido})){r.detenido=l.detenido;}
        }
       }
@@ -463,10 +548,12 @@
      r.hechos++;avisar();progreso?.(r);if(r.detenido)break;
     }
    }finally{enLote=false;r.en_curso=false;if(estado&&vigente(t0)){try{await cargarSeccion('resumen',t0);}catch{}}avisar();}
-   if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE+r.totales.POR_AUTORIZAR)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales},estado);
+   // Un original que falló antes de leer sus operaciones no suma en los totales: se cuenta aparte para que el resumen lo diga.
+   r.con_error=[...r.archivos.filter(f=>['ERROR','CON_FALLAS','SIN_VISTA_PREVIA','SIN_LECTURA','DETENIDO','PROCESANDO'].includes(f.estado)),...lista.filter(id=>!r.archivos.some(f=>f.id===id)).map(id=>({id,nombre:nombres.get(id)||id,estado:'SIN_PROCESAR',motivo:r.detenido}))];if(r.con_error.length)avisar();
+   if(r.totales.CONFIRMADO+r.totales.YA_EXISTENTE+r.totales.POR_AUTORIZAR)await cfg.onConfirmed?.({lote:true,pendientes:true,totales:r.totales,con_error:r.con_error.length},estado);
    return r;}
   function cerrar(){secuencia++;estado=null;cacheBytes.clear();avisar();}
-  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,bloqueoVinculo,resumenListas,periodoSinNomina,confirmarListas,reintentarFallidas,
+  return Object.freeze({abrir,reintentar,mas,seleccionar,subir,completar,recuperar,reanudar,reprocesar,etapa,desactualizada,editar,marcarTodas,revisar,previaFila,confirmar,bloqueoVinculo:p=>fueraDePeriodo(p)||bloqueoVinculo(p),otroPeriodo:()=>{const v=otroPeriodo();return v&&{...v,texto:textoPeriodo(v),otro:estado.archivo.contexto?.semana?cfg.sugerirPeriodo?.(estado.archivo.contexto,estado.obra_id,{numero:v.numero,fecha:v.fecha})||null:null};},confirmarPeriodo,paraMover:s=>paraMover(s).length,moverPeriodo,resumenListas,periodoSinNomina,confirmarListas,reintentarFallidas,
    pendientes,registrarPendientes,cerrar,estado:()=>estado,ocupado:()=>ocupado||enLote});
  }
  return Object.freeze({crear,combinarPagina,llave});

@@ -56,7 +56,7 @@ async function metrics(page){return page.evaluate(()=>{
       assert((await page.locator('#tbody tr').nth(4).innerText()).includes('Alta con acuse'));
       assert.equal(await page.locator('#tbody tr').nth(5).locator('.imss-alert').count(),0,'Documento sin fecha no se presenta como alta pendiente cierta');
       assert((await page.locator('#tbody tr').nth(5).innerText()).includes('por cotejar'));
-      assert((await page.locator('#tbody tr').nth(2).innerText()).includes('Baja pendiente'));
+      assert((await page.locator('#tbody tr').nth(2).innerText()).includes('Falta acuse de baja'));
       await page.screenshot({path:path.join(dir,`${width}_${theme}_trabajadores.png`)});
       await page.locator('#burger').click();assert(await page.locator('#sidebar').isVisible());
       await page.waitForFunction(()=>document.querySelector('#sidebar').getBoundingClientRect().x>=-1);

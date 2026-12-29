@@ -22,6 +22,7 @@ function pagina(html='',extra={}){
  const oyentes={},box={document,console:{...console,warn(){}},Event,setTimeout,clearTimeout,setInterval:()=>0,clearInterval(){},preguntas,respuesta:true,localStorage:almacen(),sessionStorage:almacen(),navigator:{onLine:true},
   location:{reload(){}},addEventListener:(t,f)=>(oyentes[t]??=[]).push(f),oyentes,scrollTo(){},matchMedia:()=>({matches:false,addEventListener(){}}),confirm:t=>{preguntas.push(t);return box.respuesta;},...extra};
  box.window=box;box.globalThis=box;vm.createContext(box);
+ vm.runInContext(modulo('121'),box);// guardado confirmado y ventana ocupada: los usan casi todas las pantallas
  box.correr=c=>vm.runInContext(c,box);
  /* Da valor a las variables globales de los módulos (también a las declaradas con let). */
  box.fijar=o=>{for(const [k,v] of Object.entries(o)){box.__v=v;vm.runInContext(k+'=__v',box);}};

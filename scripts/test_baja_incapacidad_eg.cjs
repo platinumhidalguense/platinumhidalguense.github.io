@@ -33,7 +33,7 @@ const sb={rpc:async(fn,a)=>{
 const box={window:null,document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Symbol,Intl,CustomEvent:win.CustomEvent,Event:win.Event,
  OBRA:obra,OBRAS:[obra],WORKERS:[w],USER:{id:'u'},EMPRESA_ACTIVA:obra.empresa_codigo,EMPRESAS:{PLATINUM:{nombre:'PLATINUM',corto:'PLATINUM'},JIRE:{nombre:'JIRE',corto:'JIRE'}},
  CFGEMP:{fiscal:{anio:2026,sm:315.04,uma:117.31,umi:100.81,subsidio_pct:15.02,subsidio_tope_mensual:11492.66,subsidio_semanal_metodo:'cuota_diaria_truncada'},motores_nomina:{}},
- CUADS:[],CONTRATISTAS:[],DESC:[],ST:{},SOLO_CONTRATOS:false,sb,structuredClone,setTimeout,clearTimeout,queueMicrotask};
+ CUADS:[],CONTRATISTAS:[],DESC:[],DOCSX:[],ST:{},SOLO_CONTRATOS:false,sb,structuredClone,setTimeout,clearTimeout,queueMicrotask};
 box.window=box;box.globalThis=box;box.HTMLElement=win.HTMLElement;vm.createContext(box);
 vm.runInContext(`const $=id=>document.getElementById(id);const today=()=>'2026-11-26';`+code.join('\n')+`
  function toast(m,t){(globalThis.__toasts||(globalThis.__toasts=[])).push([m,t]);}

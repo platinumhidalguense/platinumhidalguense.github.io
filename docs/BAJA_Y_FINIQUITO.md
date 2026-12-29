@@ -8,7 +8,7 @@ En la ficha confirmada, **Dar de baja** abre Datos de la baja, Calcular finiquit
 | Simular prestaciones | Incidencias y prestaciones | Calculadora de consulta con la fórmula vigente |
 | Retomar baja y finiquito | Papel de prestaciones guardado | Mismo recorrido con la fecha y el papel de referencia |
 | Ver baja y finiquito | Cabecera o papel de un ciclo anterior | Operación registrada, papel vinculado, expediente, historial y seguimiento de pago |
-| Generar documento de separación | Resultado de la baja o generador existente | Documento según la causal y fecha efectiva confirmadas |
+| Imprimir documento (de separación) | Resultado de la baja o generador existente | Documento según la causal y fecha efectiva confirmadas |
 | Corregir importe | Ver baja y finiquito, o Papeles de prestaciones → Ficha distinta del cheque | Importe corregido en la ficha y en el cheque pendiente, con motivo, autor y valor anterior |
 
 El paso de cálculo consulta la ficha, los descuentos, el ajuste NOI, el papel y la evidencia de prestaciones pertinentes. Si el papel y la propuesta coinciden, se conserva su revisión. Una diferencia de D001, fecha, días, retenciones o neto queda visible en la revisión. La confirmación del ISR manual sigue el contrato de Papeles de prestaciones. El neto conciliado requiere confirmación y una referencia.

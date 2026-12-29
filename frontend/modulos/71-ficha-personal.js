@@ -115,7 +115,7 @@
  // Las herramientas de escritura conservan además sus propias guardas.
  function podar(raiz){
   if(!puedeEditarTrabajador())raiz.querySelectorAll('[onclick]').forEach(b=>{
-   if(/openIMSSWorker|openPendiente|openTransferencia|openBaja|doReactivar|doActivar|openEliminar|openDescuento|openAjusteRetencion|openCreditoNumero|openExcepcion|toggleDescuento|openActaForm|openRenombrarDoc|anularDoc/.test(b.getAttribute('onclick')))b.remove();
+   if(/openIMSSWorker|openPendiente|openTransferencia|openBaja|doReactivar|doActivar|openEliminar|openDescuento|openAjusteRetencion|openCreditoNumero|openExcepcion|toggleDescuento|marcarDocFicha|openActaForm|openRenombrarDoc|anularDoc/.test(b.getAttribute('onclick')))b.remove();
   });
  }
  /* Expediente documental (04/12/2026). Una respuesta superada por un cambio posterior se vuelve a pedir; las de otra
@@ -206,13 +206,16 @@
   // Una herramienta abierta desde esta misma ficha puede volver a pedirla: se conserva la sección en la que estaba.
   const previa=typeof closeModal==='undefined'?null:closeModal.ficha;
   if(previa?.id===id&&!navegacion&&!mes)navegacion={seccion:previa.seccion,ids:previa.ids,origen:previa.origen};
-  const c=api().contexto(),origen=navegacion?.origen??(visible(activa||{})?activa.origen:document.activeElement);
+  // Si la ficha ya es la ventana de arriba se dibuja de nuevo en su sitio (al terminar IMSS o la baja): otra encima repetía sus
+  // identificadores y salía vacía, con un menú que no respondía. Si es la misma persona, sigue en la sección en la que estaba.
+  const misma=activa&&visible(activa)?activa:null,arriba=!!misma&&$('modals')?.lastElementChild===misma.host.closest('.overlay');
+  if(arriba&&misma.id===id&&!navegacion&&!mes)navegacion={seccion:misma.seccion,ids:misma.ids,origen:misma.origen};
+  const c=api().contexto(),origen=navegacion?.origen??(misma?misma.origen:document.activeElement);
   const ids=[...new Set(navegacion?.ids||navTrabajadores())].filter(x=>WORKERS.some(z=>z.id===x&&z.obra_id===OBRA.id));
   if(!ids.includes(id))ids.splice(0,ids.length,id);
   const pos=ids.indexOf(id),seccion=secciones[navegacion?.seccion]?navegacion.seccion:mes?'incidencias':'resumen';
   const meta=api().medir('abrir-ficha',OBRA_CARGA_COMPLETA?'centro-completo':'padron-ligero');
-  const misma=activa&&visible(activa)?activa:null;
-  const anidada=misma?.anidada||(!navegacion?.origen&&!!$('modals')?.querySelector('.overlay'));
+  const anidada=misma?.anidada||(!arriba&&!navegacion?.origen&&!!$('modals')?.querySelector('.overlay'));
   const html=`<div id="ficha-personal" class="ficha-personal" data-activity-worker="${esc(id)}">
     <div class="m-head ficha-personal-barra"><button type="button" class="btn" onclick="${anidada?'closeModal2()':'closeModal()'}">← Volver</button>
       <div class="ficha-personal-identidad"><h2 tabindex="-1" id="ficha-personal-titulo">#${esc(w.no_trab??'—')} · ${esc(fullName(w))}</h2>
@@ -259,5 +262,13 @@
    if(typeof cargarMarcaReversion==='function')marcaReversion(s,w);
   mostrar(s,s.seccion);
  }
- window.PLATINUM_FICHA=Object.freeze({abrir,actual,estado,antesCerrar,actualizar,documentosCambiaron});
+ // Un documento marcado desde la ficha: se repinta sólo esa lista, sin mover la pantalla ni consultar otra vez el expediente.
+ function recepcion(w,i){
+  const s=activa;if(!s||!visible(s)||s.id!==w.id)return;
+  s.w=w;s.pendiente=Promise.resolve(w);
+  const host=s.seccion==='expediente'?s.host.querySelector('#fd-recepcion'):null;if(!host)return;
+  host.innerHTML=fichaRecepcionHTML(w);podar(host);
+  host.querySelector(`[data-doc="${i}"] button`)?.focus?.({preventScroll:true});
+ }
+ window.PLATINUM_FICHA=Object.freeze({abrir,actual,estado,antesCerrar,actualizar,recepcion,documentosCambiaron});
 })();

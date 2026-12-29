@@ -74,7 +74,7 @@ const s={window,document,$,DOMParser,Uint8Array,TextDecoder,Date:Reloj,OBRA:{id:
  }};}}}
 };
 window.PLATINUM_CONCILIADOR_SEMANAL={abrir:(...a)=>returnWeeks.push(a)};
-vm.createContext(s);vm.runInContext(src('85-lectura-asistida.js'),s);
+s.centroPorQuincena=()=>false;vm.createContext(s);vm.runInContext(src('85-lectura-asistida.js'),s);
 vm.runInContext([
  src('44-respaldo-recibos.js'),extraer(src('25-validaciones-cfdi.js'),'openCfdiImport','cfdiTotalImportado'),
  extraer(src('32-legajos.js'),'openFaltanRecibos'),src('67-archivo-recibos.js'),src('68-lectura-contextual-recibos.js')

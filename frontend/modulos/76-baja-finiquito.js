@@ -2,6 +2,7 @@
 const BAJA_PAPELES_CAMPOS=['fecha_alta','fecha_baja','fecha_pago','sd','dias_aguinaldo','dias_vacaciones','tabla_vacaciones',
   'aguinaldo_acreditado','dias_pendientes','credito','dias_infonavit','numero_credito','exento_ag_usado','exento_pv_usado','isr_precision','d001',
   'vacaciones_pendientes','prima_pendiente','vacaciones_anteriores','vacaciones_anticipadas','prima_anticipada'];
+const BAJA_SERVICIO={CON_SERVICIO:'sí prestó servicios',SIN_SERVICIO_CONFIRMADO:'no prestó servicios',PENDIENTE:'falta verificar si prestó servicios',REVISAR:'falta revisar si prestó servicios'};
 let BAJA_FLUJO=null;
 // Destinos de pago de la baja. Transferencias exitosas ya importadas en su semana (CONTEXTO.transferencias_finiquito):
 // si una paga este finiquito (concepto finiquito o mismo importe) no se ofrece cheque; el servidor también lo rechaza.
@@ -47,10 +48,17 @@ function bajaPapelCompatible(p,e){
     return Number(a)===Number(b);
   });
 }
+/* Días sin pagar que ya no caben en el último periodo (7 en semanal, 16 en quincenal): puede deberse otra semana, pero también ser
+   un número de más (22 por 2), y se paga. Devuelve la pregunta, o nada. */
+function bajaDiasDeMas(s,a){
+  const n=Number(a?.entradas?.dias_salario_pendiente)||0,tope=s.c?.periodicidad==='QUINCENAL'?16:7,p=s.c?.dias_semana?.propuestos;
+  if(n<=tope)return '';
+  return `Pusiste ${n} días trabajados por pagar ($${money(a.resultado?.salarios_pendientes)}), más de los ${tope} que tiene una ${tope===16?'quincena':'semana'}.${p!=null&&Number(p)!==n?` La plataforma propuso ${Number(p)}.`:''}\n\n¿De verdad se le deben ${n} días?`;
+}
 function bajaDesgloseRevision(s,a){
   const e=a.entradas,r=a.resultado;if(!r||e.dias_salario_pendiente==null||e.vacaciones_pendientes==null)return '';
   const p=s.c.dias_semana,v=s.c.prestaciones_fuente?.vacaciones,n=Number(v?.anteriores_dias)||0,fila=(k,x)=>`<dt>${k}</dt><dd>${x}</dd>`;
-  return fila('Días trabajados por pagar',`${Number(e.dias_salario_pendiente)} · $${money(r.salarios_pendientes)}${p&&Number(p.propuestos)!==Number(e.dias_salario_pendiente)?' (propuestos '+Number(p.propuestos)+')':''}`)+
+  return fila('Días trabajados por pagar',`${Number(e.dias_salario_pendiente)} · $${money(r.salarios_pendientes)}${p&&Number(p.propuestos)!==Number(e.dias_salario_pendiente)?`<br><b style="color:var(--amber)">La plataforma propuso ${Number(p.propuestos)} y pusiste ${Number(e.dias_salario_pendiente)}: revísalo.</b>`:''}`)+
     fila('Vacaciones',`$${money(r.vacaciones)} · ${Number(e.vacaciones_pendientes)} día(s) ganados y no gozados más la parte proporcional`)+
     fila('Prima vacacional',`$${money(r.prima_vacacional)}`)+
     (n?fila('Vacaciones de años anteriores',Number(e.vacaciones_anteriores)?`Se pagan ${Number(e.vacaciones_anteriores)} de ${n} día(s) pendientes según el registro`:`No se incluyen ${n} día(s) pendientes según el registro`):'')+
@@ -98,7 +106,9 @@ function bajaDocumento(motivo,escenario){
     <div class="m-foot" id="bf-acciones"></div>`;
  }
  function acciones(s,html){el(s,'bf-acciones').innerHTML=html;}
- function mensaje(s,txt){el(s,'bf-aviso').textContent=txt;}
+ function mensaje(s,txt){const a=el(s,'bf-aviso');a.textContent=txt;a.style.color='';}
+ /* Lo que no deja seguir se lleva a la vista: el botón está abajo y el aviso, arriba del cálculo. */
+ function impide(s,txt){mensaje(s,txt);const a=el(s,'bf-aviso');a.style.color='var(--red)';a.scrollIntoView?.({block:'center'});}
  function etapa(s,n){
   s.paso=n;
   s.host.querySelector('.m-body').scrollTop=0;
@@ -123,7 +133,7 @@ function bajaDocumento(motivo,escenario){
   if(!r)return;
   r.innerHTML=`<p>${esc(c.periodicidad)} · ${esc(typeof periodoBreve==='function'?periodoBreve(c.semana_fecha):'S'+c.semana_fecha)} · ${esc(typeof fechaClara==='function'?fechaClara(c.periodo.desde):c.periodo.desde)} al ${esc(typeof fechaClara==='function'?fechaClara(c.periodo.hasta):c.periodo.hasta)}
     · ${esc(prAntiguedadLegal(c.inicio_ciclo,c.fecha).completos)} año(s) de antigüedad reconocida.</p>
-    ${c.corta?`<p class="fhint">Alta o reingreso y baja en la misma ${c.periodicidad==='QUINCENAL'?'quincena':'semana'} · servicio ${esc(c.servicio||'pendiente de verificar')}.
+    ${c.corta?`<p class="fhint">Alta o reingreso y baja en la misma ${c.periodicidad==='QUINCENAL'?'quincena':'semana'} · ${esc(BAJA_SERVICIO[c.servicio]||BAJA_SERVICIO.PENDIENTE)}.
       La coincidencia de fechas no confirma falta de servicio. <button type="button" class="btn" data-bf="servicio">Seguimiento de altas y bajas</button></p>`:''}
     ${c.protegido?'<p role="alert">Periodo protegido. Usa el flujo vigente de reapertura.</p>':''}`;
  }
@@ -181,7 +191,7 @@ function bajaDocumento(motivo,escenario){
  }
  function dibujarServicio(s){
   etapa(s,1);
-  el(s,'bf-panel').innerHTML=`<h3>Servicio efectivo del ciclo</h3><p>El alta o reingreso y la baja corresponden a la misma ${s.c.periodicidad==='QUINCENAL'?'quincena':'semana'}. ¿Confirmas que el trabajador no prestó servicios en este ciclo?</p><dl class="bf-resumen"><dt>Alta / reingreso</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.c.inicio_ciclo):s.c.inicio_ciclo)}</dd><dt>Baja efectiva real</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.fecha):s.fecha)}</dd><dt>Semana del centro</dt><dd>${esc(typeof periodoBreve==='function'?periodoBreve(s.c.semana_fecha):'S'+s.c.semana_fecha)} · ${esc(typeof fechaClara==='function'?fechaClara(s.c.semana_inicio):s.c.semana_inicio)}</dd></dl><p class="fhint">La coincidencia de fechas sólo activa esta pregunta. Los derechos y pagos de ciclos anteriores se conservan.</p>`;
+  el(s,'bf-panel').innerHTML=`<h3>Servicio efectivo del ciclo</h3><p>El alta o reingreso y la baja corresponden a la misma ${s.c.periodicidad==='QUINCENAL'?'quincena':'semana'}. ¿Confirmas que el trabajador no prestó servicios en este ciclo?</p><dl class="bf-resumen"><dt>Alta / reingreso</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.c.inicio_ciclo):s.c.inicio_ciclo)}</dd><dt>Baja efectiva real</dt><dd>${esc(typeof fechaClara==='function'?fechaClara(s.fecha):s.fecha)}</dd><dt>${s.c.periodicidad==='QUINCENAL'?'Quincena':'Semana'} del centro</dt><dd>${esc(typeof periodoBreve==='function'?periodoBreve(s.c.semana_fecha):'S'+s.c.semana_fecha)} · ${esc(typeof fechaClara==='function'?fechaClara(s.c.semana_inicio):s.c.semana_inicio)}</dd></dl><p class="fhint">La coincidencia de fechas sólo activa esta pregunta. Los derechos y pagos de ciclos anteriores se conservan.</p>`;
   acciones(s,'<button type="button" class="btn" data-bf="volver">Cambiar fecha</button><button type="button" class="btn dark" data-bf="sin-servicio">Sí, sin servicio</button><button type="button" class="btn" data-bf="con-servicio">No, sí prestó servicios</button><button type="button" class="btn" data-bf="servicio-pendiente">Pendiente de verificar</button>');
  }
  function dibujarSinServicio(s){
@@ -383,24 +393,35 @@ function bajaDocumento(motivo,escenario){
   mensaje(s,d.recuperada?'Baja recuperada con el mismo identificador.':'Baja registrada.');
   dibujarRegistrada(s,d);
  }
+ /* Lo que queda por hacer con una baja ya registrada, en el orden en que se hace. */
+ function bajaPasos(s,b){
+  const w=s.w,imss=estadoAcuseIMSS(w,'BAJA'),cheque=!!(b?.cheque_id||b?.destino==='CHEQUE');
+  const boton=(accion,texto)=>`<button type="button" class="btn" style="flex:none" data-bf="${accion}">${texto}</button>`;
+  return [
+   {titulo:'Documento de separación',detalle:'Imprímelo para firma.',boton:boton('documento','Imprimir documento')},
+   {titulo:'Baja ante el IMSS',hecho:imss.presentada,detalle:imss.presentada?`Anotada como presentada${w.fecha_mov_imss?' el '+esc(fmtD(w.fecha_mov_imss)):''}.${imss.ok?'':' Falta guardar el PDF del acuse en su expediente.'}`:'Todavía no está anotada. Preséntala y guarda su acuse.',
+    boton:puedeEditarTrabajador()?boton('imss',imss.presentada?'Corregir':'Registrar'):''},
+   {titulo:'Pago del finiquito',detalle:b?esc(destinos[b.destino]||b.destino)+'.':'Revisa cómo quedó registrado.',boton:boton('pagos',cheque?'Ver cheque':'Ver pago')}
+  ];
+ }
  function dibujarRegistrada(s,d){
   const b=d?.operacion_id?d:null,w=s.w;
   const fecha=b?.fecha||w.fecha_baja;
   const misma=w.estatus==='BAJA'&&w.fecha_baja===fecha;
   el(s,'bf-panel').innerHTML=`<h3>${b||misma?'Baja registrada':'Papel de prestaciones del ciclo anterior'}</h3>
-    <p>${esc(fecha||'Fecha no disponible')} · ${esc(b?.motivo||w.motivo_baja||'Motivo por consultar')} ·
+    <p>${esc(fecha?(typeof fmtD==='function'?fmtD(fecha):fecha):'Fecha no disponible')} · ${esc(b?.motivo||w.motivo_baja||'Motivo por consultar')} ·
     ${b?.neto!=null?'$'+money(b.neto):misma&&w.monto_finiquito!=null?'$'+money(w.monto_finiquito):'Importe aplicado por consultar'}</p>
     ${b?`<p>${esc(destinos[b.destino]||b.destino)} ${b.cheque_id?'· cheque pendiente registrado':''}
-      ${b.servicio?'· servicio '+esc(b.servicio):''}</p><p class="fhint">Operación ${esc(b.operacion_id)} · ${b.papel_revision?'papel revisión '+esc(b.papel_revision):'consultar el respaldo registrado'}.</p>`:''}
+      ${b.servicio?'· '+esc(BAJA_SERVICIO[b.servicio]||BAJA_SERVICIO.REVISAR):''}</p>${b.papel_revision?`<p class="fhint">Papel de prestaciones guardado · revisión ${esc(b.papel_revision)}.</p>`:''}`:''}
     ${(b?.correcciones||[]).map(x=>`<p class="fhint">Importe corregido de $${money(x.importe_anterior)} a <b>$${money(x.importe_nuevo)}</b> por ${esc(x.por)} el ${esc(fmtD(x.fecha))} · ${esc(x.motivo)}</p>`).join('')}
-    ${misma&&puedeEditarTrabajador()?'<button type="button" class="btn" data-bf="revertir">Revertir baja por error</button>':''}
-    ${misma&&puedeEditarTrabajador()&&puedeEliminarCheque()?'<button type="button" class="btn" data-bf="corregir-importe">Corregir importe</button>':''}
-    ${misma?'<button type="button" class="btn" data-bf="documento">Generar documento de separación</button>':''}
+    ${misma?`<h4 style="margin-top:14px">Qué sigue</h4><ol id="bf-sigue" style="list-style:none;padding:0;margin:0">${bajaPasos(s,b).map((x,i)=>`<li style="display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--${x.hecho?'green':'line'});border-radius:8px;padding:9px 12px;margin-top:8px${x.hecho?';background:var(--green-bg)':''}"><span style="min-width:0"><b>${i+1}. ${x.hecho?'✔ ':''}${x.titulo}</b><br><span class="fhint">${x.detalle}</span></span>${x.boton}</li>`).join('')}</ol>
+    <h4 style="margin-top:14px">Consultar</h4>`:''}
     ${b?.papel_id||fecha?'<button type="button" class="btn" data-bf="ver-papel">Ver papel de prestaciones</button>':''}
     <button type="button" class="btn" data-bf="expediente">Expediente</button>
     <button type="button" class="btn" data-bf="historial">Historial</button>
-    <button type="button" class="btn" data-bf="pagos">Seguimiento de pago</button>
-    ${b?.servicio?'<button type="button" class="btn" data-bf="servicio">Seguimiento de altas y bajas</button>':''}`;
+    ${misma?'':'<button type="button" class="btn" data-bf="pagos">Seguimiento de pago</button>'}
+    ${b?.servicio?'<button type="button" class="btn" data-bf="servicio">Seguimiento de altas y bajas</button>':''}
+    ${misma&&puedeEditarTrabajador()?`<h4 style="margin-top:14px">Si algo salió mal</h4>${puedeEliminarCheque()?'<button type="button" class="btn" data-bf="corregir-importe">Corregir importe</button> ':''}<button type="button" class="btn" data-bf="revertir">Revertir baja por error</button>`:''}`;
   acciones(s,'<button class="btn" type="button" data-bf="cerrar">Cerrar</button>');
  }
  async function verPapel(s){
@@ -422,9 +443,11 @@ function bajaDocumento(motivo,escenario){
   const s=BAJA_FLUJO;
   if(!s||id!==s.w.id||s.paso!==3||s.enviando||s.resultado||!vigente(s)||!puedeEditarTrabajador())return;
   const q=s.propuesta, destino=el(s,'bf-destino').value, confirmar_neto=!!el(s,'bf-neto-confirmado')?.checked;
-  if(q.a.entradas.noi_manual!=null&&!confirmar_neto){mensaje(s,'Confirma el neto conciliado.');return;}
+  if(q.a.entradas.noi_manual!=null&&!confirmar_neto){impide(s,'Confirma el neto conciliado.');return;}
   s.motivoAjuste=el(s,'bf-motivo-ajuste')?.value.trim()||'';
-  if(bajaAjusteMayor(q.a)&&s.motivoAjuste.length<10){mensaje(s,'Escribe el motivo del ajuste al neto (mínimo 10 letras).');return;}
+  if(bajaAjusteMayor(q.a)&&s.motivoAjuste.length<10){impide(s,'Escribe el motivo del ajuste al neto (mínimo 10 letras).');return;}
+  const deMas=bajaDiasDeMas(s,q.a);
+  if(deMas&&!confirm(deMas)){impide(s,'No se registró la baja. Pulsa «Regresar» para corregir los días trabajados por pagar.');return;}
   const payload={...identidad(s),motivo:s.motivo,detalle:s.detalle,referencia:s.referencia,destino,
     firma:s.c.firma,servicio_respuesta:s.c.corta?s.servicio:null,confirmar_sin_servicio:s.servicio==='SI'&&s.confirmacionServicio,calculo:q.a,entradas_papel:q.e,confirmar_isr:q.confirmar_isr,confirmar_neto,motivo_ajuste:s.motivoAjuste||null};
   const boton=el(s,'baja-btn');s.enviando=true;boton.disabled=true;
@@ -446,8 +469,8 @@ function bajaDocumento(motivo,escenario){
       const d=await rpc('ESTADO',identidad(s));
       if(!vigente(s))return;
       if(d.estado==='REGISTRADA'){registrado(s,d);return;}
-    }catch{if(vigente(s))mensaje(s,'No se confirmó la respuesta. Al reintentar se consultará primero la misma operación.');return;}
-    mensaje(s,error.message);
+    }catch{if(vigente(s))impide(s,'No se confirmó la respuesta. Al reintentar se consultará primero la misma operación.');return;}
+    impide(s,error.message);
   }finally{s.enviando=false;if(boton.isConnected)boton.disabled=false;}
  }
  async function abrir(id,o={}){
@@ -500,6 +523,13 @@ function bajaDocumento(motivo,escenario){
         s.w=d.trabajador;if(s.resultado?.operacion_id)s.resultado={...s.resultado,neto:Number(d.correccion.importe_nuevo),correcciones:[...(s.resultado.correcciones||[]),d.correccion]};
         dibujarRegistrada(s,s.resultado);mensaje(s,'Importe corregido.');
       });
+      if(accion==='imss'){
+        // El control IMSS se abre encima; al cerrarlo, esta lista se lee de nuevo.
+        const capa=s.host.closest?.('.overlay'),personal=window.PLATINUM_PERSONAL;
+        if(personal&&!await personal.trabajador(s.w.id,personal.contexto())||!vigente(s))return;
+        if(capa){capa._sigue=true;alDestapar(capa,()=>{if(!vigente(s)||!s.host.querySelector('#bf-sigue'))return;s.w={...s.w,...WORKERS.find(x=>x.id===s.w.id)};dibujarRegistrada(s,s.resultado);el(s,'bf-panel').querySelector('[data-bf="pagos"]')?.focus?.({preventScroll:true});});}
+        return openIMSSWorker(s.w.id);
+      }
       if(accion==='documento'){
         // La carta sustituye esta ventana: al cerrarla o imprimirla se vuelve a la baja, con su pago y su papel.
         const capa=s.host.closest?.('.overlay');if(capa&&s.resultado)capa._reabrir=()=>abrir(s.w.id,{ver:true});
@@ -517,15 +547,19 @@ function bajaDocumento(motivo,escenario){
         }
         cerrar();if(s.anidado&&typeof closeModal==='function')closeModal();
         if(!esCheque||!window.PLATINUM_CONCILIADOR_SEMANAL?.cheques)return window.PLATINUM_CONCILIADOR_SEMANAL?.abrir(null,sem);
-        await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();
-        const persona=$('gq-trabajador');if(persona){persona.value=s.w.id;persona.dispatchEvent(new Event('change',{bubbles:true}));}
+        const obra=s.obra;await window.PLATINUM_CONCILIADOR_SEMANAL.cheques();
+        // La lista termina de dibujarse después: se espera a que esta persona aparezca en su filtro para no dejar abiertos los cheques de todos.
+        const lista=()=>{const n=$('gq-trabajador');return n&&[...n.options].some(o=>o.value===s.w.id)?n:null;};
+        for(let i=0;i<100&&!lista()&&OBRA?.id===obra;i++)await new Promise(r=>setTimeout(r,100));
+        const persona=OBRA?.id===obra?lista():null;if(persona){persona.value=s.w.id;persona.dispatchEvent(new Event('change',{bubbles:true}));}
+        else if(OBRA?.id===obra)toast(`Busca a ${fullName(s.w)} en el filtro de trabajador: su cheque todavía no aparece en la lista.`);
         return;
       }
       if(accion==='servicio'){
         if(!s.resultado&&!confirm('¿Salir del borrador para consultar servicio efectivo?'))return;
         s.cambios=false;cerrar();return openCtrlAltasCortas(s.c?.semana_fecha);
       }
-    }catch(error){if(vigente(s))mensaje(s,error.message);}
+    }catch(error){if(vigente(s))impide(s,error.message);}
   };
   const alVerificar=e=>{
     if(BAJA_FLUJO!==s||!s.host?.isConnected){document.removeEventListener('platinum:fuente-prestaciones',alVerificar);return;}

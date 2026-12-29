@@ -96,6 +96,9 @@ const key=(target,k)=>{
  await c.navGestionCheques();assert.match($('crumbs').textContent,/Pagos y conciliación.*Gestión de Cheques/s);
  await c.navVista('conciliador');assert.match($('crumbs').textContent,/Conciliación.*Conciliador General/s);
  assert.equal($('nav-tab-contratistas').getAttribute('aria-selected'),'true');
+ // Al recargar en el Conciliador el menú abre su módulo, no el primero, y no despliega el menú si estaba plegado.
+ {const actual=$('vb-conciliador').closest('[data-nav-module]').dataset.navModule,antes=c.sidebarVisible();c.navModuloDeVista();
+  assert.equal(c.document.querySelector('[data-nav-tab][aria-selected="true"]').dataset.navTab,actual);assert.equal($('vb-conciliador').closest('[data-nav-module]').hidden,false);assert.equal(c.sidebarVisible(),antes);}
  c.navSeleccionarModulo($('nav-tab-nomina'));proyeccion.focus();
  await c.sbGo(()=>{$('modals').innerHTML='<div class="overlay"><header class="m-head"><h2>Proyección de nómina</h2></header><input value="captura"></div>';},proyeccion);
  assert.equal(foco.tagName,'H2');

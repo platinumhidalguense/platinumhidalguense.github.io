@@ -136,7 +136,7 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  // 10. Interfaz: casilla marcar/desmarcar todas, conteo, resumen único, progreso y reintento.
  const {window,document}=parseHTML('<html><body><div id="modals"></div><div id="modal2"></div></body></html>');
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this._valor??this.querySelector('option[selected]')?.getAttribute('value')??this.querySelector('option')?.getAttribute('value')??'';},set(v){this._valor=String(v);}});
- const sv=servidor(25,{24:'CONFIRMACION_PENDIENTE',25:'PAGO_PARCIAL'});sv.fallos[3]=1;const preguntas=[];
+ const sv=servidor(25,{24:'CONFIRMACION_PENDIENTE',25:'PAGO_PARCIAL'});sv.fallos[3]=1;const preguntas=[];sv.archivo.propuesta.records.forEach(r=>{r.fecha='2026-10-23';}); // pagos de la semana elegida (S30: 19 al 25/10/2026)
  const box={window:null,document,console,Date,Number,String,Array,Object,Map,Set,Promise,Error,Math,JSON,File,Uint8Array,
   USER:{id:'U'},OBRA:{id:'O',empresa_codigo:'PLATINUM'},OBRAS:[{id:'O',nombre:'OBRA FICTICIA',empresa_codigo:'PLATINUM'}],EMPRESAS:{PLATINUM:{corto:'PLATINUM'}},
   empresaDeObra:o=>o.empresa_codigo,semObra:()=>30,$:id=>document.getElementById(id),esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money:x=>Number(x).toFixed(2),

@@ -124,7 +124,9 @@ function parseAcuseIMSS(txt){
         sal_base:sal?parseFloat(sal.replace(/,/g,'')):null,fecha_mov:fec,nss,causa_baja:'',causa_baja_txt:''});
     });
   }
-  return movs.length?{...enc,movimientos:movs,total:movs.length}:null;
+  // «Total de movimientos: 2» impreso en el acuse: si no son los que se leyeron, se avisa (un renglón distinto no se pierde en silencio).
+  const dice=Number(cap(/Total\s+de\s+movimientos(?:\s+operados)?\s*:?\s*(\d{1,4})(?![\d/.])/i))||0;
+  return movs.length?{...enc,movimientos:movs,total:movs.length,dice}:null;
 }
 /* Un PDF puede traer varias constancias unidas: cada una empieza en la página con su encabezado y otro folio o lote, o
    después de que la anterior ya cerró. La segunda página de una constancia larga no repite folio y sigue siendo de ella. */
@@ -145,6 +147,46 @@ async function pdfPaginas(src,desde,hasta){
 }
 /* dd/mm/aaaa → aaaa-mm-dd (para guardar fecha_doc) */
 function dmyISO(v){const m=String(v||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?`${m[3]}-${m[2]}-${m[1]}`:null;}
+/* El registro patronal del acuse contra los capturados: '' si es de la empresa, el motivo si no lo es, o 'SIN CAPTURAR' si el centro
+   no tiene el suyo. En ese caso (un centro nuevo) no hay con qué comparar: se avisa una vez arriba y no se desmarca a nadie. */
+function pdfPatronAcuse(ac,w){
+  const limpio=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10),rp=limpio(ac?.registro_patronal),corto=e=>EMPRESAS[e]?.corto||e;
+  if(rp.length!==10||typeof empresaDeObra!=='function')return '';
+  const empresa=w?empresaDeTrabajador(w):empresaDeObra(OBRA),de=[...OBRAS.filter(o=>limpio(o.registro_patronal)===rp).map(empresaDeObra),...WORKERS.filter(z=>limpio(z.registro_patronal)===rp).map(empresaDeTrabajador)];
+  if(de.includes(empresa))return '';
+  if(de.length)return `el registro patronal ${ac.registro_patronal} es de ${corto(de[0])}, no de ${corto(empresa)}`;
+  return limpio(w?.registro_patronal||OBRA?.registro_patronal).length===10?`el registro patronal ${ac.registro_patronal} no es de los capturados para ${corto(empresa)}`:'SIN CAPTURAR';
+}
+/* Lo que en el acuse no cuadra con la empresa, la persona o el calendario. No impide archivarlo (puede faltar capturar un
+   registro patronal o estar mal el nombre en la ficha): llega sin marcar, con el motivo, y se pregunta antes de guardar. */
+function pdfDudas(x){
+  if(!x?.mov||x.hecho)return [];
+  const w=WORKERS.find(z=>z.id===x.ownerId),dudas=[],patron=pdfPatronAcuse(x.acuse,w);
+  if(patron&&patron!=='SIN CAPTURAR')dudas.push(patron);
+  if(w&&x.mov.nombre&&typeof simNombre==='function'&&simNombre(x.mov.nombre,fullName(w))<0.6)dudas.push(`el acuse dice ${x.mov.nombre} y la ficha es de ${fullName(w)}`);
+  if(x.fechaMala&&!x.fechaDoc)dudas.push(`la fecha ${x.fechaMala} del acuse no existe`);
+  else if(x.fechaDoc&&x.fechaDoc>pdfLimiteFecha())dudas.push(`la fecha ${fmtD(x.fechaDoc)} todavía no llega`);
+  return dudas;
+}
+/* Primera revisión de cada renglón recién leído; lo que se marque o se corrija después ya no se vuelve a tocar. */
+function pdfRevisarNuevos(){
+  for(const x of PDFIMP)if(x.mov&&!x.revisado){
+    x.revisado=true;const dia=new Date((x.fechaDoc||'')+'T12:00:00Z');
+    if(x.fechaDoc&&(isNaN(dia)||dia.toISOString().slice(0,10)!==x.fechaDoc)){x.fechaMala=x.mov.fecha_mov;x.fechaDoc='';}// 31/02 no existe
+    if(pdfDudas(x).length)x.sel=false;
+  }
+}
+/* Un movimiento se puede presentar unos días antes de que ocurra. */
+function pdfLimiteFecha(){const d=new Date(today()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+5);return d.toISOString().slice(0,10);}
+const pdfTextoDudas=x=>{const d=pdfDudas(x);return d.length?'⚠ Revisa: '+d.join('; ')+'.':'';};
+const pdfEstado=x=>x.hecho?['COINCIDE','ARCHIVADO']:x.fallo?['SINREGISTRO','FALTA']:x.dup?['SINREGISTRO','DUPLICADO']:!x.ownerId?['SINREGISTRO','SIN IDENTIFICAR']:pdfDudas(x).length?['SINREGISTRO','REVISA']:['ASIGNAR','IDENTIFICADO'];
+/* Corregir la persona o la fecha en la lista vuelve a revisar ese renglón, sin redibujar los demás. */
+function pdfCorregir(i,campo,valor){
+  const x=PDFIMP[i];x[campo]=campo==='ownerId'?valor||null:valor;
+  const dudas=pdfTextoDudas(x);if(campo==='ownerId')x.sel=!!valor&&!dudas;
+  const marca=$('pdf-sel-'+i),aviso=$('pdf-duda-'+i),tag=$('pdf-estado-'+i);if(marca)marca.checked=x.sel;if(aviso)aviso.textContent=dudas;
+  if(tag){const [clase,texto]=pdfEstado(x);tag.className='imp-tag imp-'+clase;tag.textContent=texto;}
+}
 /* Empareja un renglón del acuse con un trabajador: 1º NSS, 2º nombre completo */
 function matchWorkerAcuse(mov){
   const nss=String(mov.nss||'').replace(/\D/g,'');
@@ -277,36 +319,37 @@ async function marcarDuplicadosPdf(){
   }catch(e){PDFIMP.sinComprobar=true;PDFIMP.forEach(x=>{x.sel=false;});} // no impide importar: se marcan a mano
 }
 function renderPdfImp(){
+  pdfRevisarNuevos();
   if(!PDFIMP.length){$('pdf-prev').innerHTML='<div class="empty">No se pudo leer ningún PDF.</div>';return;}
   const okN=PDFIMP.filter(x=>x.ownerId).length,esAcuse=$('pdf-cat')?.value==='ACUSE_IMSS',cols=esAcuse?'26px 1.4fr 1.3fr 1fr .7fr':'26px 1.6fr 1.6fr .8fr';
   /* Una línea por constancia leída (lote, registro patronal, folio, movimientos) y aviso de las páginas que no se leyeron. */
   const constancias=[...new Set(PDFIMP.map(x=>x.acuse).filter(Boolean))],movs=constancias.reduce((s,a)=>s+a.total,0),sinLeer=PDFIMP.filter(x=>x.sinLeer);
   const cab=constancias.length?(constancias.some(a=>a.porIA)?IA_BANNER:'')+`
     <div style="background:var(--blue-bg);border:1px solid var(--border);border-radius:9px;padding:11px 14px;margin-bottom:10px;font-size:12.5px;line-height:1.7">
-      <b>📄 ${constancias.length===1?'1 constancia':constancias.length+' constancias'} del IMSS · ${movs} movimiento(s) leídos.</b> Compara el número con el que dice cada acuse.
+      <b>📄 ${constancias.length===1?'1 constancia':constancias.length+' constancias'} del IMSS · ${movs} movimiento(s) leídos.</b>${constancias.every(a=>a.dice)?'':' Compara el número con el que dice cada acuse.'}
       ${constancias.map(ac=>`<div><span style="color:var(--mut)">Lote</span> <b>${esc(ac.lote||'—')}</b> · <b>${ac.total}</b> movimiento(s) · ${esc(ac.paginas||'')} ·
-      <span style="color:var(--mut)">Registro patronal</span> <b>${esc(ac.registro_patronal||'—')}</b> ·
+      <span style="color:var(--mut)">Registro patronal</span> <b>${esc(ac.registro_patronal||'—')}</b>${pdfPatronAcuse(ac)==='SIN CAPTURAR'?' <span style="color:var(--amber);font-weight:700">⚠ Este centro no tiene capturado el suyo: comprueba que sea éste.</span>':''} ·
       <span style="color:var(--mut)">Folio</span> <b>${esc(ac.folio||'—')}</b> ·
-      <span style="color:var(--mut)">Recibido</span> <b>${esc(typeof fechaClara==='function'?fechaClara(ac.fecha_lote||'—'):ac.fecha_lote||'—')} ${esc(ac.hora_lote||'')}</b></div>`).join('')}
+      <span style="color:var(--mut)">Recibido</span> <b>${esc(typeof fechaClara==='function'?fechaClara(ac.fecha_lote||'—'):ac.fecha_lote||'—')} ${esc(ac.hora_lote||'')}</b>${ac.dice&&ac.dice!==ac.total?`<div role="alert" style="color:var(--red);font-weight:700">⚠ El acuse dice ${ac.dice} movimiento(s) y se ${ac.total===1?'leyó':'leyeron'} ${ac.total}. Ábrelo y revisa quién falta antes de archivar.</div>`:''}</div>`).join('')}
       <div style="color:var(--mut);font-size:11.5px;margin-top:4px">Cada constancia se archiva completa en el expediente de quienes aparecen en ella, cada quien con su propio movimiento.</div>
     </div>${sinLeer.length?`<p role="alert" style="background:var(--amber-bg);border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:10px">⚠ No se pudo leer: ${sinLeer.map(x=>esc(x.name)).join(', ')}. Ábrelo y elige a mano el trabajador, el tipo y la fecha, o déjalo sin marcar.</p>`:''}`:'';
   if($('pdf-manual'))$('pdf-manual').classList.toggle('hide',!PDFIMP.some(x=>!x.error&&!x.hecho&&!x.mov));
   const trabajadores=[...WORKERS].sort((a,b)=>fullName(a).localeCompare(fullName(b),'es'));
   $('pdf-prev').innerHTML=cab+(PDFIMP.sinComprobar?'<p role="alert" style="color:var(--red);font-size:12.5px;margin-bottom:10px">No se pudo comprobar si estos documentos ya estaban archivados y quedaron desmarcados. Vuelve a elegir los archivos o márcalos si sabes que son nuevos.</p>':'')+`
     <div style="margin-bottom:8px;font-size:12.5px"><b>${okN}</b> de <b>${PDFIMP.length}</b> documentos identificados automáticamente. Asigna manualmente los que falten.</div>
-    <div class="imp-row head" style="grid-template-columns:${cols}"><span></span><span>Documento</span><span>Trabajador</span>${esAcuse?'<span>Movimiento y fecha</span>':''}<span>Estado</span></div>
+    <div style="overflow-x:auto"><div style="min-width:${esAcuse?700:520}px"><div class="imp-row head" style="grid-template-columns:${cols}"><span></span><span>Documento</span><span>Trabajador</span>${esAcuse?'<span>Movimiento y fecha</span>':''}<span>Estado</span></div>
     ${PDFIMP.map((x,i)=>x.error
       ?`<div class="imp-row" style="grid-template-columns:${cols}"><span></span><span>${esc(x.name)}</span><span style="color:var(--red)">${esc(textoError(String(x.error).replace(/^\w+(Exception|Error):\s*/,'')))}</span>${esAcuse?'<span></span>':''}<span class="imp-tag imp-SINREGISTRO">ERROR</span></div>`
       :`<div class="imp-row" style="grid-template-columns:${cols}${x.fallo?';background:var(--red-bg)':x.dup?';background:var(--amber-bg)':''}">
-        <span>${x.hecho?'✓':`<input type="checkbox" style="width:auto" aria-label="Archivar" ${x.sel?'checked':''} onchange="PDFIMP[${i}].sel=this.checked">`}</span>
-        <span style="min-width:0;overflow-wrap:anywhere">${esc(x.name)}<br><span style="color:var(--mut);font-size:11px">${x.pages} pág.${x.sem?' · semana <b style="color:var(--green)">'+esc(x.sem)+'</b> (auto)':''}${x.mov?` · <b>${esc(x.idx)}/${esc(x.acuse.total)}</b> · NSS ${esc(x.mov.nss)}${x.mov.sal_base?' · SBC $'+money(x.mov.sal_base):''}${x.mov.causa_baja_txt?' · '+esc(x.mov.causa_baja_txt):''}<br><span style="color:var(--mut)">en el acuse: ${esc(x.mov.tipo)} · ${esc(x.mov.fecha_mov||'sin fecha')} · ${esc(x.mov.nombre||'—')}</span>`:''}</span>${x.dup?`<br><span style="color:var(--amber);font-size:11px;font-weight:700">⚠ DUPLICADO: ${esc(x.dup)}</span>`:''}${x.fallo?`<br><span role="alert" style="color:var(--red);font-size:11.5px;font-weight:700">No se archivó: ${esc(x.fallo)}</span>`:''}</span>
-        <span>${x.hecho?esc(fullName(WORKERS.find(w=>w.id===x.ownerId)||{})):`<select aria-label="Trabajador" onchange="PDFIMP[${i}].ownerId=this.value||null;PDFIMP[${i}].sel=!!this.value">
+        <span>${x.hecho?'✓':`<input type="checkbox" id="pdf-sel-${i}" style="width:auto" aria-label="Archivar" ${x.sel?'checked':''} onchange="PDFIMP[${i}].sel=this.checked">`}</span>
+        <span style="min-width:0;overflow-wrap:anywhere">${esc(x.name)}<br><span style="color:var(--mut);font-size:11px">${x.pages} pág.${x.sem?' · semana <b style="color:var(--green)">'+esc(x.sem)+'</b> (auto)':''}${x.mov?` · <b>${esc(x.idx)}/${esc(x.acuse.total)}</b> · NSS ${esc(x.mov.nss)}${x.mov.sal_base?' · SBC $'+money(x.mov.sal_base):''}${x.mov.causa_baja_txt?' · '+esc(x.mov.causa_baja_txt):''}<br><span style="color:var(--mut)">en el acuse: ${esc(x.mov.tipo)} · ${esc(x.mov.fecha_mov||'sin fecha')} · ${esc(x.mov.nombre||'—')}</span>`:''}</span>${x.dup?`<br><span style="color:var(--amber);font-size:11px;font-weight:700">⚠ DUPLICADO: ${esc(x.dup)}</span>`:''}${x.fallo?`<br><span role="alert" style="color:var(--red);font-size:11.5px;font-weight:700">${x.dudoso?'':'No se archivó: '}${esc(x.fallo)}</span>`:''}${x.mov&&!x.hecho?`<span id="pdf-duda-${i}" role="alert" style="display:block;color:var(--red);font-size:11.5px;font-weight:700">${esc(pdfTextoDudas(x))}</span>`:''}</span>
+        <span>${x.hecho?esc(fullName(WORKERS.find(w=>w.id===x.ownerId)||{})):`<select aria-label="Trabajador" onchange="pdfCorregir(${i},'ownerId',this.value)">
           <option value="">— asignar trabajador —</option>
           ${trabajadores.map(w=>`<option value="${w.id}" ${x.ownerId===w.id?'selected':''}>${esc(fullName(w))}</option>`).join('')}
         </select>${!x.ownerId&&x.otroCentro?`<small style="display:block;color:var(--amber);margin-top:3px">${esc(x.otroCentro)}</small>`:''}`}</span>
-        ${esAcuse?`<span>${x.hecho?`${PDF_TIPOS[x.tipoFinal]||''}<br><small>${fmtD(x.fechaFinal)||'sin fecha'}</small>`:`<select aria-label="Tipo de movimiento" onchange="PDFIMP[${i}].tipoDoc=this.value">${pdfOpcionesTipo(x.tipoDoc||'')}</select><input type="date" aria-label="Fecha del movimiento" value="${esc(x.fechaDoc||'')}" onchange="PDFIMP[${i}].fechaDoc=this.value" style="margin-top:4px">`}</span>`:''}
-        <span class="imp-tag ${x.hecho?'imp-COINCIDE':x.fallo||x.dup?'imp-SINREGISTRO':x.ownerId?'imp-ASIGNAR':'imp-SINREGISTRO'}">${x.hecho?'ARCHIVADO':x.fallo?'FALTA':x.dup?'DUPLICADO':x.ownerId?'IDENTIFICADO':'SIN IDENTIFICAR'}</span>
-      </div>`).join('')}
+        ${esAcuse?`<span>${x.hecho?`${PDF_TIPOS[x.tipoFinal]||''}<br><small>${fmtD(x.fechaFinal)||'sin fecha'}</small>`:`<select aria-label="Tipo de movimiento" onchange="PDFIMP[${i}].tipoDoc=this.value">${pdfOpcionesTipo(x.tipoDoc||'')}</select><input type="date" aria-label="Fecha del movimiento" value="${esc(x.fechaDoc||'')}" onchange="pdfCorregir(${i},'fechaDoc',this.value)" style="margin-top:4px">`}</span>`:''}
+        <span id="pdf-estado-${i}" class="imp-tag imp-${pdfEstado(x)[0]}">${pdfEstado(x)[1]}</span>
+      </div>`).join('')}</div></div>
     ${PDFIMP.some(x=>x.dup)?'<div class="fhint" style="margin-top:8px">Los marcados como DUPLICADO ya existen en un expediente (misma huella digital del contenido, aunque el nombre sea distinto) y vienen desmarcados. Solo márcalos si de verdad quieres archivarlos otra vez.</div>':''}`;
   $('pdf-btn').classList.remove('hide');
 }
@@ -314,7 +357,9 @@ async function applyPdfImport(){
   const contextoImportacion={obra:OBRA?.id,user:USER?.id};
   const mismaCaptura=()=>OBRA?.id===contextoImportacion.obra&&USER?.id===contextoImportacion.user;
   const cat=$('pdf-cat').value, sub=$('pdf-sub')?.value||'', sem=($('pdf-sem')?.value||'').trim().toUpperCase(), fd=$('pdf-fecha')?.value||null,boton=$('pdf-btn');
-  if(boton.disabled)return;
+  // En el paso 3 del conciliador el botón ya llega ocupado por la guarda de esa pantalla (60), que tampoco deja repetir.
+  const enConciliador=boton.disabled&&!!boton.dataset?.cg;
+  if(boton.disabled&&!enConciliador)return;
   const sel=PDFIMP.filter(x=>x.sel&&x.ownerId&&!x.error&&!x.hecho);
   if(!sel.length){toast('No hay documentos identificados y seleccionados.','err');return;}
   /* Cada acuse lleva el tipo y la fecha de SU renglón (o los que se corrigieron en la lista). Los del formulario sólo
@@ -324,19 +369,32 @@ async function applyPdfImport(){
     const sinTipo=sel.filter(x=>!tipoDe(x));
     if(sinTipo.length){toast(`Elige el tipo de movimiento de ${sinTipo.length} acuse(s): ${sinTipo.slice(0,3).map(x=>x.name).join(', ')}${sinTipo.length>3?'…':''}.`,'err');return;}
   }
-  const nDup=sel.filter(x=>x.dup).length,sinFecha=cat==='ACUSE_IMSS'?sel.filter(x=>!fechaDe(x)).length:0;
+  const nDup=sel.filter(x=>x.dup).length,conDudas=sel.filter(x=>pdfDudas(x).length),sinFecha=cat==='ACUSE_IMSS'?sel.filter(x=>!fechaDe(x)).length:0;
   const detalle=cat==='ACUSE_IMSS'
     ? `${sel.length} movimiento(s) del IMSS:\n`+
       Object.entries(sel.reduce((a,x)=>{const t=typeof PDF_TIPOS==='object'?PDF_TIPOS[tipoDe(x)]:tipoDe(x);a[t]=(a[t]||0)+1;return a;},{})).map(([k,v])=>`   · ${v} ${k}`).join('\n')+
       `\n\nCada constancia se archiva completa en el expediente de cada persona, con SU movimiento.${sinFecha?`\n\n${sinFecha} va(n) sin fecha: quedarán por cotejar y no cambian la ficha.`:''}`
     : `${sel.length} documento(s) como RECIBO DE NÓMINA`;
-  if(!confirm(`¿Archivar ${detalle}${nDup?`\n\n⚠ ATENCIÓN: ${nDup} de ellos están marcados como DUPLICADOS (ya existen en un expediente) y se archivarían POR SEGUNDA VEZ.`:''}`))return;
-  boton.disabled=true;boton.innerHTML='<span class="spin"></span> Archivando...';
+  if(!confirm(`¿Archivar ${detalle}${nDup?`\n\n⚠ ATENCIÓN: ${nDup} de ellos están marcados como DUPLICADOS (ya existen en un expediente) y se archivarían POR SEGUNDA VEZ.`:''}${conDudas.length?`\n\n⚠ REVISA: ${conDudas.length} no cuadra(n) con la ficha o la empresa:\n`+conDudas.slice(0,5).map(x=>`   · ${fullName(WORKERS.find(w=>w.id===x.ownerId)||{})}: ${pdfDudas(x).join('; ')}`).join('\n')+(conDudas.length>5?`\n   · y ${conDudas.length-5} más`:''):''}`))return;
+  let r=null;
+  const archivar=async()=>{r=await archivarPdfs(sel,{cat,sub,sem,fd,tipoDe,fechaDe,mismaCaptura,boton});};
+  if(enConciliador)await archivar();else await unaVez(boton,archivar);
+  if(!r)return;
+  if(r.fail&&cat==='ACUSE_IMSS'&&boton.isConnected!==false)boton.textContent=`↻ Reintentar los ${r.fail} que faltan`;
+  await loadObraData(OBRA.id);
+  if(mismaCaptura()&&r.recibosArchivados.length&&window.PLATINUM_RECIBOS_VERIFICACION){
+    try{await window.PLATINUM_RECIBOS_VERIFICACION.trasImportar(r.recibosArchivados);}
+    catch(e){toast('Los PDF sí quedaron archivados; la verificación se detuvo: '+e.message+'. Continúa en Verificación de recibos por semana.','err');}
+  }
+}
+/* Sube y registra los elegidos. Cada renglón conserva su archivo subido y su registro entre un intento y otro: reintentar
+   después de un corte no deja copias en el expediente. */
+async function archivarPdfs(sel,{cat,sub,sem,fd,tipoDe,fechaDe,mismaCaptura,boton}){
   markWrite();
   let ok=0,fail=0,cerrados=0;const recibosArchivados=[],avisos=[];
   for(const x of sel){
-    x.fallo='';
-    if(!mismaCaptura()){toast('Cambió el centro o la sesión. Se detuvo la importación; los archivos ya guardados se conservan.','err');return;}
+    x.fallo='';x.dudoso=false;
+    if(!mismaCaptura()){toast('Cambió el centro o la sesión. Se detuvo la importación; los archivos ya guardados se conservan.','err');return null;}
     const w=WORKERS.find(z=>z.id===x.ownerId);
     /* En un acuse multipágina cada trabajador manda su propio subtipo y su
        propia fecha de movimiento (las que trae SU renglón del acuse), no las
@@ -349,19 +407,22 @@ async function applyPdfImport(){
     const safe=nombreX.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-70);
     // Al reintentar se usa el archivo que ya había subido, para no dejar copias sueltas.
     const path=x._ruta?.startsWith(x.ownerId+'/')?x._ruta:`${x.ownerId}/${cat}/${Date.now()}_${safe}${safe.toLowerCase().endsWith('.pdf')?'':'.pdf'}`;
-    if(path!==x._ruta){
+    if(path!==x._ruta||!x._subido){
+      const otraVez=path===x._ruta;x._ruta=path;
       const {error:e1}=await sb.storage.from('expedientes').upload(path,new Blob([x.bytes],{type:'application/pdf'})).then(r=>r,e=>({error:e}));
-      if(e1){fail++;x.fallo='no subió el archivo: '+(typeof textoError==='function'?textoError(e1):e1.message||e1);continue;}
-      x._ruta=path;
+      // Un intento anterior pudo subirlo y perder la respuesta: ese nombre es de este renglón, así que ya está arriba.
+      if(e1&&!(otraVez&&/already exists|duplicate/i.test(e1.message||''))){fail++;x._subido=false;x.fallo='no subió el archivo: '+(typeof textoError==='function'?textoError(e1):e1.message||e1);continue;}
+      x._subido=true;
     }
-    if(!mismaCaptura()){toast('Cambió el centro o la sesión después de subir el archivo. Revisa los documentos antes de reintentar.','err');return;}
+    if(!mismaCaptura()){toast('Cambió el centro o la sesión después de subir el archivo. Revisa los documentos antes de reintentar.','err');return null;}
     const fila={trabajador_id:x.ownerId,obra_id:w?w.obra_id:OBRA.id,categoria:cat,
       subtipo:cat==='ACUSE_IMSS'?subX:'RECIBO',semana:(cat==='RECIBO_NOMINA'?(sem||x.sem||''):sem),fecha_doc:fdX,archivo:path,nombre_archivo:nombreX.slice(0,120),subido_por:USER.email,hash:x.hash||'',mime_type:'application/pdf'};
     if(x._conciliacion_archivo_id)fila.conciliacion_archivo_id=x._conciliacion_archivo_id;
-    const guardar=()=>{const q=sb.from('documentos').insert(fila);return cat==='RECIBO_NOMINA'?q.select('id,archivo,hash,trabajador_id,obra_id,semana').single():q;};
-    let {error:e2,data:documentoGuardado}=await guardar();
-    if(e2&&/hash/i.test(e2.message||'')){delete fila.hash;({error:e2,data:documentoGuardado}=await guardar());} // compatibilidad con archivos antiguos sin huella
-    if(e2){fail++;x.fallo='el archivo subió, pero no quedó en el expediente: '+(typeof textoError==='function'?textoError(e2):e2.message);continue;}
+    const op=x._op||(x._op=nuevaOperacion()),guardar=()=>guardarNuevo('documentos',{...fila},op,{que:'el documento'});
+    let g=await guardar();
+    if(g.error&&!g.dudoso&&/hash/i.test(g.error.message||'')){delete fila.hash;g=await guardar();} // compatibilidad con archivos antiguos sin huella
+    if(g.error){fail++;x.dudoso=!!g.dudoso;x.fallo=g.dudoso?g.error.message:'el archivo subió, pero no quedó en el expediente: '+(typeof textoError==='function'?textoError(g.error):g.error.message);continue;}
+    const documentoGuardado=g.data[0];
     x.hecho=true;x.sel=false;x.tipoFinal=subX;x.fechaFinal=fdX;
     if(cat==='RECIBO_NOMINA'&&documentoGuardado?.id)recibosArchivados.push({...documentoGuardado,bytes:x.bytes});
     ok++;
@@ -376,26 +437,24 @@ async function applyPdfImport(){
       // movimiento por el de otro episodio ni inventa su fecha con "hoy".
       if(fdX&&vigente&&(!fechaAcuseISO(w.fecha_mov_imss)||fdX>=w.fecha_mov_imss)){
         const cambio={movimiento_imss:mv,fecha_mov_imss:fdX};
-        const eMov=await guardadoSinConfirmar(sb.from('trabajadores').update(cambio).eq('id',w.id));
+        const {error:eMov}=await guardarCambio('trabajadores',w.id,cambio,null,{que:'el movimiento IMSS'});
         if(!eMov)Object.assign(w,cambio);
-        else avisos.push('Acuse archivado; no se actualizó el movimiento IMSS de '+fullName(w)+': '+eMov);
+        else avisos.push('Acuse archivado. Falta revisar el movimiento IMSS de '+fullName(w)+' en su ficha: '+textoError(eMov));
       }
       if(fdX&&typeof ctrlCerrarMovimientoAcuse==='function'){
-        const r=await ctrlCerrarMovimientoAcuse(w,subX,fdX,x.acuse);cerrados+=r.cerrados;if(r.error)avisos.push('No se cerró el movimiento de '+fullName(w)+' en IMSS · IDSE · SUA: '+r.error);
+        const r=await ctrlCerrarMovimientoAcuse(w,subX,fdX,x.acuse);cerrados+=r.cerrados;if(r.error)avisos.push('Falta revisar el movimiento de '+fullName(w)+' en IMSS · IDSE · SUA: '+r.error);
       }
     }
   }
   if(ok)(typeof window!=='undefined'?window:globalThis).PLATINUM_FICHA?.documentosCambiaron?.(sel.map(x=>x.ownerId));
   toast(`Expedientes actualizados: ${ok} documento(s) archivados${cerrados?`, ${cerrados} movimiento(s) aceptado(s) con su lote`:''}${fail?`, ${fail} con error`:''}.`,fail?'err':'ok');
+  // Los recibos no dejan la ventana abierta con la causa en su renglón: se dice aquí.
+  const faltante=cat==='ACUSE_IMSS'?null:sel.find(x=>x.fallo);if(faltante)avisos.unshift(faltante.name+': '+faltante.fallo);
   avisos.slice(0,3).forEach(a=>toast(a,'err'));
   if(fail&&cat==='ACUSE_IMSS'){
     // La ventana se queda abierta con los que faltan y su causa; lo archivado ya no se vuelve a enviar.
-    PDFIMP.forEach(x=>{x.sel=!!x.fallo;});boton.disabled=false;boton.innerHTML=`↻ Reintentar los ${fail} que faltan`;renderPdfImp();
-  }else closeModal();
-  await loadObraData(OBRA.id);
-  if(mismaCaptura()&&recibosArchivados.length&&window.PLATINUM_RECIBOS_VERIFICACION){
-    try{await window.PLATINUM_RECIBOS_VERIFICACION.trasImportar(recibosArchivados);}
-    catch(e){toast('Los PDF sí quedaron archivados; la verificación se detuvo: '+e.message+'. Continúa en Verificación de recibos por semana.','err');}
-  }
+    PDFIMP.forEach(x=>{x.sel=!!x.fallo;});if(boton.isConnected!==false)renderPdfImp();
+  }else if(boton.isConnected!==false)closeModal();
+  return {ok,fail,recibosArchivados};
 }
 
