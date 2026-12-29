@@ -20,16 +20,31 @@ function calendarioNominaSemanal(desde,hasta,periodo){
    al del motor, su diferencia se lleva en proporción a los días. El neto de la ficha pudo calcularse con los valores
    fiscales del periodo o con los de la semana anterior: si coincide con cualquiera de los dos, no hay diferencia. */
 function sueldoPeriodoSemanal(w,c){
-  const completo=redondearCentavos(Number(w.sal_semanal)||0),x=c?.parametros;
+  const x=c?.parametros,completo=sueldoSemanaCompleta(w,fechaFiscalSemanal(c));
   if(!x||!(completo>0))return completo;
   if(c.dias===7&&x.subsidio!=='NO'&&![5,7].includes(Number(x.dias_laborables)))return completo;
   return redondearCentavos(Math.max(0,nominaSemanal(w,{faltas:0,dias:c.dias,parametros:x,fecha:c.fecha_pago}).neto+sueldoPeriodoDiferencia(w,c)));
 }
 /* Parte capturada a mano del sueldo de la ficha, en proporción a los días del periodo (0 = la ficha es el neto del motor). */
 function sueldoPeriodoDiferencia(w,c){
-  const completo=redondearCentavos(Number(w.sal_semanal)||0);if(!(completo>0))return 0;
+  const completo=redondearCentavos(Number(w.sal_semanal)||0);if(!(completo>0)||netoSeRecalcula(w,c.fecha_pago))return 0;
   const difs=[c.fecha_pago,retSumarDias(c.desde,-3),retSumarDias(c.hasta,5)].map(fecha=>redondearCentavos(completo-nominaSemanal(w,{faltas:0,fecha}).neto));
   return difs.some(d=>Math.abs(d)<1)?0:redondearCentavos(difs[0]*c.dias/7);
+}
+/* Neto de una semana completa que se paga en esa fecha. Desde los pagos de 2027, si el neto de la ficha lo calculó la plataforma con el
+   salario diario y el SDI que hoy tiene, se vuelve a calcular con los valores de la fecha de pago: al cambiar el subsidio, la tarifa o la
+   UMA no hay que tocar las fichas. Un neto que no sale de esa cuenta (pactado o capturado a mano) se paga tal cual, y la ficha no cambia. */
+function sueldoSemanaCompleta(w,fecha){
+  return netoSeRecalcula(w,fecha)?nominaSemanal(w,{faltas:0,fecha}).neto:redondearCentavos(Number(w.sal_semanal)||0);
+}
+function netoSeRecalcula(w,fecha){
+  const neto=redondearCentavos(Number(w?.sal_semanal)||0);
+  if(!(neto>0)||!(Number(w.sd)>0)||String(fecha||'')<'2027-01-01'||periodoPago(w)!=='SEMANAL')return false;
+  const igual=f=>Math.abs(nominaSemanal(w,{faltas:0,fecha:f}).neto-neto)<1;
+  // El neto pudo guardarse con los valores de esa fecha, los de hoy (una nómina anterior aún abierta) o cualquiera ya vencido; también
+  // cuando ya regía un valor que se capturó después (la tarifa de enero suele publicarse al cierre del año).
+  const hoy=FISC().fecha,dias=[...new Set([fecha,hoy,...vigenciasVencidasNeto(fecha>hoy?fecha:hoy)])];
+  return dias.some(igual)||dias.some(f=>clavesDelNeto().some(k=>sinValorFiscal(k,f,()=>igual(f))));
 }
 /* Día que fija los valores fiscales del periodo: su fecha de pago. Sin periodo conocido se usa el día de hoy. */
 function fechaFiscalSemanal(c){return c?.fecha_pago||c?.fecha||(c?.desde?retSumarDias(c.desde,4):undefined);}
@@ -119,8 +134,8 @@ function descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contexto){
   
   
   
-  const salReal=(parametros?sueldoPeriodoSemanal(w,contexto):Number(w.sal_semanal))||N.neto;
-  return {monto:Math.round((salReal-F.neto)*100)/100,normal:N,conFaltas:F,periodo:N.periodo,dias:N.dias,...(parametros?{sueldo:salReal}:{}),
+  const ficha=Number(w.sal_semanal)||0,base=parametros?sueldoPeriodoSemanal(w,contexto):netoSeRecalcula(w,FISC(fecha).fecha)?N.neto:ficha,salReal=base||N.neto;
+  return {monto:Math.round((salReal-F.neto)*100)/100,normal:N,conFaltas:F,periodo:N.periodo,dias:N.dias,...(parametros||base!==ficha?{sueldo:salReal}:{}),
     dBruto:Math.round((N.bruto-F.bruto)*100)/100,
     dIsr:Math.round((N.isr-F.isr)*100)/100,
     dImss:Math.round((N.imssObr-F.imssObr)*100)/100};

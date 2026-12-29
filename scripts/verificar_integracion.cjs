@@ -172,7 +172,7 @@ suites.push('test_correccion_aguinaldo_conciliador','test_correccion_aguinaldo_c
 // Ajuste anual, ajuste del mes y saldo a favor de ISR semanal que se compensa después (29/12/2026).
 suites.push('test_isr_anual_semanal','test_isr_anual_semanal_pg','test_isr_mes_semanal','test_isr_mes_semanal_pg','test_isr_saldo_favor','test_isr_saldo_favor_pg');
 // ISR de la semana con la cuenta exacta de NOI, también en nóminas de cuatro y diez días (29/12/2026).
-suites.push('test_isr_semanal_noi_exacto');
+suites.push('test_isr_semanal_noi_exacto','test_netos_semanales_2027');
 // Cada suite se clasifica por lo que imprimió: completa, parcial (declaró una parte sin ejecutar) u omitida (sólo declaró por
 // qué no corre). Las fallas no detienen a las demás: se listan al final y la verificación termina con error.
 const res={completas:[],parciales:[],omitidas:[],fallidas:[]};

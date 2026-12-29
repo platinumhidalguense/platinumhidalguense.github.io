@@ -34,10 +34,11 @@ function perDePeriodo(w,sem){
 function calendarioSemanalFechas(obraId,desde,hasta){
   return calendarioConParametros({obra_id:obraId,periodo_pago:'SEMANAL'},null,{desde,hasta})||calendarioNominaSemanal(desde,hasta);
 }
-/* Sueldo registrado que corresponde al periodo: el de la ficha, o el de sus días si el periodo tiene parámetros. */
+/* Sueldo que corresponde al periodo: el neto de la ficha (al día con los valores de su fecha de pago, si lo calculó la plataforma), o el
+   de sus días si el periodo tiene parámetros. */
 function sueldoDelPeriodo(w,sem){
-  const c=calendarioConParametros(w,sem);
-  return c?sueldoPeriodoSemanal(w,c):redondearCentavos(Number(w.sal_semanal)||0);
+  if(periodoPago(w)==='QUINCENAL')return redondearCentavos(Number(w.sal_semanal)||0);
+  return sueldoPeriodoSemanal(w,calendarioConParametros(w,sem)||(sem==null?null:{fecha_pago:calendarioNominaDe(w,sem).fecha_pago}));
 }
 /* Contexto de una incidencia capturada por fechas. Nunca calcula siete días para un periodo que tiene otros. */
 function contextoSemanalExacto(w,contexto){

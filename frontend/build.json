@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.12",
-  "entry": "assets/platinum-app.492cad08715659d5.js",
-  "sha256": "492cad08715659d54d7cc2383bef01517242796c289c69b91e4676759ec444e2",
-  "integrity": "sha384-u7fj8jFNmBiMh90nSTHWukQYEFZ0zDb10azszRKmwNItkirfFuQjj7NOo3tUeLF2",
+  "version": "2026-12-29.14",
+  "entry": "assets/platinum-app.4147580ef8e72460.js",
+  "sha256": "4147580ef8e724601ff54f996de2d773c1487c4f547470e63f3fb78f7735a132",
+  "integrity": "sha384-XH5LggmWKhwmEyqxwMm9XlVQUrQjsdMe63WoxCyeDcS+qau+Tu/YTMFZ+iJ3itfM",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "442c0551224476d6a9fd360e983195088e397cf56e24425141e123d9a2d8e638",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "ea7e03a622fd79640d491c24fff8e1dc1dcd2b88f57b76cfbd3cc60ce13b406b"
+      "sha256": "f79e56f6c58c8120807bff34859514bdb9d889b53aa6923e53fa726663387e3f"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "75716840530218cbd4a96021ee75bb18ec1497dc2dc4b2d71e10ad52b1a9e689"
+      "sha256": "7397699f3ac67c40e5ca5a6add8587ea8693567f976c8a9957d61c4ad79f6973"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "4a14aee626fb9ab2001775a175e68a29093093fd7f5b8a693ac61c6143c53640"
+      "sha256": "d19329f1407c88bd52bc6680750c87786355ee7c0cd5468457710e6880f2a3a6"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -65,7 +65,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "21ae3b2203b975eb43401258032f1d07969d5d4f354ba6300e326afe458dbe81"
+      "sha256": "bad452e198ad1808ba72a3f2be242822eb925961abf80e9a9b09e73d6a67fbd8"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -121,7 +121,7 @@
     },
     {
       "path": "frontend/modulos/27-fiscal-costos.js",
-      "sha256": "dc220f41dce832e28f0f3811ef08c6f0d2b6c13ffe07386fb4d042c678e604a5"
+      "sha256": "65c566e534f36e83e7d9e279488de4b8d7d7078a64be32e47b3a241d55849fcb"
     },
     {
       "path": "frontend/modulos/28-personal-historico-plantilla.js",
@@ -221,7 +221,7 @@
     },
     {
       "path": "frontend/modulos/52-motor-nomina-semanal.js",
-      "sha256": "1fe09283826d0920030f2e8c94a64af5c1070ade69480ae07c50013d9044a585"
+      "sha256": "2d381160c3f40d2ee83224d134d972f3109a0dff1c32b3abfe96f9d23ce75d3d"
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
@@ -229,7 +229,7 @@
     },
     {
       "path": "frontend/modulos/54-asignacion-motores-nomina.js",
-      "sha256": "a29163eb51a5343567e3603e1d111ae7f0c150c78c3902955113dc7190a64576"
+      "sha256": "d4e828c3eedef450032d2c510d36d7f07b13a55ee291a3844eb793994dff9f70"
     },
     {
       "path": "frontend/modulos/55-contratos-consulta.js",

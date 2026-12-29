@@ -250,15 +250,20 @@ La tabla se lee al entrar, cada quince minutos y antes de calcular una nómina. 
 puede leer, la nómina no se calcula ni se exporta: el respaldo del programa sólo trae
 2025 y 2026. En lo que sigue abierto, la proyección avisa sin cambiar importes: qué
 valor de los que mueven ese pago falta (el seguro de daños y la UMI, sólo si la
-retención va por días), quién quedó debajo del salario mínimo del día de pago y a quién
-se le paga un neto que su ficha guardó con valores anteriores. La ficha calcula el neto
-con los valores del día en que se cambia: se actualiza cuando los nuevos ya rigen y la
-nómina anterior ya está autorizada, porque mientras siga abierta un salario nuevo
-también la cambia. Si falta un valor del que depende el neto, no se pide actualizarlo.
+retención va por días), quién quedó debajo del salario mínimo del día de pago y a cuántas
+personas se les recalculó el neto con esos valores. Un salario nuevo se captura cuando ya rige
+y la nómina anterior ya está autorizada, porque mientras siga abierta también la cambia.
 
-La nómina paga el neto registrado en la ficha, no el que resulta del salario diario.
-Si los dos no coinciden, la ficha lo dice y ofrece «Usar ese neto»; nunca lo cambia sola,
-porque puede ser pactado. Al guardar un salario diario nuevo con el neto anterior pide
+La nómina semanal paga el neto registrado en la ficha. Desde los pagos de 2027, si ese neto lo
+calculó la plataforma (coincide, con menos de un peso de diferencia, con el que daba el motor con
+su salario diario y su SDI en alguna vigencia de los valores fiscales), se vuelve a calcular con los
+valores de la fecha de pago: al cambiar el subsidio, la tarifa o la UMA no hay que tocar las fichas.
+Un neto que no sale de esa cuenta es pactado o capturado a mano y se paga tal cual. La ficha no
+cambia; las nóminas de 2026 tampoco. Proyección, faltas, incapacidades, banco, conciliación y
+diferenciales sugeridos parten de `sueldoDelPeriodo`. La quincena conserva sus reglas.
+
+Si el salario diario y el neto no coinciden, la ficha lo dice y ofrece «Usar ese neto»; nunca lo
+cambia sola, porque puede ser pactado. Al guardar un salario diario nuevo con el neto anterior pide
 confirmarlo, y la proyección señala a quien tiene un neto menor al de su salario.
 
 Pruebas principales:
