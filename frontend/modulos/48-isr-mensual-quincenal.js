@@ -337,7 +337,7 @@ async function isrQAplicarModelo(modelo,op={}){
   return {...modelo,...(pendientes.length?{isr_pendientes:pendientes}:{}),filas,items:filas.flatMap(f=>f.items),costo:redondearCentavos(filas.reduce((n,f)=>n+f.costo,0)),neto:redondearCentavos(filas.reduce((n,f)=>n+f.neto,0))};
 }
 function isrQVistaPendientes(m){
-  const xs=m.isr_pendientes||[];if(!xs.length)return '';
+  const xs=(m.isr_pendientes||[]).filter(p=>!p.anual);if(!xs.length)return '';
   return `<div class="fhint" data-isrq-pendientes style="margin-top:10px;border:1px solid var(--red);border-radius:8px;padding:10px 12px;color:var(--txt)"><b style="color:var(--red)">Falta el ISR mensual de ${xs.length} persona${xs.length===1?'':'s'}</b><p style="margin:4px 0">No se puede generar el archivo hasta completarlo. ${xs.length===1?'El importe de esta persona aún no está ajustado':'Los importes de estas personas aún no están ajustados'}${m.filas.length>xs.length?'; los demás ya están calculados':''}.</p><ul style="margin:4px 0 8px 18px">${xs.map(p=>`<li>${esc(p.quien)}: ${esc(p.motivo)}</li>`).join('')}</ul>${puedeEditarTrabajador()?`<button type="button" class="btn dark" onclick="isrQDesdeProyeccion('${esc(xs[0].desde)}')">Revisar en ISR mensual quincenal</button>`:'Lo completa una persona con permiso de captura.'}</div>`;
 }
 /* Resumen del ISR que trae la proyección y avisos que no detienen el pago. */
@@ -459,7 +459,7 @@ function isrQLeerLibro(wb){
     const tipo=isrQNormalizar(linea('TIPODECALCULODEISR')).replace('TIPODECALCULODEISR','');
     if(!['MENSUAL','AJUSTADO','ANUAL'].includes(tipo))continue;
     const fechas=isrQFechasNOI(linea('PERIODODEPAGO'));let q=null;try{q=isrQQuincena(fechas[0],fechas[1]);}catch(e){}
-    if(fechas.length!==2||!q)throw Error('El desglose no trae el periodo de una quincena completa.');
+    if(fechas.length!==2||!q)throw Error('El desglose no trae el periodo de una quincena completa. Si es de una nómina semanal, impórtalo en «Ajuste anual de ISR semanal».');
     if(q.desde<'2026-10-01')throw Error('El desglose es de una quincena anterior a octubre de 2026.');
     if(tipo==='MENSUAL'&&q.segunda&&!q.diciembre)throw Error(`El desglose «Mensual» del ${isrQFecha(q.desde)} al ${isrQFecha(q.hasta)} es de la segunda quincena sin el ajuste del mes. En NOI genera el «Ajustado».`);
     if(tipo==='AJUSTADO'&&q.diciembre)throw Error('El desglose «Ajustado» no se usa en la segunda quincena de diciembre: ahí va el ajuste anual o la retención normal. En NOI genera el «Anual»; a quien no le toca, déjalo en «Ajuste anual: No».');

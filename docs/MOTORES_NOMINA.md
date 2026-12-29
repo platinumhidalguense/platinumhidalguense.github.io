@@ -64,6 +64,38 @@ siempre, al centavo.
   aguinaldo ya aplicados con los días anteriores: primero se anulan. Los pagos
   bancarios y los diferenciales guardados sólo se avisan.
 
+## Mes de 30.4 días por centro
+
+NOI lleva el ingreso semanal al mes para aplicar la tarifa. En casi todos los centros lo
+hace con 365 ÷ 12 días, igual que el motor; en alguno está configurado con 30.4 y el ISR
+de la semana cambia unos centavos. Ese dato se guarda por centro en
+`config.motores_nomina.SEMANAL.por_obra.<centro>.dias_mes`. Con él, el subsidio es la parte
+proporcional del subsidio mensual y el tope se compara con el ingreso llevado al mes. Sin
+él, el cálculo es el de siempre. Sólo se registra después de comprobarlo con recibos
+timbrados del centro. `desde` indica la primera nómina a la que aplica: las anteriores ya se
+pagaron y sus faltas guardadas conservan su importe.
+
+## Ajuste anual de ISR en la última nómina semanal del año
+
+«Ajuste anual de ISR semanal» importa el «Desglose de ISR» Anual de NOI. Lo lleva sólo
+quien viene en el archivo; los demás conservan la retención normal de la semana.
+
+- La última nómina del año es la que contiene el 31 de diciembre o, si ésa se paga en
+  enero, la anterior. La determina el servidor con el calendario del centro.
+- De NOI se guardan el gravable, el subsidio aplicado y el ISR retenido en el año. Al
+  gravable se le resta el de esta nómina, para sumarle el que resulte al final: una falta
+  que NOI no traía y se captura después recalcula sola el ajuste. Si NOI ya la traía hay que
+  importar otra vez; la nómina avisa cuando lo ganado cambió después de importar.
+- ISR de la nómina = ISR del año con la tarifa anual oficial − subsidio aplicado − ISR ya
+  retenido. Si sale negativo, no se retiene nada y la diferencia queda como saldo a favor.
+- La previsión no absorbe el cambio: lo refleja el neto de la persona.
+- Si NOI calculó con otra tarifa anual (se comprueba reproduciendo su importe con los
+  límites que trae el archivo), se avisa, se pide confirmar y se aplica la oficial. Un
+  importe que no se puede reproducir no se guarda.
+- La fotografía de la nómina se rechaza si falta el ajuste de alguien, si trae uno que ya
+  no está guardado o si su importe no corresponde. Con el periodo autorizado no se cambia, tampoco
+  desde otro centro al que se haya trasladado la persona.
+
 ## ISR de cada quincena
 
 La plataforma lo calcula sola con las tarifas oficiales vigentes (Anexo 8 de la
@@ -161,6 +193,9 @@ Pruebas principales:
   persona, lectura de los tres desgloses, nómina y pantalla.
 - `test_isr_quincenal_automatico_pg.cjs`: el servidor y el navegador calculan lo
   mismo; guardado, permisos y fotografía (requiere las definiciones privadas).
+- `test_isr_anual_semanal.cjs` y `test_isr_anual_semanal_pg.cjs`: mes de 30.4 días, lectura del
+  desglose anual, nómina, pantalla, servidor y fotografía (el segundo requiere las
+  definiciones privadas).
 - `test_modularizacion.cjs`: integridad de funciones y composición monetaria.
 
 Los reportes y los cruces con datos reales se conservan en el espacio privado

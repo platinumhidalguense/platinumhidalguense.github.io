@@ -33,6 +33,33 @@ function sueldoPeriodoDiferencia(w,c){
 }
 /* Día que fija los valores fiscales del periodo: su fecha de pago. Sin periodo conocido se usa el día de hoy. */
 function fechaFiscalSemanal(c){return c?.fecha_pago||c?.fecha||(c?.desde?retSumarDias(c.desde,4):undefined);}
+/* Reglas propias de un centro en NOI, guardadas con los motores de nómina. dias_mes: días con que NOI lleva el ingreso semanal al mes
+   para la tarifa. Sin dato (casi todos los centros) son 365 ÷ 12; donde NOI está configurado con 30.4 el ISR cambia unos centavos.
+   Rige para los pagos desde la fecha «desde»: las nóminas anteriores, ya pagadas, conservan su cálculo. */
+function perfilNominaSemanal(w,fecha){
+  const o=w?.obra_id||(typeof OBRA!=='undefined'?OBRA?.id:null),x=typeof CFGEMP==='object'?CFGEMP?.motores_nomina?.SEMANAL?.por_obra?.[o]:null,d=Number(x?.dias_mes);
+  return {dias_mes:d>=30&&d<=31&&!(x.desde&&fecha&&fecha<x.desde)?d:null};
+}
+/* ISR y subsidio ordinarios de un ingreso de esos días. Con diasMes se aplica el subsidio mensual en la misma proporción, como NOI. */
+function isrOrdinarioSemanal(bruto,dias,f,op={}){
+  if(op.diasMes){
+    const factor=dias/op.diasMes,raw=isrTarifa(bruto,factor,true,f.fecha),sub=!op.sinSubsidio&&bruto/factor<=Number(f.subsidio_tope_mensual)?Math.min(raw,f.subsidio_mensual*factor):0;
+    const isrBruto=redondearCentavos(raw),isr=redondearCentavos(raw-sub);
+    return {isrBruto,subsidio:redondearCentavos(isrBruto-isr),isr};
+  }
+  const isrBrutoRaw=isrPeriodo(bruto,dias,true,f.fecha);
+  const isrBruto=redondearCentavos(isrBrutoRaw);
+  const subPct=Number(f.subsidio_pct), subTopeM=Number(f.subsidio_tope_mensual);
+  const topeSem=Math.round(subTopeM/30.4*dias*100)/100;
+  const subDia=Math.floor(subPct/100*f.uma*100)/100;
+  const subSem=Math.round(subDia*dias*100)/100;
+  const subsidio=!op.sinSubsidio&&bruto<=topeSem?Math.min(subSem,isrBruto):0;
+  const isrNetoRaw=isrBrutoRaw-subsidio;
+  const isr=subsidio>0&&isrBrutoRaw>subsidio
+    ?(isrNetoRaw<20?redondearCentavos(isrNetoRaw):Math.floor(isrNetoRaw*100+1e-9)/100)
+    :redondearCentavos(isrBruto-subsidio);
+  return {isrBruto,subsidio,isr};
+}
 function nominaSemanal(w,opts){
   if(periodoPago(w)!=='SEMANAL')throw Error('El motor semanal sólo admite periodicidad SEMANAL.');
   const o=opts||{}; const f=FISC(fechaFiscalSemanal(o)); const P=nominaSemanalParametros(o.dias,o.parametros);
@@ -58,27 +85,7 @@ function nominaSemanal(w,opts){
   const obrDia=Math.max(0,sbc-3*f.uma)*0.0040+sbc*(0.0025+0.00375+0.00625+0.01125);
   const imssObr=Math.round(obrDia*diasPag*100)/100;
   
-  const isrBrutoRaw=isrPeriodo(bruto,P.dias,true,f.fecha);
-  const isrBruto=redondearCentavos(isrBrutoRaw);
-  const subPct=Number(f.subsidio_pct), subTopeM=Number(f.subsidio_tope_mensual);
-  const topeSem=Math.round(subTopeM/30.4*P.dias*100)/100;
-  
-  
-  
-  
-  
-  const subDia=Math.floor(subPct/100*f.uma*100)/100;
-  const subSem=Math.round(subDia*P.dias*100)/100; 
-  const subsidio=o.parametros?.subsidio!=='NO'&&bruto<=topeSem?Math.min(subSem,isrBruto):0;
-  
-  
-  
-  
-  
-  const isrNetoRaw=isrBrutoRaw-subsidio;
-  const isr=subsidio>0&&isrBrutoRaw>subsidio
-    ?(isrNetoRaw<20?redondearCentavos(isrNetoRaw):Math.floor(isrNetoRaw*100+1e-9)/100)
-    :redondearCentavos(isrBruto-subsidio);
+  const {isrBruto,subsidio,isr}=isrOrdinarioSemanal(bruto,P.dias,f,{sinSubsidio:o.parametros?.subsidio==='NO',diasMes:perfilNominaSemanal(w,f.fecha).dias_mes});
   const neto=redondearCentavos(bruto-isr-imssObr);
   return {periodo:P.cve,dias:P.dias,etiqueta:P.etiqueta,
           faltas,incapacidadIMSS,diasPag:Math.round(diasPag*10000)/10000,diasCot,sd,sbc,bruto,

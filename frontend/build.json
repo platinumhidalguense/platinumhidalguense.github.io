@@ -1,11 +1,11 @@
 {
-  "version": "2026-12-29.2",
-  "entry": "assets/platinum-app.b1e85e980f4d549a.js",
-  "sha256": "b1e85e980f4d549ae626cdf0a9e6e8aa5e59d58a5e71a9d144a61fe6cbc6db47",
-  "integrity": "sha384-b5syIofeBOzKUIQAL3pWMhAkv4oCHFF+oPN+aIRQwNBwefz6n17vdnxyoZ9GoJ9H",
+  "version": "2026-12-29.3",
+  "entry": "assets/platinum-app.bae0cbb2145d4a87.js",
+  "sha256": "bae0cbb2145d4a87aec3dbf50285dbeda1236df69dfba75a2f0a37e0a2cc0325",
+  "integrity": "sha384-lnQbXVlAqgZn80ZsNbV2oNrkwgYOe1D3+RbxW8w6r7JO1uSU9m6XmfyUTuFbGatT",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
-    "platinum-workflows.js": "a71b9efa1209973ec108e511a467632e4e96348f80cd1f3d64c2838382ef5142",
+    "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
     "platinum-rrhh.js": "536f49e79a9a420c89942e5b76994ec0a645256d2e1538ade04a5f9563456670",
     "platinum-pagos-sabado.js": "176d4187cf7346c1da63ba86c9583d145369b6bbfb8d7251028520f1c5484928",
     "concentrado-contratistas.js": "c1ba617acbf73d2ed1348d409de879913e4744ec406c2ce44885bfe2c75e0da2"
@@ -17,15 +17,15 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "9527ba818b1a63622ec9d34d677986302e0b58b58a3a6141fa2a40ea4ad7dd48"
+      "sha256": "2220a218d7f863989e0c9e064bb0ad083d677a80596276fc6932c2050ad413b7"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
-      "sha256": "16a543a32bd5770d010b2aef507f737e54ca59882cfd351ed2fca293e00d3de4"
+      "sha256": "c3b47818fda98a48c3c5f10389de4d63957ffb2debbfb29e074f04ae836fb85e"
     },
     {
       "path": "frontend/modulos/03-navegacion-presentacion.js",
-      "sha256": "1bfbb2c8bae4f61ba34b705930498aea06784704339923aabdfd3fd630782a24"
+      "sha256": "4b5b1ccf115e39d88e356398aab8d77aabe73915e6af18aab51d8abf9ee59043"
     },
     {
       "path": "frontend/modulos/04-padron-expedientes.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "frontend/modulos/05-alta-edicion.js",
-      "sha256": "c04a0342a4a7c3faed551b7b73ae20119fe216be194cc783cc004beb3516f9b8"
+      "sha256": "1641e350a1e6bd78b9082cef87a35129d6d0a06fba61bfaa2d3a13e0054094b9"
     },
     {
       "path": "frontend/modulos/06-movimientos-historial.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "577fc1d057196c288506af56d36bd4555ebdf15664c4caa4b3f374daf2b0316d"
+      "sha256": "3f5782bbac51c3f2b66d697c0bacd0b503f38c779b524e5145a56da0f0a71bf6"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -65,7 +65,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "e1d3be3687af0b90dfe815fd2a2258d639c2936eea0b65dacc3bbe2c14039e83"
+      "sha256": "772e0f1f64f2e8fc8bdd1413a4648c6be0f31de180076002522f52814ec1af41"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -153,7 +153,7 @@
     },
     {
       "path": "frontend/modulos/35-centro-control.js",
-      "sha256": "884a0e436c879d8f6c295c97c000d6e4d91725cdf6cc9cbffbefeccca2d42477"
+      "sha256": "368afaeb0ee6e550d9cf58630e8be15a41d5b4afebef49b35d1b22a3781bf721"
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
@@ -165,11 +165,11 @@
     },
     {
       "path": "frontend/modulos/38-adaptadores-arranque.js",
-      "sha256": "7fa9ba5d1621ad60f3cb72aec92d3acccb94c2b4d190ecbc21e51cbefb4ae40b"
+      "sha256": "f157f7775d58d240713b5be1360707985d54e695828c8ad106da3116295cd11e"
     },
     {
       "path": "frontend/modulos/39-rrhh-adaptadores.js",
-      "sha256": "dc6d07d631c76724a63c80ae2acd61f5375f40269d0d6f5a045315cd4bfd82db"
+      "sha256": "8ec1edd37439883a724e70e6d2a2ef60bb48860606c6a0ea58e43deded5ec06e"
     },
     {
       "path": "frontend/modulos/40-pagos-sabado-adaptadores.js",
@@ -205,7 +205,7 @@
     },
     {
       "path": "frontend/modulos/48-isr-mensual-quincenal.js",
-      "sha256": "4f4a5258afe2f1ed00525d0e79295c11d7e0984fd736a00e351511272c8b2b24"
+      "sha256": "7a03f1683a20a726d4ae105f9202184b7e61f9945f3885bc8708a44a32b118da"
     },
     {
       "path": "frontend/modulos/49-chequeras-fisicas.js",
@@ -221,7 +221,7 @@
     },
     {
       "path": "frontend/modulos/52-motor-nomina-semanal.js",
-      "sha256": "c2f7cfdae02aa51b8eb43cc4ee45042d6f35a490320da25cefe86628ea4c9336"
+      "sha256": "248e4f1fd05ccd843b3daff92b55d9f06546dde6a3ffc7f4a58e27461c565b24"
     },
     {
       "path": "frontend/modulos/53-motor-nomina-quincenal.js",
@@ -229,7 +229,7 @@
     },
     {
       "path": "frontend/modulos/54-asignacion-motores-nomina.js",
-      "sha256": "18c52cfb98558f80e2d69c29dcc0980d00433f4652c920f548ec99c1d252f44b"
+      "sha256": "a29163eb51a5343567e3603e1d111ae7f0c150c78c3902955113dc7190a64576"
     },
     {
       "path": "frontend/modulos/55-contratos-consulta.js",
@@ -301,7 +301,7 @@
     },
     {
       "path": "frontend/modulos/72-aguinaldo-nucleo.js",
-      "sha256": "dd573607bc2cb1f4459de9fcc2fe769cc0b7f4ca5107f660a6d28df6d1927dc0"
+      "sha256": "879311d994e63a97a24701d3b16d954d05d5297ae9b7a8df795c47efd2907e4d"
     },
     {
       "path": "frontend/modulos/73-aguinaldo-integracion.js",
@@ -309,7 +309,7 @@
     },
     {
       "path": "frontend/modulos/74-aguinaldo-corrida.js",
-      "sha256": "fca87a1428560d40da15c5e7833f7be7c5d7298c093dabbc6999f87b652893fd"
+      "sha256": "a901f57f964c63c8ddb3f6442bee5c390c23589819af7706bd8b9fefd54d1517"
     },
     {
       "path": "frontend/modulos/75-faltas-historicas.js",
@@ -393,7 +393,7 @@
     },
     {
       "path": "frontend/modulos/95-jornada-extra-integracion.js",
-      "sha256": "3f8ee2bd1c6432f6668cf6701de4519150c8ec13dcbb8c19d4475c3e798f22e1"
+      "sha256": "12e4a5a034761c5a2f990934994ec8b525ee7be4faff547005da0f5d76f11bf4"
     },
     {
       "path": "frontend/modulos/96-jornada-extra-interfaz.js",
@@ -470,6 +470,10 @@
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
       "sha256": "d841fe041a2f741d796c59cc4a2674cf2b32ef881788082feea34d88bfe1d21c"
+    },
+    {
+      "path": "frontend/modulos/115-isr-anual-semanal.js",
+      "sha256": "83108a6c06cec519c2f458e38e10e1eaaa6ece09d846f6d3f3e4c8dd7eec1111"
     }
   ]
 }

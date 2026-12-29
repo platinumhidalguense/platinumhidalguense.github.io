@@ -68,7 +68,7 @@ function netoDeValoresAnteriores(w){
 }
 function trabajadorNominaFormulario(){
   const id=$('worker-form-body')?.dataset?.workerId,anterior=(typeof WORKERS!=='undefined'?WORKERS:[]).find(w=>w.id===id)||{};
-  return {...anterior,obra_id:anterior.obra_id||(typeof OBRA!=='undefined'?OBRA?.id:null),periodo_pago:$('f-periodo_pago')?.value||anterior.periodo_pago||'SEMANAL'};
+  return {...anterior,obra_id:anterior.obra_id||$('f-obra_id')?.value||(typeof OBRA!=='undefined'?OBRA?.id:null),periodo_pago:$('f-periodo_pago')?.value||anterior.periodo_pago||'SEMANAL'};
 }
 function nominaFormularioPeriodo(){
   const w=trabajadorNominaFormulario(),out=$('h-puesto');

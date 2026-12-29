@@ -13,7 +13,7 @@ const b={Date,Intl,WORKERS:[w],DESC:live,DIFS:[],FINTRANS:[],OBRA:{id:'O',nombre
  pyCandidatos:()=>({act:b.WORKERS,fins:[]}),proyLeerFiniquitos:async()=>{if(changed)b.DESC=[];return[];},
  perDe:()=>({dias:7,cve:'SEMANAL'}),adaptarRetencionPeriodo:d=>d,
  montoDescuento:d=>d.monto,retencionEvaluada:d=>({monto:d.monto,estado:'NORMAL',extra:0}),retencionAplicadaPeriodo:d=>{if(failModel)throw Error('Fallo de modelo ficticio');return{monto:d.monto,estado:'NORMAL',extra:0};},
- difDe:()=>0,finTransDe:()=>null,fullName:x=>x.nombres,empresaDeObra:()=> 'PLATINUM',MOTOR_NOMINA_VERSION:'PRUEBA',
+ isrAplicarAjustes:async m=>m,difDe:()=>0,finTransDe:()=>null,fullName:x=>x.nombres,empresaDeObra:()=> 'PLATINUM',MOTOR_NOMINA_VERSION:'PRUEBA',
  redondearCentavos:x=>Math.round(x*100)/100,money:x=>Number(x).toFixed(2)};
 vm.createContext(Object.assign(b,require('./soporte_semana_operativa.cjs')));
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),b);b.periodoPago=w=>w.periodo_pago||'SEMANAL';

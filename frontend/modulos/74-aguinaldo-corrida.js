@@ -359,7 +359,8 @@
    const f=FISC(dest.fecha_pago);
    if(dest.periodicidad==='SEMANAL'){
     const c=calendarioConParametros(w,null,{desde:dest.desde,hasta:dest.hasta}),x=c?.parametros,fis=x?.subsidio==='NO'?{...f,subsidio_pct:0}:f;
-    const N=nominaSemanal(w,{faltas:0,fecha:dest.fecha_pago,...(x?{dias:c.dias,parametros:x}:{})});return g=>A().isrArt96Semanal({bruto_ordinario:N.bruto,dias:c?.dias||7,gravado:g},fis,isrPeriodo);
+    const N=nominaSemanal(w,{faltas:0,fecha:dest.fecha_pago,...(x?{dias:c.dias,parametros:x}:{})});const diasMes=typeof perfilNominaSemanal==='function'?perfilNominaSemanal(w,f.fecha).dias_mes:null; // centro cuyo NOI usa el mes de 30.4 días
+    return g=>A().isrArt96Semanal({bruto_ordinario:N.bruto,dias:c?.dias||7,gravado:g,...(diasMes?{motor:b=>isrOrdinarioSemanal(b,c?.dias||7,fis,{diasMes,sinSubsidio:x?.subsidio==='NO'})}:{})},fis,isrPeriodo);
    }
    if(dest.desde.endsWith('-16')&&dest.desde>='2026-10-16')throw Error(MOTIVO_174+': usa el art. 174 RLISR o aplica en la primera quincena.');
    const perfil=perfilNominaQuincenal(w),N=nominaQuincenal(w,{dias:dest.dias,desde:dest.desde,hasta:dest.hasta});

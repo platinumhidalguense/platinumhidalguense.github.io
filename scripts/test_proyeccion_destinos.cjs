@@ -31,7 +31,7 @@ const box={console,Date,Number,Math,Error,Set,Map,Uint8Array,window:{},DESC:ds,D
  dl:async(wb,name)=>{box.downloads.push({wb,name});},downloads:[],registrarBitacoraNomina:async rs=>{box.audits.push(rs);return true;},audits:[],
  buildSheet:(rows,styles,widths,merges,hs)=>{const ws={'!rows':hs,'!cols':widths.map(w=>({wch:w})),'!merges':merges,_rows:rows};rows.forEach((row,r)=>row.forEach((v,c)=>ws[String.fromCharCode(65+c)+(r+1)]={t:typeof v==='number'?'n':'s',v,s:Array.isArray(styles[r])?styles[r][c]:styles[r]}));return ws;},
  fetchAllRows:async()=>({data:[audit],error:null}),sb:{from:()=>({select(){return this;},in(){return this;},eq(){return this;},order(){return this;}})},
- asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true};
+ asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>true,isrAplicarAjustes:async m=>m};
 box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 box.periodoPago=w=>w.periodo_pago||'SEMANAL';

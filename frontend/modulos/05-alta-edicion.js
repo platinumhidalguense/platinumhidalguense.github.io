@@ -291,7 +291,7 @@ function organizarFormularioTrabajador(){
         if(ev.target.id==='f-periodo_pago')$('h-puesto').textContent=`Salario del periodo calculado para pago ${nn.periodo.toLowerCase()}: $${money(Number(sal.value))}.`;}}
     catch(e){$('h-puesto').textContent=e.message;}
   };
-  ['f-sd','f-fecha_alta','f-fecha_reingreso','f-periodo_pago'].forEach(id=>$(id)?.addEventListener('change',recalcula));
+  ['f-sd','f-fecha_alta','f-fecha_reingreso','f-periodo_pago','f-obra_id'].forEach(id=>$(id)?.addEventListener('change',recalcula));
   wfSeguirBloque();
 }
 /* Etiqueta cada campo como obligatorio, requerido para ACTIVO u opcional, y marca los derivados. Idempotente: se vuelve

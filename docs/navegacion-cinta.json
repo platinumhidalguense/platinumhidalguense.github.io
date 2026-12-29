@@ -354,6 +354,18 @@
       "contextuales": []
     },
     {
+      "etiqueta": "Ajuste anual de ISR semanal",
+      "modulo": "Nómina",
+      "grupo": "Cálculo y proyecciones",
+      "destino": "sbGo(openISRAnualSemanal,this)",
+      "carga": "Centro completo bajo demanda",
+      "permiso": "Guardas de la herramienta",
+      "id": null,
+      "moduloNuevo": "Nómina",
+      "grupoNuevo": "Cálculo y proyecciones",
+      "contextuales": []
+    },
+    {
       "etiqueta": "Calendario de retenciones",
       "modulo": "Nómina",
       "grupo": "Retenciones y prestaciones",

@@ -65,7 +65,8 @@ function jornadaIsrDe(f,sem){
   }
   const c=contextoIncidenciaNomina(w,sem),x=c.parametros,f0=FISC(c.fecha_pago),fis=x?.subsidio==='NO'?{...f0,subsidio_pct:0}:f0;
   const N=nominaSemanal(w,{...ctx,fecha:fis.fecha,...(x?{dias:c.dias,parametros:x}:{})}),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
-  return {metodo:'ART96_SEMANAL',bruto_ordinario:N.bruto,...comun,dias:c.dias,isr:g=>A.isrSemanalMotor(r(base+g),c.dias,fis,isrPeriodo)};
+  const diasMes=typeof perfilNominaSemanal==='function'?perfilNominaSemanal(w,fis.fecha).dias_mes:null; // centro cuyo NOI usa el mes de 30.4 días
+  return {metodo:'ART96_SEMANAL',bruto_ordinario:N.bruto,...comun,dias:c.dias,isr:g=>diasMes?isrOrdinarioSemanal(r(base+g),c.dias,fis,{diasMes,sinSubsidio:x?.subsidio==='NO'}):A.isrSemanalMotor(r(base+g),c.dias,fis,isrPeriodo)};
 }
 function jornadaAplicarModelo(m,eventos){
   const xs=(eventos||[]).filter(e=>e&&e.estado==='APLICADO').map(jornadaEventoValido);

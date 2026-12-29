@@ -30,11 +30,13 @@ function proyMezclarFotografia(captura,anterior,conservar,iguales){
   const sinDesglose=(anterior?.items||[]).find(x=>elegidas.has(x.trabajador_id+'|'+(x.tipo||'NOMINA'))&&!previas.has(x.trabajador_id+'|'+(x.tipo||'NOMINA')));
   if(sinDesglose)throw Error('La fotografía anterior no guardó el desglose de '+sinDesglose.nombre+'; elige «El de hoy» para ese renglón.');
   const hoy=['no_trab','nombres','primer_apellido','segundo_apellido'],cuenta=['cuenta','clabe','banco'];
-  const conservada=(p,n)=>{
+  // Un renglón que no cambió lleva la referencia vigente de su ajuste anual de ISR (pudo importarse otra vez con el mismo importe).
+  const anual=(p,n,k)=>pedidas.has(k)||!p.isr_anual&&!n.isr_anual?{}:{isr_anual:n.isr_anual||undefined};
+  const conservada=(p,n,k)=>{
     if(!n)return p;const pago=n.pago===p.pago,w={...p.w,...Object.fromEntries([...hoy,...(pago?cuenta:[])].map(k=>[k,n.w[k]??null]))};
-    return {...p,...(pago&&'sinCuenta' in n?{sinCuenta:n.sinCuenta}:{}),w,items:(p.items||[]).map(i=>({...i,w}))};
+    return {...p,...anual(p,n,k),...(pago&&'sinCuenta' in n?{sinCuenta:n.sinCuenta}:{}),w,items:(p.items||[]).map(i=>({...i,w}))};
   };
-  const usadas=new Set(),filas=nueva.modelo.filas.flatMap(f=>{const k=clave(f);if(!elegidas.has(k))return[f];usadas.add(k);return previas.has(k)?[conservada(previas.get(k),f)]:[];});
+  const usadas=new Set(),filas=nueva.modelo.filas.flatMap(f=>{const k=clave(f);if(!elegidas.has(k))return[f];usadas.add(k);return previas.has(k)?[conservada(previas.get(k),f,k)]:[];});
   for(const k of elegidas)if(!usadas.has(k)&&previas.has(k))filas.push(previas.get(k));
   if(!filas.length)throw Error('La fotografía quedaría vacía.');
   const suma=k=>redondearCentavos(filas.reduce((a,f)=>a+(Number(f[k])||0),0));
@@ -81,7 +83,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
     trazabilidad=rrhhReferenciasModelo(live.filas,audits,'S'+sem,source.fuente);
   }
   finally{DESC=sources.DESC;}
-  if(live.filas.some(f=>!f.fin&&f.w.periodo_pago==='QUINCENAL'))live=await isrQAplicarModelo(live,{guardar:op.guardar===true,...(op.solo?{solo:op.solo}:{}),...(op.revisar?{reunir:true,reservada:true}:op.consulta?{reunir:true}:{})});
+  live=await isrAplicarAjustes(live,{guardar:op.guardar===true,...(op.solo?{solo:op.solo}:{}),...(op.revisar?{reunir:true,reservada:true}:op.consulta?{reunir:true}:{})});
   const pendientes=live.isr_pendientes||[];if(pendientes.length){live={...live};delete live.isr_pendientes;}
   // Aguinaldo aplicado: neto incluido; sueldo y previsión sin cambio. Las mismas líneas entran a la huella de fuentes.
   // Semana terminada: una baja o un traslado capturado después no detiene a todo el centro; se revisa al guardar lo elegido (proyExigirAplicado).
@@ -91,7 +93,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
   // Horas extra y descansos laborados: mismo post-proceso; su neto entra al monto de la obligación (una sola).
   live=op.revisar?jornadaAplicarModelo(live,aplicados(globalThis._PY_JORNADAS))
     :jornadaExigirCompleto(jornadaAplicarModelo(live,globalThis._PY_JORNADAS),globalThis._PY_JORNADAS,{periodo});
-  for(const f of live.filas)if(f.isr_mensual)trazabilidad.trabajadores[f.w.id].isr_mensual=f.isr_mensual;
+  for(const f of live.filas)for(const k of ['isr_mensual','isr_anual'])if(f[k])trazabilidad.trabajadores[f.w.id][k]=f[k];
   for(const f of live.filas)if(f.aguinaldo&&trazabilidad.trabajadores[f.w.id])trazabilidad.trabajadores[f.w.id].aguinaldo={lineas:f.aguinaldo.lineas,bruto:f.aguinaldo.bruto,isr:f.aguinaldo.isr,neto:f.aguinaldo.neto};
   for(const f of live.filas)if(f.jornada&&trazabilidad.trabajadores[f.w.id])trazabilidad.trabajadores[f.w.id].jornada={eventos:f.jornada.eventos,bruto:f.jornada.bruto,exento:f.jornada.exento,gravado:f.jornada.gravado,isr:f.jornada.isr,neto:f.jornada.neto,sbc_variable:f.jornada.sbc_variable};
   // Sólo los campos necesarios para reproducir las exportaciones, no el expediente personal.
@@ -101,7 +103,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
   const snapshot={obra_id:obra.id,empresa_codigo:empresaDeObra(obra),obra:obra.nombre,semana:sem,periodo,desde,hasta,formula_version:MOTOR_NOMINA_VERSION,...proyResumenFotografia(filas),total_neto:modelo.neto,modelo};
   snapshot.trazabilidad=trazabilidad;
   if(historico)snapshot.contexto_historico=historico.trazabilidad;
-  return {obra_id:obra.id,semana:sem,periodo,snapshot,fuente:source.fuente,...(pendientes.length?{pendientes:pendientes.map(x=>({id:x.id,quien:x.quien,delta:x.delta??null,...(x.reservada?{reservada:true}:{}),motivo:x.reservada?x.motivo:'falta su ajuste ISR mensual ('+x.motivo+')'}))}:{})};
+  return {obra_id:obra.id,semana:sem,periodo,snapshot,fuente:source.fuente,...(pendientes.length?{pendientes:pendientes.map(x=>({id:x.id,quien:x.quien,delta:x.delta??null,...(x.reservada?{reservada:true}:{}),motivo:x.reservada?x.motivo:`falta su ajuste ${x.anual?'anual de ISR':'ISR mensual'} (${x.motivo})`}))}:{})};
 }
 async function leerReciboArchivado(doc,bytesCapturados=null){
   let bytes;
