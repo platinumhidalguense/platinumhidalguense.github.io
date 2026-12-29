@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.6",
-  "entry": "assets/platinum-app.64c724c93e603d8a.js",
-  "sha256": "64c724c93e603d8ad77091207b47168dbf51f8d63c80fd61f31777ffb0e8915b",
-  "integrity": "sha384-LBxXuQJnWJ98gwb9ZsRYi/g4iIha9LnqqEWEfAJmsLEXr7gwl83yh8q+Zu9ezQqb",
+  "version": "2026-12-29.7",
+  "entry": "assets/platinum-app.c19173afefbe855f.js",
+  "sha256": "c19173afefbe855fb5903e3289d628eae775d0c436fb6e4dc88351efb123729a",
+  "integrity": "sha384-SDYVmFs24kyq2/nJmIgLgTwQLTNrpA3E8btNZxNeWO2eU90FtIUrWCLCY5WII4Bp",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "ba403820feafb98fc6d94943a9a3d9836d5344f20bd579801cb0e53937ada87c",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "414508b23d8859997ce5be5f229d8131461a5bf4d49c5ad273b24d33942c7d4b"
+      "sha256": "3557541aabb6e48715166c7f8063865eea4037ceb87ee03ebb1b31c69cb0b50c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
