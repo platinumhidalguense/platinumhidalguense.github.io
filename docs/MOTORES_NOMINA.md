@@ -130,6 +130,21 @@ aguinaldo, horas extra e ISR de segunda quincena se detienen e indican qué falt
 desde cuándo y quién lo captura. Los ya usados no se editan; un error se anula con
 motivo. No se anotan proyecciones ni valores sin publicar.
 
+La tabla se lee al entrar, cada quince minutos y antes de calcular una nómina. Si no se
+puede leer, la nómina no se calcula ni se exporta: el respaldo del programa sólo trae
+2025 y 2026. En lo que sigue abierto, la proyección avisa sin cambiar importes: qué
+valor de los que mueven ese pago falta (el seguro de daños y la UMI, sólo si la
+retención va por días), quién quedó debajo del salario mínimo del día de pago y a quién
+se le paga un neto que su ficha guardó con valores anteriores. La ficha calcula el neto
+con los valores del día en que se cambia: se actualiza cuando los nuevos ya rigen y la
+nómina anterior ya está autorizada, porque mientras siga abierta un salario nuevo
+también la cambia. Si falta un valor del que depende el neto, no se pide actualizarlo.
+
+La nómina paga el neto registrado en la ficha, no el que resulta del salario diario.
+Si los dos no coinciden, la ficha lo dice y ofrece «Usar ese neto»; nunca lo cambia sola,
+porque puede ser pactado. Al guardar un salario diario nuevo con el neto anterior pide
+confirmarlo, y la proyección señala a quien tiene un neto menor al de su salario.
+
 Pruebas principales:
 
 - `test_motores_nomina_separados.cjs`: huella de 8,064 escenarios semanales

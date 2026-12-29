@@ -39,6 +39,17 @@ const casos=[500,2100.5,4321.09,9999.99],antes=casos.map(x=>box.isrTarifa(x,7*12
  eq(box.PLATINUM_JORNADA.smVigente('2027-01-05').general,400);
  respuesta=()=>({data:null,error:{message:'sin red'}});eq(await box.cargarValoresFiscales(),null);eq(box.FISC('2027-01-05',true).sm,400,'si la consulta falla conserva lo último leído');
  respuesta=()=>{throw Error('sin red');};eq(await box.cargarValoresFiscales(),null,'tampoco detiene la entrada');
+ // Al entrar y antes de calcular una nómina reintenta; si no se pueden leer, la nómina no se calcula con los del año anterior.
+ const bien=()=>({data:{administrador:true,historial:[],valores:servidor()},error:null}),esperas=[];box.setTimeout=(f,ms)=>{esperas.push(ms);f();};
+ let van=0;respuesta=()=>++van<3?{data:null,error:{message:'sin red'}}:bien();ok(await box.cargarValoresFiscales(3));eq([van,esperas],[3,[600,1200]],'lee al tercer intento');
+ van=0;respuesta=()=>{van++;return {data:{valores:[]},error:null};};await assert.rejects(box.valoresFiscalesFrescos(),e=>e.fiscal===true&&/No se pudieron leer los valores fiscales vigentes.*Revisa la conexión/.test(e.message));n++;eq(van,3,'tres intentos y se detiene');
+ van=0;respuesta=()=>{van++;return {data:null,error:{code:'42501',message:'Sin permiso para consultar los valores fiscales'}};};eq([await box.cargarValoresFiscales(3),van],[null,1],'sin permiso no insiste ni retrasa la entrada');
+ await assert.rejects(box.valoresFiscalesFrescos(),e=>e.fiscal===true&&/Tu sesión terminó o tu cuenta no tiene permiso/.test(e.message)&&!/conexión/.test(e.message));n++;
+ // Una respuesta que salió antes y llega tarde no pisa los valores más recientes.
+ {const uma=x=>({data:{valores:[{clave:'UMA',desde:'2026-02-01',hasta:'2027-01-31',valor:x}]},error:null}),salidas=[];respuesta=()=>new Promise(r=>salidas.push(r));
+  const vieja=box.cargarValoresFiscales(),reciente=box.cargarValoresFiscales();salidas[1](uma(2));await reciente;salidas[0](uma(1));ok(await vieja);eq(box.valoresFiscalesDe('UMA')[0].valor,2,'conserva la más reciente');}
+ respuesta=bien;await box.valoresFiscalesFrescos();ok(/if\(!await cargarValoresFiscales\(\)&&!cargarValoresFiscales\.negado\)cargarValoresFiscales\(3\);/.test(lee('01-sesion-centros-sincronizacion')),'la entrada lee una vez y, si falla, sigue intentando sin detenerse');
+ ok(/Promise\.all\(\[calendariosDeCentros\(ids\),valoresFiscalesFrescos\(\)\]\)/.test(lee('13-control-salarial-diferenciales')),'el libro por contratista también los lee de nuevo');
 
  // 4) Pantalla del administrador.
  respuesta=(f,p)=>({data:{administrador:true,historial:[],valores:servidor()},error:null});

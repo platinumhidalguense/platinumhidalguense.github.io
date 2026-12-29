@@ -41,11 +41,29 @@ function FISC(fecha,exacto){
 function esTarifaIsr(clave){return clave==='ISR_MENSUAL'||clave==='ISR_ANUAL';}
 function valoresFiscalesDe(clave){if(!FISC.base)FISC();return (FISC.valores||FISC.base).filter(v=>v.clave===clave);}
 function vigenciaFiscal(clave,fecha){return valoresFiscalesDe(clave).find(v=>v.desde<=fecha&&fecha<=v.hasta)||null;} // null: falta capturarlo
-async function cargarValoresFiscales(){
-  let data,error;try{({data,error}=await sb.rpc('control_valores_fiscales',{p_accion:'CONSULTAR',p:{}}));}catch(e){return null;}
-  if(error||!Array.isArray(data?.valores)||!data.valores.length)return null; // se conservan los últimos leídos o el respaldo
-  FISC.valores=data.valores.map(v=>esTarifaIsr(v.clave)?{...v,valor:v.valor.map(t=>[Number(t[0]),t[1]==null?1e12:Number(t[1]),Number(t[2]),Number(t[3])])}:v);
-  return data;
+/* Valores de los que depende el neto, y último día de sus vigencias anteriores (trece meses): con ellos se reconoce un neto que se
+   calculó antes de un cambio de valores y no es un sueldo pactado. */
+function clavesDelNeto(){return ['ISR_MENSUAL','UMA','SUBSIDIO_PCT','SUBSIDIO_TOPE'];}
+function vigenciasAnterioresNeto(d){return [...new Set(clavesDelNeto().flatMap(k=>valoresFiscalesDe(k)).map(v=>v.hasta).filter(h=>h<d&&h>=retSumarDias(d,-400)))];}
+async function cargarValoresFiscales(intentos=1){
+  const yo=cargarValoresFiscales;
+  for(let i=1;;i++){
+    const n=yo.enviada=(yo.enviada||0)+1;let data=null;yo.negado=false;
+    try{const r=await sb.rpc('control_valores_fiscales',{p_accion:'CONSULTAR',p:{}});if(!r.error)data=r.data;yo.negado=r.error?.code==='42501';}catch(e){}
+    if(Array.isArray(data?.valores)&&data.valores.length){
+      if(n<(yo.aplicada||0))return data; // salió antes que otra ya aplicada: no pisa los valores más recientes
+      yo.aplicada=n;FISC.valores=data.valores.map(v=>esTarifaIsr(v.clave)?{...v,valor:v.valor.map(t=>[Number(t[0]),t[1]==null?1e12:Number(t[1]),Number(t[2]),Number(t[3])])}:v);
+      return data;
+    }
+    if(yo.negado||i>=intentos)return null; // sin permiso no se insiste; se conservan los últimos leídos o el respaldo
+    await new Promise(r=>setTimeout(r,i*600));
+  }
+}
+/* Antes de calcular una nómina se leen de nuevo: se pudieron capturar en otra sesión con esta pestaña abierta, y el respaldo
+   no trae los del año siguiente. Si no se pueden leer no se calcula, para no pagar con los del año anterior sin saberlo. */
+async function valoresFiscalesFrescos(){
+  if(!await cargarValoresFiscales(3))throw Object.assign(Error('No se pudieron leer los valores fiscales vigentes (salario mínimo, UMA, subsidio e ISR). '+(cargarValoresFiscales.negado?
+    'Tu sesión terminó o tu cuenta no tiene permiso: vuelve a entrar y, si sigue igual, avisa al administrador.':'Revisa la conexión y vuelve a abrir esta ventana.')),{fiscal:true});
 }
 /* Huecos de vigencia entre dos fechas: qué valor falta, desde cuándo y cuál fue el último. */
 function valoresFiscalesFaltantes(desde,hasta){

@@ -6,6 +6,12 @@
 // - Cada solicitud queda registrada: tabla/RPC, columnas, filtros, orden, rango, filas, bytes, inicio/fin.
 'use strict';
 const crypto=require('node:crypto');
+/* La tabla fiscal del servidor responde siempre con renglones: aquí, los mismos 2025-2026 que el programa trae de respaldo. */
+let _fiscales=null;
+function valoresFiscales(){
+ if(!_fiscales){const vm=require('node:vm'),c=vm.createContext({});vm.runInContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../frontend/modulos/27-fiscal-costos.js'),'utf8')+';FISC();',c);_fiscales=vm.runInContext('JSON.stringify(FISC.base)',c);}
+ return JSON.parse(_fiscales);
+}
 
 function prng(seed){let s=seed>>>0||1;return ()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
 const pad=(n,l=4)=>String(n).padStart(l,'0');
@@ -145,6 +151,7 @@ function crearServidor({datos,latencia={base:80,porCien:2},rpcExtra={},sinFotogr
  const idx=(t,o)=>{const k=t+':'+o;if(!porObra.has(k))porObra.set(k,datos[t].filter(r=>r.obra_id===o));return porObra.get(k);};
  const rpcs={
   control_puede_eliminar_cheques:()=>true,
+  control_valores_fiscales:()=>({administrador:false,historial:[],valores:valoresFiscales()}),
   control_conteo_centros_rapido:({p_obras})=>Object.fromEntries((p_obras||[]).map(o=>[o,idx('trabajadores',o).filter(w=>!w.eliminado&&w.estatus!=='BAJA').length])),
   control_padron_centro_rapido:({p_obra})=>{
    const campos='id obra_id no_trab nombres primer_apellido segundo_apellido estatus contratista puesto id_cuadrilla periodo_pago semana_ingreso fecha_alta fecha_baja fecha_reingreso movimiento_imss fecha_mov_imss curp rfc nss telefono correo updated_at'.split(' ');

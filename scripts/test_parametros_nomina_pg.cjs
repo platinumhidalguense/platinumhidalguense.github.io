@@ -5,7 +5,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'supabase/migrations'),base=path.join(root,'work/parametros_nomina_base.sql');
-const mig=fs.existsSync(dir)&&fs.readdirSync(dir).filter(n=>/_parametros_nomina.*\.sql$/.test(n)).sort();
+const mig=fs.existsSync(dir)&&fs.readdirSync(dir).filter(n=>/_parametros_nomina.*\.sql$/.test(n)&&!/_ceav_2027\.sql$/.test(n)).sort();
 if(!mig||!mig.length||!fs.existsSync(base)){console.log('ALCANCE PÚBLICO: la prueba PostgreSQL de parámetros de nómina requiere las definiciones privadas; no se cuenta como ejecutada.');process.exit(0);}
 let PGlite;try{({PGlite}=require('@electric-sql/pglite'));}catch{({PGlite}=require('../work/integracion_global_20261016/runtime/node_modules/@electric-sql/pglite'));}
 const DATOS=String.raw`

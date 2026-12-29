@@ -4,7 +4,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 let n=0;const J=x=>JSON.parse(JSON.stringify(x)),eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;},ok=(c,m)=>{assert(c,m);n++;},falla=(f,r,m)=>{assert.throws(f,r,m);n++;};
 const code=[];for(const p of JSON.parse(fs.readFileSync('frontend/modulos.json')).modules){const s=fs.readFileSync(p,'utf8');for(const k of acorn.parse(s,{ecmaVersion:'latest'}).body)if(k.type==='FunctionDeclaration'||k.type==='VariableDeclaration'&&k.declarations.some(d=>['PERIODOS','ISR_M','ISR_A','F_SEM','SEMANA1','normSem'].includes(d.id.name)))code.push(s.slice(k.start,k.end));}
 const O='centro',box={CFGEMP:{},DESC:[],WORKERS:[],OBRA:{id:O,nombre:'CENTRO FICTICIO',fecha_inicio:'2026-03-30'},OBRAS:[],console,document:{getElementById:()=>null,addEventListener(){},querySelector:()=>null}};box.window=box;vm.createContext(box);
-vm.runInContext(code.join('\n'),box);box.today=()=>'2026-12-29';box.fechaMexico=f=>String(f).slice(0,10);Object.assign(box,{fmtD:f=>f?String(f).slice(0,10).split('-').reverse().join('/'):'',money:v=>Number(v).toFixed(2)});
+vm.runInContext(code.join('\n'),box);box.today=()=>'2026-12-29';box.fechaMexico=f=>String(f).slice(0,10);Object.assign(box,{fmtD:f=>f?String(f).slice(0,10).split('-').reverse().join('/'):'',money:v=>Number(v).toFixed(2),esc:x=>String(x??'')});
 vm.runInContext(fs.readFileSync('frontend/modulos/114-parametros-nomina.js','utf8'),box);
 const P=box.PLATINUM_PARAMETROS;
 
@@ -126,6 +126,45 @@ eq([box.asDiasRango('2026-12-21','2027-01-03').length,box.asDiasRango('2026-12-2
  const falta=baja=>{const r=box.faltantesReciboDe({id:'r',obra_id:O,periodo_pago:'SEMANAL',estatus:'BAJA',fecha_alta:'2026-12-14',fecha_baja:baja},new Set());return J(r).filter(s=>s>=40);};
  eq(['2026-12-30','2027-01-01','2027-01-02','2027-01-04','2027-01-05'].map(b=>falta(b)),[[40],[40],[40,41],[40,41],[40,41]],'S41 empieza el 1 de enero');
  [box.OBRA,box.CIERRES,box.recibosDe,box.activoEn,box.isoWeekDe,box.semanaBaseObra]=antes;box.today=()=>'2026-12-29';}
+
+/* ---------- Avisos de la proyección: valores que faltan, salario mínimo del día de pago y netos con valores anteriores ---------- */
+{const antes=[box.calendarioNominaDe,box.FISC.valores],s7=(desde,pago)=>({desde,hasta:pago,fecha_pago:pago}),CAL={S39:s7('2026-12-21','2026-12-25'),S42:s7('2027-01-11','2027-01-15'),S46:s7('2027-02-08','2027-02-12')};
+ box.calendarioNominaDe=(w,s)=>w.periodo_pago==='QUINCENAL'?{desde:'2027-01-01',hasta:'2027-01-15',fecha_pago:'2027-01-15'}:s==='S40'?cal(c4):s==='S41'?cal(c10):CAL[s];
+ const ver=(ws,s)=>{const h=box.proyVistaFiscales(ws,s);return Object.fromEntries([...h.matchAll(/data-py-fiscales="(\w+)"[^>]*>(.*?)<\/div>/g)].map(m=>[m[1],m[2].replace(/<[^>]+>/g,'')]));};
+ const [bajo,medio,alto,mano]=gente,isr=box.FISC.base.find(x=>x.clave==='ISR_MENSUAL').valor;
+ eq(ver(gente,'S39'),{},'una semana de 2026 no avisa nada');eq(ver(gente,'S40'),{},'la nómina de 4 días se paga con valores de 2026: no avisa nada');
+ const a=ver(gente,'S41');eq(Object.keys(a),['faltan','minimo'],'la de 10 días recalcula el neto: no lo reporta como anterior');
+ ok(/Falta capturar para el 08\/01\/2027: Tarifa mensual de ISR\./.test(a.faltan)&&!/Seguro|UMI|sobre nóminas/.test(a.faltan),'sólo lo que cambia el sueldo');
+ ok(/^1 persona tiene un salario diario menor al mínimo de \$348\.12 que rige el 08\/01\/2027\..*#1\.$/.test(a.minimo),a.minimo);
+ const b=ver(gente,'S42'),dif=cent([medio].reduce((s,w)=>s+box.nominaSemanal(w,{fecha:'2027-01-15'}).neto-w.sal_semanal,0));
+ ok(b.faltan&&b.minimo,'también en semanas de siete días');ok([a.minimo,b.minimo].every(m=>/cuando la nómina anterior ya esté autorizada y a partir del 01\/01\/2027/.test(m)),'dice cuándo actualizar la ficha: una nómina abierta también cambiaría');ok(dif>1&&b.neto.startsWith('1 persona tiene en su ficha un sueldo neto calculado con valores fiscales anteriores. Con los capturados hasta hoy les corresponden $'+dif.toFixed(2)+' más entre todos por el periodo completo, sin faltas. No actualices el neto todavía')&&/lo que falta \(Tarifa mensual de ISR\)\. Son: #2\.$/.test(b.neto),b.neto);
+ eq(box.nominaSemanal(alto,{fecha:'2027-01-15'}).neto,alto.sal_semanal,'quien no recibe subsidio no cambia y no se reporta');ok(!/#4/.test(b.neto),'el neto capturado a mano no se reporta');
+ const nueva={...medio,sal_semanal:box.nominaSemanal(medio,{fecha:'2027-01-15'}).neto};ok(!ver([nueva],'S42').neto,'ficha ya actualizada: sin aviso');
+ ok(/^1 persona tiene en su ficha/.test(ver([medio],'S46').neto),'en febrero todavía reconoce el neto de 2026');
+ box.FISC.valores=[...box.FISC.valores,v('ISR_MENSUAL','2027-01-01','2027-12-31',isr)];eq(ver([nueva],'S42'),{},'con todo capturado y la ficha al día no hay avisos');eq(ver([nueva],'S41'),{});
+ // Con todo capturado sí se pide actualizar; antes de que rijan, dice desde cuándo: la ficha calcula con los valores del día en que se cambia.
+ const ya=ver([medio],'S42').neto;ok(/^1 persona tiene en su ficha.*Con los del 15\/01\/2027 les corresponden \$[\d.]+ más entre todos por el periodo completo, sin faltas\. Elige «Usar ese neto» en su ficha cuando la nómina anterior ya esté autorizada y a partir del 01\/01\/2027, porque la ficha calcula/.test(ya),ya);
+ box.today=()=>'2027-01-11';ok(/autorizada: #2\.$/.test(ver([medio],'S42').neto),'ya en enero no repite la fecha');box.today=()=>'2026-12-29';
+ // Una semana de siete días con parámetros (otro día de pago) también paga el neto de la ficha; sin subsidio se recalcula.
+ const p7=x=>cal({desde:'2027-01-11',hasta:'2027-01-17',fecha_pago:'2027-01-14',parametros:{dias_pago:7,dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO',...x}});
+ CAL.S42P=p7({});CAL.S42N=p7({subsidio:'NO'});eq(box.sueldoPeriodoSemanal(medio,CAL.S42P),medio.sal_semanal);ok(ver([medio],'S42P').neto,'siete días pagados en jueves');{const v=ver([medio],'S42N').neto,x=cent(-box.sueldoPeriodoDiferencia(medio,CAL.S42N));ok(x>1&&v.includes('$'+x.toFixed(2)+' más entre todos'),'sin subsidio se recalcula, pero el neto anterior cuenta como capturado: '+v);eq(ver([nueva],'S42N'),{});}
+ // Seguro de daños y UMI sólo cuentan cuando la retención va por días y hay créditos activos.
+ const cred=(id,modalidad,factor,x={})=>{const d={trabajador_id:id,tipo:'INFONAVIT',modalidad,factor,periodicidad:'SEMANAL',activo:true,recurrente:true,...x};return {...d,monto:box.retencionInfonavitDesdeAviso(d,nueva,7,box.retFecha('2027-01-17')),...x};};
+ box.DESC=[cred('w2','CUOTA_FIJA',1250),cred('w3','VSM_UMI',12,{activo:false})];
+ ok(/01\/2027: Seguro de daños INFONAVIT\./.test(ver([nueva,alto],'S41').faltan),'cuota fija: sólo el seguro');eq(ver([nueva,alto],'S42'),{},'en semana normal se retiene lo guardado');box.DESC[1].activo=true;ok(/Seguro de daños INFONAVIT, UMI de INFONAVIT\./.test(ver([nueva,alto],'S41').faltan));
+ box.DESC=[cred('w2','CUOTA_FIJA',1250,{monto:400})];eq(ver([nueva],'S41'),{},'importe capturado a mano: no usa el seguro');box.DESC=[cred('w2','CUOTA_FIJA',0,{monto:400})];eq(ver([nueva],'S41'),{},'sin factor tampoco');
+ box.DESC=[cred('w2','CUOTA_FIJA',1250,{infonavit_avisos_historial:[{desde:'2027-02-01',antes:{modalidad:'VSM_UMI',factor:12},despues:{modalidad:'CUOTA_FIJA',factor:1250}}]})];ok(/UMI de INFONAVIT\./.test(ver([nueva],'S41').faltan||''),'cuenta la modalidad que rige en el periodo');box.DESC=[];
+ // Subir sólo el salario diario deja el neto anterior: se pagaría menos y se avisa, también en la nómina por días.
+ const aMedias={...bajo,sd:348.12,sdi:365.29},bien={...aMedias,sal_semanal:box.nominaSemanal(aMedias,{fecha:'2027-01-15'}).neto},menos=cent(bien.sal_semanal-aMedias.sal_semanal);
+ let m=ver([aMedias],'S42');eq(Object.keys(m),['menor']);ok(m.menor.startsWith('1 persona tiene en su ficha un neto menor al que da su salario diario: en este periodo se les pagarían $'+menos.toFixed(2)+' menos entre todos')&&m.menor.endsWith('#1.'),m.menor);
+ m=ver([aMedias],'S41');const real=cent(box.sueldoPeriodoSemanal(bien,cal(c10))-box.sueldoPeriodoSemanal(aMedias,cal(c10)));eq(Object.keys(m),['menor']);ok(real>200&&m.menor.includes('$'+real.toFixed(2)+' menos'),'10 días: '+real+' '+m.menor);
+ eq([ver([bien],'S42'),ver([bien],'S41')],[{},{}],'con el neto actualizado no hay avisos');eq(ver([mano],'S42'),{},'un neto pactado mayor no se reporta');
+ const sinSubir=ver([bajo],'S42');eq(Object.keys(sinSubir),['minimo'],'quien está debajo del mínimo recibe una sola instrucción');ok(/el salario diario, el SDI y el neto antes de generar/.test(sinSubir.minimo));
+ const q={id:'q',obra_id:O,no_trab:9,periodo_pago:'QUINCENAL',sd:316,sdi:332.46,sal_semanal:4610.69};eq(Object.keys(ver([q],'Q2701')),['minimo'],'la quincena avisa del mínimo; su neto lo revisa el ISR quincenal');
+ eq(Object.keys(ver(Array.from({length:14},(_,i)=>({...bajo,no_trab:i+1})),'S41')),['minimo']);ok(/#12 y 2 más\.$/.test(ver(Array.from({length:14},(_,i)=>({...bajo,no_trab:i+1})),'S41').minimo),'lista larga resumida');
+ eq(ver([{...bajo,sd:null},{...bajo,sd:0}],'S41'),{},'sin salario capturado no se inventa');
+ eq(['S39','S40','S41','S42'].map(s=>Object.keys(ver([{...medio,sal_semanal:2000}],s))),[['menor'],['menor'],['menor'],['menor']],'neto capturado por debajo del cálculo: se dice en cualquier periodo');
+ [box.calendarioNominaDe,box.FISC.valores]=antes;}
 
 /* ---------- Pares configurados ---------- */
 eq(P.pares({configurados:[c4,c10]}).map(x=>[x.lunes,x.primera.hasta,x.segunda.desde]),[['2026-12-28','2026-12-31','2027-01-01']]);eq(P.pares({configurados:[c10]})[0].lunes,'2026-12-28','una sola parte conserva su par');eq(P.pares({}),[]);

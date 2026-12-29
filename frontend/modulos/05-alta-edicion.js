@@ -395,8 +395,28 @@ function formDocEstado(clave,estado,marcado){
   status.closest('.wf-doc').dataset.status=valor;
   $('worker-form-body').dataset.dirty='1';actualizarResumenFormulario();
 }
+/* Neto que da el motor con el SD y el SDI escritos y los valores fiscales de hoy; null si falta un dato o no hay motor configurado.
+   El salario registrado no se cambia solo (puede ser pactado), pero es lo que paga la nómina: si no coincide, se dice y se ofrece. */
+function wfNetoCalculado(){
+  const sd=Number($('f-sd')?.value),sdi=Number($('f-sdi')?.value);if(!(sd>0)||!(sdi>0))return null;
+  try{const n=redondearCentavos(sueldoNetoPeriodo(sd,sdi,trabajadorNominaFormulario()).neto);return n>0?n:null;}catch(e){return null;}
+}
+function wfNetoAviso(){
+  const sal=$('f-sal_semanal'),ayuda=$('h-sal_semanal');if(!sal||!ayuda)return;
+  const n=wfNetoCalculado(),v=Number(sal.value)||0,previo=$('wf-neto');
+  if(n==null||Math.abs(v-n)<1){previo?.remove();return;}
+  const texto=`Con el salario diario escrito y los valores fiscales de hoy, el neto calculado es $${money(n)}; la nómina paga el importe de este campo.`;
+  if(previo?.dataset.texto===texto)return;
+  previo?.remove();
+  ayuda.insertAdjacentHTML('afterend',`<div class="fhint" id="wf-neto" aria-live="polite" style="color:var(--amber)">${esc(texto)} <a href="#" onclick="event.preventDefault();wfUsarNeto()">Usar ese neto</a></div>`);
+  $('wf-neto').dataset.texto=texto;
+}
+function wfUsarNeto(){
+  const sal=$('f-sal_semanal'),n=wfNetoCalculado();if(!sal||n==null)return;
+  sal.value=n.toFixed(2);sal.dataset.sugerido=sal.value;$('worker-form-body').dataset.dirty='1';actualizarResumenFormulario();sal.focus?.();
+}
 function actualizarResumenFormulario(){
-  actualizarEdadFormulario();
+  actualizarEdadFormulario();wfNetoAviso();
   wfEstadoGuardado();
   const resumen=$('wf-review');if(!resumen)return;
   const valor=id=>($('f-'+id)?.value||'').trim();
@@ -952,6 +972,14 @@ function validateWorker(w,editId,{marcar=true}={}){
     const sdAntes=(form?.dataset?.workerId===editId&&form._wfOriginal||previo).sd,ley=sdiInicialSugerido(w.sd,w.fecha_reingreso||w.fecha_alta);
     if(Number(w.sdi)===Number(previo.sdi)){if(Number(w.sd)!==Number(sdAntes)&&Math.abs(Number(w.sdi)-ley)>=.01)warns.push(`Cambió el salario diario (${sdAntes==null?'sin capturar':'$'+sdAntes} → $${w.sd}) pero el SDI sigue siendo el anterior ($${w.sdi}). Con prestaciones de ley sería $${ley}. Corrígelo o confírmalo con NOI.`);}
     else if(el?.dataset?.sugerido!=null&&el.dataset.sugerido===el.value)warns.push(`El SDI cambia de $${previo.sdi} a $${w.sdi}: es una estimación con prestaciones de ley, no el dato de NOI. Verifícalo antes de avisar al IMSS.`);
+  }
+  // El salario diario cambió y el neto no: la nómina seguiría pagando el anterior.
+  if(Number(previo?.sal_semanal)>0&&Number(w.sd)>0&&Number(w.sdi)>0){
+    const form=typeof $==='function'?$('worker-form-body'):null,antes=form?.dataset?.workerId===editId&&form._wfOriginal||previo;
+    if((Number(w.sd)!==Number(antes.sd)||Number(w.sdi)!==Number(antes.sdi))&&Number(w.sal_semanal)===Number(antes.sal_semanal)){
+      let n=0;try{n=redondearCentavos(sueldoNetoPeriodo(w.sd,w.sdi,{...previo,...w}).neto);}catch(e){}
+      if(n>0&&Math.abs(n-Number(w.sal_semanal))>=1)warns.push(`Cambió el salario diario o el integrado, pero el neto sigue siendo el anterior ($${money(w.sal_semanal)}) y es lo que paga la nómina. Con los datos nuevos corresponde $${money(n)}: si no es un sueldo pactado, regresa y elige «Usar ese neto» en Salario del periodo.`);
+    }
   }
   if(previo?.no_trab!=null&&w.no_trab==null)
     warns.push(`${fullName(w)||'El trabajador'} se quedará SIN NÚMERO (tenía el #${previo.no_trab}). Sin número no sale en los archivos para NOI.`);

@@ -41,6 +41,20 @@ const puesto=h=>{h.$('f-puesto').value='OFICIAL ALBAÑIL';h.c.tabAssist();};
   h=await abrir({sd:326});sd(h,'362');eq((await guarda(h))[2],0,'si el SDI ya es el de ese sueldo no pide corregirlo');
   h=await abrir({sd:null});sd(h,'500');await guarda(h);ok(/\(sin capturar → \$500\)/.test(h.c.preguntas.join(' ')),'ficha sin sueldo');
   h=await abrir();h.c.WORKERS[0]={...h.c.WORKERS[0],sd:400};h.escribir('f-telefono','7710000009');eq((await guarda(h))[2],0,'el sueldo que cambió otra persona no se atribuye a esta captura');}
+ // 2 ter. Si el neto registrado no es el que da el salario diario, la ficha lo dice y ofrece usarlo; nunca lo cambia sola.
+ {const sd=(h,v)=>{h.escribir('f-sd',v);h.$('f-sd').dispatchEvent(new h.window.Event('change',{bubbles:true}));},neto=h=>h.$('wf-neto')?.textContent||'',netos=h=>h.c.preguntas.filter(p=>/el neto sigue siendo el anterior/.test(p)).length,
+   guardaNeto=async h=>{await h.c.saveWorker('w1');const u=h.escrituras.at(-1)?.update||{};return ['sal_semanal' in u?u.sal_semanal:'sin cambio',netos(h)];};
+  let h=await abrir();eq(neto(h),'','el neto de la ficha es el calculado (362 × 6): sin aviso');
+  sd(h,'500');ok(/el neto calculado es \$3,?000\.00; la nómina paga el importe de este campo\. Usar ese neto/.test(neto(h)),neto(h));eq(Number(h.$('f-sal_semanal').value),2172,'el importe registrado no se cambia solo');
+  eq((await guardaNeto(h))[1],1,'al guardar pregunta: se pagaría el neto anterior');ok(/\(\$2,?172\.00\) y es lo que paga la nómina\. Con los datos nuevos corresponde \$3,?000\.00/.test(h.c.preguntas.join(' ')));
+  h=await abrir();sd(h,'500');h.$('worker-form-body').dataset.dirty='';h.c.wfUsarNeto();eq([h.$('f-sal_semanal').value,neto(h),h.$('worker-form-body').dataset.dirty],['3000.00','','1'],'un clic usa el calculado y cuenta como captura');eq(await guardaNeto(h),[3000,0]);
+  h=await abrir();sd(h,'500');h.c.wfUsarNeto();sd(h,'362');eq([Number(h.$('f-sal_semanal').value),neto(h)],[2172,''],'al volver al sueldo de la ficha regresa el suyo');
+  h=await abrir();h.c.smAssist(20);ok(/el neto calculado es \$2,?010\.24/.test(neto(h)),'con SM+20 también');eq((await guardaNeto(h))[1],1);
+  h=await abrir({sal_semanal:2100});ok(/es \$2,?172\.00/.test(neto(h)),'mismo salario diario con un neto de valores anteriores');h.c.wfUsarNeto();eq(await guardaNeto(h),[2172,0]);
+  h=await abrir({sal_semanal:2100});h.escribir('f-telefono','7710000009');eq((await guardaNeto(h))[1],0,'un cambio ajeno al sueldo no pregunta');
+  h=await abrir();sd(h,'500');h.escribir('f-sal_semanal','2900');eq(await guardaNeto(h),[2900,0],'un neto escrito a mano se respeta');
+  h=await abrir();h.c.sueldoNetoPeriodo=()=>{throw Error('sin motor');};sd(h,'500');eq([neto(h),(await guardaNeto(h))[1]],['',0],'sin motor configurado no estorba');
+  h=await abrir({sd:null});eq(neto(h),'','sin salario diario no calcula');}
  // 3. Dirección y código postal siempre coinciden, y el cambio cuenta como captura sin guardar.
  for(const [cp,campo,sucio,abierto] of [['4203','42000','',true],['','','1',false],['42184','42184','1',false]]){const h=await abrir();h.$('worker-form-body').dataset.dirty='';h.c.openDireccionAsistente();
   for(const [k,v] of Object.entries({calle:'CALLE NUEVA',ext:'9',col:'CENTRO',cp,mun:'TIZAYUCA',edo:'HIDALGO'}))h.$('da-'+k).value=v;const antes=h.$('f-direccion').value;h.c.aplicarDireccion();

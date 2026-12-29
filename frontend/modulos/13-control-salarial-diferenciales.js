@@ -310,7 +310,7 @@ function pcExigirMismasFechas(ids,desde,hasta){
 async function pcDatosFrescos(codigo){
   const ids=obrasEmpresa(codigo).map(o=>o.id);
   if(!ids.length)throw Error('Esta empresa no tiene centros de trabajo disponibles.');
-  await calendariosDeCentros(ids);
+  await Promise.all([calendariosDeCentros(ids),valoresFiscalesFrescos()]);
   const rs=await Promise.all([
     fetchAllRows(()=>sb.from('trabajadores').select('*').in('obra_id',ids).eq('eliminado',false)),
     fetchAllRows(()=>sb.from('descuentos').select('*').in('obra_id',ids)),

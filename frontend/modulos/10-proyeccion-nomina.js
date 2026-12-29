@@ -68,7 +68,7 @@ async function leerEntradasNominaRapidas(id,semana=null){
 }
 async function pyDatosFrescos(entradas=null){
   globalThis._PY_FRESCOS=false;
-  const id=OBRA&&OBRA.id;
+  const id=OBRA&&OBRA.id,turno=globalThis._PY_TURNO=(globalThis._PY_TURNO||0)+1;
   if(!id)return false;
   const bases=[WORKERS,DESC,DIFS,ALTAS_CORTAS,FINTRANS];
   const [{data:tw,error:e1},{data:ds,error:e2},{data:df,error:e3},{data:ab,error:e4},{data:ft,error:e5}]=entradas?
@@ -82,6 +82,7 @@ async function pyDatosFrescos(entradas=null){
   if(OBRA.id!==id)return false;
   if(e1||e2||e3||e4||e5||[tw,ds,df,ab,ft].some(x=>!Array.isArray(x))){
     const error=e1||e2||e3||e4||e5||{message:'Respuesta incompleta de nómina'};
+    if(globalThis._PY_TURNO!==turno){toast('No se generó la proyección con datos obsoletos: '+error.message,'err');return false;}
     if($('py-prev'))$('py-prev').innerHTML='<div class="fhint" style="color:var(--red)">No se pudieron actualizar los datos de la proyección. Cierra y vuelve a abrir esta ventana antes de exportar.</div>';
     if($('py-btn'))$('py-btn').disabled=true;
     if($('py-ambas'))$('py-ambas').disabled=true;
@@ -90,7 +91,7 @@ async function pyDatosFrescos(entradas=null){
   }
   try{
     // Los días y la fecha de pago de la nómina pudieron cambiar en otra sesión (Parámetros de nómina).
-    if(typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.cargar)await window.PLATINUM_PERIODOS.cargar(id,null,true);
+    await Promise.all([typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.cargar?.(id,null,true),valoresFiscalesFrescos()]);
     if(OBRA.id!==id)return false;
     const bajas=await proyLeerBajasHistoricas(tw||[],id);
     const historicos=(await proyCargarHistoricos(tw||[])).concat(await proyLeerFiniquitos(bajas));
@@ -110,7 +111,9 @@ async function pyDatosFrescos(entradas=null){
       return a?{...w,monto_finiquito:Number(a.monto_aplicado)}:w;
     });
   }catch(e){
-    if($('py-prev'))$('py-prev').innerHTML='<div class="fhint" style="color:var(--red)">No se pudieron consultar los finiquitos históricos o el aguinaldo aplicado. Vuelve a abrir la proyección.</div>';
+    if(OBRA?.id!==id)return false;
+    if(globalThis._PY_TURNO!==turno){toast(e.message,'err');return false;} // la ventana ya es de una apertura más reciente: no se borra
+    if($('py-prev'))$('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${e.fiscal?esc(e.message):'No se pudieron consultar los finiquitos históricos o el aguinaldo aplicado. Vuelve a abrir la proyección.'}</div>`;
     for(const bid of ['py-btn','py-ambas'])if($(bid))$(bid).disabled=true;
     toast(e.message,'err');return false;
   }
@@ -172,6 +175,7 @@ async function pyPreview(){
     avisos+=proyVistaDiferenciales(act,sem);
     const versiones=window.PLATINUM_FLOWS?await window.PLATINUM_FLOWS.obtenerVersiones([OBRA.id],sem):null;
     if(versiones)({act,fins}=window.PLATINUM_FLOWS.filtrarAbiertos(act,fins,versiones));
+    avisos+=proyVistaFiscales(act,sem); // lo ya cerrado conserva sus importes: no se avisa
     // Créditos activos que este periodo retienen $0: se avisa aunque otro cálculo impida mostrar la proyección.
     if(typeof retAvisoEnCero==='function')avisoCero=retAvisoEnCero(act,sem);
     const audits=await proyLeerFiniquitos(fins);
@@ -226,11 +230,46 @@ function proyVistaParametros(sem,act,periodo){
     let r;try{r=semRange(parseInt(String(sem).replace(/\D/g,'')));}catch(e){return '';}
     return r[0].slice(0,4)===r[1].slice(0,4)?'':`<div class="fhint" data-py-cambio-anio role="alert" style="margin-top:8px;color:var(--amber)"><b>Esta semana cruza el cambio de año (${fmtD(r[0])} al ${fmtD(r[1])}) y se está calculando completa, de siete días.</b> Si se paga en dos nóminas, configúrala antes de generar.${abrir('Parámetros de nómina')}</div>`;
   }
-  const f=FISC(p.fecha_pago),ws=act.filter(w=>periodoPago(w)==='SEMANAL');
-  void[f.sm,f.uma,f.tarifa,f.subsidio_pct,f.subsidio_tope_mensual];
-  const faltan=[...f.provisional],mano=ws.filter(w=>sueldoPeriodoDiferencia(w,calendarioConParametros(w,sem))!==0);
-  return `<div class="fhint" data-py-parametros style="margin-top:8px;color:var(--txt)"><b>Nómina de ${p.parametros.dias_pago} días</b> (${fmtD(p.desde)} al ${fmtD(p.hasta)}), se paga el ${fmtD(p.fecha_pago)}. Sueldo, ISR, subsidio, IMSS y créditos van por esos días${p.parametros.subsidio==='NO'?', <b>sin subsidio al empleo</b>':''}.${mano.length?` ${mano.length} persona${mano.length===1?' tiene':'s tienen'} un neto capturado distinto al del cálculo: su diferencia se paga en proporción a los días.`:''}${abrir('Ver parámetros')}</div>`
-    +(faltan.length?`<div class="fhint" data-py-fiscales role="alert" style="margin-top:8px;color:var(--red)"><b>Falta capturar para el ${fmtD(p.fecha_pago)}: ${esc(faltan.map(k=>FISC.nombres[k]).join(', '))}.</b> Se está usando el último valor registrado; el administrador los captura en Sistema → Valores fiscales.</div>`:'');
+  const ws=act.filter(w=>periodoPago(w)==='SEMANAL'),mano=ws.filter(w=>sueldoPeriodoDiferencia(w,calendarioConParametros(w,sem))!==0);
+  return `<div class="fhint" data-py-parametros style="margin-top:8px;color:var(--txt)"><b>Nómina de ${p.parametros.dias_pago} días</b> (${fmtD(p.desde)} al ${fmtD(p.hasta)}), se paga el ${fmtD(p.fecha_pago)}. Sueldo, ISR, subsidio, IMSS y créditos van por esos días${p.parametros.subsidio==='NO'?', <b>sin subsidio al empleo</b>':''}.${mano.length?` ${mano.length} persona${mano.length===1?' tiene':'s tienen'} un neto capturado distinto al del cálculo: su diferencia se paga en proporción a los días.`:''}${abrir('Ver parámetros')}</div>`;
+}
+/* Valores fiscales del día de pago: cuáles faltan por capturar, quién quedó debajo del salario mínimo de ese día y a quién se
+   le paga el neto que su ficha guardó con valores anteriores (sólo cuando la semana paga ese neto tal cual; si va por días se
+   recalcula, y la quincena lo dice al revisar su ISR). La ficha calcula el neto con los valores del día en que se cambia: por
+   eso se dice desde cuándo, y no se pide actualizarlo mientras falte un valor del que depende. Son avisos: no cambian importes
+   ni detienen la nómina. */
+function proyVistaFiscales(act,sem){
+  const dias=new Map(),NETO=clavesDelNeto(),creditos=DESC.filter(x=>x.activo&&x.recurrente&&String(x.tipo||'').toUpperCase()==='INFONAVIT');
+  for(const w of act){
+    let c;try{c=calendarioNominaDe(w,sem);}catch(e){continue;}
+    const d=c?.fecha_pago,sd=Number(w.sd)||0;if(!d)continue;
+    let g=dias.get(d);
+    if(!g){
+      const f=FISC(d),sm=f.sm;void[f.uma,f.tarifa,f.subsidio_pct,f.subsidio_tope_mensual];
+      const rige=['SM_GENERAL',...NETO].map(k=>vigenciaFiscal(k,d)?.desde||'').sort().at(-1);
+      g={f,sm,rige,bajos:[],viejos:[],falta:0,cortos:[],menos:0,previas:vigenciasAnterioresNeto(d)};dias.set(d,g);
+    }
+    // La retención por días se calcula de nuevo con el seguro de daños y, si el crédito va en veces la UMI, con ella.
+    if(c.parametros)for(const x of creditos)if(x.trabajador_id===w.id&&infonavitPeriodoParametros(x,w,c)!=null)void[g.f.seg,String(infonavitCreditoAFecha(x,c.hasta).modalidad||'').toUpperCase()==='VSM_UMI'&&g.f.umi];
+    if(sd>0&&sd<g.sm){g.bajos.push(w);continue;}
+    const neto=redondearCentavos(Number(w.sal_semanal)||0);if(periodoPago(w)==='QUINCENAL'||!(neto>0)||!(sd>0))continue;
+    // Siete días pagan el neto de la ficha tal cual; por días se recalcula y sólo cuenta la parte que el motor toma como capturada a mano.
+    const con=fecha=>nominaSemanal(w,{faltas:0,fecha}).neto,porDias=c.parametros&&sueldoPeriodoSemanal(w,c)!==neto;
+    const dif=redondearCentavos(porDias?-sueldoPeriodoDiferencia(w,c):con(d)-neto);if(porDias?!dif:Math.abs(dif)<1)continue;
+    if(g.previas.some(h=>Math.abs(con(h)-neto)<1)){g.viejos.push(w);g.falta=redondearCentavos(g.falta+dif);}
+    else if(dif>0){g.cortos.push(w);g.menos=redondearCentavos(g.menos+dif);}
+  }
+  const gente=n=>n===1?'1 persona tiene':n+' personas tienen';
+  const quienes=ws=>esc(ws.slice(0,12).map(w=>'#'+(w.no_trab??'—')).join(', '))+(ws.length>12?` y ${ws.length-12} más`:'');
+  const aviso=(tipo,color,html)=>`<div class="fhint" data-py-fiscales="${tipo}" role="alert" style="margin-top:8px;color:var(--${color})">${html}</div>`;
+  return [...dias].sort(([a],[b])=>a<b?-1:1).map(([d,g])=>{
+    const nombres=ks=>esc(ks.map(k=>FISC.nombres[k]).join(', ')),faltan=g.f.provisional,delNeto=faltan.filter(k=>NETO.includes(k));
+    const cuando=g.rige>today()?` y a partir del ${fmtD(g.rige)}, porque la ficha calcula el neto con los valores del día en que la cambias`:'';
+    return (faltan.length?aviso('faltan','red',`<b>Falta capturar para el ${fmtD(d)}: ${nombres(faltan)}.</b> Se está usando el último valor registrado; el administrador los captura en Sistema → Valores fiscales.`):'')
+    +(g.bajos.length?aviso('minimo','red',`<b>${gente(g.bajos.length)} un salario diario menor al mínimo de $${money(g.sm)} que rige el ${fmtD(d)}.</b> Actualiza en su ficha el salario diario, el SDI y el neto antes de generar ésta, cuando la nómina anterior ya esté autorizada${cuando}: ${quienes(g.bajos)}.`):'')
+    +(g.cortos.length?aviso('menor','red',`<b>${gente(g.cortos.length)} en su ficha un neto menor al que da su salario diario: en este periodo se les pagarían $${money(g.menos)} menos entre todos, sin contar faltas.</b> Pasa cuando se sube el salario y no el neto. Revisa su ficha y elige «Usar ese neto»; si es un sueldo pactado, déjalo: ${quienes(g.cortos)}.`):'')
+    +(g.viejos.length?aviso('neto','amber',`<b>${gente(g.viejos.length)} en su ficha un sueldo neto calculado con valores fiscales anteriores.</b> Con los ${delNeto.length?'capturados hasta hoy':'del '+fmtD(d)} ${g.falta<0?'serían':'les corresponden'} $${money(Math.abs(g.falta))} ${g.falta<0?'menos':'más'} entre todos por el periodo completo, sin faltas. ${delNeto.length?
+      `No actualices el neto todavía: puede volver a cambiar cuando se capture lo que falta (${nombres(delNeto)}). Son`:`Elige «Usar ese neto» en su ficha cuando la nómina anterior ya esté autorizada${cuando}`}: ${quienes(g.viejos)}.`):'');}).join('');
 }
 /* Sólo quien ve el control interno salarial puede saber que hay diferenciales sugeridos sin guardar. No bloquea: son
    opcionales. En la segunda quincena el control interno ya puede entrar con el ajuste de ISR, así que no se avisa. */

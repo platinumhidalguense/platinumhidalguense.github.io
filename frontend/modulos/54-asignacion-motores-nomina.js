@@ -56,10 +56,15 @@ function calendarioNominaDe(w,sem){
   const inicio=ajeno?retSumarDias(semanaBaseObra(o),(n-1)*7):'',rango=ajeno?[inicio,retSumarDias(inicio,6)]:semRange(n);
   return periodoPago(w)==='QUINCENAL'?calendarioNominaQuincenal(...rango):calendarioNominaSemanal(...rango);
 }
-function sueldoNetoPeriodo(sd,sdi,trabajador){
+function sueldoNetoPeriodo(sd,sdi,trabajador,fecha){ // fecha: con los valores fiscales de ese día; sin ella, los de hoy
   const w={...trabajador,sd:Number(sd)||0,sdi:Number(sdi)||Number(sdiInicialSugerido(sd))};
-  const n=nominaPeriodo(w,{faltas:0});
+  const n=nominaPeriodo(w,{faltas:0,...(fecha?{fecha,hasta:fecha}:{})});
   return {neto:n.neto,isr:n.isr,imss:n.imssObr,sub:n.subsidio,bruto:n.bruto,periodo:n.periodo,motor:motorNominaDe(w)};
+}
+/* ¿El neto registrado es el que daba el motor, con el SD y el SDI de la ficha, antes del último cambio de valores fiscales? */
+function netoDeValoresAnteriores(w){
+  const neto=Number(w?.sal_semanal)||0;
+  return neto>0&&vigenciasAnterioresNeto(today()).some(f=>Math.abs(sueldoNetoPeriodo(w.sd,w.sdi,w,f).neto-neto)<1);
 }
 function trabajadorNominaFormulario(){
   const id=$('worker-form-body')?.dataset?.workerId,anterior=(typeof WORKERS!=='undefined'?WORKERS:[]).find(w=>w.id===id)||{};
