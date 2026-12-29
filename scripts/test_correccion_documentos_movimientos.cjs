@@ -5,6 +5,7 @@ const tablas={mov:[],trabajadores:[]},db=base(tablas),avisos=[];
 const c=contexto([['00-configuracion-utilidades.js',['fechaMexico']],...fechas,
  ['06-movimientos-historial.js',['CAMPOS_SAL','histCambiaSalario','histCambiaSBC','histSalarioFila','acusesPorCambio']],
  ['14-importacion-documental.js',['MOV_IMSS','CAUSA_BAJA','parseAcuseIMSS','partirConstancias','tipoMovAcuse']],
+ ['121-guardado-confirmado.js',['sinRespuesta','avisoDudoso','mismoValor','mismoDato','guardarCambio']],
  ['36-imss-sin-servicio-st7.js',['CTRL_DIAS_MOV','CTRL_MOV_FICHA','CTRL_MOV_ABIERTOS','ctrlDiasEntre','ctrlMovimientosDeFichas','ctrlMovimientosDeSalario','ctrlFichaPresentada','ctrlCerrarMovimientoAcuse','bajaImssPendiente']]],{
  window:{},WORKERS:[],DOCSX:[],OBRA:{id:'o'},USER:{email:'x@prueba.test'},CTRL_TABLAS:{mov:'mov'},Intl,today:()=>'2026-12-23',semObra:()=>39,semRange:()=>['2026-12-21','2026-12-27'],fmtD:v=>v,money:v=>Number(v).toFixed(2),fullName:w=>w.nombres,toast:m=>avisos.push(m),renderTable(){},
  guardadoSinConfirmar:async q=>{const r=await q;return r.error?.message||(r.data?.length?'':'sin cambios');},sb:db});

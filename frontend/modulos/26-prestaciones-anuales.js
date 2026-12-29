@@ -159,7 +159,7 @@ function ptuRepartir(filas,utilidad,noReclamada=0){
   });
   return {bolsa:bolsa/100,repartido:repartido/100,excedente:(bolsa-repartido)/100,participan:xs.length,topados,topeSD,topeDePlanta:planta.length>0,confianza:xs.filter(f=>f.clase==='CONFIANZA').length};
 }
-async function ptuServidor(accion,datos){const {data,error}=await sb.rpc('control_ptu',{p_accion:accion,p_datos:datos});if(error)throw Error(error.message||'No se pudo consultar el reparto');return data;}
+async function ptuServidor(accion,datos){const {data,error}=await sb.rpc('control_ptu',{p_accion:accion,p_datos:datos});if(error)throw Object.assign(Error(error.message||'No se pudo consultar el reparto'),{code:error.code});return data;}
 async function openPTU(){
   const anio=Number(today().slice(0,4))-1;
   window._PTU=null;
@@ -312,16 +312,27 @@ function ptuPintarTotales(){
 const ptuFirma=xs=>JSON.stringify(xs.map(p=>[p.id,!!p.incluir,p.tipo,p.clase,Number(p.dias),Number(p.salario),p.prom==null?null:Number(p.prom),Number(p.final)]).sort((a,b)=>a[0]<b[0]?-1:1));
 async function ptuGuardar(){
   const s=window._PTU,b=$('ptu-guardar');if(!s?.calc||b.disabled)return false;
-  b.disabled=true;
-  try{
-    const personas=ptuDatos(); // lo enviado: lo que se edite mientras guarda queda pendiente
-    const g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:s.info.guardado?.revision||0,utilidad:s.utilidad,no_reclamada:s.noReclamada,personas});
-    s.info.guardado={...g,personas};s.filas.forEach(f=>{f.nueva=false;});
+  let hecho=false;
+  try{await ocupado(b,async()=>{
+    const personas=ptuDatos(),envio={utilidad:s.utilidad,no_reclamada:s.noReclamada,personas},base=s.info.guardado?.revision||0; // lo enviado: lo que se edite mientras guarda queda pendiente
+    let g;try{g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:base,...envio});}
+    catch(e){
+      // Se perdió esta respuesta o la de un intento anterior: se lee lo guardado y, si es este mismo reparto, no se culpa a otra persona.
+      if(!sinRespuesta(e)&&!s.dudosos)throw e;
+      if(sinRespuesta(e))(s.dudosos??=[]).push(envio);
+      let v;try{v=(await ptuServidor('ABRIR',{empresa_codigo:s.empresa,ejercicio:s.anio})).guardado;}catch(x){throw sinRespuesta(e)?{claro:avisoDudoso('el reparto')}:e;}
+      const mio=v&&Number(v.revision)>base&&s.dudosos.some(d=>Number(v.utilidad)===d.utilidad&&(Number(v.no_reclamada)||0)===d.no_reclamada&&ptuFirma(v.personas)===ptuFirma(d.personas));
+      // Quedó guardado un intento anterior y desde entonces se corrigió algo: se guarda encima, como revisión nueva.
+      if(mio&&ptuFirma(v.personas)===ptuFirma(personas)&&Number(v.utilidad)===s.utilidad&&(Number(v.no_reclamada)||0)===s.noReclamada)g=v;
+      else if(mio)g=await ptuServidor('GUARDAR',{empresa_codigo:s.empresa,ejercicio:s.anio,revision:Number(v.revision),...envio});
+      else throw sinRespuesta(e)?{claro:'No se guardó porque se cortó la conexión. Vuelve a guardar.'}:e;
+    }
+    s.dudosos=null;s.info.guardado={...g,personas};s.filas.forEach(f=>{f.nueva=false;});
     CFGEMP.ptu_ultimo={...CFGEMP.ptu_ultimo,empresas:{...CFGEMP.ptu_ultimo?.empresas,[s.empresa]:{anio:s.anio,fecha:today(),repartido:Number(g.repartido),revision:g.revision}}};
     if(window._PTU===s&&$('ptu'))ptuPintarFilas();
-    toast(`PTU ${s.anio} de ${razonSocialEmpresa(s.empresa)} guardada (revisión ${g.revision}).`,'ok');renderAnualView();return true;
-  }catch(e){toast('No se guardó: '+e.message,'err');return false;}
-  finally{b.disabled=false;}
+    toast(`PTU ${s.anio} de ${razonSocialEmpresa(s.empresa)} guardada (revisión ${g.revision}).`,'ok');renderAnualView();hecho=true;
+  });}catch(e){toast(e.claro||textoNoGuardado(e,'No se guardó: ','el reparto'),'err');}
+  return hecho;
 }
 async function ptuExportar(){
   const s=window._PTU,c=s&&ptuCalcular();if(!c)return;

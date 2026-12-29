@@ -15,7 +15,7 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;},si=(v,m)=>{assert(v,m);
  // Eliminar un lote se limita al centro abierto aunque otro centro repita el folio.
  const filtros=[],el={};const q={delete:()=>q,select:()=>q,eq:(k,v)=>{filtros.push([k,v]);return q;},then:(r,x)=>Promise.resolve({data:[{id:1}],error:null}).then(r,x)};
  const e=vm.createContext({OBRA:{id:'o1',nombre:'C'},USER:{email:'a@ejemplo.test'},PAGOS:[{folio_lote:'F1',obra_id:'o1',monto:1}],WORKERS:[],esAdmin:()=>true,confirm:()=>true,prompt:()=>'ELIMINAR',toast(){},markWrite(){},closeModal(){},loadPagos:async()=>{},renderPagosView(){},reloadPagos:async()=>{},loadAll:async()=>{},render(){},money:String,$:id=>el[id]??={innerHTML:'',value:'clave',disabled:false},sb:{from:()=>q,auth:{signInWithPassword:async()=>({error:null})}},esc:String,fmtD:String,setTimeout});
- vm.runInContext(extraer(banca,['eliminarPagoLote']),e);await vm.runInContext("eliminarPagoLote('F1')",e).catch(()=>{});
+ Object.assign(e,{unaVez:(b,guardar)=>guardar(),sinRespuesta:()=>false});vm.runInContext(extraer(banca,['eliminarPagoLote']),e);await vm.runInContext("eliminarPagoLote('F1',{})",e).catch(()=>{});
  si(filtros.some(f=>f[0]==='folio_lote'&&f[1]==='F1')&&filtros.some(f=>f[0]==='obra_id'&&f[1]==='o1'),'borra por folio y centro');
 
  // Motivo técnico del asistente: la causa, sin direcciones ni identificadores largos.

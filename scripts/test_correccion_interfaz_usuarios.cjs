@@ -6,7 +6,7 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),b,m);n
  const U=(id,x)=>({user_id:id,email:id+'@prueba.local',nombre:id.toUpperCase(),rol:'CAPTURISTA',activo:true,full_access:false,puede_escribir:true,puede_eliminar:false,solo_contratos:false,empresas_permitidas:['PLATINUM'],obras_permitidas:[],updated_at:'t1',...x});
  let usuarios=[U('jefe',{rol:'ADMIN',full_access:true}),U('ana'),U('luis',{activo:false})],coincide=true;const cambios=[];
  const sb={from:t=>{if(t!=='app_usuarios'){const q={select:()=>q,order:()=>q,limit:async()=>({data:null,error:{message:'no existe'}})};return q;}
-  return{select:()=>({order:async()=>({data:structuredClone(usuarios),error:null})}),update:c=>{const f={};const q={eq:(k,v)=>{f[k]=v;return q;},select:async()=>{cambios.push([f,c]);return{data:coincide?[{user_id:f.user_id}]:[],error:null};}};return q;}};}};
+  return{select:()=>({order:async()=>({data:structuredClone(usuarios),error:null}),eq:(k,v)=>({maybeSingle:async()=>({data:{...usuarios.find(u=>u[k]===v),activo:false,updated_at:'t2'},error:null})})}),update:c=>{const f={};const q={eq:(k,v)=>{f[k]=v;return q;},select:async()=>{cambios.push([f,c]);return{data:coincide?[{user_id:f.user_id}]:[],error:null};}};return q;}};}};
  const p=pagina('',{NAV_STEP:'trabajadores',NAV_BUSY:false,NAV_MENU_ACCION:null,VIEW:'trab'});
  const m43=modulo('43');p.usar(modulo('00')+partes('29',['unaVez'])+m43.slice(m43.indexOf('/* ---------- USUARIOS Y PERMISOS')));
  const $=id=>p.document.getElementById(id),A=p.PLATINUM_USUARIOS;

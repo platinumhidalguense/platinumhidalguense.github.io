@@ -230,7 +230,8 @@ const primaDe=(w,obraPrima)=>{const p=w&&w.prima_rt;return (p!==null&&p!==undefi
 const tieneRPpropio=w=>!!(w&&((w.registro_patronal&&String(w.registro_patronal).trim())||(w.prima_rt!==null&&w.prima_rt!==undefined&&w.prima_rt!=='')));
 const MES=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
 /* Avisos. Los errores se quedan hasta cerrarlos con × (o hasta el siguiente intento); los demás duran según su texto. */
-function toast(msg,cls=''){
+/* accion (opcional): {texto,hacer}; muestra un botón dentro del aviso, p. ej. «Deshacer», y lo deja visible 12 segundos. */
+function toast(msg,cls='',accion=null){
   if(cls==='err')msg=textoError(msg);
   const caja=$('toasts'),error=cls==='err',t=document.createElement('div');
   if(cls==='ok'){CAPTURA.guardado();quitarErrores();}
@@ -242,8 +243,9 @@ function toast(msg,cls=''){
     const x=document.createElement('button');x.type='button';x.className='toast-x';x.textContent='×';x.setAttribute?.('aria-label','Cerrar aviso');x.onclick=()=>t.remove();
     t.appendChild?.(x);
   }
+  if(accion?.hacer&&t.appendChild){const b=document.createElement('button');b.type='button';b.className='toast-accion';b.textContent=accion.texto||'Deshacer';b.onclick=()=>{t.remove();accion.hacer();};t.appendChild(b);}
   caja.appendChild(t);
-  if(!error)setTimeout(()=>t.remove(),Math.min(12000,Math.max(4200,String(msg).length*70)));
+  if(!error)setTimeout(()=>t.remove(),accion?.hacer?12000:Math.min(12000,Math.max(4200,String(msg).length*70)));
 }
 /* Los mensajes propios pasan igual. Lo que llega del servidor o del navegador en inglés, o habla de archivos de instalación,
    se dice en claro y conserva lo que ya decía la pantalla; el texto original queda en la consola para soporte. */
@@ -296,11 +298,18 @@ function rotuloPeriodo(n,w){
   }catch(e){return 'S'+n;}
 }
 /* Situación de un pago, recibo o cierre en palabras. Una clave nueva se muestra sin guiones bajos. */
-const ESTADOS_CLAROS={FALTA_COMPROBANTE:'Falta comprobante bancario',PAGO_PARCIAL:'Pago parcial: revisar saldo',BANCO_REGISTRADO:'Transferencia registrada',CHEQUE_REGISTRADO:'Cheque registrado',PAGO_MIXTO_REGISTRADO:'Transferencia y cheque registrados',SIN_IMPORTE:'Importe cero: no exige pago',SIN_SERVICIO:'Sin servicio, en revisión',REVISAR_SIN_SERVICIO:'Revisar caso sin servicio',IMPORTE_POR_VERIFICAR:'Importe por verificar',REGISTRADO_SIN_BASE:'Pago registrado, falta con qué compararlo',REVISAR_FUENTES:'Fuentes en conflicto',SIN_ASIGNAR:'Pago sin trabajador vinculado',DIFERENCIA_REGISTRADA:'Importe distinto del esperado',TRANSFERENCIA_REPORTADA:'Transferencia reportada, falta comprobante',FALTA_RESPALDO_FISCAL:'Falta el recibo timbrado',SIN_XML_O_PDF_TIMBRADO:'Sin XML o PDF timbrado',CONTRADICCION_FISCAL:'Contradicción fiscal',DIFERENCIA_TIMBRADO:'Diferencia con lo timbrado',PREVISION_SOCIAL:'Previsión social',EN_REVISION:'En revisión',SIN_PAGO:'Sin pago',CONCILIADO_BANCO:'Conciliado con banco',DECLARADO_POR_ADMIN:'Declarado por administración'};
+const ESTADOS_CLAROS={VSM_UMI:'Veces UMA / VSM',FALTA_COMPROBANTE:'Falta comprobante bancario',PAGO_PARCIAL:'Pago parcial: revisar saldo',BANCO_REGISTRADO:'Transferencia registrada',CHEQUE_REGISTRADO:'Cheque registrado',PAGO_MIXTO_REGISTRADO:'Transferencia y cheque registrados',SIN_IMPORTE:'Importe cero: no exige pago',SIN_SERVICIO:'Sin servicio, en revisión',REVISAR_SIN_SERVICIO:'Revisar caso sin servicio',IMPORTE_POR_VERIFICAR:'Importe por verificar',REGISTRADO_SIN_BASE:'Pago registrado, falta con qué compararlo',REVISAR_FUENTES:'Fuentes en conflicto',SIN_ASIGNAR:'Pago sin trabajador vinculado',DIFERENCIA_REGISTRADA:'Importe distinto del esperado',TRANSFERENCIA_REPORTADA:'Transferencia reportada, falta comprobante',FALTA_RESPALDO_FISCAL:'Falta el recibo timbrado',SIN_XML_O_PDF_TIMBRADO:'Sin XML o PDF timbrado',CONTRADICCION_FISCAL:'Contradicción fiscal',DIFERENCIA_TIMBRADO:'Diferencia con lo timbrado',PREVISION_SOCIAL:'Previsión social',EN_REVISION:'En revisión',SIN_PAGO:'Sin pago',CONCILIADO_BANCO:'Conciliado con banco',DECLARADO_POR_ADMIN:'Declarado por administración',AUTORIZACION_PENDIENTE:'Pendiente de conciliador autorizado',VINCULACION_PENDIENTE:'Vinculación pendiente',CONFIRMACION_PENDIENTE:'Confirmación de cheque pendiente'};
 function textoEstado(v){
   const k=String(v??'');if(ESTADOS_CLAROS[k])return ESTADOS_CLAROS[k];
   return /^[A-ZÁÉÍÓÚÑ0-9]+(_[A-ZÁÉÍÓÚÑ0-9]+)+$/.test(k)?k[0]+k.slice(1).toLowerCase().replaceAll('_',' '):k;
 }
+/* Explicación de una resolución bancaria. El servidor a veces sólo repite la clave («AUTORIZACION PENDIENTE»): eso no explica nada y no se escribe. */
+function explicacionBanco(r){
+  const x=String(r?.resultado?.explicacion??r?.explicacion??'').trim(),llano=v=>String(v??'').replace(/_/g,' ').toUpperCase();
+  return llano(x)===llano(r?.estado)?'':x;
+}
+/* El mismo caso en los avisos del periodo, donde la clave llega con espacios. Una frase escrita no cambia. */
+function avisoClaro(v){const k=String(v??'');return /^[A-ZÁÉÍÓÚÑ]+( [A-ZÁÉÍÓÚÑ]+)+$/.test(k)?textoEstado(k.replace(/ /g,'_')):k;}
 function quitarErrores(){for(const x of [...$('toasts')?.querySelectorAll?.('.toast.err')||[]])x.remove();}
 /* SEMANA 1 de la empresa = lunes 30 de marzo de 2026 (inicio de obra).
    Si algún día cambia el conteo, solo edita esta fecha. */
@@ -488,8 +497,16 @@ const CAPTURA=(()=>{
       if(!b||b.classList.contains('overlay'))return;
       const accion=b.getAttribute('onclick')||'',texto=(b.textContent||'').trim();
       if(GUARDA.test(texto)){pulsado=Date.now();quitarErrores();}
-      if(!/closeModal2?\(/.test(accion)&&!b.matches('.m-head .x')&&!/^(×|✕|✖|cerrar|cancelar)$/i.test(texto))return;
-      const raiz=/closeModal\(/.test(accion)?$('modals'):b.closest('.overlay'),pregunta=aviso(raiz);
+      const cierra=/closeModal2?\(/.test(accion)||b.matches('.m-head .x')||/^(×|✕|✖|cerrar|cancelar)$/i.test(texto);
+      if(!cierra&&!/^(←\s*)?volver$/i.test(texto))return; // «Volver» sólo se detiene mientras se guarda
+      const raiz=/closeModal\(/.test(accion)?$('modals'):b.closest('.overlay'),guardando=capaGuardando(raiz);
+      if(guardando){
+        e.preventDefault();e.stopImmediatePropagation();
+        if(Date.now()-Number(guardando.dataset.guardando)<30000){toast('Se está guardando. Espera la respuesta antes de cerrar.');return;}
+        if(!confirm('El guardado lleva más de 30 segundos sin respuesta. Si cierras, revisa después si quedó guardado. ¿Cerrar?'))return;
+        delete guardando.dataset.guardando;olvida(raiz);b.click();return;
+      }
+      const pregunta=cierra&&aviso(raiz);
       if(!pregunta)return;
       e.preventDefault();e.stopImmediatePropagation();
       if(!confirm(pregunta))return;
@@ -503,7 +520,9 @@ const CAPTURA=(()=>{
 async function cerrarVentana(anidada=false){
   const capas=$('modals').querySelectorAll('.overlay');
   if(!capas.length)return;
-  const raiz=anidada&&capas.length>1?capas[capas.length-1]:$('modals'),pregunta=CAPTURA.aviso(raiz);
+  const raiz=anidada&&capas.length>1?capas[capas.length-1]:$('modals');
+  if(capaGuardando(raiz)){toast('Se está guardando. Espera la respuesta antes de cerrar.');return;}
+  const pregunta=CAPTURA.aviso(raiz);
   if(pregunta&&!confirm(pregunta))return;
   if(pregunta)CAPTURA.olvida(raiz);
   if(anidada)closeModal2();else closeModal();

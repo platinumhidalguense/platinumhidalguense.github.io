@@ -13,10 +13,11 @@ function caja(conCalendario){
  const inserciones=[],confirmaciones=[];
  const box={document,console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,Intl,inserciones,confirmaciones,
   WORKERS:[{id:'w1',obra_id:'o1',fecha_alta:'2020-01-15'}],VAC:[],OBRA:{id:'o1'},USER:{email:'prueba@e2e.invalid'},
-  sb:{from:()=>({insert:r=>{inserciones.push(r);return Promise.resolve({error:null});}})}};
+  sb:{from:()=>{const q={select:()=>q,eq:()=>q,insert:r=>{inserciones.push(r);return q;},then:(a,b)=>Promise.resolve({data:[],error:null}).then(a,b)};return q;}}};
  box.window=box;if(conCalendario)box.PLATINUM_JORNADA=J;vm.createContext(box);
  vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const fmtD=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';
+  const iniAntig=w=>w.fecha_reingreso||w.fecha_alta,today=()=>'2026-12-23';${fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')}
   function toast(){} function markWrite(){} function closeModal(){} async function loadObraData(){} function confirm(m){confirmaciones.push(m);return false;}
   function saldoVac(){return {saldo:20};} function _uuid(){return 'op-'+(++uuids);} let uuids=0;function openVacForm(){}
   ${fns.detalleDiasVac}\n${fns.diasHabilesVac}\n${fns.vcDias}\n${fns.vacEsAjuste}\n${fns.saveVac}`,box);
@@ -55,16 +56,17 @@ async function primas(){
  const {document}=parseHTML('<html><body><div id="modals"></div></body></html>'),altas=[],avisos=[],lecturas=[],HOY='2026-12-28',base=[],preguntas=[];let falla=false,soltar=null,folio=0;
  class Fecha extends Date{constructor(...a){a.length?super(...a):super(HOY+'T12:00');}}
  const box={document,console,Date:Fecha,Math,JSON,Number,String,Array,Object,Set,Map,Promise,Error,RegExp,parseFloat,parseInt,avisos,WORKERS:[{id:'w1',obra_id:'o1',fecha_alta:'2024-12-23',sd:400,estatus:'ACTIVO'},{id:'w2',obra_id:'o1',fecha_alta:'2020-06-01',sd:400},{id:'w3',obra_id:'o1',fecha_alta:'2025-12-20',sd:400}],VAC:[],PRIMAS:[],OBRA:{id:'o1'},USER:{email:'prueba@e2e.invalid'},
-  sb:{from:t=>({insert:r=>{altas.push([t,r]);base.push({activo:true,...r});return Promise.resolve({error:null});},update:c=>{const f=[],q={eq:(k,x)=>{f.push([k,x]);return q;},select:async()=>{const van=base.filter(x=>f.every(([k,y])=>(k==='activo'?x.activo!==false:x[k])===y));van.forEach(x=>Object.assign(x,c));return {data:van,error:null};}};return q;}})},confirm:m=>{preguntas.push(m);return true;},prompt:()=>'capturado por error',preguntas:[],
+  sb:{from:t=>({insert:r=>{altas.push([t,r]);base.push({activo:true,...r});const p=Promise.resolve({data:[r],error:null});p.select=()=>p;return p;},update:c=>{const f=[],q={eq:(k,x)=>{f.push([k,x]);return q;},select:async()=>{const van=base.filter(x=>f.every(([k,y])=>(k==='activo'?x.activo!==false:x[k])===y));van.forEach(x=>Object.assign(x,c));return {data:van,error:null};}};return q;}})},confirm:m=>{preguntas.push(m);return true;},prompt:()=>'capturado por error',preguntas:[],
   puedeEditarTrabajador:()=>true,setTimeout:()=>0,_uuid:()=>'op-'+(++folio),guardadoSinConfirmar:async q=>{const r=await q.select('id');return r.data.length?'':'no se guardó';},
-  PLATINUM_PERSONAL:{leer:async(t,k,f)=>{const q=[],p=new Proxy({},{get:(_,m)=>(...a)=>{q.push([m,...a]);return p;}});f(p);lecturas.push([t,q]);if(soltar)await soltar;if(falla)throw Error('sin conexión');return {filas:base.filter(x=>x.trabajador_id===q[1][2])};}}};
+  PLATINUM_PERSONAL:{leer:async(t,k,f)=>{const q=[],p=new Proxy({},{get:(_,m)=>(...a)=>{q.push([m,...a]);return p;}});f(p);lecturas.push([t,q]);if(soltar)await soltar;if(typeof falla==='number'?falla--<=0:falla)throw Error('sin conexión');return {filas:base.filter(x=>x.trabajador_id===q[1][2])};}}};
  box.window=box;vm.createContext(box);
  const dv=fs.readFileSync('frontend/modulos/33-finiquitos.js','utf8').match(/^function diasVacaciones.*$/m)[0],src0=fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8'),deCero=k=>{const x=acorn.parse(src0,{ecmaVersion:'latest'}).body.find(y=>y.type==='FunctionDeclaration'&&y.id.name===k);return src0.slice(x.start,x.end);};
+ vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')+"\nfunction textoError(e){return String(e?.message??e??'');}function redondearCentavos(x){return Math.round((Number(x)||0)*100)/100;}function fechaClara(v){return fmtD(v);}",box);
  vm.runInContext(`const $=id=>document.getElementById(id);const esc=s=>String(s??'');const money=x=>Number(x).toFixed(2);const fullName=()=>'PERSONA FICTICIA';const today=()=>'${HOY}';
   const fmtD=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';const iniAntig=w=>w.fecha_reingreso||w.fecha_alta;
   function toast(m){avisos.push(m);} function markWrite(){} async function loadObraData(){} function prepararVentana(){} function modal(h){$('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';}
   ${deCero('modal2')}\n${deCero('closeModal2')}\nlet PRIMAS_PERSONA=null,PRIMAS_LECTURA=0;
-  ${dv}\n${['finiquitoPrevio','avisosFiniquitoPrevio','vacEsAjuste','vacPorAnio','vacPrimaRenglon','vacMotivo','saldoVac','primaVac','leerPrimasPersona','pagosPersona','pintarPrimaVac','openVacForm','bloquePrimaVac','primaAnteriorPendiente','detallePrimaPago','openPrimaPago','cambiarAnioPrima','savePrimaPago','quitarPrimaPago'].map(k=>fns[k]).join('\n')}`,box);
+  ${dv}\n${['finiquitoPrevio','avisosFiniquitoPrevio','vacEsAjuste','vacRepetidos','vacFallo','vacPorAnio','vacPrimaRenglon','vacMotivo','saldoVac','primaVac','leerPrimasPersona','pagosPersona','pintarPrimaVac','openVacForm','bloquePrimaVac','primaAnteriorPendiente','detallePrimaPago','openPrimaPago','cambiarAnioPrima','savePrimaPago','quitarPrimaPago'].map(k=>fns[k]).join('\n')}`,box);
  const el=id=>document.getElementById(id),correr=x=>vm.runInContext(x,box),texto=()=>el('vc-prima').textContent.replace(/\s+/g,' '),capas=()=>el('modals').querySelectorAll('.overlay').length;
  const opciones=()=>[...el('pp-anio').querySelectorAll('option')].map(o=>[o.textContent,o.hasAttribute('selected')]),monto=()=>el('pp-monto').value;
  // El navegador real cambia el valor del selector; aquí se fija antes de avisar, como hace el evento.
@@ -93,7 +95,8 @@ async function primas(){
  falla=true;await correr("openVacForm('w1')");ok(/No se pudieron leer sus pagos \(sin conexión\)/.test(texto())&&!/Falta:|no está registrada/.test(texto()),'si no se pueden leer lo dice y no afirma nada');
  await correr("openPrimaPago('w1')");ok(!el('pp-monto')&&/No se pudieron leer sus pagos de prima: sin conexión/.test(avisos.at(-1)),'ni deja registrar a ciegas');falla=false;
  // Si después de guardar no se puede releer, no se queda con lo de antes ni propone pagarla otra vez.
- {base.length=0;await abrir('w1');const antes=altas.length;falla=true;await guardar('w1');eq([altas.length,/Falta:|no está registrada/.test(texto()),/No se pudieron leer sus pagos/.test(texto())],[antes+1,false,true],'pago guardado sin poder releer: lo dice');
+ {base.length=0;await abrir('w1');const antes=altas.length;falla=true;await guardar('w1');eq([altas.length,/No se guardó: no se pudieron comprobar sus pagos/.test(avisos.at(-1))],[antes,true],'sin poder leer sus pagos no registra otro: alguien más pudo pagarlo');
+  falla=1;await guardar('w1');eq([altas.length,/Falta:|no está registrada/.test(texto()),/No se pudieron leer sus pagos/.test(texto())],[antes+1,false,true],'pago guardado sin poder releer: lo dice');
   await correr("openPrimaPago('w1')");eq([!!el('pp-monto'),altas.length],[false,antes+1],'y no abre otro pago');falla=false;await correr("openPrimaPago('w1')");eq([/Pagado: \$0\.00/.test(texto()),opciones()[0][1]],[true,true],'al recuperar la conexión ya lo cuenta');correr('closeModal2()');
   const id=base[0].id;falla=true;await correr(`quitarPrimaPago('${id}','w1')`);await new Promise(r=>setTimeout(r,2));eq([base[0].activo,/Falta:/.test(texto()),/No se pudieron leer sus pagos/.test(texto())],[false,false,true],'al quitarlo sin poder releer tampoco se queda con lo de antes');falla=false;}
  // La respuesta tardía de otra persona no toca la que está en pantalla.

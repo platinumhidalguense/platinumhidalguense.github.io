@@ -1,6 +1,6 @@
 /* Cheques: servicio de operaciones (sólo RPC), creación controlada y consulta de pagos pendientes con prerregistro.
    Contratos 07/12/2026: control_cheques_listar, control_cheque_operar (PERMISOS, CAPTURAR_FOLIOS, EXPEDIR, ENTREGAR,
-   ELIMINAR), control_cheque_crear (PREPARAR/CONFIRMAR) y control_pagos_sabado (PENDIENTES/PRERREGISTRAR/
+   CORREGIR_ENTREGA, ELIMINAR), control_cheque_crear (PREPARAR/CONFIRMAR) y control_pagos_sabado (PENDIENTES/PRERREGISTRAR/
    CANCELAR_PRERREGISTRO); 21/12/2026: control_cheque_escaneo (MARCAR escaneado/sin marca). La versión es el texto `version` del servidor (listar/PERMISOS/resumen), no se reconstruye.
    El cliente nunca inserta ni actualiza cheques: el servidor decide importe, obligación, permisos e idempotencia. */
 (function(root){
@@ -8,7 +8,7 @@
  const textoError=e=>globalThis.textoError?.(e)??String(e?.message??e??''),
   textoEstado=v=>globalThis.textoEstado?.(v)??String(v??''),
   periodoBreve=(n,o)=>globalThis.periodoBreve?.(n,o)??'S'+n;
- const ACCIONES=['eliminar','cancelar','reponer','capturar','expedir','entregar'];
+ const ACCIONES=['eliminar','cancelar','reponer','capturar','expedir','entregar','corregir_entrega'];
  const sinAcentos=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'');
  const folio=v=>String(v??'').trim();
  // Resumen del servidor (id, version, estatus, folios, importe…): conserva `version` y la expone también como updated_at.
@@ -31,7 +31,7 @@
   const claves=new Map(),enCurso=new Map();
   async function rpc(nombre,args){
    const r=await dep.rpc(nombre,args);
-   if(r?.error)throw Error(textoError(r.error)||'La base rechazó la operación.');
+   if(r?.error)throw Object.assign(Error(textoError(r.error)||'La base rechazó la operación.'),{sinRespuesta:!!globalThis.sinRespuesta?.(r.error)});
    if(!r||r.data==null||typeof r.data!=='object')throw Error('La base no confirmó la operación. Actualiza antes de reintentar.');
    return r.data;
   }
@@ -40,7 +40,10 @@
   function unaVez(clave,fn){
    if(enCurso.has(clave))return enCurso.get(clave);
    if(!claves.has(clave))claves.set(clave,dep.uuid());
-   const p=Promise.resolve().then(()=>fn(claves.get(clave))).then(r=>{claves.delete(clave);return r;}).finally(()=>enCurso.delete(clave));
+   // Se perdió la respuesta: se repite una vez con la misma identidad. Si el servidor ya lo había guardado, contesta lo mismo.
+   const p=Promise.resolve().then(async()=>{const op=claves.get(clave);
+    try{return await fn(op);}catch(e){if(!e?.sinRespuesta)throw e;try{return await fn(op);}catch(x){throw Object.assign(x,{releer:true});}}
+   }).then(r=>{claves.delete(clave);return r;}).finally(()=>enCurso.delete(clave));
    enCurso.set(clave,p);return p;
   }
   const cheque=r=>conVersion(r?.cheque||r?.fila||(r?.id?r:null));
@@ -81,6 +84,15 @@
    return unaVez(['ENTREGAR',q.id,q.version??q.updated_at,JSON.stringify(datos)].join('|'),async op=>{
     const out=cheque(await operar('ENTREGAR',{cheque_id:q.id,version:q.version??q.updated_at,operacion_id:op,...datos}));
     if(out?.id!==q.id||out.estatus!=='ENTREGADO')throw Error('El servidor no confirmó la entrega. Actualiza la lista antes de reintentar.');
+    return out;
+   });
+  }
+  // Entrega marcada por error: el cheque vuelve a EXPEDIDO con motivo; el servidor conserva pago, folios y bitácora.
+  function corregirEntrega(q,motivo){
+   const texto=String(motivo||'').trim();
+   return unaVez(['CORREGIR_ENTREGA',q.id,q.version??q.updated_at].join('|'),async op=>{
+    const out=cheque(await operar('CORREGIR_ENTREGA',{cheque_id:q.id,version:q.version??q.updated_at,motivo:texto,operacion_id:op}));
+    if(out?.id!==q.id||out.estatus!=='EXPEDIDO')throw Error('El servidor no confirmó la corrección. Actualiza la lista antes de reintentar.');
     return out;
    });
   }
@@ -133,10 +145,13 @@
    }
    return out;
   }
-  return Object.freeze({listar,operar,permisos,capturarFolios,expedir,entregar,eliminar,crear,confirmarCreacion,sabado,prerregistrar,cancelarPrerregistro,marcarEscaneo});
+  return Object.freeze({listar,operar,permisos,capturarFolios,expedir,entregar,corregirEntrega,eliminar,crear,confirmarCreacion,sabado,prerregistrar,cancelarPrerregistro,marcarEscaneo});
  }
  let servicio=null;
  const obtener=()=>servicio||(servicio=crearServicio({rpc:(...a)=>sb.rpc(...a),uuid:()=>crypto.randomUUID()}));
+ // Motivos frecuentes: sólo se sugieren. El motivo sigue siendo obligatorio, lo elige una persona y se puede escribir otro.
+ const MOTIVOS=Object.freeze(['Sin cuenta bancaria registrada','El banco rechazó la transferencia','Cuenta en trámite']);
+ const listaMotivos=id=>`<datalist id="${id}">${MOTIVOS.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>`;
  // ---------- Formato compartido ----------
  const curpMascara=c=>{const s=String(c||'').trim().toUpperCase();return s.length>=6?s.slice(0,4)+'••••••'+s.slice(-2):s?'••••':'sin CURP';};
  const etiquetaTrabajador=w=>`#${w?.no_trab??'—'} · ${w?(w.nombre||fullName(w)):'—'} · CURP ${curpMascara(w?.curp)}`;
@@ -187,12 +202,15 @@
    $('cpr-trabajador').value=x.trabajador_id||'';
    $('cpr-cola').textContent=estado.cola.length?`Candidato ${estado.indice+1} de ${estado.cola.length}${x.nota?' · '+x.nota:''}. Cada creación se revisa y confirma por separado.`:'';
    $('cpr-omitir').hidden=!estado.cola.length;$('cpr-omitir').disabled=!estado.cola.length;limpiarResumen();
+   // Con persona y semana ya elegidas (desde su renglón) la obligación se revisa sola: es una consulta, no crea nada.
+   if(!estado.cola.length&&x.semana&&$('cpr-trabajador').value)$('cpr-preparar').onclick();
   }
   $('cpr-buscar').oninput=()=>{const q=sinAcentos($('cpr-buscar').value.trim()).toUpperCase(),sel=$('cpr-trabajador'),actual=sel.value;
    sel.innerHTML='<option value="">Elige al trabajador</option>'+trabajadoresOpciones(actual);
    if(q)for(const o of [...sel.querySelectorAll('option[value]')])if(o.value&&!sinAcentos(o.textContent).toUpperCase().includes(q)&&!sinAcentos((WORKERS.find(w=>w.id===o.value)?.curp)||'').toUpperCase().includes(q))o.remove();};
   for(const id of ['cpr-semana','cpr-concepto','cpr-trabajador'])$(id).onchange=limpiarResumen;
-  $('cpr-cerrar').onclick=$('cpr-volver').onclick=()=>{if(estado.ocupado)return;terminar();};
+  // Mientras sólo se consulta se puede salir; mientras se crea, no.
+  $('cpr-cerrar').onclick=$('cpr-volver').onclick=()=>{if(estado.ocupado===true)return;terminar();};
   $('cpr-omitir').onclick=()=>{if(estado.ocupado||!estado.cola.length)return;siguiente();};
   function siguiente(){if(estado.indice+1<estado.cola.length){estado.indice++;cargarCandidato();}else{terminar();toast('Revisión de candidatos terminada.','ok');}}
   $('cpr-preparar').onclick=async()=>{
@@ -200,7 +218,7 @@
    const datos={obra_id:estado.obra,semana:Number($('cpr-semana').value),trabajador_id:$('cpr-trabajador').value,concepto:$('cpr-concepto').value};
    if(!datos.trabajador_id){$('cpr-error').textContent='Elige al trabajador por su número y CURP.';return;}
    if(!semanaValida(datos.semana)){$('cpr-error').textContent='Escribe el número de semana del centro (por ejemplo, 54).';return;}
-   estado.ocupado=true;$('cpr-preparar').disabled=true;$('cpr-resumen').textContent='Consultando la obligación, la evidencia y los bloqueos…';
+   estado.ocupado='CONSULTA';$('cpr-preparar').disabled=true;$('cpr-resumen').textContent='Consultando la obligación, la evidencia y los bloqueos…';
    try{const r=await obtener().crear('PREPARAR',datos);if(!valido())return;
     if(datos.trabajador_id!==$('cpr-trabajador').value||String(datos.semana)!==$('cpr-semana').value||datos.concepto!==$('cpr-concepto').value){limpiarResumen();$('cpr-error').textContent='La selección cambió durante la consulta. Revisa de nuevo.';return;}
     pintarResumen(datos,r);
@@ -220,12 +238,12 @@
    if(Number(ev.aplicado)>0)evidencia.push('Aplicado a la obligación: '+importe(ev.aplicado));
    $('cpr-resumen').innerHTML=`<h3>Resumen para confirmar</h3>${fila('Trabajador',etiquetaTrabajador({no_trab:t.numero??t.no_trab??w?.no_trab,nombre:t.nombre||(w&&fullName(w)),curp:w?.curp}))}${fila('Centro',centro||OBRA.nombre)}${fila('Contratista',s.contratista||w?.contratista)}
     ${fila('Semana',periodoBreve(s.semana??datos.semana,datos.obra_id)+(s.ejercicio?' · ejercicio '+s.ejercicio:''))}${fila('Periodo',periodoTexto(s.periodo))}${fila('Concepto',conceptoTexto(s.concepto||datos.concepto))}
-    ${fila('Importe',s.importe!=null?importe(s.importe)+(fuente?' · fuente: '+fuente:''):'Sin importe autorizado')}${fila('Obligación',o.id?`importe ${importe(o.importe)} · saldo ${importe(o.saldo)}${o.estado_cierre?' · cierre '+o.estado_cierre:''}${o.estado?' · '+o.estado:''}`:sinCierre?'Semana anterior al primer cierre del centro: sin cierre ni obligación':'Sin obligación')}
+    ${fila('Importe',s.importe!=null?importe(s.importe)+(fuente?' · fuente: '+fuente:''):'Sin importe autorizado')}${fila('Obligación',o.id?`importe ${importe(o.importe)} · saldo ${importe(o.saldo)}${o.estado_cierre?' · cierre '+textoEstado(o.estado_cierre).toLowerCase():''}${o.estado?' · '+textoEstado(o.estado).toLowerCase():''}`:sinCierre?'Semana anterior al primer cierre del centro: sin cierre ni obligación':'Sin obligación')}
     ${sinCierre?`<p class="fhint" role="note">${esc(s.aviso||'Semana anterior al primer cierre del centro: el importe es el neto del recibo timbrado verificado.')} Revisa que el cheque físico no se haya emitido antes.</p>`:''}
     <div class="kv"><b>Evidencia</b><span>${evidencia.length?evidencia.map(esc).join('<br>'):'Sin pagos bancarios ni aplicaciones registrados'}</span></div>
     ${bloqueos.length?`<div role="alert"><b>No se puede crear:</b><ul>${bloqueos.map(b=>`<li>${esc(typeof b==='string'?b:b.mensaje||b.motivo||b.codigo)}</li>`).join('')}</ul></div>`:''}
     ${activo?.id?`<p role="status"><b>Ya existe un cheque activo para esta obligación</b> (${esc(activo.estatus||'')}${activo.numero||activo.num_cheque?' · núm. '+esc(activo.numero||activo.num_cheque):''}). No se creará otro.</p><button type="button" class="btn" id="cpr-abrir">Abrir cheque existente</button>`:''}
-    ${!bloqueos.length&&!activo?.id?`<label style="margin-top:10px">Motivo de la creación<input id="cpr-motivo" maxlength="600" placeholder="Ejemplo: finiquito sin transferencia; se paga con cheque"></label><label style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="cpr-revisado" style="width:auto">Revisé trabajador, centro, semana, concepto e importe.</label>${estado.cola.length?'':'<label style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="cpr-folios" style="width:auto">Al crearlo, abrir la captura de número y consecutivo.</label>'}`:''}`;
+    ${!bloqueos.length&&!activo?.id?`<label style="margin-top:10px">Motivo de la creación<input id="cpr-motivo" list="cpr-motivos" autocomplete="off" maxlength="600" placeholder="Elige uno de la lista o escribe otro"></label>${listaMotivos('cpr-motivos')}<label style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="cpr-revisado" style="width:auto">Revisé trabajador, centro, semana, concepto e importe.</label>${estado.cola.length?'':'<label style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="cpr-folios" style="width:auto">Al crearlo, abrir la captura de número y consecutivo.</label>'}`:''}`;
    if(activo?.id){$('cpr-abrir').onclick=()=>abrirCreado(activo.id);return;}
    if(bloqueos.length||s.puede_confirmar===false||s.puede_crear===false||!(r.huella||s.huella)){if(s.puede_crear===false&&!bloqueos.length)$('cpr-error').textContent='Sólo administración o contabilidad crean cheques.';return;}
    estado.preparado={datos,huella:r.huella||s.huella};const btn=$('cpr-confirmar');btn.hidden=false;btn.disabled=false;
@@ -241,14 +259,14 @@
    const motivo=($('cpr-motivo')?.value||'').trim();
    if(motivo.length<10){$('cpr-error').textContent='Escribe un motivo de al menos 10 caracteres.';return;}
    if(!$('cpr-revisado')?.checked){$('cpr-error').textContent='Confirma que revisaste el resumen.';return;}
-   estado.ocupado=true;btn.disabled=true;$('cpr-preparar').disabled=true;$('cpr-error').textContent='Creando el cheque pendiente…';if(typeof markWrite==='function')markWrite();
-   try{const r=await obtener().confirmarCreacion({...p.datos,huella:p.huella,motivo});if(!valido())return;
+   estado.ocupado=true;$('cpr-preparar').disabled=true;$('cpr-error').textContent='Creando el cheque pendiente…';if(typeof markWrite==='function')markWrite();
+   try{const r=await ocupado(btn,()=>obtener().confirmarCreacion({...p.datos,huella:p.huella,motivo}));if(!valido())return;
     const folios=!!$('cpr-folios')?.checked;estado.preparado=null;toast(r.existente?'El cheque ya existía; no se creó otro.':'Cheque PENDIENTE creado. Al capturar su número y consecutivo quedará EXPEDIDO.','ok');
     if(typeof loadObraData==='function')await loadObraData(estado.obra);if(!valido())return;root.PLATINUM_GESTION_CHEQUES?.refrescar();
     if(estado.cola.length){siguiente();return;}
     if(folios&&r.cheque?.id){vista=null;openChequeForm(r.cheque.id);return;}
     terminar();
-   }catch(e){if(valido())$('cpr-error').textContent=e.message;}
+   }catch(e){if(valido())$('cpr-error').textContent=e.sinRespuesta?'Se cortó la conexión y no sabemos si el cheque quedó creado. Vuelve a presionar «Crear cheque pendiente»: no se va a repetir.':e.message;}
    finally{estado.ocupado=false;if(valido()){btn.disabled=!estado.preparado;$('cpr-preparar').disabled=false;}}
   };
   cargarCandidato();
@@ -270,7 +288,7 @@
    <label>Semana<input id="cpp-semana" type="number" min="1" value="${estado.semana}"></label>
    <label>Trabajador<select id="cpp-trabajador"><option value="">Todos</option>${trabajadoresOpciones('')}</select></label>
    <label class="gq-buscar">Buscar<input id="cpp-q" type="search" placeholder="Número o nombre"></label><button type="button" class="btn" id="cpp-consultar">Consultar</button></div>
-   <div id="cpp-aviso" role="status"></div><div id="cpp-cancela" hidden></div>${crea()?'<label>Motivo del prerregistro<input id="cpp-motivo" maxlength="600" placeholder="Ejemplo: sin cuenta bancaria registrada"></label>':'<p class="fhint">Tu usuario consulta esta lista. Administración o contabilidad prerregistran y crean los cheques.</p>'}<p id="cpp-error" role="alert" style="color:var(--red)"></p><div id="cpp-lista" class="gq-revision-tabla"></div><div class="lista-pagina" id="cpp-pagina" hidden></div>
+   <div id="cpp-aviso" role="status"></div><div id="cpp-cancela" hidden></div>${crea()?'<label>Motivo del prerregistro<input id="cpp-motivo" list="cpp-motivos" autocomplete="off" maxlength="600" placeholder="Elige uno de la lista o escribe otro"></label>'+listaMotivos('cpp-motivos'):'<p class="fhint">Tu usuario consulta esta lista. Administración o contabilidad prerregistran y crean los cheques.</p>'}<p id="cpp-error" role="alert" style="color:var(--red)"></p><div id="cpp-lista" class="gq-revision-tabla"></div><div class="lista-pagina" id="cpp-pagina" hidden></div>
    </div>
    <div class="m-foot"><button type="button" class="btn" id="cpp-volver">Cerrar</button>${crea()?'<button type="button" class="btn" id="cpp-sabado" title="Crea en grupo los cheques de quienes ya están conciliados, desde el sábado 12:00">Crear varios · revisión del sábado</button>':''}<button type="button" class="btn dark" id="cpp-prerregistrar" disabled ${crea()?'':'hidden'}>Prerregistrar seleccionados</button></div></section>`,'xl');
   const host=$('cpr-pendientes'),valido=()=>vivo(estado,host);
@@ -327,25 +345,25 @@
    if(b.dataset.cppCancelar){if(!estado.ocupado){$('cpp-error').textContent='';pedirCancelacion(b.dataset.cppCancelar);}return;}
    if(b.dataset.cppCancelarSi){
     if(estado.ocupado)return;const motivo=$('cpp-cancela-motivo').value.trim();if(motivo.length<10){$('cpp-error').textContent='Escribe el motivo (10 caracteres o más) para cancelar el prerregistro.';return;}
-    estado.ocupado=true;b.disabled=true;
-    try{const r=await obtener().cancelarPrerregistro({obra_id:estado.centro,semana:estado.semana,prerregistro_id:b.dataset.cppCancelarSi,motivo}),no=r?.rechazados?.[0];
+    estado.ocupado=true;
+    try{const r=await ocupado(b,()=>obtener().cancelarPrerregistro({obra_id:estado.centro,semana:estado.semana,prerregistro_id:b.dataset.cppCancelarSi,motivo})),no=r?.rechazados?.[0];
      if(valido()){toast(no?'No se canceló: '+({NO_ENCONTRADO:'el prerregistro ya no está en este periodo.',CHEQUE_CREADO:'ya se creó su cheque.',CUBIERTO_TRANSFERENCIA:'ya quedó cubierto con una transferencia.'}[no.motivo]||textoEstado(no.motivo)+'.'):'Prerregistro cancelado; la obligación sigue pendiente.',no?'err':'ok');estado.ocupado=false;await consultar(estado.pagina);}}
-    catch(err){if(valido())$('cpp-error').textContent=err.message;}finally{estado.ocupado=false;if(valido())b.disabled=false;}
+    catch(err){if(valido())$('cpp-error').textContent=err.sinRespuesta?avisoDudoso('la cancelación'):err.message;}finally{estado.ocupado=false;}
     return;
    }
    if(b.id==='cpp-prerregistrar'){
     if(estado.ocupado||!estado.seleccion.size)return;const motivo=$('cpp-motivo').value.trim();
     if(motivo.length<10){$('cpp-error').textContent='Escribe el motivo (10 caracteres o más).';return;}
     const ids=[...estado.seleccion];if(!confirm(`¿Prerregistrar ${ids.length} pago(s) de ${periodoBreve(estado.semana,estado.centro)}? El importe queda provisional y no se crea ningún cheque.`))return;
-    estado.ocupado=true;actualizarBoton();if(typeof markWrite==='function')markWrite();
-    try{const r=await obtener().prerregistrar({obra_id:estado.centro,semana:estado.semana,ids,huella:estado.datos.huella??null,motivo});
+    estado.ocupado=true;if(typeof markWrite==='function')markWrite();
+    try{const r=await ocupado(b,()=>obtener().prerregistrar({obra_id:estado.centro,semana:estado.semana,ids,huella:estado.datos.huella??null,motivo}));
      const creados=Array.isArray(r.creados)?r.creados.length:Number(r.prerregistrados)||0,ya=Array.isArray(r.existentes)?r.existentes.length:0,rech=Array.isArray(r.rechazados)?r.rechazados:[];
      if(valido()){toast(`${creados} prerregistro(s) con importe provisional${ya?` · ${ya} ya existían`:''}${rech.length?` · ${rech.length} rechazado(s)`:''}. No se creó ningún cheque.`,rech.length?'err':'ok');
       estado.ocupado=false;await consultar(estado.pagina);if(rech.length&&valido())$('cpp-error').textContent='Rechazados: '+rech.map(x=>`#${x.numero??'—'} ${BLOQUEOS_PRERREGISTRO[x.motivo]||x.motivo}`).join('; ');}}
-    catch(err){if(valido())$('cpp-error').textContent=err.message;}finally{estado.ocupado=false;if(valido())actualizarBoton();}
+    catch(err){if(valido())$('cpp-error').textContent=err.sinRespuesta?avisoDudoso('el prerregistro'):err.message;}finally{estado.ocupado=false;if(valido())actualizarBoton();}
    }
   });
   consultar(Number(opciones.pagina)||0);
  }
- root.PLATINUM_CHEQUES_PRERREGISTRO=Object.freeze({crearServicio,servicio:obtener,normFila,normPermisos,sinAcentos,curpMascara,etiquetaTrabajador,periodoTexto,conceptoTexto,crear,pendientes});
+ root.PLATINUM_CHEQUES_PRERREGISTRO=Object.freeze({crearServicio,servicio:obtener,normFila,normPermisos,sinAcentos,curpMascara,etiquetaTrabajador,periodoTexto,conceptoTexto,crear,pendientes,MOTIVOS});
 })(window);

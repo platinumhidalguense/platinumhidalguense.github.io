@@ -128,6 +128,9 @@
     const t=zona.querySelector('.cg-table');if(t&&arriba)t.scrollTop=arriba;if(cuerpo&&pos)cuerpo.scrollTop=pos;
    };
   }
+  /* Con los recibos confirmados sigue el timbrado: se ofrece aquí cuando se llegó desde un cierre ya autorizado del Conciliador. */
+  const faltaTimbrar=l=>{const c=root.PLATINUM_CONCILIADOR_SEMANAL?.estado?.().data?.detalle?.cierre;
+   return !!(l&&!l.en_curso&&!l.detenido&&l.totales.total&&!l.totales.FALLIDO&&opciones.volver==='conciliador'&&opciones.cierre&&c?.id===opciones.cierre&&c.estado==='AUTORIZADO');};
   function panelLote(s){
    const res=s?.escritura&&v.servicio?.resumen?v.servicio.resumen([...v.excluir]):null,elegibles=new Set(res?v.servicio.resumen([]).listos:[]),lote=s?.lote;
    const panel=res&&(elegibles.size||lote||Object.values(res.excluidos).some(x=>x.length))?`<div data-rl-lote class="card" style="margin:8px 0;padding:8px">
@@ -138,7 +141,7 @@
      ${Object.entries(CATEGORIAS).map(([k,t])=>res.excluidos[k].length?`<details data-rl-cat="${k}" data-rl-abierto="cat-${k}"><summary>${esc(t)}: ${res.excluidos[k].length}</summary><ul>${res.excluidos[k].map(x=>`<li>${esc(x.nombre)} · ${esc(legible(x.motivo))}</li>`).join('')}</ul></details>`:'').join('')}
      ${lote?`<div data-rl-lote-estado role="status" aria-live="polite"><progress max="${lote.totales.total||1}" value="${lote.totales.procesados}"></progress> <b>Último lote de confirmación:</b> ${lote.totales.procesados} de ${lote.totales.total} incluidos · ${esc(totalesTexto(lote.totales))}${!lote.en_curso&&lote.totales.FALLIDO?' · los fallidos siguen en el estado actual del periodo':''}
       ${lote.detenido?`<p class="fhint" data-rl-detenido><b>Lote detenido:</b> ${esc(lote.detenido)}</p>`:''}
-      ${lote.totales.FALLIDO&&!lote.en_curso?`<button class="btn" data-rl="reintentar-fallidos">Reintentar solo fallidos (${lote.totales.FALLIDO})</button>`:''}</div>`:''}
+      ${lote.totales.FALLIDO&&!lote.en_curso?`<button class="btn" data-rl="reintentar-fallidos">Reintentar solo fallidos (${lote.totales.FALLIDO})</button>`:''}${faltaTimbrar(lote)?'<p style="margin:8px 0 0"><button class="btn dark" data-rl="timbrar">Volver al paso 3 y marcar timbrado</button></p>':''}</div>`:''}
     </div>`:'';
    return {elegibles,lote,panel};
   }
@@ -159,7 +162,7 @@
    q('[data-rl-fechas]').textContent=c?.desde?`${c.periodicidad} · ${c.numero_noi?'Periodo NOI '+c.numero_noi+' · ':''}${fechaClara(c.desde)} al ${fechaClara(c.hasta)} · ${s.cierres.length?'Fotografía disponible para proponer vínculo':'Sin cierre · archivo independiente'}`:'';
    q('[data-rl-entrada]').innerHTML=s?`<label>PDF o XML individuales<input data-rl-files type="file" accept=".pdf,.xml" multiple ${v.ocupado||v.sucio||!s.escritura?'disabled':''}></label>${s.carga?.total?`<div data-rl-carga class="card" role="status" aria-live="polite" style="margin:8px 0;padding:8px"><progress max="${s.carga.total}" value="${s.carga.procesados}"></progress> ${esc(cargaTexto(s.carga))}</div>`:''}${v.ocupado&&(s.carga?.en_curso||s.recuperacion?.en_curso)?`<button class="btn danger" type="button" data-rl="detener" ${s.carga?.deteniendo||s.recuperacion?.deteniendo?'disabled':''}>⏹ Detener</button>`:''}`:'';
    const files=s?.archivos||[],total=Math.max(1,Math.ceil(files.length/50));v.pagina=Math.min(v.pagina,total-1);
-   const {elegibles,lote,panel}=panelLote(s);
+   const {elegibles,lote,panel}=panelLote(s),choques=s&&v.servicio?.choques?.();
    const rec=s?.recuperacion,porRecuperar=s?.escritura&&v.servicio?.pendientesRecuperacion?v.servicio.pendientesRecuperacion():0;
    const recuperacion=rec||porRecuperar?`<div data-rl-recuperacion class="card" role="status" aria-live="polite" style="margin:8px 0;padding:8px">
      ${rec?`<progress max="${rec.total||1}" value="${rec.procesados}"></progress> ${esc(recuperacionTexto(rec))}
@@ -175,7 +178,7 @@
     const ubicado=!pendiente&&f.id&&fechas&&!fuera&&cf!==s.contexto&&s.contexto?.desde&&cf.desde!==s.contexto.desde;
     const sug=(f.contexto_sugerido||r.contexto_sugerido);
     return `<tr><td>${esc(d.nombre||f.file?.name||'Original')}<br><button class="btn" data-rl="original" data-id="${esc(f.id||'')}" ${!f.id?'disabled':''}>Ver original</button></td>
-     <td>${esc(trab)}<br>${esc(fechaClara(d.desde||'—'))} al ${esc(fechaClara(d.hasta||'—'))} · ${esc(d.concepto||'concepto pendiente')}${d.concepto_fundamento?`<br><small class="fhint" data-rl-concepto-fundamento>${esc(d.concepto_fundamento)}</small>`:''}${!['NOMINA','FINIQUITO','MIXTO'].includes(d.concepto)&&d.concepto_detalle?`<br><small class="fhint" data-rl-concepto-detalle>Sin concepto legible · ${esc(d.concepto_detalle)}</small>`:''}${f.id&&!f.documento_id&&(d.formato||f.formato)==='XML'&&!d.sin_timbre&&Number(d.neto)>0&&cf?.periodicidad==='SEMANAL'&&f.concepto_por_pago===false&&!['NOMINA','FINIQUITO','MIXTO'].includes(d.concepto)&&/Concepto pendiente de lectura/.test(r.motivo||f.motivo||'')?'<br><small class="fhint" data-rl-concepto-pago>Si el XML no declara su concepto, se toma del pago de su semana por el neto exacto, con un solo tipo: conciliación NOI con su archivo o cheque físico no cancelado (su PDF toma el del XML). Con ese pago, vuelve a abrir el periodo.</small>':''}</td><td>${d.neto==null?'—':'$'+esc(d.neto)}<br><small>${esc(d.uuid||'')}</small>${d.sin_timbre?'<br><small data-rl-sin-timbre>XML sin timbre · neto 0: constancia de periodo sin pago, sin efecto fiscal</small>':''}</td>
+     <td>${esc(trab)}<br>${esc(fechaClara(d.desde||'—'))} al ${esc(fechaClara(d.hasta||'—'))} · ${esc(textoEstado(d.concepto||'concepto pendiente'))}${d.concepto_fundamento?`<br><small class="fhint" data-rl-concepto-fundamento>${esc(d.concepto_fundamento)}</small>`:''}${!['NOMINA','FINIQUITO','MIXTO'].includes(d.concepto)&&d.concepto_detalle?`<br><small class="fhint" data-rl-concepto-detalle>Sin concepto legible · ${esc(d.concepto_detalle)}</small>`:''}${f.id&&!f.documento_id&&(d.formato||f.formato)==='XML'&&!d.sin_timbre&&Number(d.neto)>0&&cf?.periodicidad==='SEMANAL'&&f.concepto_por_pago===false&&!['NOMINA','FINIQUITO','MIXTO'].includes(d.concepto)&&/Concepto pendiente de lectura/.test(r.motivo||f.motivo||'')?'<br><small class="fhint" data-rl-concepto-pago>Si el XML no declara su concepto, se toma del pago de su semana por el neto exacto, con un solo tipo: conciliación NOI con su archivo o cheque físico no cancelado (su PDF toma el del XML). Con ese pago, vuelve a abrir el periodo.</small>':''}</td><td>${d.neto==null?'—':'$'+esc(d.neto)}<br><small>${esc(d.uuid||'')}</small>${d.sin_timbre?'<br><small data-rl-sin-timbre>XML sin timbre · neto 0: constancia de periodo sin pago, sin efecto fiscal</small>':''}</td>
      <td style="white-space:normal;min-width:${pendientesLectura(f)?320:220}px"><p role="status" aria-live="polite">${esc(f.asistencia?.texto||'')}</p><b>${esc(etiquetas[f.estado]||f.estado)}</b>
       ${elegibles.has(f.id)?`<label class="fhint" style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" style="width:auto" data-rl-incluir="${esc(f.id)}" ${v.excluir.has(f.id)?'':'checked'} ${v.ocupado?'disabled':''}> Incluir en confirmación global</label>`:''}
       ${(f.lectura?.avisos_hibridos||d.avisos_hibridos||[]).filter(x=>x!==f.asistencia?.texto).map(x=>`<p class="fhint">${esc(textoError(x))}</p>`).join('')}
@@ -184,6 +187,7 @@
       ${lote?.filas?.[f.id]?`<p class="fhint" data-rl-resultado="${esc(f.id)}">Lote: ${esc(RESULTADO[lote.filas[f.id].estado]||lote.filas[f.id].estado)}${lote.filas[f.id].motivo?' · '+esc(legible(lote.filas[f.id].motivo)):''}${lote.filas[f.id].aviso?' · '+esc(lote.filas[f.id].aviso):''}</p>`:''}<p class="fhint">${esc(legible(f.motivo||d.resultado?.motivo||d.motivo||''))}</p>
       ${s.escritura?`<button class="btn" data-rl="releer" data-id="${esc(f.id||'')}" ${!f.id?'disabled':''}>Releer original</button>
        ${f.documento_id&&!d.sin_timbre?`<button class="btn" data-rl="verificar" data-id="${esc(f.id)}">Verificar timbrado</button>`:r.estado==='VALIDO'||f.estado==='VALIDO'?`<button class="btn dark" data-rl="confirmar" data-id="${esc(f.id)}">Confirmar registro</button>`:''}
+       ${choques?.has(f.id)?`<p class="fhint" data-rl-choque="${esc(f.id)}" style="color:var(--amber)">⚠ ${esc(choques.get(f.id))}.</p>`:''}
        ${r.aviso_nss?`<p class="fhint" data-rl-aviso-nss="${esc(f.id)}">⚠ ${esc(r.aviso_nss)}</p>`:''}${(d.avisos_lectura||[]).map(x=>`<p class="fhint" data-rl-aviso-lectura>${esc(x)}</p>`).join('')}
        ${ubicado?`<p class="fhint" data-rl-ubicado="${esc(f.id)}">Ubicado automáticamente por sus fechas en ${cf.periodicidad==='QUINCENAL'?esc(cf.mes)+'/Q'+esc(cf.quincena):'S'+esc(cf.semana)} (${esc(fechaClara(cf.desde))} al ${esc(fechaClara(cf.hasta))}).</p>`:''}
        ${fuera?`<p class="fhint" data-rl-fuera="${esc(f.id)}">Las fechas del comprobante (${esc(fechaClara(d.desde))} al ${esc(fechaClara(d.hasta))}) no están en este periodo${sug?.desde?'; corresponden a '+(sug.periodicidad==='SEMANAL'?'S'+esc(sug.semana):esc(sug.mes)+'/Q'+esc(sug.quincena))+' ('+esc(fechaClara(sug.desde))+' al '+esc(fechaClara(sug.hasta))+')':''}. El número de nómina impreso no define la semana.</p><button class="btn dark" data-rl="reubicar" data-id="${esc(f.id)}">Mover al periodo de sus fechas</button>`:''}
@@ -206,6 +210,7 @@
    if(e.target.matches('[data-rl-files]')){mensaje('Conservando originales y leyendo… Puedes detener la carga con «Detener»; no cierres esta ventana.');const c=await v.servicio.subir([...e.target.files]);mensaje((c?.detenida?cargaTexto(c)+'. ':'')+'Revisa el resultado de cada original. Los pendientes quedan conservados.');}
   }catch(e){mensaje(e.message);}};
   host.onclick=async e=>{const b=e.target.closest('[data-rl]');if(!b||!actual())return;if(b.dataset.rl==='detener')return v.servicio.detener?.();if(v.ocupado)return;const a=b.dataset.rl,archivo=b.dataset.id;try{
+   if(a==='timbrar'){v.servicio.cerrar();vista=null;closeModal();await root.PLATINUM_CONCILIADOR_SEMANAL.cierre(opciones.cierre,3);return await root.PLATINUM_FLOWS.transicion(opciones.cierre,'TIMBRADO');}
    if(a==='cerrar'){v.servicio.cerrar();vista=null;closeModal();if(opciones.volver==='conciliador')return root.PLATINUM_CONCILIADOR_SEMANAL?.abrir(null,opciones.semana,opciones.cierre||null);
     if(opciones.volver==='faltantes'&&typeof openFaltanRecibos==='function')return openFaltanRecibos(opciones.semana||null);
     if(opciones.volver==='baja'&&opciones.trabajador_id)return root.PLATINUM_BAJA?.abrir(opciones.trabajador_id,{fecha:opciones.fecha_baja});
@@ -259,7 +264,7 @@
     const f=v.servicio.estado().archivos.find(x=>x.id===archivo);if(f)await v.servicio.reanudar(archivo);
     mensaje('Original movido a '+fechaClara(c.desde)+' al '+fechaClara(c.hasta)+' y releído en ese periodo.');
    }
-   if(a==='confirmar'&&confirm('¿Confirmas la identidad, el concepto y las fechas leídas del original? No se registrará un pago ni se modificará el cierre.'))await v.servicio.confirmar(archivo);
+   if(a==='confirmar'&&confirm((choque=>choque?'REVISA ANTES DE CONFIRMAR\n'+choque+'.\n\n¿Registrar también este original?\n\n':'')(v.servicio.choques?.().get(archivo))+'¿Confirmas la identidad, el concepto y las fechas leídas del original? No se registrará un pago ni se modificará el cierre.'))await v.servicio.confirmar(archivo);
    if(a==='verificar')await v.servicio.verificar(archivo);
    if(a==='recuperar'){const r=await v.servicio.recuperar();mensaje(r?recuperacionTexto(r):'No hay evidencia fiscal pendiente.');}
    if(a==='lote'){

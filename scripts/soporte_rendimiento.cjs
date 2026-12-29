@@ -146,7 +146,7 @@ function proyectar(rows,select){
 }
 
 function crearServidor({datos,latencia={base:80,porCien:2},rpcExtra={},sinFotografia=false}){
- const registro=[];let activos=0,maxActivos=0,t0=Date.now(),escrituras=[];
+ const registro=[];let activos=0,maxActivos=0,t0=Date.now(),escrituras=[],descargas=0;
  const porObra=new Map();
  const idx=(t,o)=>{const k=t+':'+o;if(!porObra.has(k))porObra.set(k,datos[t].filter(r=>r.obra_id===o));return porObra.get(k);};
  const rpcs={
@@ -177,6 +177,9 @@ function crearServidor({datos,latencia={base:80,porCien:2},rpcExtra={},sinFotogr
    resumen:{desde:snapshot?.desde??null,hasta:snapshot?.hasta??null,semana:c.semana,periodo:c.periodo,con_items:Array.isArray(snapshot?.items),
     trabajadores:[...new Set((snapshot?.items||[]).map(i=>i.trabajador_id).filter(Boolean))],numeros:[...new Set((snapshot?.items||[]).map(i=>i.numero).filter(n=>n!=null))]}})),
   control_aguinaldo:({p_accion})=>p_accion==='PROYECCION'?{lineas:[]}:null,
+  // Registro de descargas: la plataforma no entrega el archivo hasta que el servidor confirma con un id.
+  registrar_descarga:()=>uuid('descarga',String(++descargas)),
+  control_isr_saldo_favor:({p_datos})=>({ejercicio:p_datos?.ejercicio,filas:[],fotografias:[]}),
   ...rpcExtra
  };
  async function manejar(spec){

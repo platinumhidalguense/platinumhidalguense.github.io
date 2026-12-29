@@ -1,6 +1,16 @@
 /* ---------- baja / reactivar (con cheque de finiquito) ---------- */
 function doReactivar(id){
   if(!puedeEditarTrabajador()){toast('Tu usuario sólo puede consultar.','err');return;}
+  // La lista abre sin sueldo, cuenta ni créditos: antes de mostrar con qué datos vuelve se lee su ficha completa.
+  const personal=window.PLATINUM_PERSONAL;
+  if(!personal||typeof OBRA_CARGA_COMPLETA==='undefined'||OBRA_CARGA_COMPLETA)return dibujarReingreso(id);
+  const c=personal.contexto(),origen=$('modals')?.firstElementChild;
+  return personal.trabajador(id,c).then(async w=>{
+    if(w)await personal.seccion('descuentos',w,c);
+    if(w&&personal.vigente(c)&&$('modals')?.firstElementChild===origen)dibujarReingreso(id);
+  }).catch(e=>{if(personal.vigente(c))toast(e.message,'err');});
+}
+function dibujarReingreso(id){
   const w=WORKERS.find(x=>x.id===id);
   if(!w||w.estatus!=='BAJA'){toast('Actualiza la ficha: el trabajador ya no está en baja.','err');return;}
   window._REINGRESO={id:w.id,obra_id:w.obra_id,updated_at:w.updated_at,baja:w.fecha_baja,alta:w.fecha_alta};
@@ -28,24 +38,21 @@ async function saveReingreso(){
   }
   if(!r.updated_at){toast('Actualiza la ficha antes de registrar el reingreso.','err');return;}
   if(!confirm('¿Confirmar el reingreso efectivo el '+fmtD(fecha)+'? Se conservarán el alta y la baja anteriores.'))return;
-  btn.disabled=true;
   const personal=window.PLATINUM_PERSONAL,c=personal?.contexto();
-  try{
+  return unaVez(btn,async()=>{
     markWrite();
-    const {data,error}=await sb.from('trabajadores').update({estatus:'ACTIVO',fecha_reingreso:fecha,monto_finiquito:null,actualizado_por:USER.email})
-      .eq('id',r.id).eq('obra_id',r.obra_id).eq('estatus','BAJA').eq('updated_at',r.updated_at).select('*');
-    if(error)throw error;
-    if(!data||data.length!==1)throw Error('La ficha cambió o no tienes permiso. Actualiza antes de intentar nuevamente.');
+    const {data,error,ajeno,repetido}=await guardarCaptura('trabajadores',r.id,{estatus:'ACTIVO',fecha_reingreso:fecha,monto_finiquito:null,actualizado_por:USER.email},r.updated_at,r.enviados||(r.enviados=[]),
+      {que:'el reingreso',filtro:q=>r.enviados.length?q.eq('obra_id',r.obra_id):q.eq('obra_id',r.obra_id).eq('estatus','BAJA')});
+    if(error){toast(ajeno?'No se pudo completar el reingreso: la ficha cambió desde que la abriste. Actualiza antes de intentar nuevamente.':motivoNoGuardado(error,'No se pudo completar el reingreso: '),'err');return;}
     if(personal&&!personal.vigente(c))return;
     if(personal&&data[0]?.obra_id===r.obra_id)personal.aplicarFila(data[0],c);
     if(window._REINGRESO===r)window._REINGRESO=null;
     const abierta=$('reingreso-guardar')===btn;if(abierta)closeModal();
     if(OBRA?.id===r.obra_id&&(!personal||!data[0]?.obra_id))await loadObraData(r.obra_id);
     refreshCounts();
-    if(typeof siguientesPasos==='function'&&data[0]?.obra_id===OBRA?.id&&!$('modals')?.firstElementChild)siguientesPasos(data[0],{msg:'Reingresa el '+fmtD(fecha)+'.',reingreso:true});
-    else if(abierta)toast('Reingreso registrado para '+fmtD(fecha)+'.','ok');
-  }catch(e){toast('No se pudo completar el reingreso: '+e.message,'err');}
-  finally{if($('reingreso-guardar')===btn)btn.disabled=false;}
+    if(typeof siguientesPasos==='function'&&data[0]?.obra_id===OBRA?.id&&!$('modals')?.firstElementChild)siguientesPasos(data[0],{msg:(repetido?'El reingreso ya había quedado guardado. ':'')+'Reingresa el '+fmtD(fecha)+'.',reingreso:true});
+    else if(abierta)toast(repetido?'El reingreso ya había quedado guardado.':'Reingreso registrado para '+fmtD(fecha)+'.','ok');
+  });
 }
 
 /* ---------- historial ---------- */
@@ -313,21 +320,18 @@ async function restoreVersion(histId,esCheque){
 }
 async function confirmarRestauracion(){
   const r=window._RESTAURA,btn=$('hist-restaurar');if(!r||!btn||btn.disabled)return;
-  btn.disabled=true;
-  try{
+  return unaVez(btn,async()=>{
     if(CAMPOS_BANCO.some(k=>k in r.cambios)){
       const otra=await cuentaDeOtraPersona({...r.hoy,...r.cambios},r.hoy.id);
       if(otra){toast(otra.mensaje,'err');return;}
     }
     markWrite();
-    const {data,error}=await sb.from('trabajadores').update({...r.cambios,actualizado_por:USER.email}).eq('id',r.hoy.id).eq('updated_at',r.version).select('id');
-    if(error){toast('No se restauró: '+error.message,'err');return;}
-    if(!data?.length){toast('No se restauró: alguien cambió la ficha mientras revisabas. Cierra y vuelve a abrir el historial.','err');return;}
+    const {error,ajeno}=await guardarCambio('trabajadores',r.hoy.id,{...r.cambios,actualizado_por:USER.email},r.version);
+    if(error){toast(ajeno?'No se restauró: alguien cambió la ficha mientras revisabas. Cierra y vuelve a abrir el historial.':motivoNoGuardado(error,'No se restauró: '),'err');return;}
     window._RESTAURA=null;closeModal2();closeModal();
     toast('Restaurado: '+Object.keys(r.cambios).map(campoFicha).join(', ')+'. También quedó en el historial.','ok');
     await loadObraData(OBRA.id);refreshCounts();
-  }catch(e){toast('No se restauró: '+(e?.message||e),'err');}
-  finally{if($('hist-restaurar')===btn)btn.disabled=false;}
+  });
 }
 
 /* ---------- CONTROL DE CAMBIOS DE SALARIO (2026-08-01) ----------

@@ -44,14 +44,14 @@ function escenario(op={}){
  const avisos=[],confirmaciones=[],$=id=>document.getElementById(id);
  const confirm=m=>{confirmaciones.push(m);return op.confirma!==false;};window.confirm=confirm;
  const WORKERS=[{id:'w1',obra_id:'o',no_trab:1,primer_apellido:'PRUEBA',nombres:'UNO'},{id:'w2',obra_id:'o',no_trab:2,primer_apellido:'PRUEBA',nombres:'DOS',estatus:'BAJA',fecha_baja:dia(0),monto_finiquito:0}];
- const box={window,document,File,AbortController,setTimeout,clearTimeout,structuredClone,crypto:{subtle:{digest:async(_,b)=>Uint8Array.from(Buffer.from(sha(b),'hex')).buffer}},ArrayBuffer,Uint8Array,TextEncoder,XLSX,console,USER:{id:'u',email:'ficticio@test.invalid'},OBRA:{id:'o',nombre:'CENTRO FICTICIO'},VIEW:'conciliador',WORKERS,CHEQUES:[],CIERRES:[],$,
+ const box={window,document,File,AbortController,setTimeout,clearTimeout,structuredClone,crypto:{subtle:{digest:async(_,b)=>Uint8Array.from(Buffer.from(sha(b),'hex')).buffer}},ArrayBuffer,Uint8Array,TextEncoder,XLSX,console,USER:{id:'u',email:'ficticio@test.invalid'},OBRA:{id:'o',nombre:'CENTRO FICTICIO'},OBRAS:[{id:'o',nombre:'CENTRO FICTICIO'}],VIEW:'conciliador',WORKERS,CHEQUES:[],CIERRES:[],$,
   sb:{rpc,storage:{from:()=>({upload:async(r,f)=>{almacen.set(r,f);return{};},download:async r=>({data:almacen.get(r)})})}},
   sha256Hex:async b=>sha(b),esc:v=>String(v??'').replaceAll('<','&lt;'),money:v=>Number(v||0).toFixed(2),redondearCentavos:x=>Math.round(Number(x)*100)/100,finTransDe:()=>false,IA_BANNER:'',
   proyCargarHistoricos:async()=>[],proyFiniquitosSemana:p=>p.filter(w=>w.fecha_baja),
   modal:h=>$('modal').innerHTML=h,closeModal(){},toast:(m,t)=>avisos.push(t+':'+m),confirm,semObra:()=>39,razonSocialEmpresa:()=>'PLATINUM',empresaDeObra:()=>'PLATINUM',puedeEditarTrabajador:()=>true,esAdmin:()=>true,openImportPago(){},openCfdiImport(){},setView(){}};
  box.today=()=>dia(0);vm.createContext(box);
  // Mismo orden que la plataforma: 35 y stepper; el conciliador semanal es opcional; el flujo integrado al final.
- for(const p of ['35-centro-control','60-conciliador-general-stepper',...(op.semanal===false?[]:['62-conciliador-semanal-interfaz'])])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box,{filename:p});
+ for(const p of ['35-centro-control','122-contexto-archivo-noi','60-conciliador-general-stepper',...(op.semanal===false?[]:['62-conciliador-semanal-interfaz'])])vm.runInContext(fs.readFileSync('frontend/modulos/'+p+'.js','utf8'),box,{filename:p});
  vm.runInContext(fs.readFileSync('platinum-workflows.js','utf8'),Object.assign(box,{Intl,Date}),{filename:'platinum-workflows'});
  const flow=window.PLATINUM_FLOWS||box.PLATINUM_FLOWS;window.PLATINUM_FLOWS=box.PLATINUM_FLOWS=flow;
  let capturas=0;

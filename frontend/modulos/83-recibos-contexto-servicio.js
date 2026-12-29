@@ -103,7 +103,8 @@
     const huella=await dep.hash(new Uint8Array(await file.arrayBuffer()));if(!valido(g))return f;
     // El mismo archivo elegido dos veces en la selección se procesa una sola vez.
     if(huellas.has(huella)){estado.archivos.splice(estado.archivos.indexOf(f),1);f.repetido=true;return f;}huellas.add(huella);
-    const a=await conReintento(()=>rpc('INICIAR',{archivo:{nombre:file.name,tamano:file.size,formato,huella}}),g).catch(e=>{if(transitorio(e))e.message='El servidor no respondió al iniciar. Vuelve a seleccionar este archivo; no se duplicará.';throw e;});Object.assign(f,a);
+    const letras=Array.from(file.name),nombre=letras.length>180?letras.slice(0,175).join('').trim()+'.'+formato.toLowerCase():file.name; // el servidor limita el largo
+    const a=await conReintento(()=>rpc('INICIAR',{archivo:{nombre,tamano:file.size,formato,huella}}),g).catch(e=>{if(transitorio(e))e.message='El servidor no respondió al iniciar. Vuelve a seleccionar este archivo; no se duplicará.';throw e;});Object.assign(f,a);
     {const i=estado.archivos.findIndex(x=>x!==f&&x.id&&x.id===a.id);if(i>=0)estado.archivos.splice(i,1);}f.transcripciones=a.datos?.transcripciones||[];
     if(!valido(g))return f;
     if(!a.ya_subido){
@@ -280,11 +281,29 @@
    return{categoria:'DISCREPANCIA',motivo:motivo||'Revisión pendiente'};
   }
   const firma=f=>['trabajador_id','neto','desde','hasta','concepto'].map(k=>txt(k==='trabajador_id'?f.trabajador_id||f.datos?.resultado?.trabajador_id:f.datos?.[k])).join('|');
+  // 29/12/2026: el mismo folio fiscal en otra persona, u otro folio de la misma persona, fechas y concepto (posible doble
+  // timbrado), contando lo ya registrado. No entra al lote; se confirma uno por uno leyendo el aviso (sustitución o pago aparte).
+  // PDF y XML del mismo folio siguen siendo un solo comprobante.
+  const personaDe=f=>txt(f.trabajador_id||f.datos?.resultado?.trabajador_id);
+  const mismoPago=f=>[personaDe(f),...['desde','hasta','concepto'].map(k=>txt(f.datos?.[k]))].join('|');
+  function choques(){
+   const folio=new Map(),pago=new Map(),poner=(m,k,f)=>m.has(k)?m.get(k).push(f):m.set(k,[f]),mapa=new Map();
+   const con=(estado?.archivos||[]).filter(f=>uuidDe(f)&&personaDe(f)&&['REGISTRADO','LISTO'].includes(clasificar(f).categoria));
+   for(const f of con){poner(folio,uuidDe(f),f);poner(pago,mismoPago(f),f);}
+   const cual=x=>`«${nombreDe(x)}» (${x.documento_id?'ya registrado':'sin confirmar'}, folio que empieza con ${uuidDe(x).slice(0,8)})`;
+   for(const f of con)if(f.id&&!f.documento_id){
+    const otra=folio.get(uuidDe(f)).find(x=>personaDe(x)!==personaDe(f)),doble=pago.get(mismoPago(f)).filter(x=>uuidDe(x)!==uuidDe(f)).sort((a,b)=>!!b.documento_id-!!a.documento_id)[0];
+    if(otra)mapa.set(f.id,`El mismo folio fiscal está en el original de otra persona: ${cual(otra)}. Un folio pertenece a una sola persona`);
+    else if(doble)mapa.set(f.id,`Esta persona tiene otro timbrado con las mismas fechas y concepto: ${cual(doble)}. Revisa si se timbró dos veces`);
+   }
+   return mapa;
+  }
   function resumen(excluir=[]){
-   const fuera=new Set(excluir),excluidos={LECTURA:[],DISCREPANCIA:[],ERROR:[],DUPLICADO:[]},grupos=new Map(),listos=[];let registrados=0,omitidos=0;
+   const dobles=choques(),fuera=new Set(excluir),excluidos={LECTURA:[],DISCREPANCIA:[],ERROR:[],DUPLICADO:[]},grupos=new Map(),listos=[];let registrados=0,omitidos=0;
    for(const f of estado?.archivos||[]){
     const c=clasificar(f);if(c.categoria==='REGISTRADO'){registrados++;continue;}
     if(c.categoria!=='LISTO'){excluidos[c.categoria].push({id:f.id||null,nombre:nombreDe(f),motivo:c.motivo});continue;}
+    if(dobles.has(f.id)){excluidos.DUPLICADO.push({id:f.id,nombre:nombreDe(f),motivo:dobles.get(f.id)+'; si es correcto, confírmalo con el botón de su renglón'});continue;}
     if(fuera.has(f.id)){omitidos++;continue;}
     const u=uuidDe(f),k=u||'ID:'+f.id;if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(f);
    }
@@ -400,7 +419,7 @@
    const r=root.PLATINUM_LECTURA_HIBRIDA.aplicarVisual(f.lectura,data.datos,{metodo:data.metodo,region_id:data.id,original_huella:f.huella,imagen_huella:data.imagen_sha,pagina:data.pagina,region:data.region,confirmado:true,resultado:'CONFIRMADO_POR_USUARIO'},root.PLATINUM_RESPALDO_RECIBO);
    if(r.conflicto)throw Error(r.conflicto);dep.actualizar?.(f);return lecturaGuardar(f,generacion);
   });}
-  return Object.freeze({abrir,subir,detener:detenerCarga,reanudar,recuperar:()=>ejecutar(()=>recuperar(generacion)),pendientesRecuperacion:()=>{const p=pendientesRecuperacion();return p.fiscal.length+p.relectura.length+p.revalidar.length;},reubicar,confirmar,resumen,confirmarLote,reintentarFallidos,vincular,completar,resolverVisual,verificar:id=>ejecutar(()=>verificar(estado.archivos.find(f=>f.id===id))),estado:()=>estado,ocupado:()=>ocupado,cerrar:()=>{cerrado=true;generacion++;for(const f of estado?.archivos||[])if(f.imagen_url)URL.revokeObjectURL(f.imagen_url);}});
+  return Object.freeze({abrir,subir,detener:detenerCarga,reanudar,recuperar:()=>ejecutar(()=>recuperar(generacion)),pendientesRecuperacion:()=>{const p=pendientesRecuperacion();return p.fiscal.length+p.relectura.length+p.revalidar.length;},reubicar,confirmar,resumen,choques,confirmarLote,reintentarFallidos,vincular,completar,resolverVisual,verificar:id=>ejecutar(()=>verificar(estado.archivos.find(f=>f.id===id))),estado:()=>estado,ocupado:()=>ocupado,cerrar:()=>{cerrado=true;generacion++;for(const f of estado?.archivos||[])if(f.imagen_url)URL.revokeObjectURL(f.imagen_url);}});
  }
  root.PLATINUM_RECIBOS_CONTEXTO=Object.freeze({crear});
 })(window);

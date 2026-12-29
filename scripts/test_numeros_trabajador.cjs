@@ -4,9 +4,9 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn'),{parseHTML}=require('linkedom');
 const {document}=parseHTML('<html><body><div id="modals"></div><div id="toasts"></div></body></html>');
 let n=0;const ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),b,m);n++;};
-const code=[],busco=new Set(['centroDeNOI','fichaDeNOI','vnFicha','vnNeto','vnOpciones','aplicarVN','exigeEdicion',
+const code=[],busco=new Set(['centroDeNOI','fichaDeNOI','vnFicha','vnNeto','vnRiesgos','vnOpciones','aplicarVN','exigeEdicion','unaVez','motivoNoGuardado','guardarCaptura',
  'IGNORE_H','CAMPOS_BANCO','HIST_NO_RESTAURA','CAMPO_FICHA','campoFicha','valorFicha','histIgual','histCambios','histRestaurables','restoreVersion','confirmarRestauracion',
- 'numeroTitular','esNumeroOcupado','numeroOcupado','errorGuardarTrabajador','fechasIncongruentes','validateWorker','openPapelera','liberarNumeroPapelera','restaurarTrabajador','personaFichas','personaTexto','fullName']);
+ 'numeroTitular','esNumeroOcupado','numeroOcupado','errorGuardarTrabajador','fechasIncongruentes','sueldoIncongruente','validateWorker','openPapelera','liberarNumeroPapelera','restaurarTrabajador','personaFichas','personaTexto','fullName']);
 for(const p of ['00-configuracion-utilidades','04-padron-expedientes','05-alta-edicion','06-movimientos-historial','29-bajas-creditos-motor']){const s=fs.readFileSync('frontend/modulos/'+p+'.js','utf8');
  for(const x of acorn.parse(s,{ecmaVersion:'latest'}).body){const nom=x.id?.name||x.declarations?.[0]?.id?.name;if(busco.has(nom)){code.push(s.slice(x.start,x.end).replace(/^(const|let) /,'var '));busco.delete(nom);}}}
 eq([...busco],[],'todas las funciones existen');
@@ -55,7 +55,7 @@ const box={window:null,document,console,Map,Set,Number,String,Array,Object,Math,
  modal2:h=>{const d=document.createElement('div');d.innerHTML=h;document.getElementById('modals').appendChild(d);},closeModal2:()=>{document.getElementById('modals').lastElementChild?.remove();},setTimeout:f=>{f();},today:()=>'2026-12-23',_HIST:[],CHEQUE_SIN_RESTAURAR:'x',abrirReversionBaja(){},textoError:e=>String(e?.message||e),money:x=>Number(x||0).toFixed(2),puedeEditarTrabajador:()=>edita,sueldoNetoPeriodo:sd=>({neto:sd*7-100}),
  sb:{rpc,from:t=>{assert.equal(t,'trabajadores');return consulta();}},fetchAllRows:q=>q(),
  RX:{curp:/^.{18}$/,rfc:/./,nss:/^\d{11}$/,clabe:/^\d{18}$/,cp:/^\d{5}$/,tel:/^\d{10}$/,mail:/@/},valMark(){},bankFromClabe:()=>'',nssDigitoOk:()=>true,nssDeOtraPersona:()=>null};
-box.window=box;vm.createContext(box);vm.runInContext(code.join('\n'),box);
+box.window=box;vm.createContext(box);vm.runInContext(code.join('\n')+'\n'+fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8'),box);
 const F=(id,no,mas={})=>({id,obra_id:'A',no_trab:no,estatus:'ACTIVO',eliminado:false,primer_apellido:'PERSONA',segundo_apellido:'',nombres:id.toUpperCase(),updated_at:'v-'+id,...mas});
 const poner=filas=>{db.filas=filas;db.escrituras=db.peticiones=0;db.falla=db.corte=db.entre=db.servidor=null;db.rpc=[];db.sinRpc=false;document.getElementById('modals').innerHTML='';db.lecturaFalla=false;db.rls=null;avisos.length=confirmados.length=0;responder=true;box.closeModal();};
 const numeros=()=>Object.fromEntries(db.filas.map(r=>[r.id,r.no_trab]));

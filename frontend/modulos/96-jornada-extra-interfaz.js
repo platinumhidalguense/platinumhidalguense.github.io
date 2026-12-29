@@ -11,7 +11,13 @@
  const J=()=>window.PLATINUM_JORNADA;
  const TIPOS={HORAS_EXTRA:'Horas extra',DESCANSO_SEMANAL:'Descanso semanal laborado',DESCANSO_OBLIGATORIO:'Descanso obligatorio laborado'};
  const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
- const rpc=async(a,j)=>{const r=await sb.rpc('control_jornada',{p_accion:a,p_datos:j});if(r.error)throw Error(r.error.message);return r.data;};
+ const rpc=async(a,j)=>{const r=await sb.rpc('control_jornada',{p_accion:a,p_datos:j});if(r.error)throw Object.assign(Error(r.error.message),{corte:!!globalThis.sinRespuesta?.(r.error)});return r.data;};
+ /* Sin respuesta no se sabe si el servidor guardó: se vuelve a leer ese día y `busca` dice cómo quedó. Repetir con la misma clave no crea otra captura. */
+ async function trasCorte(e,trabajador,fecha,busca){
+  if(!e.corte)throw e;let d;
+  try{d=await rpc('LISTAR',{trabajador_id:trabajador,desde:fecha,hasta:fecha});}catch(x){throw Error('Se cortó la conexión y no sabemos si quedó guardado. Cuando regrese, vuelve a intentarlo: no se va a repetir.');}
+  const ya=(d.eventos||[]).find(busca);if(!ya)throw Error('No se guardó porque se cortó la conexión. Vuelve a intentarlo: no se va a repetir.');return ya;
+ }
  const $j=id=>document.getElementById('jx-'+id);
  const hm=min=>`${Math.floor(min/60)}:${String(min%60).padStart(2,'0')} h`;
  let guardando=false;
@@ -35,15 +41,18 @@
   if(!xs.length)return '';
   return `<div class="sect">Horas extra y descansos laborados</div>${xs.map(e=>{const c=e.calculo||{};return `<div class="kv" data-jornada-evento="${esc(e.id)}"><b>${esc(fechaClara(e.fecha_trabajada))} · ${esc(TIPOS[e.tipo]||e.tipo)}${e.estado==='ANULADO'?' · anulada':''}</b><span>$${money(e.bruto)} bruto · exento $${money(e.exento)} · gravado $${money(e.gravado)}${e.tipo==='HORAS_EXTRA'?` · ${hm(Number(c.minutos_dobles||0))} dobles, ${hm(Number(c.minutos_triples||0))} triples`:''} · aplicada en ${esc(rotulo(e.semana_aplicacion))}${e.retroactivo?' · ajuste de '+esc(rotulo(e.semana_origen)):''}${e.protegido?' · periodo autorizado':''}${e.estado==='APLICADO'&&!e.protegido&&puedeEditarTrabajador()?` <button class="btn" data-cal="jornada-editar" data-id="${esc(e.id)}">Editar</button> <button class="btn" data-cal="jornada-anular" data-id="${esc(e.id)}">Anular</button>`:''}</span></div>`;}).join('')}`;
  }
- async function accion(s,a,id,listo){
+ async function accion(s,a,id,listo,boton){
   const e=(s.jornada||[]).find(x=>x.id===id);if(!e||!puedeEditarTrabajador())return;
   if(a==='jornada-editar'){abrir({w:s.w,fecha:e.fecha_trabajada,tipo:e.tipo,editar:e,alGuardar:listo});return;}
   if(a!=='jornada-anular')return;
   const motivo=prompt(`Motivo para anular ${TIPOS[e.tipo]} del ${fechaClara(e.fecha_trabajada)} ($${money(e.bruto)}). La captura queda en auditoría y la semana se recalcula.`);
   if(!motivo||!motivo.trim())return;
-  const r=await rpc('ANULAR',{id,version:e.version,motivo:motivo.trim()});
-  toast(r.redistribuidas?`Anulada · ${r.redistribuidas} captura(s) de la semana recalculadas`:'Captura anulada');
-  await listo?.();
+  const anular=async()=>{
+   const r=await rpc('ANULAR',{id,version:e.version,motivo:motivo.trim()}).catch(x=>trasCorte(x,s.id,e.fecha_trabajada,y=>y.id===id&&y.estado==='ANULADO'));
+   toast(r.redistribuidas?`Anulada · ${r.redistribuidas} captura(s) de la semana recalculadas`:'Captura anulada');
+   await listo?.();
+  };
+  if(boton)await unaVez(boton,anular);else await anular();
  }
 
  /* ---------- captura ---------- */
@@ -65,7 +74,7 @@
   const motivos=J().motivosDescanso(f,{descanso_semanal:cap.descanso_semanal??0});
   const ints=cap.intervalos?.length?cap.intervalos:[{inicio:'',fin:'',descanso_min:0}];
   const fila=x=>`<div data-jx-intervalo style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="time" data-i="inicio" value="${esc(x.inicio||'')}" aria-label="Inicio"> a <input type="time" data-i="fin" value="${esc(x.fin||'')}" aria-label="Término"> <input type="number" data-i="descanso" min="0" step="5" value="${Number(x.descanso_min||0)}" style="width:80px" aria-label="Descanso no laborado (min)"> min sin pago</div>`;
-  return `<div class="kv"><b>Contexto en ${esc(f)}</b><span>${esc(t.empresa)} · ${esc(t.centro)} · contratista ${esc(t.contratista||'—')} · ${esc(t.periodo_pago)} (motor ${esc(motorNominaDe({...t}))}) · SD registrado $${money(t.sd)} · alta ${esc(fechaClara(t.fecha_alta||'—'))}${t.fecha_reingreso?' · reingreso '+esc(fechaClara(t.fecha_reingreso)):''}${t.fecha_baja?' · baja '+esc(fechaClara(t.fecha_baja)):''}</span></div>
+  return `<div class="kv"><b>Contexto en ${esc(fechaClara(f))}</b><span>${esc(t.empresa)} · ${esc(t.centro)} · contratista ${esc(t.contratista||'—')} · ${esc(t.periodo_pago)} (motor ${esc(motorNominaDe({...t}))}) · SD registrado $${money(t.sd)} · alta ${esc(fechaClara(t.fecha_alta||'—'))}${t.fecha_reingreso?' · reingreso '+esc(fechaClara(t.fecha_reingreso)):''}${t.fecha_baja?' · baja '+esc(fechaClara(t.fecha_baja)):''}</span></div>
    <div class="kv"><b>Regla laboral</b><span>${esc(ctx.regla.id)} · jornada máx. ${ctx.regla.ordinaria} h/semana · dobles hasta ${ctx.regla.umbral} h/semana<br><small>${esc(ctx.regla.fuente)}</small></span></div>
    <div class="kv"><b>Periodo de aplicación</b><span>${esc(rotulo(ctx.destino.semana))} · pago ${esc(fechaClara(ctx.fecha_pago))}${ctx.retroactivo?` · <b>ajuste: la nómina de ${esc(rotulo(ctx.origen.semana))} ya está autorizada</b>`:''}</span></div>
    ${motivos.length?`<div class="cal-aviso">Motivo detectado: ${motivos.map(m=>esc(m.motivo+' ('+m.fundamento+')')).join(' · ')}. Sólo informa: registra el pago únicamente si el trabajador laboró.</div>`:''}
@@ -89,7 +98,7 @@
  function vista(q,isr){
   const e=q.evento,r=(a,b)=>`<div class="kv"><b>${a}</b><span>${b}</span></div>`,d=e.tipo!=='HORAS_EXTRA';
   return `<div class="sect">Vista previa · ${esc(TIPOS[e.tipo])}</div>
-   ${r('Fecha trabajada',`${esc(fechaClara(e.fecha))} · semana de servicios desde ${esc(e.semana_servicio)}`)}
+   ${r('Fecha trabajada',`${esc(fechaClara(e.fecha))} · semana de servicios desde ${esc(fechaClara(e.semana_servicio))}`)}
    ${r('Periodo de aplicación',`${esc(rotulo(q.destino.semana))} · pago ${esc(fechaClara(q.fecha_pago))}${q.retroactivo?' · ajuste por periodo anterior: '+esc(rotulo(q.origen.semana)):''}`)}
    ${r('Jornada y base',`${esc(e.jornada)} ${e.horas_jornada} h · base $${money(e.salario_base)}/día (SD registrado $${money(e.sd_registrado)}) · valor hora $${money(e.valor_hora)}`)}
    ${d?r('Descanso laborado',`Ordinario del día ${e.ordinario_incluido?'ya incluido':'no incluido'} $${money(e.salario_base)} · adicional doble $${money(e.descanso_adicional)}${Number(e.ordinario_adicional)?` · ordinario que se agrega $${money(e.ordinario_adicional)}`:''} · total del día $${money(Number(e.salario_base)+Number(e.descanso_adicional))}`)
@@ -117,9 +126,9 @@
  async function abrir(o){
   if(!puedeEditarTrabajador()){toast('Tu usuario sólo puede consultar.','err');return;}
   const {w,fecha,tipo}=o,e=o.editar||null;persona=w;
-  modal2(`<div class="m-head"><h2>${esc(fullName(w))} · ${esc(fecha)} · ${esc(TIPOS[tipo])}</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><div id="jx-form">Consultando contexto…</div><div id="jx-error" role="alert" style="color:var(--red)"></div><div id="jx-previa" aria-live="polite"></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cerrar</button><button class="btn dark" id="jx-revisar" disabled>Calcular vista previa</button><button class="btn dark" id="jx-guardar" disabled>Confirmar y aplicar</button></div>`,'lg');
+  modal2(`<div class="m-head"><h2>${esc(fullName(w))} · ${esc(fechaClara(fecha))} · ${esc(TIPOS[tipo])}</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><div id="jx-form">Consultando contexto…</div><div id="jx-error" role="alert" style="color:var(--red)"></div><div id="jx-previa" aria-live="polite"></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cerrar</button><button class="btn dark" id="jx-revisar" disabled>Calcular vista previa</button><button class="btn dark" id="jx-guardar" disabled>Confirmar y aplicar</button></div>`,'lg');
   const token=crypto.randomUUID();$j('form').dataset.turno=token;const vigente=()=>$j('form')?.dataset.turno===token;
-  let ctx,propuesta=null,revision=0;
+  let ctx,propuesta=null,revision=0,captura={huella:'',clave:''};const enviadas=new Set();
   try{ctx=await rpc('CONTEXTO',{trabajador_id:w.id,fecha});}catch(err){if(vigente()){$j('form').textContent='';$j('error').textContent=textoError(err);}return;}
   if(!vigente())return;
   $j('form').innerHTML=formulario(tipo,ctx,fecha,e);$j('revisar').disabled=false;
@@ -135,28 +144,36 @@
   $j('revisar').onclick=async()=>{
    const rev=++revision;$j('error').textContent='';$j('revisar').disabled=true;$j('previa').textContent='Calculando…';
    try{
-    const j={trabajador_id:w.id,fecha,tipo,clave_idempotencia:crypto.randomUUID(),captura:capturaDe(tipo,ctx)};
+    const j={trabajador_id:w.id,fecha,tipo,captura:capturaDe(tipo,ctx)};
     if(e){j.editar_id=e.id;j.version=e.version;}
+    // La clave es de la captura, no del clic: si un intento sin respuesta sí quedó, se reconoce antes de calcular otra vez.
+    const huella=JSON.stringify(j);if(huella!==captura.huella)captura={huella,clave:crypto.randomUUID()};j.clave_idempotencia=captura.clave;
+    if(enviadas.size){
+     const ya=((await rpc('LISTAR',{trabajador_id:w.id,desde:fecha,hasta:fecha})).eventos||[]).find(x=>enviadas.has(x.clave_idempotencia)&&x.estado==='APLICADO');if(!vigente()||rev!==revision)return;
+     if(ya){const misma=ya.clave_idempotencia===captura.clave;closeModal2();toast(`El intento anterior sí quedó guardado: ${TIPOS[ya.tipo].toLowerCase()} del ${fechaClara(ya.fecha_trabajada)} por $${money(ya.bruto)}.${misma?'':' Lo que cambiaste no se guardó: corrígelo con «Editar» en el calendario.'}`,misma?'ok':'err');await o.alGuardar?.();return;}
+    }
     const q=await rpc('PREVIA',j);if(!vigente()||rev!==revision)return;
     propuesta={j,q};$j('previa').innerHTML=vista(q,isrEstimado(w,q));$j('guardar').disabled=false;
    }catch(err){if(vigente()&&rev===revision){propuesta=null;$j('previa').textContent='';$j('error').textContent=textoError(err);}}
    finally{if(vigente())$j('revisar').disabled=false;}
   };
-  $j('guardar').onclick=async()=>{
+  $j('guardar').onclick=async()=>{await unaVez($j('guardar'),guardar);if(vigente())$j('guardar').disabled=!propuesta;};
+  const guardar=async()=>{
    if(guardando||!propuesta||!vigente())return;
    const {j,q}=propuesta,rev=revision;
    const datos={...j,firma:q.firma,confirmar_avisos:!!$j('ok-avisos')?.checked,confirmar_retroactivo:!!$j('ok-retro')?.checked,resolver_conflictos:!!$j('ok-conf')?.checked,motivo_conflicto:$j('motivo-conf')?.value||''};
    if(q.evento.avisos.length&&!datos.confirmar_avisos){$j('error').textContent='Confirma las advertencias antes de aplicar.';return;}
    if(q.retroactivo&&!datos.confirmar_retroactivo){$j('error').textContent='Confirma el ajuste por periodo anterior.';return;}
    if(q.conflictos.length&&(!datos.resolver_conflictos||datos.motivo_conflicto.trim().length<10)){$j('error').textContent='Resuelve la contradicción del día con un motivo.';return;}
-   guardando=true;$j('guardar').disabled=true;$j('revisar').disabled=true;$j('guardar').textContent='Aplicando…';
+   guardando=true;$j('revisar').disabled=true;
    try{
-    const r=await rpc('CONFIRMAR',datos);
+    enviadas.add(j.clave_idempotencia);
+    const r=await rpc('CONFIRMAR',datos).catch(x=>{if(!x.corte)enviadas.delete(j.clave_idempotencia);return trasCorte(x,w.id,fecha,y=>y.clave_idempotencia===j.clave_idempotencia&&y.estado==='APLICADO');});
     // Aunque ya se haya cerrado la ventana, se dice cómo terminó.
     if(vigente())closeModal2();toast(`${TIPOS[tipo]} aplicada en ${rotulo(r.semana_aplicacion)}${r.redistribuidas?' · '+r.redistribuidas+' captura(s) recalculadas':''}${r.repetido?' · ya estaba registrada':''}`);
     await o.alGuardar?.();
-   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}else toast('No se aplicó la captura de '+fullName(w)+' ('+fecha+'): '+textoError(err),'err');}
-   finally{guardando=false;if(vigente()){$j('guardar').textContent='Confirmar y aplicar';$j('guardar').disabled=!propuesta;$j('revisar').disabled=false;}}
+   }catch(err){if(vigente()){$j('error').textContent=textoError(err);if(rev===revision&&/vista previa cambió/i.test(err.message)){propuesta=null;$j('previa').innerHTML='';}}else toast('No se confirmó la captura de '+fullName(w)+' ('+fechaClara(fecha)+'): '+textoError(err),'err');}
+   finally{guardando=false;if(vigente())$j('revisar').disabled=false;}
   };
  }
  window.PLATINUM_JORNADA_UI=Object.freeze({TIPOS,cargar,celda,lista,accion,abrir,_pruebas:{capturaDe,vista,formulario}});

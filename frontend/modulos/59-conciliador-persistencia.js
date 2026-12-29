@@ -19,8 +19,10 @@
   async function paso(n){const s=actual;return serial(async()=>{exigir(s);if(!s.solo_lectura&&n>1&&!s.resumen?.noi?.cero)throw Error('Guarda NOI con cero diferencias antes de avanzar');if(s.solo_lectura){s.estado={...s.estado,paso_actual:n};return s;}await asegurar(s);const d=await rpc('PASO',{obra_id:s.obra_id,cierre_id:s.cierre_id,revision:s.estado.revision,paso:n});exigir(s);s.estado=d;return s;});}
   function fila(s,a){const i=s.archivos.findIndex(x=>x.id===a.id);if(i<0)s.archivos.push(a);else s.archivos[i]=a;return a;}
   const mime=file=>file.type||({pdf:'application/pdf',xml:'application/xml',csv:'text/csv',xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[String(file.name).split('.').pop().toLowerCase()]||'application/octet-stream');
+  // El servidor admite nombres de hasta 200 letras: uno más largo se archiva recortado, con su extensión. El archivo no cambia.
+  const nombreArchivo=n=>{const x=Array.from(String(n||'')),e=(/\.[A-Za-z0-9]{1,5}$/.exec(String(n||''))||[''])[0];return x.length>180?x.slice(0,180-e.length).join('').trim()+e:x.join('');};
   async function subir(file,etapa){const s=actual;exigir(s);if(!escribible(s,etapa))throw Error('Acceso de consulta');if(!(file.size>0&&file.size<=12582912))throw Error('El archivo debe pesar de 1 byte a 12 MB');const bytes=await file.arrayBuffer(),sha256=await cfg.hash(bytes);exigir(s);
-   return serial(async()=>{await asegurar(s,etapa);let a=await rpc('ARCHIVO_INICIAR',{cierre_id:s.cierre_id,obra_id:s.obra_id,etapa,nombre:file.name,sha256,tamano:bytes.byteLength,mime:mime(file)});exigir(s);fila(s,a);if(a.estado!=='SUBIENDO')return a;
+   return serial(async()=>{await asegurar(s,etapa);let a=await rpc('ARCHIVO_INICIAR',{cierre_id:s.cierre_id,obra_id:s.obra_id,etapa,nombre:nombreArchivo(file.name),sha256,tamano:bytes.byteLength,mime:mime(file)});exigir(s);fila(s,a);if(a.estado!=='SUBIENDO')return a;
     const r=await cfg.storage.from('conciliacion-nomina').upload(a.ruta,file,{contentType:mime(file),upsert:false});exigir(s);if(r.error&&!/already exists|Duplicate|resource exists/i.test(r.error.message||''))throw Error(r.error.message);
     a=await rpc('ARCHIVO_FINALIZAR',{cierre_id:s.cierre_id,archivo_id:a.id});exigir(s);return fila(s,a);
    });

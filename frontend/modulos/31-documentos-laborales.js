@@ -72,8 +72,10 @@ function clSalarioSugerido(w,periodicidad){
   if(periodicidad==='QUINCENAL'&&w.periodo_pago==='QUINCENAL')return Number(w.sal_semanal)||0;
   return 0;
 }
+let CL_OP=null; // una por ventana: repetir la emisión tras un corte no saca otro folio
 function openConstanciaLaboral(id){
   const w=WORKERS.find(x=>x.id===id);if(!w)return;
+  CL_OP=nuevaOperacion();
   const obra=OBRAS.find(o=>o.id===w.obra_id)||OBRA;
   const codigo=empresaDeTrabajador(w),e=datosPatron(codigo);
   const desde=iniAntig(w)||w.fecha_alta||today();
@@ -166,17 +168,34 @@ async function emitirConstanciaLaboral(id){
     documento:{tipo,destinatario:dest,proposito:proposito||null,fecha_expedicion:fecha,lugar_expedicion:lugar,periodo_desde:desde,periodo_hasta:hasta,dias_trabajados:dias,salario,periodicidad_salario:periodicidad,incluir_salario:incSal,incluir_curp:incCurp,incluir_rfc:incRfc,incluir_nss:incNss,incluir_funciones:incFunc,solicitud_confirmada:true},
     fundamento:tipo==='DIAS_SALARIO'?'Ley Federal del Trabajo, artículo 132, fracción VII':'Ley Federal del Trabajo, artículo 132, fracción VIII'
   };
+  const btn=$('cl-emitir');if(btn?.disabled)return;
   const win=window.open('','_blank');
   if(!win){toast('El navegador bloqueó la ventana. Permite ventanas emergentes e inténtalo de nuevo.','err');return;}
   win.document.write('<!doctype html><html><body style="font-family:Arial;padding:40px">Preparando constancia y folio seguro…</body></html>');win.document.close();
-  const btn=$('cl-emitir');if(btn){btn.disabled=true;btn.textContent='Guardando…';}
-  markWrite();
   const fila={obra_id:obra.id,trabajador_id:w.id,empresa_codigo:codigo,tipo_constancia:tipo,destinatario:dest,proposito:proposito||null,fecha_expedicion:fecha,lugar_expedicion:lugar,periodo_desde:desde,periodo_hasta:hasta,dias_trabajados:dias,salario,periodicidad_salario:periodicidad,incluir_salario:incSal,incluir_curp:incCurp,incluir_rfc:incRfc,incluir_nss:incNss,incluir_funciones:incFunc,firmante_nombre:firmante,firmante_cargo:cargo,snapshot,emitida_por:USER.id,emitida_por_email:USER.email||''};
-  const {data,error}=await sb.from('constancias_laborales').insert(fila).select('*').single();
-  if(error){win.close();if(btn){btn.disabled=false;btn.textContent='📜 Emitir, guardar e imprimir';}toast(clError(error),'err');return;}
-  win.document.open();win.document.write(constanciaLaboralHTML(data));win.document.close();
-  await ctrlAuditar('CONSTANCIAS_LABORALES','EMITIR',{folio:data.folio,tipo:data.tipo_constancia,trabajador_id:w.id,empresa:codigo},'CONSTANCIA',data.id);
-  closeModal();toast('Constancia '+data.folio+' emitida y guardada sin posibilidad de alteración.','ok');
+  const op=CL_OP,ignorar=['emitida_por_email'];let lista=false;
+  await unaVez(btn,async()=>{
+    markWrite();
+    let r=null;
+    if(op.enviados.length){
+      /* Un intento anterior quedó sin respuesta y una constancia emitida no se modifica: si aquél sí se emitió con otros datos,
+         se dice su folio y la de ahora se emite aparte, sólo si se vuelve a pedir. */
+      const l=await sb.from('constancias_laborales').select('*').eq('id',op.id).maybeSingle();
+      if(l.error)r={error:{message:avisoDudoso('el registro de la constancia')}};
+      else if(l.data&&mismoDato(l.data,fila,ignorar))r={data:[l.data]};
+      else if(l.data){
+        CL_OP=nuevaOperacion();cargarHistConstancias(id,obra.id);
+        toast(`Tu intento anterior sí se emitió, con el folio ${l.data.folio} y los datos de antes: está en el historial, abajo. Si necesitas otra con los datos de ahora, vuelve a pulsar «Emitir, guardar e imprimir».`,'err');return;
+      }
+    }
+    r=r||await guardarNuevo('constancias_laborales',fila,op,{que:'el registro de la constancia',ignorar});
+    if(r.error){toast(clError(r.error),'err');return;}
+    const data=r.data[0];lista=true;
+    win.document.open();win.document.write(constanciaLaboralHTML(data));win.document.close();
+    await ctrlAuditar('CONSTANCIAS_LABORALES','EMITIR',{folio:data.folio,tipo:data.tipo_constancia,trabajador_id:w.id,empresa:codigo},'CONSTANCIA',data.id);
+    if(btn.isConnected!==false)closeModal();toast('Constancia '+data.folio+' emitida y guardada sin posibilidad de alteración.','ok');
+  });
+  if(!lista)win.close();
 }
 async function reimprimirConstanciaLaboral(id){
   const win=window.open('','_blank');
@@ -242,7 +261,7 @@ function condicionesContrato(codigo,w,datos={},contrato={}){
   const platinum=codigo==='PLATINUM';
   const tipo=platinum?'TIEMPO DETERMINADO':(datos.tipo||w.tipo_contrato||'OBRA DETERMINADA');
   const ingreso=w.fecha_reingreso||w.fecha_alta||'',firmado=String(w.fecha_fin_contrato||'');
-  const fin=platinum?(firmado&&firmado>=ingreso?firmado:contrato.fecha_fin_contrato||''):(datos.fin||firmado);
+  const fin=platinum?(firmado&&firmado>=ingreso?firmado:contrato.fecha_fin_contrato||''):(datos.fin??firmado);
   const fecha=datos.fecha||ingreso||today(),dmy=f=>f.split('-').reverse().join('/'),quien=[w.no_trab!=null?'#'+w.no_trab:'',fullName(w)].filter(Boolean).join(' ');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!Number.isFinite(new Date(fecha+'T12:00').getTime()))throw Error('Verifica la fecha de inicio contractual.');
   if(tipo==='TIEMPO DETERMINADO'&&!fin)throw Error(quien+': falta la fecha de término del contrato. '+(platinum?'El administrador la captura en Sistema → Contratos PLATINUM.':'Captúrala en su ficha.'));
@@ -286,8 +305,10 @@ async function generarContrato(id,opciones={}){
   // La empresa es la del centro del trabajador: no se elige ni se escribe en la ventana, y generar el contrato no guarda sus datos.
   const empKey=opciones.datos?.emp||empresaDeTrabajador(w);
   const {emp,contrato,claves}=patronContrato(empKey,opciones.empresa);
-  let condiciones;try{condiciones=condicionesContrato(empKey,w,{tipo:valor('tipo'),fecha:valor('fecha'),fin:valor('fin')},contrato);}catch(e){if(opciones.devolverHTML)throw e;toast(e.message,'err');return;}
-  const {tipo,fecha,fin}=condiciones,guardaFicha=!soloLectura&&empKey!=='PLATINUM'&&(tipo!==(w.tipo_contrato||'')||(fin||'')!==(w.fecha_fin_contrato||''));
+  let condiciones;try{condiciones=condicionesContrato(empKey,w,{tipo:valor('tipo'),fecha:valor('fecha'),fin:opciones.datos?valor('fin')||undefined:valor('fin')},contrato);}catch(e){if(opciones.devolverHTML)throw e;toast(e.message,'err');return;}
+  // El periodo a prueba es parte de un contrato por tiempo indeterminado: la ficha no lo maneja como tipo aparte.
+  const {tipo,fecha,fin}=condiciones,tipoFicha=tipo==='PERIODO A PRUEBA'?'TIEMPO INDETERMINADO':tipo;
+  const guardaFicha=!soloLectura&&empKey!=='PLATINUM'&&(tipoFicha!==(w.tipo_contrato||'')||(fin||'')!==(w.fecha_fin_contrato||''));
   const F=v=>v&&String(v).trim()?esc(String(v).trim()):'<span style="background:#fff3b0">____________</span>';
   const fmtL=d=>{if(!d)return '____';const x=new Date(d+'T12:00');return `${x.getDate()} de ${MES[x.getMonth()].toLowerCase()} de ${x.getFullYear()}`;};
   const tipoTit = tipo==='PERIODO A PRUEBA' ? 'TIEMPO INDETERMINADO (PERIODO A PRUEBA)' : tipo;
@@ -384,14 +405,63 @@ async function generarContrato(id,opciones={}){
   if(guardaFicha){
     // Primero se guarda el tipo en la ficha: si no se puede, no se imprime un contrato distinto al de la ficha.
     win.document.write('<p style="font-family:Arial;padding:40px">Preparando el contrato…</p>');
-    markWrite();
-    const fallo=await guardadoSinConfirmar(sb.from('trabajadores').update({tipo_contrato:tipo,fecha_fin_contrato:fin||null,actualizado_por:USER.email}).eq('id',id));
-    if(fallo){win.close();toast('No se generó el contrato porque la ficha no se pudo actualizar: '+fallo,'err');return;}
+    let fallo='no se confirmó el guardado.';
+    await unaVez($('ct-generar'),async()=>{
+      markWrite();
+      const {error}=await guardarCambio('trabajadores',id,{tipo_contrato:tipoFicha,fecha_fin_contrato:fin||null,actualizado_por:USER.email},null,{que:'el tipo de contrato'});
+      fallo=error?textoError(error):'';
+    });
+    if(fallo){win.close();toast('No se generó el contrato porque la ficha no quedó confirmada: '+fallo,'err');return;}
     win.document.open();
   }
   win.document.write(html);win.document.close();
   closeModal();toast('Contrato generado: usa "Guardar como PDF" en el diálogo de impresión.','ok');
   if(guardaFicha)await loadObraData(OBRA.id);
+}
+/* ---------- VARIOS CONTRATOS EN UN SOLO DOCUMENTO ----------
+   Mismo formato que «Generar e imprimir» de la ficha y no guarda nada. Quien no puede salir se enumera con su motivo y no
+   detiene a los demás. Va por grupos: con cientos de contratos juntos el navegador se traba al imprimir. */
+const CONTRATOS_POR_LOTE=50;
+const contratosTramo=(n,desde=0)=>n>CONTRATOS_POR_LOTE?`${desde+1} a ${Math.min(n,desde+CONTRATOS_POR_LOTE)} de `:'';
+const contratosSiguiente=(n,desde)=>desde+CONTRATOS_POR_LOTE<n?desde+CONTRATOS_POR_LOTE:0;
+function contratosOmitidosHTML(omitidos){
+  return omitidos.length?`<div role="alert" style="border:1px solid var(--amber,#d9a400);border-radius:8px;padding:8px 14px;margin:8px 0"><b>${omitidos.length===1?'No salió 1':'No salieron '+omitidos.length}. Corrige lo que se indica e imprímelo después desde su ficha o en «Contratos firmados»:</b><ul style="margin:6px 0 0 18px">${omitidos.map(x=>`<li>#${esc(x.no??'—')} ${esc(x.nombre)}: ${esc(x.motivo)}</li>`).join('')}</ul></div>`:'';
+}
+/* personas: [{id,no,nombre}] en el orden en que deben salir. Se llama dentro del clic: la pestaña se abre antes de esperar al
+   servidor o el navegador la bloquea. Las fichas se leen de nuevo: el centro renovado puede no ser el que está abierto. */
+async function imprimirContratos(personas){
+  const uid=USER?.id,win=window.open('','_blank');
+  if(!win)throw Error('Tu navegador bloqueó la ventana. Permite ventanas emergentes para imprimir.');
+  try{
+    win.document.write(`<p style="font-family:Arial;padding:40px">Preparando ${personas.length} contrato(s)…</p>`);
+    const r=await sb.from('trabajadores').select('*').in('id',personas.map(p=>p.id)).then(x=>x,e=>({error:e}));
+    if(r.error)throw Error('No se pudieron leer las fichas: '+(typeof textoError==='function'?textoError(r.error):r.error.message));
+    if(USER?.id!==uid)throw Error('Cambió la sesión. No se preparó ningún contrato.');
+    if(win.closed)throw Error('Se cerró la ventana antes de que estuvieran listos. Vuelve a imprimir.');
+    const fichas=new Map(r.data.map(w=>[w.id,w])),cuerpos=[],omitidos=[];let estilo='';
+    for(const p of personas){
+      const w=fichas.get(p.id),quien=w?[w.no_trab!=null?'#'+w.no_trab:'',fullName(w)].filter(Boolean).join(' ')+': ':'';
+      try{
+        if(!w||w.eliminado)throw Error('su ficha ya no está disponible: se eliminó o pasó a un centro que no puedes ver.');
+        const obra=OBRAS.find(o=>o.id===w.obra_id);if(!obra)throw Error('no se encontró su centro.');
+        if(!w.fecha_reingreso&&!w.fecha_alta)throw Error('falta su fecha de alta. Complétala en su ficha.');
+        const h=await generarContrato(w.id,{soloLectura:true,devolverHTML:true,trabajador:w,obra,datos:{}});
+        const cuerpo=h.match(/<body[^>]*>([\s\S]*?)<script>/i)?.[1];if(!cuerpo)throw Error('no se pudo preparar el documento.');
+        estilo=h.match(/<style>([\s\S]*?)<\/style>/i)[1];cuerpos.push(cuerpo);
+      }catch(e){omitidos.push({no:w?.no_trab??p.no,nombre:w?fullName(w):p.nombre,motivo:String(e.message||e).replace(quien,'')});}
+    }
+    if(!cuerpos.length){win.close();return {hechos:0,omitidos};}
+    // El aviso de quién falta se ve en la pantalla y no sale en el papel.
+    win.document.open();
+    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Contratos (${cuerpos.length})</title><style>${estilo}
+  .contrato-lote{break-after:page}.contrato-lote:last-of-type{break-after:auto}@media print{.solo-pantalla{display:none}}</style></head><body><div class="solo-pantalla" style="font-family:Arial;font-size:13px;text-align:left">${contratosOmitidosHTML(omitidos)}</div>${cuerpos.map(c=>`<section class="contrato-lote">${c}</section>`).join('')}
+  <script>window.onload=()=>window.print()<\/script></body></html>`);
+    win.document.close();
+    return {hechos:cuerpos.length,omitidos};
+  }catch(e){win.close();throw e;}
+}
+function avisarContratos({hechos,omitidos}){
+  toast(hechos?`${hechos} contrato(s) en un solo documento.${omitidos.length?` Sin salir: ${omitidos.length}. Revisa el motivo en la lista.`:''}`:'No salió ningún contrato: revisa el motivo en la lista.',omitidos.length?'err':'ok');
 }
 
 /* ---------- Sistema → Datos de la empresa (sólo administrador) ----------
@@ -440,13 +510,25 @@ async function deGuardar(empresa,b){
   if(cambios.rfc&&!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(cambios.rfc.despues)){toast('El RFC de la empresa no tiene un formato válido. No se guardó nada.','err');$('de-G-rfc').focus();return;}
   if(cambios.razon&&cambios.razon.despues.length<3){toast('La razón social no puede quedar vacía.','err');return;}
   if(!confirm(`Vas a cambiar los datos de ${empresa}:\n\n${claves.map(k=>`${deEtiqueta(k)}: ${cambios[k].antes||'(vacío)'} → ${cambios[k].despues||'(vacío)'}`).join('\n')}\n\nSe usarán en todos los documentos que se hagan desde ahora.${cambios.rfc?' El RFC también se compara con los recibos de nómina y los comprobantes de esta empresa.':''} ¿Guardar?`))return;
-  if(btn.disabled)return;btn.disabled=true;
-  markWrite();
-  const {data,error}=await sb.rpc('control_datos_empresa',{p_accion:'GUARDAR',p:{confirmar:true,empresa,bloque:b==='G'?'GENERALES':'CONTRATO',cambios}}).then(x=>x,e=>({error:e}));
-  if(error){btn.disabled=false;toast('No se guardó: '+error.message,'err');return;}
-  CFGEMP[data.clave]=data.valor;
-  toast('Datos de '+empresa+' guardados. Quedó en el historial.','ok');
-  await openDatosEmpresa(empresa);
+  await unaVez(btn,async()=>{
+    markWrite();
+    const enviar=c=>sb.rpc('control_datos_empresa',{p_accion:'GUARDAR',p:{confirmar:true,empresa,bloque:b==='G'?'GENERALES':'CONTRATO',cambios:c}}).then(x=>x,e=>({error:e}));
+    let {data,error}=await enviar(cambios);
+    if(error){
+      /* Antes de culpar a otra persona o al internet se compara con lo guardado: un intento propio pudo llegar aunque se
+         perdiera la respuesta. Lo que ya está no se repite; lo que falta se manda sólo si nadie más lo tocó. */
+      const l=await sb.rpc('control_datos_empresa',{p_accion:'CONSULTAR',p:{}}).then(x=>x,e=>({error:e})),d=Array.isArray(l.data)?l.data.find(x=>x.empresa===empresa):null,v=(b==='G'?d?.generales:d?.contrato)||{};
+      const faltan=claves.filter(k=>String(v[k]??'').trim()!==cambios[k].despues);
+      if(!d){toast(textoNoGuardado(error,'No se guardó: ','el cambio'),'err');return;}
+      if(!faltan.length){data={clave:(b==='G'?'empresa_':'contrato_empresa_')+empresa,valor:{...CFGEMP[(b==='G'?'empresa_':'contrato_empresa_')+empresa],...v}};error=null;}
+      else if(faltan.length<claves.length&&faltan.every(k=>String(v[k]??'')===cambios[k].antes))({data,error}=await enviar(Object.fromEntries(faltan.map(k=>[k,cambios[k]]))));
+      else if(sinRespuesta(error))error={message:'se cortó la conexión. Vuelve a guardar.'};
+    }
+    if(error){toast(textoNoGuardado(error,'No se guardó: ','el cambio'),'err');return;}
+    CFGEMP[data.clave]=data.valor;
+    toast('Datos de '+empresa+' guardados. Quedó en el historial.','ok');
+    if(btn.isConnected!==false)await openDatosEmpresa(empresa);
+  });
 }
 
 /* ---------- Sistema → Contratos PLATINUM (sólo administrador) ----------
@@ -459,7 +541,7 @@ async function openContratosPlatinum(){
   let d;try{d=await contratosPlatinumRpc('CONSULTAR');}catch(e){if($('cfp-cuerpo'))$('cfp-cuerpo').innerHTML=`<div class="empty">${esc(typeof textoError==='function'?textoError(e):e.message)}</div>`;return;}
   if(!$('cfp-cuerpo'))return;
   const vencida=!d.fecha_fin||d.fecha_fin<today();
-  $('cfp-cuerpo').innerHTML=`<div class="sect" style="margin-top:0">Fecha de término de los contratos</div>
+  $('cfp-cuerpo').innerHTML=`<div id="cfp-impresion">${cfpImpresionHTML()}</div><div class="sect" style="margin-top:0">Fecha de término de los contratos</div>
     <p class="fhint">La toman las altas, los reingresos y las renovaciones. Los contratos ya firmados conservan su fecha hasta que los renueves abajo.</p>
     <div class="grid" style="align-items:end"><div><label>Término configurado</label><input type="date" id="cfp-fecha" value="${esc(d.fecha_fin||'')}" min="${today()}" ${d.administrador?'':'readonly'}></div>
       ${d.administrador?`<div><button class="btn dark" id="cfp-guardar" onclick="cfpGuardarFecha('${esc(d.fecha_fin||'')}')">Guardar fecha</button></div>`:''}</div>
@@ -475,21 +557,43 @@ async function cfpGuardarFecha(anterior){
   if(!fecha||fecha<today()){toast('Captura una fecha de término de hoy en adelante.','err');return;}
   if(fecha===anterior){toast('Esa ya es la fecha configurada.');return;}
   if(!confirm(`Los contratos de PLATINUM que se hagan desde ahora terminarán el ${fmtD(fecha)}${anterior?` (antes ${fmtD(anterior)})`:''}. Los contratos ya firmados no cambian. ¿Guardar?`))return;
-  $('cfp-guardar').disabled=true;
-  try{
-    const d=await contratosPlatinumRpc('GUARDAR_FECHA',{confirmar:true,anterior:anterior||null,fecha});
+  await unaVez($('cfp-guardar'),async()=>{try{
+    let d;
+    try{d=await contratosPlatinumRpc('GUARDAR_FECHA',{confirmar:true,anterior:anterior||null,fecha});}
+    catch(e){
+      // Un intento propio pudo quedar guardado sin que llegara la respuesta: se compara antes de decir que falló.
+      const ya=await contratosPlatinumRpc('CONSULTAR').catch(()=>null);
+      if(ya?.fecha_fin!==fecha)throw ya&&sinRespuesta(e)?Error('No se guardó porque se cortó la conexión. Vuelve a guardar.'):e;
+      d=ya;
+    }
     CFGEMP.contrato_empresa_PLATINUM={...CFGEMP.contrato_empresa_PLATINUM,tipo_contrato:'TIEMPO DETERMINADO',fecha_fin_contrato:d.fecha_fin};
     toast('Fecha guardada.'+(d.fichas_completadas?` ${d.fichas_completadas} ficha(s) que estaban sin fecha quedaron completas.`:''),'ok');
     if(OBRA)await loadObraData(OBRA.id);await openContratosPlatinum();
-  }catch(e){toast(e.message,'err');if($('cfp-guardar'))$('cfp-guardar').disabled=false;}
+  }catch(e){toast(textoNoGuardado(e,'','el cambio de fecha'),'err');}});
 }
 let CFP_VISTA=null;
+/* Renovados en esta sesión, por centro: el botón sigue aquí al renovar otro centro o al volver a abrir la ventana. */
+let CFP_RENOVADOS=[];
+function cfpImpresionHTML(){
+  return CFP_RENOVADOS.filter(x=>x.uid===USER?.id).map(x=>{const n=x.personas.length;
+    return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:14px;background:var(--blue-bg)"><b>${esc(x.centro)}: ${n} contrato(s) renovado(s) hasta el ${fmtD(x.fin)}.</b> Imprímelos y recaba la firma.
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn dark" onclick="cfpImprimir('${esc(x.obra)}',this)">🖨 Imprimir ${n===1?'el contrato renovado':`${contratosTramo(n,x.desde)}los ${n} renovados`}</button><span class="fhint">Cada contrato sale con la fecha de ingreso de la persona. Para otra fecha, imprímelo desde su ficha.</span></div>${contratosOmitidosHTML(x.omitidos)}</div>`;}).join('');
+}
+async function cfpImprimir(obra,b){
+  const x=CFP_RENOVADOS.find(y=>y.obra===obra&&y.uid===USER?.id);if(!x||b.disabled)return;
+  b.disabled=true;
+  try{
+    const r=await imprimirContratos(x.personas.slice(x.desde,x.desde+CONTRATOS_POR_LOTE));
+    x.omitidos=[...(x.desde?x.omitidos:[]),...r.omitidos];x.desde=contratosSiguiente(x.personas.length,x.desde);avisarContratos(r);
+  }catch(e){toast(e.message,'err');}
+  if($('cfp-impresion'))$('cfp-impresion').innerHTML=cfpImpresionHTML();
+}
 async function cfpRenovar(obra){
   let d;try{d=await contratosPlatinumRpc('VISTA_RENOVACION',{obra_id:obra});}catch(e){toast(e.message,'err');return;}
-  CFP_VISTA={obra,fecha:d.fecha_fin};
+  CFP_VISTA={obra,fecha:d.fecha_fin,filas:d.filas};
   const motivo={SIN_INGRESO:'Falta la fecha de alta: complétala en su ficha',INGRESO_POSTERIOR:'Ingresa después de la fecha de término configurada',AL_DIA:'Al día'};
   $('cfp-cuerpo').innerHTML=`<div class="sect" style="margin-top:0">Vista previa · ${esc(OBRAS.find(o=>o.id===obra)?.nombre||'Centro')}</div>
-    <p class="fhint">Quita la marca a quien no se renueve. Al guardar sólo cambia la fecha de término de su ficha. Después imprime el contrato nuevo (desde la ficha o, por lote, con el usuario del portal de contratos) y recaba la firma; el anterior se conserva en el expediente.</p>
+    <p class="fhint">Quita la marca a quien no se renueve. Al guardar sólo cambia la fecha de término de su ficha. Al terminar puedes imprimir los contratos nuevos en un solo documento para recabar la firma; el anterior se conserva en el expediente.</p>
     ${ctrlTabla(['','Número','Nombre','Puesto','Ingreso','Término actual','Término nuevo'],d.filas.map(f=>{const si=f.situacion==='POR_RENOVAR';
       return `<tr><td>${si?`<input type="checkbox" class="cfp-persona" value="${esc(f.id)}" aria-label="Renovar a ${esc(f.nombre)}" checked onchange="cfpContar()">`:''}</td><td>${esc(f.no_trab??'')}</td><td>${esc(f.nombre)}</td><td>${esc(f.puesto||'')}</td><td>${fmtD(f.ingreso)}</td><td>${fmtD(f.actual)||'Sin fecha'}</td><td>${si?`<b>${fmtD(d.fecha_fin)}</b>`:`<span class="fhint">${motivo[f.situacion]||''}</span>`}</td></tr>`;}),'Sin personal activo')}`;
   $('cfp-pie').innerHTML='<button class="btn" onclick="openContratosPlatinum()">Volver</button><button class="btn dark" id="cfp-renovar" onclick="cfpConfirmar()"></button>';cfpContar();
@@ -498,12 +602,22 @@ function cfpContar(){const n=document.querySelectorAll('.cfp-persona:checked').l
 async function cfpConfirmar(){
   const ids=[...document.querySelectorAll('.cfp-persona:checked')].map(x=>x.value);if(!ids.length||!CFP_VISTA)return;
   if(!confirm(`¿Renovar ${ids.length} contrato(s) con término ${fmtD(CFP_VISTA.fecha)}? Después debes imprimirlos y recabar la firma.`))return;
-  $('cfp-renovar').disabled=true;
-  try{
-    const d=await contratosPlatinumRpc('RENOVAR',{confirmar:true,obra_id:CFP_VISTA.obra,fecha:CFP_VISTA.fecha,ids});
+  await unaVez($('cfp-renovar'),async()=>{try{
+    let d;
+    try{d=await contratosPlatinumRpc('RENOVAR',{confirmar:true,obra_id:CFP_VISTA.obra,fecha:CFP_VISTA.fecha,ids});}
+    catch(e){
+      // Si la respuesta se perdió, la renovación pudo quedar hecha: se revisa persona por persona antes de decir que falló.
+      const ya=await contratosPlatinumRpc('VISTA_RENOVACION',{obra_id:CFP_VISTA.obra}).catch(()=>null),de=new Map((ya?.filas||[]).map(f=>[String(f.id),f]));
+      if(!ids.every(id=>de.get(id)?.actual===CFP_VISTA.fecha))throw ya&&sinRespuesta(e)?Error('No se renovó porque se cortó la conexión. Vuelve a intentarlo.'):e;
+      d={renovados:ids.length,fecha_fin:CFP_VISTA.fecha};
+    }
     toast(`${d.renovados} contrato(s) renovados hasta el ${fmtD(d.fecha_fin)}. Falta imprimirlos y firmarlos.`,'ok');
+    const {obra,filas}=CFP_VISTA,antes=CFP_RENOVADOS.find(x=>x.obra===obra&&x.uid===USER?.id&&x.fin===d.fecha_fin)?.personas||[];
+    const personas=[...antes.filter(p=>!ids.includes(p.id)),...filas.filter(f=>ids.includes(f.id)).map(f=>({id:f.id,no:f.no_trab,nombre:f.nombre}))].sort((a,b)=>(Number(a.no)||1e9)-(Number(b.no)||1e9));
+    CFP_RENOVADOS=[{obra,uid:USER?.id,centro:OBRAS.find(o=>o.id===obra)?.nombre||'Centro',fin:d.fecha_fin,personas,desde:0,omitidos:[]},...CFP_RENOVADOS.filter(x=>x.obra!==obra)];
     if(OBRA)await loadObraData(OBRA.id);await openContratosPlatinum();
-  }catch(e){toast(e.message,'err');cfpContar();}
+  }catch(e){toast(textoNoGuardado(e,'','el cambio de los contratos'),'err');}});
+  if($('cfp-renovar'))cfpContar();
 }
 
 /* ---------- CARTA DE RENUNCIA Y RECIBO DE FINIQUITO ---------- */

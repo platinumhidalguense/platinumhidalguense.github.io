@@ -15,7 +15,7 @@ const rpc=async(fn,{p_accion:a,p_datos:j})=>{if(fn==='control_importacion_contex
 const box={window:null,document,console,Date,Number,String,Array,Object,Map,Set,Promise,Error,Math,JSON,File,Uint8Array,
  USER:{id:'U'},OBRA:{id:'O',empresa_codigo:'PLATINUM'},OBRAS:[{id:'O',nombre:'OBRA FICTICIA',empresa_codigo:'PLATINUM'},{id:'J',nombre:'CENTRO JIRE',empresa_codigo:'JIRE'}],EMPRESAS:{PLATINUM:{corto:'PLATINUM'},JIRE:{corto:'JIRE'}},
  empresaDeObra:o=>o.empresa_codigo,semObra:()=>33,$:id=>document.getElementById(id),esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money:n=>Number(n).toFixed(2),
- modal:html=>{document.getElementById('modals').innerHTML=html;},modal2:html=>{document.getElementById('modal2').innerHTML=html;},closeModal:()=>{document.getElementById('modals').innerHTML='';},closeModal2:()=>{document.getElementById('modal2').innerHTML='';},
+ modal:html=>{document.getElementById('modals').innerHTML=html;},modal2:html=>{document.getElementById('modal2').innerHTML='<div class="overlay">'+html+'</div>';},closeModal:()=>{document.getElementById('modals').innerHTML='';},closeModal2:()=>{document.getElementById('modal2').innerHTML='';},
  ctrlTabla:(heads,rows)=>'<table><tbody>'+rows.join('')+'</tbody></table>',toast:()=>{},markWrite:()=>{},confirm:t=>{preguntas.push(t);return true;},
  PLATINUM_CONCILIADOR_CORE:core,PLATINUM_BANCO_HISTORICO:api,parsePagoGlobal:()=>[],parsePagoIndividual:()=>[],IA_FN:{extract:'IA'},iaLlamar:async()=>{throw Error('No debe usar IA si la lectura tradicional es correcta');},
  sha256Hex:async b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'),
@@ -27,6 +27,9 @@ const q=s=>document.querySelector(s),click=async s=>{q(s).click();await tick();}
  await box.PLATINUM_IMPORTACION_BANCARIA.abrir({semana:26,concepto:'FINIQUITO'});
  ok(q('[data-bh-empresa]')&&q('[data-bh-obra]'),'empresa y centro visibles');eq(q('[data-bh-semana]').value,'26','contexto histórico conservado');
  const input=q('[data-bh-files]'),file=new File(['%PDF-FICTICIO'],'ORIGINAL.pdf',{type:'application/pdf'});Object.defineProperty(input,'files',{value:[file]});input.dispatchEvent(new window.Event('change',{bubbles:true}));await tick();
+ // El finiquito de la S26 se pagó semanas después: se pregunta antes de archivar y se confirma que sí es de esa semana.
+ ok(/No parece de la semana 26/.test(q('#modal2').textContent)&&!llamadas.some(x=>x.a==='INICIAR'),'un pago fuera de la semana elegida se pregunta antes de archivarlo');
+ await click('#modal2 [data-bp="SI"]');eq(archivo.propuesta.periodo_confirmado?.fechas,['2026-11-01'],'queda guardado qué se confirmó');
  ok(q('[data-bh-lectura]').textContent.includes('PERSONA PRUEBA'),'lectura aparece por operación');
  await click('[data-bh="previa"]');ok(q('[data-bh-lectura]').textContent.includes('Se cancelará automáticamente'),'preaviso de cancelación automática');
  status='EXPEDIDO';await click('[data-bh="previa"]');await click('[data-bh="confirmar"]');

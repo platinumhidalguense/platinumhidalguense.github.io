@@ -21,15 +21,19 @@ async function guardarImporteCheque(){
   if(nuevo===e.importe){toast('El importe no cambió.','err');return;}
   if(motivo.length<8){toast('Describe la corrección con al menos 8 caracteres.','err');return;}
   if(!confirm('¿Confirmas corregir este cheque de $'+money(e.importe)+' a $'+money(nuevo)+'?\nQuedará registrado en el historial y pendiente de verificar antes de expedir.'))return;
-  e.ocupado=true;btn.disabled=true;btn.textContent='Guardando...';markWrite();let guardado=false;
-  try{
+  e.ocupado=true;markWrite();let guardado=false;
+  try{await ocupado(btn,async()=>{
     const {data,error}=await sb.rpc('control_corregir_importe_cheque',{p_id:e.id,p_anterior:e.importe,p_nuevo:nuevo,p_version:e.version,p_motivo:motivo,p_confirmado:true});
-    if(error)throw error;
-    if(data?.id!==e.id||Number(data.importe)!==nuevo||data.estatus!=='PENDIENTE')throw Error('El servidor no confirmó la corrección.');
+    if(error){
+      // Se perdió esta respuesta o la de un intento anterior: el cheque ya puede tener el importe nuevo. Se comprueba antes de decir que no.
+      if(!sinRespuesta(error)&&!e.dudoso)throw error;
+      const r=await chqTrasError({message:textoError(error),sinRespuesta:true},e.id,q=>q.estatus==='PENDIENTE'&&Number(q.importe)===nuevo&&q.updated_at!==e.version,'','la corrección');
+      if(!r.q){e.dudoso=e.dudoso||sinRespuesta(error);throw sinRespuesta(error)?{claro:r.texto}:error;}
+    }else if(data?.id!==e.id||Number(data.importe)!==nuevo||data.estatus!=='PENDIENTE')throw Error('El servidor no confirmó la corrección.');
     guardado=true;
-    if(window._CHQ_IMPORTE===e){delete window._CHQ_IMPORTE;if($('chqi-guardar')===btn)closeModal();}
+    if(window._CHQ_IMPORTE===e)delete window._CHQ_IMPORTE;if($('chqi-guardar')===btn)closeModal();
     toast('Importe corregido a $'+money(nuevo)+' con historial. Verifica el neto antes de expedir.','ok');
     if(OBRA?.id===e.obra)await loadObraData(e.obra);
-  }catch(err){toast((guardado?'El importe sí se guardó; actualiza el listado: ':'No se guardó la corrección: ')+err.message,'err');}
-  finally{e.ocupado=false;if($('chqi-guardar')===btn){btn.disabled=false;btn.textContent='Confirmar corrección';}}
+  });}catch(err){toast(err.claro||(guardado?'El importe sí se guardó; actualiza el listado: ':'No se guardó la corrección: ')+textoError(err),'err');}
+  finally{e.ocupado=false;}
 }

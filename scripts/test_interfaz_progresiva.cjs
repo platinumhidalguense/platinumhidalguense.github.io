@@ -14,7 +14,7 @@ Object.assign(c,{SOLO_CONTRATOS:false,puedeEditarTrabajador:()=>false,repintarIn
 c.navRutaActual=()=>null;
 c.razonSocialEmpresa=code=>c.EMPRESAS[code].nombre;
 c.navObservarModal=()=>{};
-['esPantallaChica','navLateralPreferencia','navGuardarPreferencia','navModoLateral','navCajonInerte','sidebarVisible','toggleSidebar','navActualizarPermisos','initSidebar','showNavStep','resetWorkerFilters','selectEmpresa','selectObra','setView','renderCrumbs','fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS','altaImssPendiente','altaImssPresentada','marcadorAcuseIMSS','marcadoresIMSS','padronTextoBusqueda','padronTerminosBusqueda','padronIndiceBusqueda','baseFiltered','renderTable','fichaResumenHTML','openDetail','enterApp'].forEach(n=>vm.runInContext(fn(n),c));
+['esPantallaChica','navLateralPreferencia','navGuardarPreferencia','navModoLateral','navCajonInerte','sidebarVisible','toggleSidebar','navActualizarPermisos','initSidebar','showNavStep','navPestanaAbierta','resetWorkerFilters','selectEmpresa','selectObra','setView','renderCrumbs','fechaAcuseISO','indiceAcusesIMSS','estadoAcuseIMSS','altaImssPendiente','altaImssPresentada','marcadorAcuseIMSS','marcadoresIMSS','padronTextoBusqueda','padronTerminosBusqueda','padronIndiceBusqueda','baseFiltered','renderTable','fichaResumenHTML','openDetail','enterApp'].forEach(n=>vm.runInContext(fn(n),c));
 async function main(){
   c.sb={from:()=>({select:()=>({order:async()=>({data:c.OBRAS})})})};Object.assign(c,{cargaPermisos:async()=>{},iaMostrarFab(){},loadConfig:async()=>{},chequearVersion(){},chequearVersionEnVivo(){},setInterval(){},cargarContratistas:async()=>{},startRealtime(){}});
   let loads=0;c.loadPadronRapido=async()=>{loads++;return true;};c.activarPadronProgramado=async()=>{};c.OBRA_DATOS_ID=null;c.OBRA_CARGA_COMPLETA=true;
@@ -25,19 +25,19 @@ async function main(){
   await c.selectEmpresa('PLATINUM');c.loadPadronRapido=async()=>false;await c.selectObra('p');assert.equal(c.NAV_STEP,'obra');assert.equal(c.OBRA.id,'j','Carga fallida no expone datos de otra obra');assert.equal(c.NAV_BUSY,false);
   let release;c.loadPadronRapido=()=>new Promise(r=>release=r);const pending=c.selectObra('p');await c.selectObra('j');assert.equal(c.OBRA.id,'p','Bloquea selecciones concurrentes');release(true);await pending;
   const w={id:'w',no_trab:10,primer_apellido:'PRUEBA',nombres:'UNO',estatus:'ACTIVO',fecha_alta:'2026-09-01',contratista:'MG',puesto:'ALBAÑIL',sd:350,sdi:370,sal_semanal:2400,cuenta:'SECRET_ACCOUNT',telefono:'SECRET_PHONE',docs:{}};
-  c.DOCSX=[];assert.match(c.marcadoresIMSS(w),/Alta pendiente/);assert.doesNotMatch(c.marcadoresIMSS(w),/Baja/);
-  c.DOCSX=[{trabajador_id:'other',categoria:'ACUSE_IMSS',subtipo:'ALTA',fecha_doc:'2026-09-01'}];assert.match(c.marcadoresIMSS(w),/Alta pendiente/);
+  c.DOCSX=[];assert.match(c.marcadoresIMSS(w),/Falta acuse de alta/);assert.doesNotMatch(c.marcadoresIMSS(w),/Baja/);
+  c.DOCSX=[{trabajador_id:'other',categoria:'ACUSE_IMSS',subtipo:'ALTA',fecha_doc:'2026-09-01'}];assert.match(c.marcadoresIMSS(w),/Falta acuse de alta/);
   c.DOCSX=[{trabajador_id:'w',categoria:'ACUSE_IMSS',subtipo:'ALTA',fecha_doc:'2026-09-01'}];assert.match(c.marcadoresIMSS(w),/Alta con acuse/);
-  assert.match(c.marcadoresIMSS({...w,fecha_reingreso:'2026-10-01'}),/Reingreso pendiente/,'No reutiliza un acuse anterior');
+  assert.match(c.marcadoresIMSS({...w,fecha_reingreso:'2026-10-01'}),/Falta acuse de reingreso/,'No reutiliza un acuse anterior');
   c.DOCSX=[{trabajador_id:'w',categoria:'ACUSE_IMSS',subtipo:'ALTA',created_at:'2026-10-07'}];assert.match(c.marcadoresIMSS(w),/por cotejar/,'La fecha de subida no prueba el movimiento');
-  c.DOCSX=[{trabajador_id:'w',categoria:'ACUSE_IMSS',subtipo:'BAJA',fecha_doc:'2026-10-01',anulado:true}];assert.match(c.marcadoresIMSS({...w,estatus:'BAJA',fecha_baja:'2026-10-01'}),/Baja pendiente/);
+  c.DOCSX=[{trabajador_id:'w',categoria:'ACUSE_IMSS',subtipo:'BAJA',fecha_doc:'2026-10-01',anulado:true}];assert.match(c.marcadoresIMSS({...w,estatus:'BAJA',fecha_baja:'2026-10-01'}),/Falta acuse de baja/);
   c.DOCSX[0].anulado=false;assert.match(c.marcadoresIMSS({...w,estatus:'BAJA',fecha_baja:'2026-10-01'}),/Baja con acuse/);
   // La lista real ya vive en el módulo70; el DOM mínimo de navegación no lo sustituye.
   const {document:tabla}=require('linkedom').parseHTML(html);for(const el of tabla.querySelectorAll('#view-trab [id]'))ids.set(el.id,el);
   c.document.querySelectorAll=q=>tabla.querySelectorAll(q);c.document.querySelector=q=>tabla.querySelector(q);c.document.createElement=t=>tabla.createElement(t);
   const contexto={};c.window.PLATINUM_PERSONAL={contexto:()=>contexto,vigente:()=>true};c.OBRA_CARGA_COMPLETA=true;
   vm.runInContext(['fechaMexico','today'].map(n=>fs.readFileSync('frontend/modulos/00-configuracion-utilidades.js','utf8').match(new RegExp('^const '+n+'=.*$','m'))[0]).join('\n')+'\n'+fs.readFileSync('frontend/modulos/70-padron-movimientos.js','utf8'),c);w.obra_id=c.OBRA.id;
-  c.WORKERS=[w];c.renderTable();assert.equal(($('tbody').innerHTML.match(/<td/g)||[]).length,9);assert.doesNotMatch($('tbody').innerHTML,/SECRET_ACCOUNT|SECRET_PHONE|2400|ALBAÑIL/);assert.match($('tbody').innerHTML,/Alta por presentar/);w.movimiento_imss='ALTA PRESENTADA';c.renderTable();assert.match($('tbody').innerHTML,/Alta presentada/);assert.match($('tbody').innerHTML,/Alta pendiente|por cotejar/);
+  c.WORKERS=[w];c.renderTable();assert.equal(($('tbody').innerHTML.match(/<td/g)||[]).length,9);assert.doesNotMatch($('tbody').innerHTML,/SECRET_ACCOUNT|SECRET_PHONE|2400|ALBAÑIL/);assert.match($('tbody').innerHTML,/Alta por presentar/);w.movimiento_imss='ALTA PRESENTADA';c.renderTable();assert.match($('tbody').innerHTML,/Alta presentada/);assert.match($('tbody').innerHTML,/Falta acuse de alta|por cotejar/);
   $('q').value='10';assert.equal(c.baseFiltered().length,1);c.resetWorkerFilters();assert.equal($('q').value,'');
   // La ficha por secciones se prueba con DOM en test_padron_ficha_personal.cjs.
   for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);

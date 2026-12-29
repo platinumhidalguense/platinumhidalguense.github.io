@@ -6,7 +6,7 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(JSON.parse(JSON.stringify(a)),b,m);n
  const altas=[],cambios=[];let base=[{id:'c1',nombre:'ACABADOS',rfc:''},{id:'c2',nombre:'CIMBRAS',rfc:''}],falla=null;
  const sb={from:t=>({select:async()=>falla?{data:null,error:{message:'sin respuesta'}}:{data:base.map(x=>({...x})),error:null},upsert:async f=>{altas.push(...f.map(x=>x.nombre));return{error:null};},update:u=>({eq:(k,id)=>({select:async()=>{cambios.push([id,u.rfc]);Object.assign(base.find(x=>x.id===id),u);return{data:[{id}],error:null};}})})})};
  const p=pagina('',{NAV_STEP:'trabajadores',NAV_BUSY:false,NAV_MENU_ACCION:null,VIEW:'trab'});
- p.usar(modulo('00')+partes('29',['guardadoSinConfirmar'])+modulo('30')+';Object.assign(globalThis,{sincronizarContratistas,openContratistas,guardarContratista,renderContratistasLista});');
+ p.usar(modulo('00')+partes('29',['guardadoSinConfirmar','motivoNoGuardado','guardarCaptura'])+modulo('30')+';Object.assign(globalThis,{sincronizarContratistas,openContratistas,guardarContratista,renderContratistasLista});');
  p.computeAlertas=null;p.correr('updateAlertas=()=>{}');
  p.fijar({sb,OBRA:{id:'o1',nombre:'CENTRO'},OBRAS:[{id:'o1',nombre:'CENTRO'}],USER:{id:'u',email:'captura@prueba.local'},WORKERS:[{id:'w1',contratista:'NUEVO CONTRATISTA'},{id:'w2',contratista:'ACABADOS'}],CONTRATISTAS:base,PUEDE_EDITAR_TRABAJADORES:true,ES_VIP:false});
  await p.sincronizarContratistas();eq(altas,[],'la cuenta de un centro no lo intenta (el servidor lo rechazaba siempre)');

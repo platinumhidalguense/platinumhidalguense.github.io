@@ -121,10 +121,10 @@ function lgResuelve(txt){
 }
 
 function openLegajos(){
-  const hoy=semObra();
-  const sems=[]; for(let s=hoy;s>=1;s--)sems.push(s);
-  // Quincenas de oficina (2701…) y claves NOI mayores a la vigente: se ofrecen las que ya tienen cheque.
-  sems.unshift(...[...new Set((CHEQUES||[]).filter(c=>!c.eliminado).map(c=>Number(normSem(c.semana))))].filter(s=>s>hoy).sort((a,b)=>b-a));
+  const hoy=semanaVigenteCentro(),ultima=semObra();
+  const sems=[]; for(let s=ultima;s>=1;s--)sems.push(s);
+  // Quincenas de oficina (2701…) y claves NOI mayores a la semana de hoy: se ofrecen las que ya tienen cheque y la que está en curso.
+  sems.unshift(...[...new Set([hoy,...(CHEQUES||[]).filter(c=>!c.eliminado).map(c=>Number(normSem(c.semana)))])].filter(s=>s>ultima).sort((a,b)=>b-a));
   const ops=WORKERS.slice().sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9))
     .map(w=>`<option value="#${w.no_trab??''} · ${esc(fullName(w))}"></option>`).join('');
   modal(`
@@ -136,7 +136,7 @@ function openLegajos(){
           <input id="lg-q" list="dl-lg-trab" placeholder="Escribe y elige de la lista..." autocomplete="off"
                  onkeydown="if(event.key==='Enter'){event.preventDefault();lgAgregar();}">
           <datalist id="dl-lg-trab">${ops}</datalist></div>
-        <div><label>Semana</label><select id="lg-sem">${sems.map(s=>`<option value="${s}"${s===hoy?' selected':''}>Semana ${s}${s===hoy?' (en curso)':''}</option>`).join('')}</select></div>
+        <div><label>Semana</label><select id="lg-sem">${sems.map(s=>`<option value="${s}"${s===hoy?' selected':''}>${s>520?`Quincena ${s%100} de 20${Math.floor(s/100)}`:'Semana '+s}${s===hoy?' (en curso)':''}</option>`).join('')}</select></div>
         <div><button class="btn dark" onclick="lgAgregar()">➕ Agregar a lista</button></div>
         <div><button class="btn" onclick="lgAgregarSemana()" title="Agrega de golpe a todos los que tienen cheque de esa semana, en el orden del consecutivo de la chequera">⇩ Toda la semana</button></div>
       </div>
@@ -417,12 +417,12 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   return falt;
 }
 function openFaltanRecibos(semana=null){
-  const sem=semana||concSemanaDefault();
+  const sem=semana||((CIERRES||[]).some(c=>c.estado!=='CANCELADO'&&Number(c.semana)>0)?concSemanaDefault():semanaVigenteCentro());
   modal(`
     <div class="m-head"><h2>📋 Faltan recibos de nómina · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Revisa una semana cerrada: toma exactamente a quienes aparecen en el cierre/NOI y confirma si tienen su <b>recibo PDF</b> archivado. El XML fiscal se muestra aparte.</p>
-      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div><label>Semana</label><input id="fr-sem" style="width:90px" value="S${sem}"></div><button class="btn" id="fr-btn" onclick="frecCargar()">↻ Revisar</button><button class="btn dark" onclick="openCfdiImport({semana:normSem($('fr-sem').value),volver:'faltantes'})">Importar recibos PDF y XML</button></div>
+      <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Revisa ${centroPorQuincena()?'un periodo cerrado':'una semana cerrada'}: toma exactamente a quienes aparecen en el cierre/NOI y confirma si tienen su <b>recibo PDF</b> archivado. El XML fiscal se muestra aparte.</p>
+      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div><label for="fr-sem">${centroPorQuincena()?'Periodo':'Semana'}</label><input id="fr-sem" style="width:90px" value="${centroPorQuincena()?'':'S'}${sem}"></div><button class="btn" id="fr-btn" onclick="frecCargar()">↻ Revisar</button><button class="btn dark" onclick="openCfdiImport({semana:normSem($('fr-sem').value),volver:'faltantes'})">Importar recibos PDF y XML</button></div>
       <div id="fr-out">${skeletonRows(6,'1.6fr .7fr .7fr','Verificando recibos...')}</div>
     </div>
     <div class="m-foot">
@@ -486,10 +486,10 @@ function openRenuncia(id){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn dark" onclick="generarRenunciaDoc('${id}')">🖨 Generar e imprimir</button>
+      <button class="btn dark" onclick="generarRenunciaDoc('${id}',this)">🖨 Generar e imprimir</button>
     </div>`,'md');
 }
-async function generarRenunciaDoc(id){
+async function generarRenunciaDoc(id,boton){
   const w=WORKERS.find(x=>x.id===id);
   if(!w){toast('No se encontró al trabajador (recarga la página).','err');return;}
   const codigo=empresaDeTrabajador(w),razon=datosPatron(codigo).razon.toUpperCase();
@@ -505,8 +505,9 @@ async function generarRenunciaDoc(id){
   if(registrada&&Math.abs(monto-(Number(w.monto_finiquito)||0))>0.004){toast('El monto no es el de la baja registrada. Usa «Corregir importe».','err');return;}
   let aviso='';
   if($('rn-guardar')?.checked&&(dest!==cc.dest||sufijo!==cc.sufijo)){
-    const valor=cartaCfgCon(codigo,{dest,sufijo,lugar:cc.lugar}),{error}=await sb.from('config').upsert({clave:'carta_finiquito',valor,actualizado_por:USER.email}).then(r=>r,e=>({error:e}));
-    if(error)aviso=' No se guardaron «Dirigida a» y «Tipo de sociedad»: '+(typeof textoError==='function'?textoError(error):error.message);else CFGEMP['carta_finiquito']=valor;
+    const valor=cartaCfgCon(codigo,{dest,sufijo,lugar:cc.lugar}),subir=()=>sb.from('config').upsert({clave:'carta_finiquito',valor,actualizado_por:USER.email}).then(r=>r,e=>({error:e})),
+      {error}=await (boton?ocupado(boton,subir):subir());
+    if(error)aviso=' '+textoNoGuardado(error,'No se guardaron «Dirigida a» y «Tipo de sociedad»: ','lo de «Dirigida a» y «Tipo de sociedad»');else CFGEMP['carta_finiquito']=valor;
   }
   const nom=esc(fullName(w));
   const html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Renuncia y finiquito ${nom}</title>

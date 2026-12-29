@@ -703,7 +703,7 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 #view-trab .padron-historial .btn{font-size:10.5px;padding:3px 5px;margin-bottom:4px}
 #view-trab .padron-hist-fechas{margin:0;color:var(--mut)}
 </style>
-<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261229.12">
+<link rel="stylesheet" href="assets/platinum-cinta.css?v=20261229.13">
 <link rel="stylesheet" href="assets/platinum-tablero.css?v=20261111.1">
 <style>
 /* Avisos, lectura y uso con teclado o con el dedo. Va después de la hoja de navegación para poder afinarla. */
@@ -711,7 +711,9 @@ thead th{position:sticky;top:0;background:var(--head-bg);z-index:5}
 .toast{pointer-events:auto;max-width:100%;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
 .toast.ok{background:#17694C}.toast.err{background:#A92E23;display:flex;gap:14px;align-items:flex-start}
 .toast-x{flex:none;margin:-7px -12px -7px auto;width:36px;height:36px;border:0;background:none;color:inherit;font-size:22px;line-height:1;cursor:pointer}
+.toast-accion{margin-left:14px;min-height:32px;padding:4px 12px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 body.modal-abierto #ia-fab{display:none}
+body:has(#modals .overlay) #ia-fab{display:none}
 .btn.gold{background:#B8502F;border-color:#B8502F;color:#fff}
 .btn.danger[style*="7a1414"]{color:#fff}
 .badge,.docs-pill,.fhint,.worker-hint,.acuse-mark,.estado-trab .imss-alert,.imp-tag,.imp-row.head,.wf-context,.wf-guia-titulo,.wf-tag,label,thead th,.stat .l,.nav-group h3,.step-label,.gate-legal,.gate-sub,.sb-legal,#rt-status,#act-live-notice,.ficha-nav .pos,.app-shell[data-nav="trabajadores"] #centro-meta{font-size:12px}
@@ -1240,8 +1242,8 @@ label.us-op{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 0;
 
 <script src="platinum-sync.js?v=20261205.1"></script>
 <script src="platinum-workflows.js?v=20261119.3"></script>
-<script src="platinum-rrhh.js?v=20261108.2"></script>
-<script src="platinum-pagos-sabado.js?v=20261223.8"></script>
+<script src="platinum-rrhh.js?v=20261229.3"></script>
+<script src="platinum-pagos-sabado.js?v=20261229.3"></script>
 <aside id="act-live-panel" class="act-live-panel" data-actividad-panel hidden aria-label="Actividad en vivo, sólo administrador"><div class="act-live-head"><h2>Actividad de usuarios</h2><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.abrir()" aria-label="Actualizar actividad">↻</button><button type="button" class="btn" onclick="PLATINUM_ACTIVIDAD.cerrar()" aria-label="Cerrar actividad">×</button></div><div id="act-live-body" class="act-live-body"></div></aside>
 <!-- PLATINUM_APP -->
 <script src="concentrado-contratistas.js"></script>

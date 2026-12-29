@@ -31,6 +31,7 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
   const q={select(x){col=x;return q;},eq(k,v){ops.push([k,v]);cond.push(r=>r[k]===v);return q;},in(k,vs){cond.push(r=>vs.includes(r[k]));return q;},or(){return q;},order(){return q;},limit(){return q;},
    update(d){op='update';update=d;return q;},insert(d){op='insert';update=d;return q;},
    range(a,b){const pausa=estado.hold?.(tabla,ops,op);return Promise.resolve(pausa).then(()=>result(tabla,cond,ops,col,op,update,a,b));},
+   maybeSingle(){return q.range(0,0).then(r=>({...r,data:r.data?.[0]||null}));},
    then(resolve,reject){return q.range(0,999).then(resolve,reject);}};
   return q;
  },rpc:async()=>({data:{encontrado:false}})};
@@ -58,7 +59,7 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
   modal:(h,cl='')=>$('modals').innerHTML='<div class="overlay"><div class="modal '+cl+'">'+h+'</div></div>',
   modal2:(h,cl='')=>$('modals').insertAdjacentHTML('beforeend','<div class="overlay"><div class="modal '+cl+'">'+h+'</div></div>'),
   closeModal:()=>{const volver=window.PLATINUM_FICHA?.antesCerrar();$('modals').innerHTML='';volver?.();},closeModal2:()=>{$('modals').lastElementChild.remove();},
-  loadObraData:async()=>true,formValidarSesion:async()=>true
+  loadObraData:async()=>true,formValidarSesion:async()=>true,crypto:require('node:crypto').webcrypto,textoError:e=>String(e?.message??e??'')
  };
  function cargar(nombre,seleccion){
   const js=fs.readFileSync(dir+nombre,'utf8');
@@ -69,12 +70,14 @@ exports.crear=({trabajadores=[],obras,cfg={},hoy='2026-11-10'}={})=>{
  }
  vm.createContext(require('./soporte_puestos_vistas.cjs').instalar(c)||c);
  cargar('00-configuracion-utilidades.js',['RX','isoADMY','dmyAiso','edad','fetchAllRows','fechaDMYinput','sirocsObra','sirocDe','sirocEtiqueta']);
+ cargar('07-exportacion-corporativa.js',['_uuid']);
+ cargar('121-guardado-confirmado.js');
  cargar('01-sesion-centros-sincronizacion.js',['conCentroCompleto']);
  cargar('03-navegacion-presentacion.js',['sbGo']);
  require('./soporte_contratos_campos.cjs').instalar(c);
  cargar('04-padron-expedientes.js');
  cargar('05-alta-edicion.js');
- cargar('29-bajas-creditos-motor.js',['smAssist']);
+ cargar('29-bajas-creditos-motor.js',['smAssist','exigeEdicion','unaVez','motivoNoGuardado','guardarCaptura']);
  c.formValidarSesion=async()=>true;
  cargar('64-datos-centro-en-vivo.js');
  cargar('69-personal-lecturas.js');

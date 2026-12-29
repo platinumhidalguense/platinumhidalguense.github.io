@@ -159,7 +159,7 @@
 
  /* ---------- Datos ---------- */
  let contratos=[],leidos=false;
- const st={fila:[],sigue:0,ocupado:false,guardando:false,cancelar:false,abierta:0,personas:new Map(),etiquetas:new Map()};
+ const st={fila:[],sigue:0,ocupado:false,guardando:false,cancelar:false,abierta:0,personas:new Map(),etiquetas:new Map(),marcas:new Set(),desde:0,omitidos:[],imprimiendo:false};
  const deTrabajador=(id,lista=contratos)=>lista.filter(d=>d.trabajador_id===id);
  // Todos los centros visibles: si la persona se trasladó, su contrato quedó en el centro anterior y sigue siendo suyo.
  async function leer(trabajador){
@@ -178,14 +178,19 @@
   const v=root.open('','_blank');if(!v)throw Error('Tu navegador bloqueó la ventana. Permite ventanas emergentes para ver el contrato.');
   try{v.opener=null;const u=await url(d);v.location.href=u;}catch(e){v.close();throw e;}
  }
- async function quitar(d){
+ async function quitar(d,b){
   if(!editor())throw Error('Tu usuario no puede modificar expedientes.');
   const m=prompt(`¿Quitar este contrato firmado?\n\n${d.nombre_archivo||''}\n\nNo se borra: deja de aparecer en la ficha y en el portal de contratos, y queda registrado quién lo quitó y por qué.\n\nEscribe el motivo:`);
   if(m===null)return false;if(m.trim().length<3)throw Error('Escribe el motivo para quitarlo.');
-  markWrite();
-  const r=await sb.from('documentos').update({anulado:true,anulado_por:USER.email,anulado_en:new Date().toISOString(),motivo_anulacion:m.trim().toUpperCase()}).eq('id',d.id).eq('anulado',false).select('id');
-  if(r.error)throw Error(r.error.message);if(!r.data?.length)throw Error('El contrato sigue igual: cambió o tu usuario no puede modificarlo.');
-  contratos=contratos.filter(x=>x.id!==d.id);root.PLATINUM_FICHA?.documentosCambiaron?.([d.trabajador_id]);return true;
+  // La ventana no se cierra a medias, y si se pierde la respuesta se comprueba si quedó antes de decir que no (ver 114).
+  let hecho=false;
+  await ocupado(b,async()=>{
+   markWrite();
+   const r=await guardarCambio('documentos',d.id,{anulado:true,anulado_por:USER.email,anulado_en:new Date().toISOString(),motivo_anulacion:m.trim().toUpperCase()},null,{filtro:q=>q.eq('anulado',false)});
+   if(r.error&&!r.actual?.anulado)throw Error(falla(r.error));
+   contratos=contratos.filter(x=>x.id!==d.id);root.PLATINUM_FICHA?.documentosCambiaron?.([d.trabajador_id]);hecho=true;
+  },'Quitando…');
+  return hecho;
  }
  async function repetidos(huellas){
   const hs=[...new Set(huellas.filter(Boolean))],xs=[];
@@ -203,7 +208,8 @@
   }
   const fila={trabajador_id:w.id,obra_id:w.obra_id,categoria:CATEGORIA,subtipo:SUBTIPO,fecha_doc:item.fecha||null,archivo:item.ruta,nombre_archivo:nombre,subido_por:USER.email,hash:item.hash||'',mime_type:'application/pdf'};
   const r=await sb.from('documentos').insert(fila).select(COLUMNAS).single().then(x=>x,e=>({error:e}));
-  if(r.error)throw Error('El archivo subió, pero no quedó en el expediente: '+falla(r.error)+' Vuelve a presionar «Guardar».');
+  // Sin respuesta no se afirma que faltó: al volver a guardar se busca primero su huella y no se repite.
+  if(r.error)throw Error(sinRespuesta(r.error)?'Se cortó la conexión y no sabemos si el contrato quedó guardado. Vuelve a presionar «Guardar»: no se va a repetir.':'El archivo subió, pero no quedó en el expediente: '+falla(r.error)+' Vuelve a presionar «Guardar».');
   contratos=[r.data,...contratos.filter(x=>x.id!==r.data.id)];return r.data;
  }
 
@@ -388,7 +394,7 @@
    }
   }catch(e){avisado=true;toast(falla(e),'err');}
   finally{st.ocupado=st.guardando=false;if(cambiados.length)root.PLATINUM_FICHA?.documentosCambiaron?.(cambiados);if(st.abierta===turno){progreso('');recontar();pintarFila();pintarLista();}}
-  if(ok||mal)toast(`${ok} contrato(s) guardado(s).${mal?` ${mal} no se guardó: revisa el motivo en su renglón.`:''}`,mal?'err':'ok');
+  if(ok||mal)toast(`${ok} contrato(s) guardado(s).${mal?` ${mal} ${mal===1?'quedó pendiente':'quedaron pendientes'}: revisa el motivo en su renglón.`:''}`,mal?'err':'ok');
   else if(!avisado)toast(st.cancelar?'Se detuvo antes de guardar.':'No se guardó nada: revisa el motivo en cada renglón.','err');
   avisarPendientes();
  }
@@ -429,12 +435,35 @@
   const vistos=base.filter(x=>(!f.estatus||x.w.estatus===f.estatus)&&(!f.contrato||(f.contrato==='SI'?x.s==='FIRMADO':x.s!=='FIRMADO'))&&(!f.buscar||f.buscar.split(' ').every(t=>plano(`${x.w.no_trab??''} ${mayusculas(x.w)} ${x.w.contratista||''} ${x.w.curp||''} ${x.w.nss||''}`).includes(t))));
   return {base,vistos:vistos.sort((a,b)=>(Number(a.w.no_trab)||1e9)-(Number(b.w.no_trab)||1e9))};
  }
+ /* Imprimir contratos para firma: las marcas se conservan al buscar o filtrar, para juntar a varias personas. El documento lo arma
+    el mismo generador de la ficha (31) y no cambia ninguna. */
+ const marcados=()=>personas().filter(w=>st.marcas.has(w.id)).sort((a,b)=>(Number(a.no_trab)||1e9)-(Number(b.no_trab)||1e9));
+ const leFalta=x=>x.s!=='FIRMADO'&&x.w.estatus!=='BAJA';
+ function pintarMarcas(){
+  const b=$i('cf-imprimir');if(!b)return;const xs=marcados(),n=xs.length,cajas=[...document.querySelectorAll('[data-cf-marca]')],aqui=cajas.filter(c=>c.checked).length,todos=$i('cf-todos');
+  b.textContent=st.imprimiendo?'Preparando…':n?`🖨 Imprimir ${contratosTramo(n,st.desde)}${n} contrato${n===1?'':'s'}`:'🖨 Imprimir contratos';b.disabled=!n||st.imprimiendo;
+  $i('cf-desmarcar').hidden=!n;$i('cf-marcados').textContent=!n?'Marca a quienes vas a imprimir su contrato para firma.':n>aqui?`Con este filtro no se ven ${n-aqui} de los marcados.`:'';
+  if(todos){todos.checked=!!cajas.length&&aqui===cajas.length;todos.indeterminate=aqui>0&&aqui<cajas.length;}
+ }
+ function marcar(ids,si=true){for(const id of ids)si?st.marcas.add(id):st.marcas.delete(id);st.desde=0;for(const c of document.querySelectorAll('[data-cf-marca]'))c.checked=st.marcas.has(c.dataset.cfMarca);pintarMarcas();}
+ async function imprimir(){
+  const turno=st.abierta,xs=marcados();if(st.imprimiendo||!xs.length)return;
+  st.imprimiendo=true;pintarMarcas();
+  try{
+   const r=await imprimirContratos(xs.slice(st.desde,st.desde+CONTRATOS_POR_LOTE).map(w=>({id:w.id,no:w.no_trab,nombre:mayusculas(w)})));
+   // La lista de quienes no salieron se junta entre un grupo y otro del mismo pedido.
+   if(st.abierta===turno){st.omitidos=[...(st.desde?st.omitidos:[]),...r.omitidos];st.desde=contratosSiguiente(xs.length,st.desde);if($i('cf-omitidos'))$i('cf-omitidos').innerHTML=contratosOmitidosHTML(st.omitidos);}
+   avisarContratos(r);
+  }finally{st.imprimiendo=false;pintarMarcas();}
+ }
  function pintarLista(){
   const out=$i('cf-lista');if(!out||!leidos)return;const {base,vistos}=filas(),act=base.filter(x=>x.w.estatus==='ACTIVO'),con=act.filter(x=>x.s==='FIRMADO').length;
   $i('cf-totales').innerHTML=`${pastilla('SINREGISTRO',act.length+' activos')} ${pastilla('ASIGNAR',con+' con contrato firmado')} ${pastilla(act.length-con?'CONFLICTO':'ASIGNAR',(act.length-con)+' sin contrato firmado')} ${pastilla('SINREGISTRO',base.filter(x=>x.w.estatus!=='ACTIVO'&&x.s==='FIRMADO').length+' firmados de bajas y pendientes')}`;
-  const ed=editor();
-  out.innerHTML=vistos.length?`<p class="fhint" style="margin:0 0 6px">${vistos.length} trabajador(es) en la lista.</p><div class="tbl-card" style="overflow:auto;max-height:52vh"><table><thead><tr><th>No.</th><th>Trabajador</th><th>Contratista</th><th>Ingreso</th><th>Contrato firmado</th><th></th></tr></thead><tbody>${vistos.map(({w,ds,s})=>`<tr data-cf-trabajador="${esc(w.id)}"><td>${esc(w.no_trab??'—')}</td><td><b>${esc(mayusculas(w))}</b>${w.estatus!=='ACTIVO'?`<br><small>${esc(w.estatus||'')}</small>`:''}</td><td>${esc(w.contratista||'')}</td><td>${fmtD(ingreso(w))}</td><td>${ds.length?ds.map(d=>renglon(d,ed)).join(''):'<span style="color:var(--red);font-weight:600">Falta</span>'}${s==='ANTERIOR'?`<small style="display:block;color:var(--amber)">Es de antes de su reingreso (${fmtD(w.fecha_reingreso)}). Falta el nuevo.</small>`:''}</td><td>${ed?boton('subir',w.id,ds.length?'Subir otro':'Subir',st.ocupado?'disabled':''):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Ningún trabajador coincide con los filtros.</div>';
-  $i('cf-excel').disabled=!vistos.length;
+  const ed=editor(),faltan=vistos.filter(leFalta).length;
+  out.innerHTML=vistos.length?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 6px"><span class="fhint">${vistos.length} trabajador(es) en la lista.</span>${faltan?`<button type="button" class="btn" data-cf="marcar-falta">Marcar a quienes les falta (${faltan})</button>`:''}<button type="button" class="btn" id="cf-desmarcar" data-cf="desmarcar" hidden>Quitar marcas</button><button type="button" class="btn dark" id="cf-imprimir" data-cf="imprimir" disabled>🖨 Imprimir contratos</button><span class="fhint" id="cf-marcados" aria-live="polite"></span></div>
+   <p class="fhint" style="margin:0 0 6px">Imprimir no cambia ninguna ficha. Cada contrato sale con la fecha de ingreso de la persona; para otra fecha, imprímelo desde su ficha.</p>
+   <div class="tbl-card" style="overflow:auto;max-height:52vh"><table><thead><tr><th style="width:36px"><input type="checkbox" id="cf-todos" style="width:auto" aria-label="Marcar a todos los de la lista"></th><th>No.</th><th>Trabajador</th><th>Contratista</th><th>Ingreso</th><th>Contrato firmado</th><th></th></tr></thead><tbody>${vistos.map(({w,ds,s})=>`<tr data-cf-trabajador="${esc(w.id)}"><td><label style="display:block;margin:-8px;padding:8px"><input type="checkbox" style="width:auto" data-cf-marca="${esc(w.id)}" aria-label="Imprimir el contrato de ${esc(mayusculas(w))}" ${st.marcas.has(w.id)?'checked':''}></label></td><td>${esc(w.no_trab??'—')}</td><td><b>${esc(mayusculas(w))}</b>${w.estatus!=='ACTIVO'?`<br><small>${esc(w.estatus||'')}</small>`:''}</td><td>${esc(w.contratista||'')}</td><td>${fmtD(ingreso(w))}</td><td>${ds.length?ds.map(d=>renglon(d,ed)).join(''):'<span style="color:var(--red);font-weight:600">Falta</span>'}${s==='ANTERIOR'?`<small style="display:block;color:var(--amber)">Es de antes de su reingreso (${fmtD(w.fecha_reingreso)}). Falta el nuevo.</small>`:''}</td><td>${ed?boton('subir',w.id,ds.length?'Subir otro':'Subir',st.ocupado?'disabled':''):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Ningún trabajador coincide con los filtros.</div>';
+  $i('cf-excel').disabled=!vistos.length;pintarMarcas();
  }
  const renglon=(d,ed)=>`<div data-cf-doc="${esc(d.id)}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:2px 0"><span>${d.fecha_doc?fmtD(d.fecha_doc):'Sin fecha'}</span>${boton('ver',d.id,'Ver')}${boton('bajar',d.id,'Descargar')}${ed?boton('anular',d.id,'Quitar'):''}</div>`;
  function excel(){
@@ -456,8 +485,9 @@
   const a=b.dataset.cf,id=b.dataset.id,x=st.fila.find(y=>String(y.id)===id),d=contratos.find(y=>y.id===id);
   if(a==='detener'){st.cancelar=true;b.disabled=true;return;}
   if(a==='actualizar')return actualizar();if(a==='excel')return excel();if(a==='guardar')return guardarFila();
+  if(a==='imprimir')return imprimir();if(a==='desmarcar')return marcar([...st.marcas],false);if(a==='marcar-falta')return marcar(filas().vistos.filter(leFalta).map(x=>x.w.id));
   if(a==='ver'&&d)return ver(d);if(a==='bajar'&&d)return ver(d,true);
-  if(a==='anular'&&d){if(st.ocupado)return;if(await quitar(d)){toast('Contrato quitado. Queda registrado quién y por qué.','ok');for(const y of st.fila)if(y.guardado?.id===d.id)y.guardado=null;recontar();await marcarRepetidos();pintarFila();pintarLista();}return;}
+  if(a==='anular'&&d){if(st.ocupado)return;if(await quitar(d,b)){toast('Contrato quitado. Queda registrado quién y por qué.','ok');for(const y of st.fila)if(y.guardado?.id===d.id)y.guardado=null;recontar();await marcarRepetidos();pintarFila();pintarLista();}return;}
   if(st.ocupado)return;
   if(a==='previa'&&x)return previa(x);if(a==='separar'&&x)return separar(x);
   if(a==='sacar'&&x){st.fila=st.fila.filter(y=>y!==x);await marcarRepetidos();pintarFila();return;}
@@ -479,21 +509,22 @@
  }
  const error=e=>toast(falla(e),'err');
  function abrir(){
-  if(!OBRA)return;st.abierta++;Object.assign(st,{fila:[],ocupado:false,guardando:false,cancelar:false,destino:null});contratos=[];leidos=false;prepararPersonas();const ed=editor();
+  if(!OBRA)return;st.abierta++;Object.assign(st,{fila:[],ocupado:false,guardando:false,cancelar:false,destino:null,marcas:new Set(),desde:0,omitidos:[]});contratos=[];leidos=false;prepararPersonas();const ed=editor();
   modal(`<div class="m-head"><h2>Contratos firmados · ${esc(OBRA.nombre)}</h2><button type="button" class="x" onclick="closeModal()" aria-label="Cerrar">×</button></div>
    <div class="m-body" id="cf-cuerpo">
     ${ed?`<p class="fhint" style="font-size:12.5px;margin:0 0 8px">Sube los contratos ya firmados y escaneados: <b>PDF, JPG o PNG</b>, uno o varios a la vez. La plataforma reconoce de quién es cada uno y tú confirmas antes de guardar. Quien tiene acceso de sólo contratos los ve en su portal.</p>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label for="cf-archivos" style="margin:0">Archivos firmados</label><input type="file" id="cf-archivos" data-sin-guardar multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" style="max-width:360px"><input type="file" id="cf-uno" data-sin-guardar class="hide" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" aria-label="Contrato firmado del trabajador"><span id="cf-progreso" role="status" aria-live="polite"></span></div>
     <datalist id="cf-personas"></datalist><div id="cf-carga" data-sin-guardar data-captura=""></div>`:'<p class="fhint" style="font-size:12.5px;margin:0 0 8px">Consulta de contratos firmados. Tu usuario no puede subir ni quitar.</p>'}
     <div id="cf-totales" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px"></div>
-    <div data-sin-guardar style="display:grid;grid-template-columns:minmax(180px,2fr) minmax(130px,1fr) minmax(160px,1fr);gap:8px;align-items:end;margin-bottom:10px"><div><label for="cf-buscar">Buscar</label><input id="cf-buscar" placeholder="Número, nombre o contratista" autocomplete="off"></div><div><label for="cf-estatus">Estatus</label><select id="cf-estatus"><option value="ACTIVO">Activos</option><option value="PENDIENTE">Pendientes</option><option value="BAJA">Bajas</option><option value="">Todos</option></select></div><div><label for="cf-contrato">Contrato firmado</label><select id="cf-contrato"><option value="">Todos</option><option value="NO">Sin contrato firmado</option><option value="SI">Con contrato firmado</option></select></div></div>
-    <div id="cf-lista" aria-live="polite"></div>
+    <div data-sin-guardar style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;margin-bottom:10px"><div><label for="cf-buscar">Buscar</label><input id="cf-buscar" placeholder="Número, nombre o contratista" autocomplete="off"></div><div><label for="cf-estatus">Estatus</label><select id="cf-estatus"><option value="ACTIVO">Activos</option><option value="PENDIENTE">Pendientes</option><option value="BAJA">Bajas</option><option value="">Todos</option></select></div><div><label for="cf-contrato">Contrato firmado</label><select id="cf-contrato"><option value="">Todos</option><option value="NO">Sin contrato firmado</option><option value="SI">Con contrato firmado</option></select></div></div>
+    <div id="cf-omitidos" aria-live="polite"></div><div id="cf-lista" aria-live="polite"></div>
    </div>
    <div class="m-foot"><button type="button" class="btn" onclick="closeModal()">Cerrar</button><button type="button" class="btn" data-cf="actualizar">Actualizar</button><button type="button" class="btn dark" id="cf-excel" data-cf="excel" disabled>Exportar lista a Excel</button></div>`,'xl');
   const caja=$i('cf-cuerpo').parentElement;
   caja.addEventListener('click',e=>{const b=e.target.closest?.('[data-cf]');if(b&&!b.disabled)Promise.resolve(accion(b,caja)).catch(error);});
   caja.addEventListener('change',e=>{
    const t=e.target;if(t.id==='cf-archivos'||t.id==='cf-uno'){const fs=[...t.files],fijo=t.id==='cf-uno'?persona(st.destino):null;t.value='';if(t.id==='cf-uno'&&!fijo)return;agregar(fs,fijo).then(()=>{if(fijo)$i('cf-carga')?.scrollIntoView?.({block:'nearest'});}).catch(error);}
+   else if(t.dataset?.cfMarca)marcar([t.dataset.cfMarca],t.checked);else if(t.id==='cf-todos')marcar(filas().vistos.map(x=>x.w.id),t.checked);
    else if(t.dataset?.cfCampo)campo(e);else if(['cf-estatus','cf-contrato'].includes(t.id))pintarLista();
   });
   $i('cf-buscar').addEventListener('input',()=>{clearTimeout(st.espera);st.espera=setTimeout(pintarLista,150);});
@@ -550,7 +581,7 @@
     if(a==='leer')return cargar();if(a==='elegir')return caja.querySelector('[data-cff-archivo]').click();
     if(a==='cancelar'){est.files=[];est.item=null;return pintar();}if(a==='guardar')return guardar();
     if(a==='ver'&&d)return ver(d);if(a==='bajar'&&d)return ver(d,true);
-    if(a==='anular'&&d&&await quitar(d)){est.docs=est.docs.filter(x=>x.id!==d.id);toast('Contrato quitado. Queda registrado quién y por qué.','ok');if(ok())pintar();}
+    if(a==='anular'&&d&&await quitar(d,b)){est.docs=est.docs.filter(x=>x.id!==d.id);toast('Contrato quitado. Queda registrado quién y por qué.','ok');if(ok())pintar();}
    })().catch(error);
   };
   caja.onchange=e=>{const t=e.target;if(!t.matches?.('[data-cff-archivo]')){if(t.matches?.('[data-cff-fecha]'))est.fecha=t.value;return;}

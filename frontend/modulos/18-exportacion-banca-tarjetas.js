@@ -118,7 +118,10 @@ function bancoEstado(x){
 }
 function bancoFila(d,base){
   const f=bancoFicha(d.curp,base),r=bancoRevisarDatos(d.ctaCelda,d.clabeCelda);
-  return bancoEstado({...d,cta:r.cta,clabe:r.clabe,dudas:[...(f.duda?[f.duda]:[]),...r.dudas],avisos:r.avisos,w:f.w});
+  const x=bancoEstado({...d,cta:r.cta,clabe:r.clabe,dudas:[...(f.duda?[f.duda]:[]),...r.dudas],avisos:r.avisos,w:f.w});
+  // 29/12/2026: sin CURP utilizable no se sabe de quién es la cuenta. Antes el renglón desaparecía; ahora queda a la vista, EN DUDA.
+  if(!RX.curp.test(d.curp)){x.ilegible=true;x.w=null;x.sel=false;x.estado='REVISAR';x.dudas.unshift(d.curp?'CURP ilegible en el archivo: está incompleta o mal escrita':'El archivo no trae la CURP de este renglón');}
+  return x;
 }
 async function parseImportExp(buf){
   let txt;try{txt=new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch(e){txt=new TextDecoder('windows-1252').decode(buf);}
@@ -137,43 +140,52 @@ async function parseImportExp(buf){
 async function parseImport(buf){
   let wb;try{wb=XLSX.read(buf,{type:'array'});}catch(e){throw Error('No pude leer el archivo. ¿Es un Excel válido?');}
   const limpio=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
-  let ws,rango,fila=-1,H=[];
+  // El banco puede repartir a las personas en varias hojas: se leen todas las que tengan CURP con CUENTA o CLABE.
+  const hojas=[];let conCurp=false;
   for(const n of wb.SheetNames){
-    const s=wb.Sheets[n];if(!s?.['!ref'])continue;const r=XLSX.utils.decode_range(s['!ref']);
-    for(let i=r.s.r;i<=r.e.r&&fila<0;i++){
-      const h=[];for(let c=0;c<=r.e.c;c++)h[c]=limpio(s[XLSX.utils.encode_cell({r:i,c})]?.v);
-      if(h.some(x=>x.includes('CURP'))){ws=s;rango=r;fila=i;H=h;}
+    const ws=wb.Sheets[n];if(!ws?.['!ref'])continue;const rango=XLSX.utils.decode_range(ws['!ref']);
+    for(let fila=rango.s.r;fila<=rango.e.r;fila++){
+      const H=[];for(let c=0;c<=rango.e.c;c++)H[c]=limpio(ws[XLSX.utils.encode_cell({r:fila,c})]?.v);
+      if(!H.some(x=>x.includes('CURP')))continue;
+      const col=(...pruebas)=>{for(const p of pruebas){const i=H.findIndex(h=>h&&p(h));if(i>=0)return i;}return -1;};
+      const iCurp=col(h=>h==='CURP',h=>h.includes('CURP')),iClabe=col(h=>h==='CLABE',h=>h.includes('CLABE')),
+        iCta=col(h=>h==='CUENTA',h=>h.includes('CUENTA')&&!h.includes('CLABE'),h=>h.includes('TARJETA')&&!h.includes('RESOLUC')),
+        iRes=col(h=>h.includes('RESOLUC'),h=>h.includes('RESULTADO'),h=>h.includes('MOTIVO')),iNom=col(h=>h.includes('NOMBRE'));
+      conCurp=true;if(iCta>=0||iClabe>=0)hojas.push({ws,rango,fila,iCurp,iClabe,iCta,iRes,iNom});
+      break;
     }
-    if(fila>=0)break;
   }
-  if(fila<0)throw Error('No encontré una fila de encabezados con la columna CURP.');
-  const col=(...pruebas)=>{for(const p of pruebas){const i=H.findIndex(h=>h&&p(h));if(i>=0)return i;}return -1;};
-  const iCurp=col(h=>h==='CURP',h=>h.includes('CURP')),iClabe=col(h=>h==='CLABE',h=>h.includes('CLABE')),
-    iCta=col(h=>h==='CUENTA',h=>h.includes('CUENTA')&&!h.includes('CLABE'),h=>h.includes('TARJETA')&&!h.includes('RESOLUC')),
-    iRes=col(h=>h.includes('RESOLUC'),h=>h.includes('RESULTADO'),h=>h.includes('MOTIVO')),iNom=col(h=>h.includes('NOMBRE'));
-  if(iCta<0&&iClabe<0)throw Error('El archivo no trae columnas CUENTA ni CLABE.');
+  if(!conCurp)throw Error('No encontré una fila de encabezados con la columna CURP.');
+  if(!hojas.length)throw Error('El archivo no trae columnas CUENTA ni CLABE.');
   const {data:base,error}=await leerPorEmpresa('trabajadores','*',q=>q.eq('eliminado',false));
   if(error)throw Error('No se pudo consultar a los trabajadores: '+error.message);
   const filas=[];
-  for(let i=fila+1;i<=rango.e.r;i++){
+  for(const {ws,rango,fila,iCurp,iClabe,iCta,iRes,iNom} of hojas)for(let i=fila+1;i<=rango.e.r;i++){
     const celda=c=>c<0?null:ws[XLSX.utils.encode_cell({r:i,c})],texto=c=>String(celda(c)?.w??celda(c)?.v??'').trim();
-    const curp=texto(iCurp).toUpperCase().replace(/\s/g,'');if(!RX.curp.test(curp))continue;
+    const curp=texto(iCurp).toUpperCase().replace(/\s/g,'');
+    if(!RX.curp.test(curp)){
+      // Encabezados repetidos, totales y pies de hoja no son personas; un renglón con nombre, cuenta o CLABE sí se muestra.
+      const t=[iNom,iCurp].map(c=>limpio(texto(c)).replace(/[^A-Z0-9 ]/g,' ').trim()),nombre=t[0].split(/\s+/).filter(x=>x.length>1).length>1;
+      if(t.some(x=>/^((SUB|GRAN )?TOTAL|CURP|NOMBRE|NOTA|ELABOR|AUTORIZ|FIRMA)/.test(x))||!(nombre||[iCta,iClabe].some(c=>/\d{4}/.test(texto(c)))))continue;
+    }
     const ctaCelda=bancoCelda(celda(iCta)),clabeCelda=bancoCelda(celda(iClabe)),desc=texto(iRes),hay=!!(ctaCelda.d||clabeCelda.d),D=limpio(desc);
     // Sin cuenta y con resolución escrita, el banco la rechazó; con cuenta, manda la resolución si dice que rebotó.
     const c=hay&&!/RECHAZ|REBOT|NO PROCED/.test(D)?expClasifica('OK',D,true):desc&&(hay||!/\bOK\b|ALTA|CREAD|APROBAD|AUTORIZAD|EXITOS/.test(D))?{res:'REBOTÓ',motivo:expClasifica('',desc,false).motivo}:{res:'SIN RESPUESTA',motivo:desc};
     filas.push(bancoFila({curp,email:'',tel:'',nombre:texto(iNom).toUpperCase(),ctaCelda,clabeCelda,code:'',desc,...c},base||[]));
   }
-  if(!filas.length)throw Error('No encontré filas con una CURP válida.');
-  return filas;
+  if(!filas.length)throw Error('No encontré personas en el archivo: ningún renglón trae CURP, nombre ni cuenta.');
+  // La hoja con la solicitud repite a las personas sin cuenta ni resolución: si en otro renglón el banco sí contestó, ése es el que vale.
+  const dice=x=>x.cta||x.clabe||x.desc,contestadas=new Set(filas.filter(x=>!x.ilegible&&dice(x)).map(x=>x.curp));
+  return filas.filter(x=>x.ilegible||dice(x)||!contestadas.has(x.curp));
 }
 /* Una cuenta no puede quedar en dos personas: se compara dentro del archivo y, con el servidor, contra todos los centros. */
 async function bancoComprobarDuplicados(filas,servidor){
   const duda=(x,t)=>{x.dudas.push(t);x.estado='REVISAR';x.sel=false;};
-  const porCurp={};filas.forEach(x=>(porCurp[x.curp]=porCurp[x.curp]||[]).push(x));
+  const porCurp={};filas.filter(x=>!x.ilegible).forEach(x=>(porCurp[x.curp]=porCurp[x.curp]||[]).push(x));
   for(const g of Object.values(porCurp))if(g.length>1&&new Set(g.map(x=>x.cta+'|'+x.clabe+'|'+x.res)).size>1)g.filter(x=>x.w).forEach(x=>duda(x,'La misma CURP viene dos veces con datos distintos'));
   else g.slice(1).forEach(x=>{x.repetida=true;x.sel=false;});
   for(const k of ['cta','clabe']){
-    const m={};filas.forEach(x=>{if(x[k])(m[x[k]]=m[x[k]]||new Set()).add(x.curp);});
+    const m={};filas.forEach((x,i)=>{if(x[k])(m[x[k]]=m[x[k]]||new Set()).add(x.ilegible?'?'+i:x.curp);});
     filas.forEach(x=>{if(x[k]&&m[x[k]].size>1&&x.w&&['ASIGNAR','CONFLICTO'].includes(x.estado))duda(x,`La misma ${k==='cta'?'cuenta':'CLABE'} viene para otra persona del archivo`);});
   }
   if(!servidor)return;
@@ -214,7 +226,7 @@ function renderImportExp(){
     <div class="imp-row head"><span></span><span>Trabajador</span><span>Cuenta / CLABE del banco</span><span>Dato actual en la ficha</span><span>Resultado</span></div>
     ${F.map((x,i)=>[x,i]).sort((a,b)=>orden.indexOf(a[0].estado)-orden.indexOf(b[0].estado)||a[1]-b[1]).map(([x,i])=>`<div class="imp-row">
       <span>${['ASIGNAR','CONFLICTO'].includes(x.estado)&&!x.repetida?`<input type="checkbox" style="width:auto" aria-label="Guardar la cuenta de ${esc(x.w?fullName(x.w):x.nombre)}" ${x.sel?'checked':''} ${puedeEditarTrabajador()?'':'disabled'} onchange="bancoMarcar(${i},this.checked)">`:''}</span>
-      <span><b>${esc(x.w?fullName(x.w):(x.nombre||'(no está en la base)'))}</b><br><span style="color:var(--mut);font-size:11px">${esc(x.curp)}</span></span>
+      <span><b>${esc(x.w?fullName(x.w):(x.nombre||(x.ilegible?'(sin nombre en el archivo)':'(no está en la base)')))}</b><br><span style="color:var(--mut);font-size:11px">${esc(x.curp)}</span></span>
       <span>${esc(x.cta)||'—'}<br><span style="color:var(--mut);font-size:11px">${esc(x.clabe)||'—'}</span></span>
       <span>${x.w?(esc(x.w.cuenta)||'—')+'<br><span style="color:var(--mut);font-size:11px">'+(esc(x.w.clabe)||'—')+'</span>':'—'}</span>
       <span><span class="imp-tag ${IMPB_ESTADOS[x.estado][1]}">${IMPB_ESTADOS[x.estado][0]}</span><br><span style="font-size:11.5px;color:var(--mut)">${motivo(x)}</span></span>
@@ -249,11 +261,10 @@ function cuentasExigirEscritura(){
 }
 /* `version`: la ficha tal como se revisó. Si otra persona la cambió mientras tanto, no se pisa lo que capturó. */
 async function cuentasActualizar(id,upd,version){
-  let q=sb.from('trabajadores').update(upd).eq('id',id);if(version)q=q.eq('updated_at',version);
-  const {data,error}=await q.select('id');
-  if(error)return {ok:false,error:(typeof textoError==='function'?textoError(error):error.message)};
-  if(!Array.isArray(data)||data.length!==1)return {ok:false,error:version?'La ficha cambió mientras revisabas (o ya no tienes acceso a ella). Vuelve a cargar el archivo.':'El servidor no actualizó la ficha (sin permiso sobre ese trabajador o la ficha ya no existe).'};
-  return {ok:true};
+  // Si se pierde la respuesta se relee la ficha: la cuenta que sí quedó guardada cuenta como guardada y entra al acuse.
+  const {error,ajeno}=await guardarCambio('trabajadores',id,upd,version,{que:'la cuenta',ignorar:['observaciones']});
+  if(ajeno)return {ok:false,error:'La ficha cambió mientras revisabas (o ya no tienes acceso a ella). Vuelve a cargar el archivo.'};
+  return error?{ok:false,error:(typeof textoError==='function'?textoError(error):error.message)}:{ok:true};
 }
 function bancoCambios(x){
   const upd={},c=bancoCuentaActual(x.w),k=String(x.w.clabe||'').trim(),obs=String(x.w.observaciones||'');
@@ -289,13 +300,13 @@ function bancoRechazosAviso(crear){
 }
 async function applyImportExp(){
   const I=IMPB;if(!I||I.ocupado||!cuentasExigirEscritura())return;
-  const sel=I.filas.filter(x=>x.sel&&x.w&&['ASIGNAR','CONFLICTO'].includes(x.estado)&&!x.repetida),cambia=sel.filter(x=>x.estado==='CONFLICTO');
-  if(sel.length&&!confirm(`¿Guardar la cuenta de ${sel.length} persona(s) y generar el acuse para firmas?${cambia.length?`\n\nATENCIÓN: a ${cambia.length} se le cambia la cuenta que ya tenía:\n${cambia.slice(0,12).map(x=>'· '+fullName(x.w)+': '+(bancoCuentaActual(x.w)||x.w.clabe)+' → '+(x.cta||x.clabe)).join('\n')}${cambia.length>12?'\n· y '+(cambia.length-12)+' más':''}`:''}`))return;
+  const sel=I.filas.filter(x=>x.sel&&x.w&&['ASIGNAR','CONFLICTO'].includes(x.estado)&&!x.repetida),cambia=sel.filter(x=>x.estado==='CONFLICTO'),duda=I.filas.filter(x=>x.estado==='REVISAR'&&!x.repetida).length;
+  if(sel.length&&!confirm(`¿Guardar la cuenta de ${sel.length} persona(s) y generar el acuse para firmas?${cambia.length?`\n\nATENCIÓN: a ${cambia.length} se le cambia la cuenta que ya tenía:\n${cambia.slice(0,12).map(x=>'· '+fullName(x.w)+': '+(bancoCuentaActual(x.w)||x.w.clabe)+' → '+(x.cta||x.clabe)).join('\n')}${cambia.length>12?'\n· y '+(cambia.length-12)+' más':''}`:''}${duda?`\n\nQueda${duda===1?'':'n'} fuera, sin guardar y sin acuse, ${duda} EN DUDA.`:''}`))return;
   if(IMPB!==I)return;
   I.ocupado=true;markWrite();
-  const sem=$('impx-sem')?.value||isoWeek(),btn=$('impx-apply'),obra=OBRA.id;if(btn)btn.disabled=true;
-  let n=0;
-  for(const x of I.filas){
+  const sem=$('impx-sem')?.value||isoWeek(),btn=$('impx-apply'),obra=OBRA.id;
+  let n=0,aviso='';
+  const guardar=async()=>{for(const x of I.filas){
     if(x.repetida)continue;
     if(sel.includes(x)){
       if(btn)btn.innerHTML=`<span class="spin"></span> Guardando ${++n} de ${sel.length}…`;
@@ -304,7 +315,8 @@ async function applyImportExp(){
     }else if(x.estado==='COINCIDE')x.hecho='YA COINCIDÍA';
     else{x.hecho='NO SE GUARDÓ';x.causa={CONFLICTO:'Ya tiene otra cuenta y no se marcó para cambiarla',ASIGNAR:'No se marcó',SINREGISTRO:'La CURP no está en la base'}[x.estado]||'';}
   }
-  const aviso=await bancoRegistrarRespuestas(I.filas,I.archivo);
+  aviso=await bancoRegistrarRespuestas(I.filas,I.archivo);};
+  await(btn&&typeof ocupado==='function'?ocupado(btn,guardar):guardar()); // no se cierra la ventana a media lista
   // El acuse lleva sólo a quien de verdad tiene en su ficha la cuenta que contestó el banco.
   I.acuse=I.filas.filter(x=>x.hecho==='GUARDADA'||x.hecho==='YA COINCIDÍA').map(x=>({nombre:fullName(x.w),cuenta:x.cta||bancoCuentaActual(x.w)||x.clabe,contratista:x.w.contratista||'',res:x.motivo||x.res}));
   I.sem=sem;I.ocupado=false;

@@ -63,7 +63,10 @@ caja=vm.createContext({window,document,$,WORKERS:[w],OBRA:{id:'p',nombre:'CENTRO
  ppfEntradas:(_w,d,a)=>({...ppfBase,fecha_baja:d,fecha_pago:d,d001:a.entradas.isr_noi_manual==null?'':String(a.entradas.isr_noi_manual)}),ppfModelo:modelo,
  prFormulario:(_w,d)=>'<input readonly id="pr-fecha" type="date" value="'+d+'"><input id="f-pr-dias" value="0">'+
   '<input id="pr-isr-noi" value=""><input id="pr-noi" value=""><div id="pr-out"></div><div id="pr-faltas-hist"></div>'});
-caja.ctrlTabla=()=>'';vm.runInContext(fs.readFileSync('frontend/modulos/81-prestaciones-fuentes.js','utf8'),caja);
+caja.ctrlTabla=()=>'';caja.DOCSX=[];caja.fmtD=v=>String(v||'').slice(0,10).split('-').reverse().join('/');
+// «Qué sigue» de la baja registrada consulta si el movimiento ante el IMSS ya está anotado.
+vm.runInContext(require('./soporte_interfaz.cjs').partes('04',['fechaAcuseISO','estadoAcuseIMSS']),caja);
+vm.runInContext(fs.readFileSync('frontend/modulos/81-prestaciones-fuentes.js','utf8'),caja);
 vm.runInContext(fs.readFileSync('frontend/modulos/76-baja-finiquito.js','utf8'),caja);
 const api=window.PLATINUM_BAJA;
 async function click(accion){

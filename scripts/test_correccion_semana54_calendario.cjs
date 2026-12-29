@@ -23,7 +23,7 @@ const forma=x=>`<input id="${x}-sem"><p id="${x}-sem-ayuda"></p><input id="${x}-
   const {PER,box,document,R}=contexto({obras:[Q],calendarios:{Q:CQ},hoy,html:forma('py')+'<select id="py-periodo"><option value="SEMANAL">S</option><option value="QUINCENAL">Q</option></select>'+forma('cc')+'<select id="cc-per"><option>SEMANAL</option><option>QUINCENAL</option></select>'});await PER.cargar('Q');
   const v=x=>['-sem','-d1','-d2'].map(k=>document.getElementById(x+k).value);
   document.getElementById('py-periodo').value='QUINCENAL';box.periodoSincroniza('py');eq(v('py'),[clave,d1,d2],hoy+': proyección quincenal');
-  document.getElementById('cc-per').value='QUINCENAL';box.periodoSincroniza('cc');eq(v('cc')[0],clave,hoy+': fotografía quincenal');
+  document.getElementById('cc-per').value='QUINCENAL';box.periodoSincroniza('cc');eq(v('cc')[0],Number(clave)>520?clave:String(R('isoWeek()')),hoy+': la fotografía conserva el número de semana mientras la quincena no tiene uno propio');
   document.getElementById('py-periodo').value='SEMANAL';box.periodoSincroniza('py');eq(v('py'),[String(R('isoWeek()')),...R('semRange(isoWeek())')],hoy+': de vuelta a la semana del centro');
   if(clave==='2701'){document.getElementById('py-periodo').value='QUINCENAL';document.getElementById('py-sem').value='2801';box.semSincroniza('py-sem','py-d1','py-d2');
    eq(v('py').slice(1),['',''],'quincena sin calendario: no quedan las fechas anteriores');ok(/quincena 1 de 2028 no está en el calendario/.test(document.getElementById('py-sem-ayuda').textContent),'y se explica');

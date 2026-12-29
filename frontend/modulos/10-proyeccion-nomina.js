@@ -131,7 +131,9 @@ function openProyeccion(contexto=null){
   const seleccion=semanaValida(semana);
   const fechas=[contexto?.desde,contexto?.hasta];
   const [d1,d2]=seleccion&&fechas.every(f=>/^\d{4}-\d{2}-\d{2}$/.test(f))&&fechas[0]<=fechas[1]?fechas:weekBounds();
-  const periodo=seleccion?contexto.periodo:null;
+  // Donde todos cobran por quincena se abre en su quincena: en «Solo semanales» no hay nadie y todo sale en ceros.
+  const quincenal=!seleccion&&centroSoloQuincenal();
+  const periodo=seleccion?contexto.periodo:quincenal?'QUINCENAL':null;
   modal(`
     <div class="m-head"><h2>💰 Proyección de nómina</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
@@ -157,7 +159,9 @@ function openProyeccion(contexto=null){
     </div>`,'md');
   // Centro con calendario documental: se resuelve el periodo (id, fechas, periodicidad y clave operativa) antes de calcular.
   // Devuelve la promesa de la carga interna (calendario + datos frescos + vista previa) para medir el punto utilizable.
-  const montaje=window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.montar('py',{obra:OBRA,clave:seleccion?semana:null,fecha:seleccion?contexto?.desde:null,periodo_id:contexto?.periodo_id||null,cb:'pyPreview'}).catch(e=>{if($('py-prev'))$('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(e.message)}</div>`;}):null;
+  let montaje=window.PLATINUM_PERIODOS?.estricto(OBRA)?window.PLATINUM_PERIODOS.montar('py',{obra:OBRA,clave:seleccion?semana:null,fecha:seleccion?contexto?.desde:null,periodo_id:contexto?.periodo_id||null,cb:'pyPreview'}).catch(e=>{if($('py-prev'))$('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(e.message)}</div>`;}):null;
+  const obra=OBRA.id;
+  if(quincenal)montaje=Promise.resolve(window.PLATINUM_PERIODOS?.cargar(obra)).catch(()=>{}).then(()=>{if($('py-periodo')?.value==='QUINCENAL'&&OBRA?.id===obra)periodoSincroniza('py',pyPreview);});
   return Promise.all([montaje,pyDatosFrescos().then(ok=>ok?globalThis._PY_VISTA_PREVIA:null)]).then(()=>{},()=>{});
 }
 async function pyPreview(){
@@ -167,11 +171,12 @@ async function pyPreview(){
   if(globalThis._PY_FRESCOS===false)return;
   const destino=$('py-destino')?.value||'DISPERSION';
   let sem;try{sem='S'+pySemanaSel('py');}catch(e){$('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(e.message)}</div>`;return;}
-  let {act,fins}=pyCandidatos($('py-d1').value,$('py-d2').value,$('py-periodo').value),avisoCero='',avisos='';
+  let {act,fins}=pyCandidatos($('py-d1').value,$('py-d2').value,$('py-periodo').value),avisoCero='',avisos='',sinSueldo='';
   try{
     const dd1=$('py-d1').value,dd2=$('py-d2').value,per=$('py-periodo').value;
     avisos=proyAvisoFechas(sem,dd1,dd2,per)+proyVistaParametros(sem,act,per)+proyVistaBajasSinFiniquito(dd1,dd2,per,fins);
     if(per==='TODOS'){const q=proyQuincenasDeLaSemana(act,sem,dd1,dd2);act=q.act;avisos+=proyVistaQuincenasFuera(q.fuera);}
+    sinSueldo=proyVistaSinSueldo(act);
     avisos+=proyVistaDiferenciales(act,sem);
     const versiones=window.PLATINUM_FLOWS?await window.PLATINUM_FLOWS.obtenerVersiones([OBRA.id],sem):null;
     if(versiones)({act,fins}=window.PLATINUM_FLOWS.filtrarAbiertos(act,fins,versiones));
@@ -195,7 +200,7 @@ async function pyPreview(){
     const agFaltan=aguinaldoSinFila(m,globalThis._PY_AGUINALDOS,{periodo:$('py-periodo').value}).concat(jornadaSinFila(m,globalThis._PY_JORNADAS,{periodo:$('py-periodo').value}));
     const jo=m.filas.filter(x=>x.jornada),joBruto=redondearCentavos(jo.reduce((s,x)=>s+x.jornada.bruto,0)),joIsr=redondearCentavos(jo.reduce((s,x)=>s+x.jornada.isr,0)),joExento=redondearCentavos(jo.reduce((s,x)=>s+x.jornada.exento,0));
     const tienePrevision=proyTienePrevision(m),previsionTotal=redondearCentavos(m.filas.reduce((s,x)=>s+proyTresImportes(x).prevision,0));
-    $('py-prev').innerHTML=`<div style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+    $('py-prev').innerHTML=sinSueldo+`<div style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
       <div class="stat g" style="flex:1"><div class="n">${m.filas.length}</div><div class="l">Trabajadores · incluye ${fins.length} finiquitos</div></div>
       ${tienePrevision?`<div class="stat a" style="flex:1"><div class="n">$${money(redondearCentavos(m.neto-previsionTotal))}</div><div class="l">Sueldo registrado menos retenciones</div></div>
       <div class="stat b" style="flex:1"><div class="n">$${money(previsionTotal)}</div><div class="l">Previsión social</div></div>`:`<div class="stat a" style="flex:1"><div class="n">$${money(inc)}</div><div class="l">Descuentos por incidencias</div></div>
@@ -208,13 +213,32 @@ async function pyPreview(){
     for(const id of ['py-btn','py-ambas'])if($(id))$(id).disabled=window._PROY_EXPORTANDO||!m.filas.length||agFaltan.length>0||!sirocVista.listo||!!m.isr_pendientes?.length||m.filas.some(f=>f.ingreso_por_confirmar);
   }catch(e){
     if(version!==window._PY_PREVIEW_VERSION||!$('py-prev'))return;
-    $('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(typeof textoError==='function'?textoError(e):e.message)}</div>`+avisos+avisoCero;
+    $('py-prev').innerHTML=`<div class="fhint" style="color:var(--red)">${esc(typeof textoError==='function'?textoError(e):e.message)}</div>`+sinSueldo+avisos+avisoCero;
   }
+}
+/* Un activo sin sueldo en su ficha entra a la nómina con $0.00: se dice quién es antes de pagar, de exportar y de fotografiar. */
+function proySinSueldo(act){return (act||[]).filter(w=>!(Number(w.sal_semanal)>0));}
+function proyNombresSinSueldo(xs){return xs.slice(0,12).map(w=>`#${w.no_trab??'s/n'} ${fullName(w)}`).join(', ')+(xs.length>12?` y ${xs.length-12} más`:'');}
+function proyVistaSinSueldo(act){
+  const xs=proySinSueldo(act);if(!xs.length)return '';
+  return `<div class="fhint" role="alert" data-py-sin-sueldo style="color:var(--red);background:var(--red-bg);border-radius:8px;padding:9px 11px;margin-bottom:10px"><b>Sin sueldo registrado: ${esc(proyNombresSinSueldo(xs))}.</b> ${xs.length===1?'Entra':'Entran'} en $0.00, así que el total sale más bajo. Captura el sueldo en su ficha antes de generar la nómina.</div>`;
+}
+/* Antes de fotografiar la semana. false = la persona prefirió corregir primero. */
+async function proyConfirmaSinSueldo(act){
+  const xs=proySinSueldo(act);
+  return !xs.length||confirm(`Sin sueldo registrado: ${proyNombresSinSueldo(xs)}.\n\nLa fotografía ${xs.length===1?'lo':'los'} dejaría en $0.00 y el total de la nómina saldría más bajo.\n\n¿Tomarla de todos modos? Cancela para capturar primero el sueldo en la ficha.`);
 }
 /* Las personas salen de las fechas y sus descuentos del número de semana: si no corresponden, se avisa y se corrige con un botón. */
 function proyAvisoFechas(sem,d1,d2,periodo){
   if(window.PLATINUM_PERIODOS?.estricto(OBRA))return '';
-  let r;try{r=semRange(parseInt(String(sem).replace(/\D/g,'')),periodo==='QUINCENAL'?'QUINCENAL':undefined);}catch(e){return '';}
+  const n=parseInt(String(sem).replace(/\D/g,''));
+  let r;try{r=semRange(n,periodo==='QUINCENAL'?'QUINCENAL':undefined);}catch(e){
+    if(periodo!=='QUINCENAL'||!d1||!d2)return '';
+    // Número fuera del calendario: valen las fechas de su semana (como las guarda la fotografía, S39) o las de la quincena que paga; otras no son suyas.
+    const suyas=lee=>{try{const [a,b]=lee();return a===d1&&b===d2;}catch(_){return false;}};
+    if(suyas(()=>semRange(n))||suyas(()=>{const c=calendarioNominaDe({obra_id:OBRA?.id,periodo_pago:'QUINCENAL'},sem);return [c.desde,c.hasta];}))return '';
+    const q=window.PLATINUM_PERIODOS?.porRango?.(OBRA?.id,d1,d2,'QUINCENAL');
+    return `<div class="fhint" data-py-fechas style="color:var(--red);margin-top:8px">Las fechas elegidas ${q?`son las de la quincena ${esc(q.semana)}, no`:'no son'} las del número ${esc(n)}. Los descuentos se toman por el número.${q?` <button type="button" class="btn" style="padding:3px 9px" onclick="$('py-sem').value='${esc(q.semana)}';semSincroniza('py-sem','py-d1','py-d2',pyPreview)">Usar el número ${esc(q.semana)}</button>`:''}</div>`;}
   if(r[0]===d1&&r[1]===d2)return '';
   return `<div class="fhint" data-py-fechas style="color:var(--red);margin-top:8px">Las fechas elegidas no son las de la ${/^\d{4}$/.test(String(sem).slice(1))?'quincena':'semana'} ${esc(String(sem).slice(1))} (${fmtD(r[0])} al ${fmtD(r[1])}). Los descuentos y diferenciales se toman por el número y el personal por las fechas. <button type="button" class="btn" style="padding:3px 9px" onclick="semSincroniza('py-sem','py-d1','py-d2',pyPreview)">Usar las fechas del número</button></div>`;
 }
@@ -726,7 +750,7 @@ function buildProyDestinoWS({titulo,sub,pie,colB,modelo,destino}){
 function buildProyRetencionesWS(modelo,colB,destino){
   const rows=[[`DETALLE DE RETENCIONES · ${modelo.rotulo||modelo.sem}`],['NO.','NOMBRE COMPLETO',colB==='OBRA'?'OBRA':'CONTRATISTA','TIPO','CONCEPTO','ESTADO','MONTO RETENIDO','MOTIVO']],styles=[ST.title,ST.head];
   const items=modelo.items.slice().sort((a,b)=>(Number(a.w.no_trab)||0)-(Number(b.w.no_trab)||0)||String(a.tipo).localeCompare(String(b.tipo)));
-  for(const x of items){rows.push([x.w.no_trab??'',fullName(x.w),colB==='OBRA'?(OBRAS.find(o=>o.id===x.w.obra_id)?.nombre||''):x.w.contratista||'',x.tipo,x.origen,x.estado,x.monto,x.motivo]);styles.push([ST.cellC,ST.cell,ST.cell,ST.cell,ST.cell,ST.cellC,ST.money,ST.cell].map((st,i)=>({...st,alignment:{...st.alignment,...([1,2,4,7].includes(i)?{wrapText:true}:{})},fill:{patternType:'solid',fgColor:{rgb:'FFFFFF'}}})));}
+  for(const x of items){rows.push([x.w.no_trab??'',fullName(x.w),colB==='OBRA'?(OBRAS.find(o=>o.id===x.w.obra_id)?.nombre||''):x.w.contratista||'',x.tipo,x.origen,x.estado,x.monto,movMotivo(x)||x.tipo]);styles.push([ST.cellC,ST.cell,ST.cell,ST.cell,ST.cell,ST.cellC,ST.money,ST.cell].map((st,i)=>({...st,alignment:{...st.alignment,...([1,2,4,7].includes(i)?{wrapText:true}:{})},fill:{patternType:'solid',fgColor:{rgb:'FFFFFF'}}})));}
   if(!items.length){rows.push(['Sin retenciones registradas en el personal seleccionado.']);styles.push(ST.sub);}
   const t=rows.length+1;rows.push(['TOTAL RETENCIONES','','','','','',redondearCentavos(items.reduce((s,x)=>s+x.monto,0)),'']);styles.push([ST.total,ST.total,ST.total,ST.total,ST.total,ST.total,ST.totalMoney,ST.total]);
   // «Monto retenido» es lo que de verdad se descontó. Si a alguien no le alcanzó, se agregan lo solicitado y lo que faltó.

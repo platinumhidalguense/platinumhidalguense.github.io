@@ -204,7 +204,7 @@
     for(const r of solicitudes(s))add('Solicitudes','PENDIENTE',(r.tipo==='REAPERTURA'?'Reapertura':'Regularización')+' por decidir: '+(r.motivo||''),'solicitudes',{fecha:r.created_at,evidencia:'La decide el administrador en «Solicitudes y aprobaciones».'});
     for(const a of d?.alertas||[]){
       if(s.trabajador&&a.trabajador_id!==s.trabajador)continue;
-      add('Pagos y cheques',a.severidad==='ROJO'?'OBSERVADO':'PENDIENTE',a.descripcion,'semana-pagos',{
+      add('Pagos y cheques',a.severidad==='ROJO'?'OBSERVADO':'PENDIENTE',globalThis.avisoClaro?.(a.descripcion)??a.descripcion,'semana-pagos',{
         persona:a.nombre,trabajador:a.trabajador_id,evidencia:'Aviso de la semana del centro, sin atribución automática a este cierre.'
       });
     }
@@ -291,6 +291,12 @@
     const q=String(s.qc||'').toLocaleLowerCase('es-MX');
     return s.compare.filas.filter(f=>(!s.cc||f.cambio===s.cc)&&(!q||[f.numero,f.nombre,f.tipo].some(x=>String(x||'').toLocaleLowerCase('es-MX').includes(q))));
   }
+  /* Se buscó y no alcanza para comparar: se dice por qué, en vez de dejar las dos listas vacías. */
+  function faltanVersiones(s){
+    if(s.masVersiones||s.vp>0||s.refs.size>1)return '';
+    const n=s.refs.size;
+    return '<p class="ro-alerta" id="ro-faltan" role="status">Aquí se comparan fotografías ya autorizadas: de este centro hay '+n+' y hacen falta 2. '+(n?'La otra aparecerá cuando se autorice otra semana o una corrección de la misma.':'La primera aparecerá cuando se autorice una semana en el Conciliador.')+'</p>';
+  }
   function mostrarComparador(s){
     if(!finanzas(s)){$('ro-cuerpo').textContent='Comparativo fuera de tu permiso.';return;}
     if(!s.versiones){$('ro-cuerpo').innerHTML='<p>Consulta las versiones guardadas de este centro.</p>'+btn('Buscar versiones','versiones');return;}
@@ -304,7 +310,7 @@
     $('ro-cuerpo').innerHTML='<div class="ro-linea"><label>Versión A<select id="ro-a">'+opciones(s.a)+'</select></label>'+
       '<label>Versión B<select id="ro-b">'+opciones(s.b)+'</select></label>'+btn('Comparar fotografías','comparar')+
       (s.vp>0?btn('Versiones más recientes','vp','data-d="-1"'):'')+(s.masVersiones?btn('Versiones anteriores','vp','data-d="1"'):'')+'</div>'+
-      '<p class="fhint">Fotografías persistidas. Las filas y los conceptos ausentes se distinguen de los importes en cero. Puedes elegir versiones en páginas distintas.</p>'+
+      '<p class="fhint">Fotografías persistidas. Las filas y los conceptos ausentes se distinguen de los importes en cero. Puedes elegir versiones en páginas distintas.</p>'+faltanVersiones(s)+
       (datos?'<p>A · '+esc(rango(datos.A.snapshot))+' · v'+esc(datos.A.version)+' · '+esc(datos.A.snapshot.formula_version)+' · '+esc(datos.A.snapshot_sha256)+'<br>B · '+esc(rango(datos.B.snapshot))+' · v'+esc(datos.B.version)+' · '+esc(datos.B.snapshot.formula_version)+' · '+esc(datos.B.snapshot_sha256)+'</p>'+
         (datos.intervaloDistinto?'<p class="ro-alerta">Los intervalos guardados son diferentes. Revisa calendario y plantilla antes de atribuir una causa.</p>':'')+
         '<div class="ro-linea"><label>Trabajador o concepto<input id="ro-qc" value="'+esc(s.qc||'')+'"></label><label>Cambio<select id="ro-cc">'+opt('','Todos',s.cc||'')+

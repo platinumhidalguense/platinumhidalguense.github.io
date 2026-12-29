@@ -79,7 +79,7 @@ function openCtrlConcentradoContratistas() {
     </div>
     ${puedeEditarTrabajador() ? `<details id="cc-importar" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:12px">
       <summary style="cursor:pointer;font-weight:700">Importar desglose global NOI (.xlsx o .xls)</summary>
-      <div class="fhint" style="margin:6px 0">Elige la semana del reporte y el archivo. Se reparte entre los contratistas de este centro según quién era el contratista de cada persona al cerrar esa semana. No sobrescribe un reporte ya importado.</div>
+      <div class="fhint" style="margin:6px 0">Elige la semana del reporte y el archivo. Se reparte entre los contratistas de este centro según quién era el contratista de cada persona al cerrar esa semana. Si la semana ya tiene otros importes, te enseña qué cambia y pide el motivo antes de reemplazarlos.</div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">
         <div><label for="cc-imp-periodo">Semana del reporte</label><select id="cc-imp-periodo"></select></div>
         <div><label for="cc-archivo">Archivo NOI</label><input id="cc-archivo" type="file" accept=".xlsx,.xls" onchange="ccImportar(this)"></div>
@@ -288,7 +288,7 @@ async function ccCorregir(i, j) {
     ${iguales.length > 1 ? `<div style="margin-top:8px"><label>Periodos que se corrigen</label>${iguales.map(f => `<label style="display:flex;gap:8px;align-items:center;text-transform:none;color:var(--txt)"><input type="checkbox" style="width:18px;height:18px" data-cc-fila="${f.id}" ${f.contratista === x.contratista ? 'checked' : ''}><span>${esc(f.rotulo)} · ${esc(ccRango(f.desde,f.hasta))} · ${esc(f.contratista)} · $${money(f.neto)}</span></label>`).join('')}</div>` : ''}
     <label for="cc-c-motivo" style="margin-top:8px">Motivo</label><textarea id="cc-c-motivo" rows="2" placeholder="Por qué estaba a nombre de otro contratista"></textarea>
     <p class="fhint">Queda en la bitácora con tu usuario, el valor anterior y el motivo.</p></div>
-    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="cc-c-guardar" onclick="ccGuardarCorreccion()">Guardar corrección</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="cc-c-guardar" onclick="unaVez(this,ccGuardarCorreccion)">Guardar corrección</button></div>`,'md');
 }
 function ccCorregirPersona() {
   const w = window._CCCORR?.candidatos.find(c => c.id === $('cc-c-persona').value), s = $('cc-c-contratista');
@@ -299,11 +299,9 @@ async function ccGuardarCorreccion() {
   const contratista = $('cc-c-contratista').value, motivo = $('cc-c-motivo').value.trim(), trabajador = $('cc-c-persona')?.value || null;
   if (!contratista) return toast('Elige el contratista correcto.','err'); if (!ids.length) return toast('Marca al menos un periodo.','err');
   if (!x.trabajador_id && !trabajador) return toast('Elige a la persona del padrón.','err'); if (motivo.length < 10) return toast('Escribe el motivo (al menos 10 letras).','err');
-  $('cc-c-guardar').disabled = true;
-  try {
-    markWrite(); const {data,error} = await sb.rpc('concentrado_corregir_contratista',{p_ids:ids,p_contratista:contratista,p_motivo:motivo,p_trabajador:trabajador}); if (error) throw error;
-    toast(`${data?.corregidas ?? 0} renglón(es) corregido(s).`,'ok'); closeModal2(); closeModal2(); await ccGenerar();
-  } catch (e) { toast('No se corrigió: '+ctrlFaltaScript(e),'err'); if ($('cc-c-guardar')) $('cc-c-guardar').disabled = false; }
+  markWrite(); const {data,error} = await sb.rpc('concentrado_corregir_contratista',{p_ids:ids,p_contratista:contratista,p_motivo:motivo,p_trabajador:trabajador});
+  if (error) { toast(sinRespuesta(error) ? avisoDudoso('la corrección') : 'No se corrigió: '+ctrlFaltaScript(error),'err'); return; }
+  toast(`${data?.corregidas ?? 0} renglón(es) corregido(s).`,'ok'); closeModal2(); closeModal2(); await ccGenerar();
 }
 /* Vincula cada fila de NOI con una persona del centro. La clave de NOI es una referencia del archivo, no una identidad:
    se reconoce por RFC, CURP, NSS o nombre (misma regla que el conciliador). Lo que no se reconoce queda SIN VINCULAR. */
@@ -316,57 +314,118 @@ function ccVincular(leidas, trab, obraId, cambios, hasta) {
     return {n,w,contratista:contratista || (w ? 'SIN CONTRATISTA' : 'SIN VINCULAR'),nota,numero:w ? Number(w.no_trab) : n.no};
   });
 }
+/* Una clave de NOI que ya se ligó a mano a una persona en esa semana sigue siendo ella: si no, al cargar otra vez el archivo
+   salía repetida o volvía a quedar SIN VINCULAR. */
+function ccLigadasAMano(cruces, guardadas, trab) {
+  for (const x of guardadas) {
+    const a = x.trabajador_id && /^Contratista corregido el .*?(?: · clave NOI (\d+))?$/.exec(x.nota_origen || ''), w = a && trab.find(t => t.id === x.trabajador_id); if (!w) continue;
+    const c = cruces.find(c => !c.w && c.n.no === Number(a[1] || x.trabajador_numero));
+    if (c && !cruces.some(o => o.w?.id === w.id)) Object.assign(c,{w,contratista:x.contratista,nota:x.nota_origen,numero:Number(x.trabajador_numero)});
+  }
+  return cruces;
+}
+/* Lo que hay que saber antes de guardar: de dónde parece ser el archivo, qué no se leyó y qué venía en blanco. */
+function ccAvisosImportacion({avisos,sinLeer,vacios}) {
+  const x = [];
+  if (avisos.length) x.push({rojo:true,titulo:'Este archivo parece de otro periodo o de otro centro.',lista:avisos});
+  if (sinLeer.length) x.push({titulo:`${sinLeer.length === 1 ? '1 renglón no se pudo leer y no se importa' : sinLeer.length+' renglones no se pudieron leer y no se importan'}:`,lista:[...sinLeer.slice(0,10).map(d => `${d.hoja}, fila ${d.fila}: ${d.texto}`),...(sinLeer.length > 10 ? [`y ${sinLeer.length-10} más`] : [])]});
+  if (vacios.length) x.push({titulo:'ISR o IMSS en blanco (se guardan como $0.00):',lista:[vacios.slice(0,15).map(n => '#'+n).join(', ')+(vacios.length > 15 ? ` y ${vacios.length-15} más` : '')]});
+  return x;
+}
+/* La semana ya tiene renglones de NOI: se enseña qué cambia, se pide el motivo y lo anterior queda completo en la bitácora. */
+function ccReemplazo(st) {
+  const {obra,periodo,distintas,nuevas,sobran,otras,iguales,avisos} = window._CCREEMP = st, m = v => '$'+money(v),
+    cambios = (a,b) => [['Neto','neto'],['Percepciones','percepciones'],['ISR','isr'],['IMSS','imss'],['Subsidio','subsidio'],['Deducciones','total_deducciones']].filter(([,k]) => Math.abs(CC_CENT(Number(a[k])-Number(b[k]))) > .01).map(([t,k]) => `${t} ${m(a[k])} → <strong>${m(b[k])}</strong>`).join('<br>');
+  modal2(`<div class="m-head"><h2>${distintas.length ? 'Reemplazar la carga de esta semana' : 'Esta semana ya tiene otro archivo'}</h2><button class="x" aria-label="Cerrar" onclick="closeModal2()">×</button></div><div class="m-body">
+    <p><b>${esc(obra.nombre)}</b> · ${esc(periodo)} · archivo nuevo <b>${esc(st.archivo)}</b></p>
+    ${avisos.map(a => `<div role="alert" style="background:var(--${a.rojo ? 'red' : 'amber'}-bg);border:1px solid var(--${a.rojo ? 'red' : 'amber'});border-radius:8px;padding:9px 11px;margin-top:8px"><b>${esc(a.titulo)}</b><ul style="margin:4px 0 0 18px">${a.lista.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}
+    ${distintas.length ? `<div class="sect" style="margin-top:12px">${distintas.length === 1 ? 'Cambia 1 persona' : 'Cambian '+distintas.length+' personas'}</div><div style="max-height:240px;overflow:auto">${distintas.map(({x,old}) => `<div class="kv"><b>#${x.trabajador_numero} ${esc(x.trabajador_nombre)}</b><span>${cambios(old,x)}</span></div>`).join('')}</div>` : ''}
+    <p class="fhint" style="margin-top:8px">${[nuevas.length && `Se agregan ${nuevas.length} que no estaban${nuevas.length <= 12 ? ': '+esc(nuevas.map(x => '#'+x.trabajador_numero+' '+x.trabajador_nombre).join(', ')) : ''}.`,iguales && (iguales === 1 ? '1 ya estaba con los mismos importes y no cambia.' : `${iguales} ya estaban con los mismos importes y no cambian.`),otras && (otras === 1 ? '1 de otro archivo se conserva.' : `${otras} de otro archivo se conservan.`),st.sueltas.length && `Quedan SIN VINCULAR ${st.sueltas.length}: podrás asignarlas después.`].filter(Boolean).join(' ')}</p>
+    ${sobran.length ? `<label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;color:var(--txt);margin-top:8px"><input type="checkbox" id="cc-r-retirar" style="width:18px;height:18px;flex:none" ${distintas.length ? 'checked' : ''}><span>Quitar también ${sobran.length === 1 ? 'a 1 persona guardada que no viene' : 'a '+sobran.length+' personas guardadas que no vienen'} en este archivo: ${esc(sobran.slice(0,12).map(o => `#${o.trabajador_numero} ${o.trabajador_nombre} (${m(o.neto)})`).join(', '))}${sobran.length > 12 ? '…' : ''}</span></label>` : ''}
+    <label for="cc-r-motivo" style="margin-top:10px">Motivo${distintas.length ? '' : ' (sólo si quitas personas)'}</label><textarea id="cc-r-motivo" rows="2" maxlength="400" placeholder="Ej. Se había cargado el archivo de la semana anterior"></textarea>
+    <p class="fhint">Lo que se reemplaza o se quita queda completo en la bitácora con tu usuario y el motivo. No cambia pagos, cheques ni recibos.</p></div>
+    <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="cc-r-guardar" onclick="unaVez(this,ccGuardarReemplazo)">${distintas.length ? 'Reemplazar la carga' : 'Guardar'}</button></div>`,'lg');
+}
+async function ccGuardarReemplazo() {
+  const st = window._CCREEMP, retirar = !!$('cc-r-retirar')?.checked, motivo = $('cc-r-motivo').value.trim(), ids = [...st.distintas.map(d => d.old.id),...(retirar ? st.sobran.map(o => o.id) : [])];
+  if (ids.length && motivo.length < 10) { toast('Escribe el motivo (al menos 10 letras).','err'); $('cc-r-motivo').focus(); return; }
+  if (!ids.length) { if (await st.insertar()) { closeModal2(); await st.terminar(); } return; }
+  markWrite(); const {data,error} = await sb.rpc('concentrado_reemplazar_noi',{p_obra:st.obra.id,p_anio:st.anio,p_semana:st.sem,p_filas:[...st.distintas.map(d => d.x),...st.nuevas],p_retirar:ids,p_motivo:motivo});
+  if (error) { toast(sinRespuesta(error) ? 'Se cortó la conexión y no sabemos si se reemplazó. Vuelve a pulsar el botón: si ya quedó, no se repite.' : /duplicate|23505/i.test(error.message+' '+error.code) ? 'Alguien importó otro renglón de esa semana mientras lo revisabas. Vuelve a elegir el archivo.' : 'No se reemplazó: '+ctrlFaltaScript(error),'err'); return; }
+  closeModal2(); toast(`Carga reemplazada: ${data?.reemplazadas ?? 0} persona(s) del archivo nuevo. Lo anterior quedó en la bitácora.`,'ok'); await st.terminar();
+}
 async function ccImportar(input) {
   const file = input.files?.[0]; if (!file || !exigeEdicion()) return;
   try {
     const obra = ccObra(); if (!obra) throw new Error('Elige un centro para importar su reporte.');
-    const [clave,,anioTxt,desde,hasta] = String($('cc-imp-periodo')?.value || '').split('|'), sem = Number(clave), anio = Number(anioTxt);
+    const [clave,per,anioTxt,desde,hasta] = String($('cc-imp-periodo')?.value || '').split('|'), sem = Number(clave), anio = Number(anioTxt);
     if (!semanaValida(sem) || !anio || !desde || !hasta) throw new Error('Elige la semana del reporte.');
-    const periodoNoi = typeof periodoBreve === 'function' ? periodoBreve(sem,obra.id) : 'S'+sem;
-    const buf = await file.arrayBuffer(), book = XLSX.read(buf,{type:'array'}), hoja = book.SheetNames[0];
-    const matriz = XLSX.utils.sheet_to_json(book.Sheets[hoja],{header:1,defval:'',raw:true,blankrows:true});
+    const periodoNoi = typeof periodoBreve === 'function' ? periodoBreve(sem,obra.id) : 'S'+sem, elPeriodo = periodoNoi.startsWith('NOI') ? 'el periodo '+periodoNoi : 'la semana '+sem;
+    const buf = await file.arrayBuffer(), book = XLSX.read(buf,{type:'array'}), hojas = [];
     const alias = {no:['CLAVE','NUMEROTRABAJADOR','NUMERO'],nombre:['NOMBREDELTRABAJADOR','NOMBRECOMPLETO','NOMBRE'],per:['TOTALPERCEPCIONES'],isr:['TOTALISR'],imss:['TOTALIMSS'],sub:['SUBSIDIOEMPLEO'],ded:['TOTALDEDUCCIONES'],net:['NETOPAGADO','TOTALNETO'],rfc:['RFC','RFCTRABAJADOR','RFCEMPLEADO'],curp:['CURP','CURPTRABAJADOR'],nss:['NSS','NUMEROSEGURIDADSOCIAL','NUMERODESEGURIDADSOCIAL','REGISTROIMSS']};
-    let layout;
-    for (let i=0;i<Math.min(matriz.length,120);i++) {
-      const headers = (matriz[i] || []).map(ctrlNormHdr), pos = {};
-      for (const [k,alts] of Object.entries(alias)) pos[k] = headers.findIndex(h => alts.includes(h));
-      if (['no','per','isr','imss','ded','net'].every(k => pos[k] >= 0)) {layout={i,pos};break;}
+    for (const hoja of book.SheetNames) {
+      const matriz = XLSX.utils.sheet_to_json(book.Sheets[hoja],{header:1,defval:'',raw:true,blankrows:true});
+      for (let i=0;i<Math.min(matriz.length,120);i++) {
+        const headers = (matriz[i] || []).map(ctrlNormHdr), pos = {};
+        for (const [k,alts] of Object.entries(alias)) pos[k] = headers.findIndex(h => alts.includes(h));
+        if (['no','per','isr','imss','ded','net'].every(k => pos[k] >= 0)) {hojas.push({hoja,matriz,i,pos});break;}
+      }
     }
-    if (!layout) throw new Error('Faltan encabezados fiscales de NOI: clave, percepciones, ISR, IMSS, deducciones y neto.');
-    const [aR,tR] = await Promise.all([
-      fetchAllRows(() => sb.from(CC_TABLA).select('id,anio,trabajador_numero,archivo_sha256,fuente_documental,percepciones,isr,imss,subsidio,total_deducciones,neto').eq('obra_id',obra.id).eq('semana',sem).eq('tipo_calculo','NOMINA')),
-      fetchAllRows(() => sb.from('trabajadores').select('id,obra_id,no_trab,contratista,nombres,primer_apellido,segundo_apellido,rfc,curp,nss,eliminado').eq('obra_id',obra.id))
+    if (!hojas.length) throw new Error('Faltan encabezados fiscales de NOI: clave, percepciones, ISR, IMSS, deducciones y neto.');
+    const hash = await ctrlSha(buf), [aR,tR,hR] = await Promise.all([
+      fetchAllRows(() => sb.from(CC_TABLA).select('id,anio,trabajador_id,contratista,nota_origen,trabajador_numero,trabajador_nombre,archivo_nombre,archivo_sha256,fuente_documental,percepciones,isr,imss,subsidio,total_deducciones,neto').eq('obra_id',obra.id).eq('semana',sem).eq('tipo_calculo','NOMINA')),
+      fetchAllRows(() => sb.from('trabajadores').select('id,obra_id,no_trab,contratista,nombres,primer_apellido,segundo_apellido,rfc,curp,nss,eliminado').eq('obra_id',obra.id)),
+      fetchAllRows(() => sb.from(CC_TABLA).select('id,obra_id,anio,semana').eq('archivo_sha256',hash))
     ]);
-    if (aR.error || tR.error) throw aR.error || tR.error;
+    if (aR.error || tR.error || hR.error) throw aR.error || tR.error || hR.error;
     // Las semanas corridas no se repiten entre años; el calendario de JIRE sí puede repetir clave.
     const ant = window.PLATINUM_PERIODOS?.estricto(obra) ? aR.data.filter(x => Number(x.anio) === anio) : aR.data;
-    const hash = await ctrlSha(buf), leidas = [], vistos = new Set(), duplicados = [], celda = (r,k) => layout.pos[k] >= 0 ? r[layout.pos[k]] : '';
-    for (let i=layout.i+1;i<matriz.length;i++) {
-      const r = matriz[i] || [], no = Number(String(celda(r,'no') ?? '').trim()); if (!Number.isInteger(no) || no <= 0) continue;
-      if (vistos.has(no)) {duplicados.push(no);continue;} vistos.add(no);
-      if (['per','ded','net'].some(k => r[layout.pos[k]] === '' || r[layout.pos[k]] == null)) throw new Error(`Falta importe fiscal en fila ${i+1}, trabajador #${no}.`);
-      const valor = key => CC_CENT(ctrlNumero(celda(r,key))), v = {per:valor('per'),isr:valor('isr'),imss:valor('imss'),ded:valor('ded'),net:valor('net'),sub:layout.pos.sub>=0?valor('sub'):0};
-      if (Object.values(v).some(x => !Number.isFinite(x)) || Math.abs(CC_CENT(v.per+v.sub-v.ded-v.net))>.01) throw new Error(`No cuadra la fila ${i+1}, trabajador #${no}.`);
-      leidas.push({no,m:v.net,nombre:String(celda(r,'nombre') || '').trim(),rfc:celda(r,'rfc'),curp:celda(r,'curp'),nss:celda(r,'nss'),tipo:'NOMINA',hoja,fila:i+1,v});
+    const leidas = [], vistos = new Map(), duplicados = [], vacios = [], sinLeer = [];
+    for (const {hoja,matriz,i:enc,pos} of hojas) {
+      const celda = (r,k) => pos[k] >= 0 ? r[pos[k]] : '';
+      sinLeer.push(...ctrlExtraerFilasNOI(matriz,{fila:enc,no:pos.no,neto:pos.net,nombre:pos.nombre,tipo:-1},hoja).descartadas);
+      for (let i=enc+1;i<matriz.length;i++) {
+        const r = matriz[i] || [], no = Number(String(celda(r,'no') ?? '').trim()); if (!Number.isInteger(no) || no <= 0) continue;
+        if (['per','ded','net'].some(k => r[pos[k]] === '' || r[pos[k]] == null)) throw new Error(`Falta importe fiscal en ${hojas.length > 1 ? hoja+', ' : ''}fila ${i+1}, trabajador #${no}.`);
+        // ISR o IMSS en blanco se toma como cero, pero se dice; percepciones, deducciones y neto ilegibles detienen la carga.
+        const valor = key => { const n = ctrlNumero(celda(r,key)); return n == null && !['isr','imss'].includes(key) ? NaN : CC_CENT(n); }, v = {per:valor('per'),isr:valor('isr'),imss:valor('imss'),ded:valor('ded'),net:valor('net'),sub:pos.sub>=0?valor('sub'):0};
+        if (Object.values(v).some(x => !Number.isFinite(x)) || Math.abs(CC_CENT(v.per+v.sub-v.ded-v.net))>.01) throw new Error(`No cuadra ${hojas.length > 1 ? hoja+', ' : ''}fila ${i+1}, trabajador #${no}: percepciones más subsidio menos deducciones no da el neto.`);
+        const otra = vistos.get(no); if (otra) {if (otra.hoja === hoja || JSON.stringify(otra.v) !== JSON.stringify(v)) duplicados.push(no);continue;} vistos.set(no,{hoja,v}); // la misma persona repetida igual en otra hoja (un resumen) cuenta una vez
+        if (['isr','imss'].some(k => ctrlNumero(celda(r,k)) == null || String(celda(r,k) ?? '').trim() === '')) vacios.push(no);
+        leidas.push({no,m:v.net,nombre:String(celda(r,'nombre') || '').trim(),rfc:celda(r,'rfc'),curp:celda(r,'curp'),nss:celda(r,'nss'),tipo:'NOMINA',hoja,fila:i+1,v});
+      }
     }
-    if (duplicados.length) throw new Error(`Números duplicados en NOI: ${duplicados.join(', ')}. No se importó nada.`);
-    if (!leidas.length) throw new Error('No hay filas de trabajadores válidas.');
-    const cambios = await ccCambiosContratista(tR.data.map(w => w.id),retSumarDias(hasta,1)), cruces = ccVincular(leidas,tR.data,obra.id,cambios,hasta);
+    if (duplicados.length) throw new Error(`Números duplicados en NOI: ${[...new Set(duplicados)].join(', ')}. No se importó nada.`);
+    if (!leidas.length) throw new Error('No hay filas de trabajadores válidas.'+(sinLeer.length ? ` No se pudo leer, por ejemplo, la fila ${sinLeer[0].fila}: ${sinLeer[0].texto}.` : ''));
+    // ¿El mismo archivo ya se usó en otro periodo, o el propio archivo dice otra cosa?
+    const usado = [...new Map(hR.data.filter(x => x.obra_id !== obra.id || Number(x.semana) !== sem || Number(x.anio) !== anio).map(x => [`${x.obra_id}|${x.anio}|${x.semana}`,x])).values()];
+    const avisos = [...usado.slice(0,4).map(x => `este mismo archivo ya está guardado en ${typeof periodoBreve === 'function' ? periodoBreve(x.semana,x.obra_id) : 'S'+x.semana}${x.obra_id !== obra.id ? ' de '+(OBRAS.find(o => o.id === x.obra_id)?.nombre || 'otro centro') : ''}`),
+      ...contradiccionesNOI(contextoArchivoNOI({filas:hojas.flatMap(h => h.matriz.slice(0,h.i)),nombre:file.name,obras:OBRAS}),ctrlPeriodoEsperadoNOI({semana:sem,periodo:per,snapshot:{desde,hasta}},obra))];
+    const cambios = await ccCambiosContratista(tR.data.map(w => w.id),retSumarDias(hasta,1)), cruces = ccLigadasAMano(ccVincular(leidas,tR.data,obra.id,cambios,hasta),ant,tR.data);
     const repetidas = cruces.map(c => c.numero).filter((n,i,a) => a.indexOf(n) !== i); if (repetidas.length) throw new Error(`Dos filas del reporte quedarían con el mismo número de trabajador (${[...new Set(repetidas)].join(', ')}). Corrige la clave en NOI o en la ficha.`);
     const filas = cruces.map(({n,w,contratista,nota,numero}) => ({obra_id:obra.id,anio,semana:sem,trabajador_id:w?.id||null,trabajador_numero:numero,trabajador_nombre:n.nombre || (w ? ccNombre(w) : `TRABAJADOR ${n.no}`),contratista,tipo_calculo:'NOMINA',percepciones:n.v.per,isr:n.v.isr,imss:n.v.imss,subsidio:n.v.sub,total_deducciones:n.v.ded,neto:n.v.net,archivo_nombre:file.name,archivo_sha256:hash,fila_origen:n.fila,nota_origen:nota}));
-    const existentes = new Map(ant.map(x => [Number(x.trabajador_numero),x]));
-    for (const x of filas) {const old = existentes.get(x.trabajador_numero);if (!old) continue;
-      if (old.fuente_documental !== 'NOI' || old.archivo_sha256 !== hash || ['percepciones','isr','imss','subsidio','total_deducciones','neto'].some(k => Math.abs(CC_CENT(Number(old[k])-Number(x[k])))>.01))
-        throw new Error(`S${sem} ya tiene un dato distinto para #${x.trabajador_numero}. No se sobrescribió; requiere revisión del origen.`);
+    // Sólo cuentan los importes: el mismo renglón en un archivo corregido no es un dato distinto.
+    const existentes = new Map(ant.map(x => [Number(x.trabajador_numero),x])), distintas = [];
+    for (const x of filas) {const old = existentes.get(x.trabajador_numero);if (!old || ['percepciones','isr','imss','subsidio','total_deducciones','neto'].every(k => Math.abs(CC_CENT(Number(old[k])-Number(x[k])))<=.01)) continue;
+      if (old.fuente_documental !== 'NOI') throw new Error(`${periodoNoi} ya tiene capturado a mano un importe distinto para #${x.trabajador_numero}. No se sobrescribió; requiere revisión del origen.`);
+      distintas.push({x,old});
     }
-    const nuevas = filas.filter(x => !existentes.has(x.trabajador_numero)), sueltas = nuevas.filter(x => !x.trabajador_id);
-    if (!nuevas.length) return toast('Todos los trabajadores de ese reporte ya estaban importados.','ok');
+    const nuevas = filas.filter(x => !existentes.has(x.trabajador_numero)), sueltas = nuevas.filter(x => !x.trabajador_id), iguales = filas.length-nuevas.length-distintas.length;
+    const notas = ccAvisosImportacion({avisos,sinLeer,vacios});
+    if (!nuevas.length && !distintas.length) return toast('Todos los trabajadores de ese reporte ya estaban importados.'+(sinLeer.length ? ` Ojo: ${sinLeer.length} renglón(es) no se pudieron leer: ${sinLeer.slice(0,3).map(d => d.texto).join('; ')}.` : ''),sinLeer.length ? 'err' : 'ok');
+    const terminar = async () => { if (!$('cc-d1')) return; $('cc-d1').value = desde; $('cc-d2').value = hasta; $('cc-periodo').value = `${desde}|${hasta}`; await ccGenerar(); };
+    const insertar = async () => {
+      markWrite(); const {error} = await sb.from(CC_TABLA).insert(nuevas);
+      if (error) { toast(sinRespuesta(error) ? avisoDudoso('el desglose')+' Elige otra vez el mismo archivo: lo que ya esté guardado no se repite.' : /duplicate|23505/i.test(error.message+' '+error.code) ? 'Alguien importó ese reporte mientras lo revisabas. Vuelve a elegir el archivo.' : 'No se importó NOI: '+ctrlFaltaScript(error),'err'); return false; }
+      await ccAuditar(obra,'IMPORTAR_NOI',{anio,semana:sem,desde,hasta,filas:nuevas.length,ya_existentes:filas.length-nuevas.length,sin_vincular:sueltas.map(x => x.trabajador_numero),archivo:file.name,sha256:hash,...(notas.length ? {advertencias:notas.map(n => n.titulo+' '+n.lista.join('; '))} : {})});
+      toast(`${nuevas.length === 1 ? '1 fila NOI importada' : nuevas.length+' filas NOI importadas'} para ${elPeriodo}.`,'ok'); return true;
+    };
+    const enArchivo = new Set(filas.map(x => x.trabajador_numero)), resto = ant.filter(o => o.fuente_documental === 'NOI' && !enArchivo.has(Number(o.trabajador_numero))), cargas = new Set(distintas.map(d => d.old.archivo_sha256));
+    const sobran = distintas.length ? resto.filter(o => cargas.has(o.archivo_sha256)) : resto; // de la carga que se reemplaza; si no se reemplaza nada, se pregunta por todas
+    if (distintas.length || sobran.length) return ccReemplazo({obra,sem,anio,periodo:`${elPeriodo} (${ccRango(desde,hasta)})`,archivo:file.name,distintas,nuevas,sueltas,sobran,otras:resto.length-sobran.length,iguales,avisos:notas,insertar,terminar});
     const porC = new Map(); for (const x of nuevas) porC.set(x.contratista,(porC.get(x.contratista) || 0)+1);
-    if (!confirm(`¿Importar ${nuevas.length} filas de NOI ${periodoNoi.startsWith('NOI')?'del periodo '+periodoNoi:'de la semana '+sem} (${ccRango(desde,hasta)}) de ${obra.nombre}?${filas.length-nuevas.length ? ` ${filas.length-nuevas.length} ya estaban con el mismo archivo.` : ''}\n\n${[...porC].map(([c,n]) => `${c}: ${n}`).join('\n')}${sueltas.length ? `\n\nQuedan SIN VINCULAR (podrás asignarlas después):\n${sueltas.slice(0,12).map(x => `#${x.trabajador_numero} ${x.trabajador_nombre} — ${x.nota_origen}`).join('\n')}${sueltas.length > 12 ? '\n…' : ''}` : ''}`)) return;
-    input.disabled=true; markWrite(); const {error} = await sb.from(CC_TABLA).insert(nuevas); if (error) throw error;
-    await ccAuditar(obra,'IMPORTAR_NOI',{anio,semana:sem,desde,hasta,filas:nuevas.length,ya_existentes:filas.length-nuevas.length,sin_vincular:sueltas.map(x => x.trabajador_numero),archivo:file.name,sha256:hash});
-    $('cc-d1').value = desde; $('cc-d2').value = hasta; $('cc-periodo').value = `${desde}|${hasta}`;
-    toast(`${nuevas.length} filas NOI importadas para ${periodoNoi.startsWith('NOI')?'el periodo '+periodoNoi:'la semana '+sem}.`,'ok'); await ccGenerar();
+    if (!confirm(`${notas.map(n => `${n.rojo ? 'ATENCIÓN: ' : ''}${n.titulo}\n${n.lista.map(t => '· '+t).join('\n')}\n\n`).join('')}¿Importar ${nuevas.length === 1 ? '1 fila' : nuevas.length+' filas'} de NOI ${periodoNoi.startsWith('NOI')?'del periodo '+periodoNoi:'de la semana '+sem} (${ccRango(desde,hasta)}) de ${obra.nombre}?${iguales ? ` ${iguales} ya estaban con los mismos importes.` : ''}\n\n${[...porC].map(([c,n]) => `${c}: ${n}`).join('\n')}${sueltas.length ? `\n\nQuedan SIN VINCULAR (podrás asignarlas después):\n${sueltas.slice(0,12).map(x => `#${x.trabajador_numero} ${x.trabajador_nombre} — ${x.nota_origen}`).join('\n')}${sueltas.length > 12 ? '\n…' : ''}` : ''}`)) return;
+    if (await ocupado(input,insertar)) await terminar();
   } catch (e) { toast('No se importó NOI: '+ctrlFaltaScript(e),'err'); } finally { input.disabled=false;input.value=''; }
 }
 async function ccExportar() {
@@ -401,7 +460,7 @@ async function ccExportar() {
 function ccAyuda() {
   modal(ctrlNav('❔ Guía · Concentrado por contratista','openCtrlConcentradoContratistas')+`<div class="m-body" style="line-height:1.55">
     <p><b>1.</b> Elige un centro o todos, y las fechas. «Semana del centro» llena las fechas por ti. Se suman los periodos que terminan entre esas fechas: así la semana del 21 al 27 de diciembre se junta aunque en un centro sea la S39 y en otro la S28.</p>
-    <p><b>2.</b> Para impuestos oficiales, abre «Importar desglose global NOI», elige la semana del reporte y el archivo. Cada persona se reconoce por RFC, CURP, NSS o nombre; la clave de NOI sola no basta. Se valida el cuadre percepciones + subsidio − deducciones = neto. Un reporte distinto no sobrescribe cifras existentes.</p>
+    <p><b>2.</b> Para impuestos oficiales, abre «Importar desglose global NOI», elige la semana del reporte y el archivo. Cada persona se reconoce por RFC, CURP, NSS o nombre; la clave de NOI sola no basta. Se valida el cuadre percepciones + subsidio − deducciones = neto. Si el archivo parece de otra semana, si trae renglones que no se pueden leer o si cambia cifras ya guardadas, se avisa antes de guardar. Para corregir una carga equivocada elige el archivo correcto en la misma semana y usa «Reemplazar la carga»: pide un motivo y lo anterior queda en la bitácora.</p>
     <p><b>3.</b> La fuente NOI prevalece. Si falta, un pago o proyección aporta únicamente neto, sin ISR/IMSS. El histórico manual sí muestra sus cifras fiscales, pero no se presume timbrado. Los finiquitos se muestran aparte de la nómina.</p>
     <p><b>4.</b> Si una persona quedó con el contratista equivocado o SIN VINCULAR, abre el renglón y usa «Corregir contratista»: pide un motivo y queda en la bitácora. Los importes no cambian.</p>
     <p><b>5.</b> El Excel incluye fuente, estado de pago, razón social y logo. Este control no sustituye CFDI, reporte final NOI ni comprobante bancario.</p></div>`,'md');

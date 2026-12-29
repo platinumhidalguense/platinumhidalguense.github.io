@@ -179,8 +179,7 @@ function filtrarContratista(c){
 function marcadorAcuseIMSS(w,tipo,indice){
   const baja=tipo==='BAJA',{ok,porCotejar}=estadoAcuseIMSS(w,tipo,indice);
   const nombre=baja?'Baja':w.fecha_reingreso?'Reingreso':'Alta';
-  const pendiente=porCotejar?'por cotejar':'pendiente';
-  return `<span class="acuse-mark ${ok?'ok':'missing'}" title="${esc(nombre)}: ${ok?'acuse archivado del movimiento actual':pendiente==='por cotejar'?'hay un archivo sin fecha de movimiento; verifica su correspondencia':'falta acuse del movimiento actual'}">${ok?'✓':'⚠'} ${nombre} ${ok?'con acuse':pendiente}</span>`;
+  return `<span class="acuse-mark ${ok?'ok':'missing'}" title="${esc(nombre)}: ${ok?'acuse archivado del movimiento actual':porCotejar?'hay un archivo sin fecha de movimiento; verifica su correspondencia':'falta acuse del movimiento actual'}">${ok?`✓ ${nombre} con acuse`:porCotejar?`⚠ Acuse de ${nombre.toLowerCase()} por cotejar`:`⚠ Falta acuse de ${nombre.toLowerCase()}`}</span>`;
 }
 function marcadoresIMSS(w,indice){
   return `<span class="acuse-marks">${marcadorAcuseIMSS(w,'ALTA',indice)}${w.estatus==='BAJA'?marcadorAcuseIMSS(w,'BAJA',indice):''}</span>`;
@@ -292,8 +291,8 @@ async function refrescaDocsDe(id){
 function fichaPagosHTML(w){
   // Pago bancario con fecha real, referencia, concepto, periodo y aplicación comprobada (resolución bancaria del servidor).
   const ps=(PAGOS||[]).filter(p=>p.trabajador_id===w.id).sort((a,b)=>String(b.fecha_pago||'').localeCompare(String(a.fecha_pago||''))||(parseInt(normSem(b.semana))||0)-(parseInt(normSem(a.semana))||0)||String(b.created_at).localeCompare(String(a.created_at)));
-  const res=window.PAGOS_RESOLUCION||new Map(),APL={CONCILIADO:'Conciliado · aplicado a la obligación',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',CHEQUE_CANCELADO:'Conciliado · cheque sustituido',PAGO_PARCIAL:'Aplicación parcial',VINCULACION_PENDIENTE:'Registrado · vinculación pendiente',PREVISION_POR_AUTORIZAR:'Registrado · incluye previsión: se aplica después de autorizar el cierre',RECHAZADO_REGISTRADO:'Rechazo registrado'};
-  const aplicacion=p=>{const r=res.get(p.id);if(r)return (APL[r.estado]||String(r.estado||'').replace(/_/g,' ').toLowerCase())+(r.resultado?.explicacion?' · '+r.resultado.explicacion:'');return p.conciliacion_archivo_id||p.banco_operacion_clave?'Registrado · aplicación por confirmar':'Registro previo sin resolución bancaria';};
+  const res=window.PAGOS_RESOLUCION||new Map(),APL={CONCILIADO:'Conciliado · aplicado a la obligación',CONCILIADO_REUTILIZADO:'Conciliado con pago existente',CHEQUE_CANCELADO:'Conciliado · cheque sustituido',PAGO_PARCIAL:'Aplicación parcial',VINCULACION_PENDIENTE:'Registrado · vinculación pendiente',PREVISION_POR_AUTORIZAR:'Registrado · incluye previsión: se aplica después de autorizar el cierre',AUTORIZACION_PENDIENTE:'Registrado · pendiente de conciliador autorizado',RECHAZADO_REGISTRADO:'Rechazo registrado'};
+  const aplicacion=p=>{const r=res.get(p.id),x=globalThis.explicacionBanco?.(r)??r?.resultado?.explicacion;if(r)return (APL[r.estado]||String(r.estado||'').replace(/_/g,' ').toLowerCase())+(x?' · '+x:'');return p.conciliacion_archivo_id||p.banco_operacion_clave?'Registrado · aplicación por confirmar':'Registro previo sin resolución bancaria';};
   const lista=ps.map(p=>{const c=p.banco_contexto||{};return `<div class="kv" data-ficha-pago="${esc(p.id)}"><b>${esc(p.semana||'—')} · ${esc(c.concepto&&c.concepto!=='TODOS'?c.concepto:p.descripcion||'Pago')} · ${esc(p.origen||'TRANSFERENCIA')}</b><span><b>$${money(p.importe)}</b> · ${esc(fmtD(p.fecha_pago)||'fecha pendiente')} · ${esc(p.banco||'BBVA')} · <span class="badge ${String(p.estado).toUpperCase()==='RECHAZADO'?'BAJA':'ACTIVO'}">${esc(p.estado||'EXITOSO')}</span>${p.folio_lote?`<br><span style="font-size:11px;color:var(--mut)">Referencia ${esc(p.folio_lote)}${p.cuenta_mask?' · cuenta '+esc(p.cuenta_mask):''}</span>`:''}<br><span style="font-size:11px" data-ficha-aplicacion>${esc(aplicacion(p))}</span></span></div>`;}).join('');
   return `<div class="sect">Pagos bancarios importados (${ps.length})</div>${window.PAGOS_RESOLUCION_ERROR?`<p class="fhint">Aplicación no consultada: ${esc(window.PAGOS_RESOLUCION_ERROR)}</p>`:''}${ps.length?`<div style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px">${lista}</div>`:'<div class="kv"><b>—</b><span>Sin pagos globales o individuales vinculados.</span></div>'}`;
 }
@@ -327,7 +326,7 @@ function agruparExpedienteFicha(w,seccion,expediente){
 ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
 <div class="ficha-section-actions">      <button class="btn" onclick="openContrato('${w.id}')">📄 Contrato</button>
       <button class="btn" onclick="openConstanciaLaboral('${w.id}')">📜 Constancia laboral</button>
-      ${w.estatus==='PENDIENTE'?`<button class="btn" style="color:var(--green);border-color:#b7dcc8" onclick="doActivar('${w.id}')">✔ Marcar ACTIVO</button>`:''}
+      ${w.estatus==='PENDIENTE'?`<button class="btn" style="color:var(--green);border-color:#b7dcc8" onclick="unaVez(this,()=>doActivar('${w.id}'))">✔ Marcar ACTIVO</button>`:''}
       ${w.estatus==='ACTIVO'?`<button class="btn" style="color:#8a6d1a;border-color:#ecd9a0" onclick="openPendiente('${w.id}')">⏸ Pasar a PENDIENTE</button>
       `:''}${w.estatus!=='BAJA'?`<button class="btn" onclick="openTransferencia('${w.id}')">🔁 Transferir de obra</button>`:''}
       ${w.estatus!=='BAJA'
@@ -367,7 +366,7 @@ ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
         const inc=DESC.filter(d=>d.trabajador_id===w.id&&!d.recurrente&&d.activo).sort((a,b)=>String(b.semana).localeCompare(String(a.semana))).slice(0,8);
         return `<div class="sect">Descuentos <button class="btn" style="float:right;padding:3px 10px;font-size:11.5px;margin-top:-4px" onclick="openDescuento('${w.id}')">＋ Agregar descuento fijo</button></div>
         ${fijos.length?fijos.map(d=>`<div class="kv"><b>${esc(d.tipo)} (fijo)</b><span>${esc(retTextoActual(d,w))} · ${String(d.tipo).toUpperCase()==='INFONAVIT'?`crédito ${numeroCreditoInfonavit(d)?esc(numeroCreditoInfonavit(d)):'<b style="color:var(--amber)">⚠ número sin cotejar</b>'} · `:''}${esc(d.motivo)||'sin nota'}${exResumen(d)} <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openDescuento('${w.id}','${d.id}')">✏️ Editar</button> <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openAjusteRetencion('${d.id}')">＋ Días/importe</button> ${String(d.tipo).toUpperCase()==='INFONAVIT'?`<button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openCreditoNumero('${d.id}')">No. crédito</button>`:''} <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="openExcepcion('${d.id}')">⏸/×2 Periodo</button> <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:8px" onclick="toggleDescuento('${d.id}',false)">Desactivar</button></span></div>`).join(''):'<div class="kv"><b>Fijos</b><span>Sin descuentos fijos activos</span></div>'}
-        ${inc.length?inc.map(d=>`<div class="kv"><b>${esc(d.semana)} · ${esc(d.tipo)}</b><span>$${money(d.monto)} · ${esc(d.motivo)||''} <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:8px" onclick="toggleDescuento('${d.id}',false)">Quitar</button></span></div>`).join(''):''}`;
+        ${inc.length?inc.map(d=>`<div class="kv"><b>${esc(d.semana)} · ${esc(d.tipo)}</b><span>$${money(d.monto)} · ${esc(String(d.motivo||'').replace(/\s*·?\s*CAL:[0-9a-f-]{36}/gi,''))} <button class="btn danger" style="padding:2px 8px;font-size:11px;margin-left:8px" onclick="toggleDescuento('${d.id}',false)">Quitar</button></span></div>`).join(''):''}`;
       })()}
       ${(function(){
         const s=saldoVac(w);
@@ -385,14 +384,46 @@ ${kv('Cuadrilla',esc(CUADS.find(c=>c.id===w.id_cuadrilla)?.nombre))}
       ${kv('Expediente de salud',`<button class="btn" onclick="openFichaIncidentes('${w.id}')">Ver incidentes, certificados, calendario y ST-7</button>`)}
       ${kv('Avisos INFONAVIT',`<button class="btn" onclick="openAvisosInfonavit('${String(w.nss||'').replace(/\D/g,'')}','${String(rpDe(w)||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}')">Comparar avisos de su registro patronal</button> <small>Consulta sin modificar su crédito.</small>`)}`;
   if(seccion==="expediente")return `<div id="fd-docs">${fichaDocsHTML(w,expediente)}</div>
-      <div class="sect">Documentación (${docsOk(w)}/${DOCS.length} cumplidos)</div>
-      ${DOCS.map(k=>`<div class="kv"><b>${k}</b><span>${d[k]==='ENTREGADO'?'✅ ENTREGADO':(d[k]==='NO APLICA'?'➖ NO APLICA':'⬜ PENDIENTE')}</span></div>`).join('')}
+      <div id="fd-recepcion">${fichaRecepcionHTML(w)}</div>
       ${kv('Carpeta en Drive',w.drive_link?`<a href="${esc(w.drive_link)}" target="_blank">${esc(w.drive_link)}</a>`:'')}
 <div class="ficha-section-actions"><button class="btn" onclick="fichaExportar('${w.id}')">Exportar expediente (Excel)</button>${window.PLATINUM_RRHH?`<button class="btn" onclick="PLATINUM_RRHH.abrir('expediente','${w.id}')">Expediente 360</button>`:''}</div>`;
   if(seccion==="historial")return `<div class="sect">Registro</div>
       ${kv('Capturado por',esc(w.creado_por))}${kv('Última modificación',esc(w.actualizado_por)+' · '+fmtD(w.updated_at))}
 <div id="ficha-historial"></div>`;
   return fichaResumenHTML(w,true);
+}
+/* Documentos recibidos en papel: quien captura los marca aquí mismo, sin abrir toda la edición. */
+function fichaRecepcionHTML(w){
+  const d=w.docs||{},edita=puedeEditarTrabajador();
+  const boton=(i,estado,texto)=>`<button type="button" class="btn" style="padding:4px 10px;font-size:12px" aria-label="${texto}: ${esc(DOCS[i])}" onclick="marcarDocFicha('${esc(w.id)}',${i},'${estado}',this)">${texto}</button>`;
+  return `<div class="sect">Documentación (${docsOk(w)}/${DOCS.length} cumplidos)</div>
+      ${DOCS.map((k,i)=>{const v=d[k]==='ENTREGADO'||d[k]==='NO APLICA'?d[k]:'PENDIENTE';
+        return `<div class="kv" data-doc="${i}" data-estado="${v}"><b>${k}</b><span style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span>${v==='ENTREGADO'?'✅ ENTREGADO':v==='NO APLICA'?'➖ NO APLICA':'⬜ PENDIENTE'}</span>${!edita?'':v==='PENDIENTE'?boton(i,'ENTREGADO','Entregado')+boton(i,'NO APLICA','No aplica'):boton(i,'PENDIENTE','Volver a pendiente')}</span></div>`;}).join('')}`;
+}
+async function marcarDocFicha(id,i,estado,boton,deshace=false){
+  if(boton){const visto=boton.closest('[data-doc]')?.dataset.estado;return unaVez(boton,()=>guardarDocFicha(id,i,estado,deshace,visto));}
+  // «Deshacer» con la ficha ya cerrada: no hay botón que apagar.
+  if(!exigeEdicion())return;
+  try{await guardarDocFicha(id,i,estado,deshace);}catch(e){toast(textoNoGuardado(e,'No se confirmó el guardado: '),'err');}
+}
+async function guardarDocFicha(id,i,estado,deshace,visto){
+  const k=DOCS[i],personal=window.PLATINUM_PERSONAL,c=personal.contexto();
+  const w=await personal.trabajador(id,c);if(!w)return; // la ficha completa: la lista ligera no trae sus documentos
+  const previo=(w.docs||{})[k]||'PENDIENTE';
+  if(visto&&visto!==previo){window.PLATINUM_FICHA?.recepcion?.(w,i);toast(`${k}: otra persona ya lo cambió a ${previo.toLowerCase()}. Revisa y vuelve a marcarlo si hace falta.`,'err');return;}
+  if(previo===estado)return;
+  markWrite();
+  const guardar=(docs,version)=>guardarCambio('trabajadores',id,{docs:{...(docs||{}),[k]:estado},actualizado_por:USER.email},version,{filtro:q=>q.eq('obra_id',w.obra_id)});
+  let r=await guardar(w.docs,w.updated_at);
+  // Alguien más guardó en esa ficha: si no tocó este documento, se marca sobre la ficha actual sin pisar lo suyo.
+  if(r.ajeno&&r.actual?.obra_id===w.obra_id&&!r.actual.eliminado&&((r.actual.docs||{})[k]||'PENDIENTE')===previo)r=await guardar(r.actual.docs,r.actual.updated_at);
+  if(r.error){toast(r.ajeno?'No se guardó: otra persona cambió ese documento o la ficha. Ciérrala, vuelve a abrirla y revisa.':motivoNoGuardado(r.error),'err');return;}
+  if(personal.vigente(c)){personal.aplicarFila(r.data[0],c);window.PLATINUM_FICHA?.recepcion?.(r.data[0],i);}
+  const dice=estado==='ENTREGADO'?'entregado':estado==='NO APLICA'?'no aplica':'pendiente';
+  // Un solo «Deshacer» a la vista, el del último documento: al marcar varios seguidos los avisos taparían la ficha.
+  document.querySelectorAll('#toasts [data-documento]').forEach(x=>x.remove());
+  toast(deshace?`${k}: otra vez ${dice}.`:`${k}: ${dice}.`,'ok',deshace?null:{texto:'Deshacer',hacer:()=>marcarDocFicha(id,i,previo,$('ficha-personal')?.dataset.activityWorker===id?document.querySelector(`#fd-recepcion [data-doc="${i}"] button`):null,true)});
+  const aviso=$('toasts').lastElementChild;aviso?.setAttribute('data-documento','');setTimeout(()=>aviso?.remove(),6000); // en el teléfono tapa «Volver»
 }
 function openDetail(id,mesCalendario,navegacion){
   return window.PLATINUM_FICHA?.abrir(id,mesCalendario,navegacion);
@@ -431,7 +462,7 @@ function dibujarEliminarTrabajador(id){
     </div>
     <div class="m-foot">
       <button class="btn" onclick="closeModal()">Cancelar</button>
-      <button class="btn danger" style="background:#7a1414;border-color:#7a1414" onclick="eliminarTrabajador('${id}')">🗑 Eliminar definitivamente de las vistas</button>
+      <button class="btn danger" style="background:#7a1414;border-color:#7a1414" onclick="unaVez(this,()=>eliminarTrabajador('${id}'))">🗑 Eliminar definitivamente de las vistas</button>
     </div>`,'md');
 }
 async function eliminarTrabajador(id){
@@ -444,11 +475,11 @@ async function eliminarTrabajador(id){
   const sueltos=pendientesDeTrabajador(w);
   if(sueltos.length&&!confirm(`${fullName(w)} tiene ${sueltos.length} pendiente(s) (cheques, créditos o descuentos) que seguirán en el sistema sin su ficha.\n\n¿Eliminar de todos modos?`))return;
   markWrite();
-  const {data,error}=await sb.from('trabajadores').update({
+  const {error}=await guardarCambio('trabajadores',id,{
     eliminado:true, eliminado_en:new Date().toISOString(), eliminado_por:USER.email,
     motivo_eliminacion:motivo.toUpperCase()
-  }).eq('id',id).select('id');
-  if(error||data&&!data.length){toast('No se eliminó: '+(error?.message||'la ficha cambió. Actualiza y revisa.'),'err');return;}
+  },null,{ignorar:['eliminado_en']});
+  if(error){toast(motivoNoGuardado(error,'No se eliminó: '),'err');return;}
   closeModal();toast(`${fullName(w)} se movió a la papelera.`,'ok');
   await loadObraData(OBRA.id);refreshCounts();
 }
@@ -471,8 +502,8 @@ async function openPapelera(){
       ${rows.length?rows.map(w=>{const o=OBRAS.find(x=>x.id===w.obra_id);return `
         <div class="hist-item" data-papelera="${esc([fullName(w),w.no_trab,w.curp,o?.nombre].join(' ').toUpperCase())}">
           <div class="hist-top"><span class="who">${w.no_trab!=null?'#'+esc(w.no_trab):'Sin número ·'} ${esc(fullName(w))}</span><span class="badge ${w.estatus}">${w.estatus}</span>
-            <span style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${w.no_trab!=null?`<button class="btn" onclick="liberarNumeroPapelera('${w.id}',${Number(w.no_trab)},this)">Liberar número</button>`:''}
-            <button class="btn" onclick="restaurarTrabajador('${w.id}')">♻ Restaurar</button></span></div>
+            <span style="margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${w.no_trab!=null?`<button class="btn" onclick="unaVez(this,()=>liberarNumeroPapelera('${w.id}',${Number(w.no_trab)},this))">Liberar número</button>`:''}
+            <button class="btn" onclick="unaVez(this,()=>restaurarTrabajador('${w.id}'))">♻ Restaurar</button></span></div>
           <div style="font-size:12px;color:var(--mut)">${esc(o?o.nombre:'—')} · CURP ${esc(w.curp?w.curp.slice(0,10)+'…':'sin capturar')} · eliminado ${fmtD(w.eliminado_en)} por ${esc(w.eliminado_por||'—')} · motivo: ${esc(w.motivo_eliminacion||'sin motivo')}</div>
         </div>`;}).join(''):'<div class="empty">🗑 Papelera vacía. Nada eliminado.</div>'}
     </div>
@@ -486,12 +517,10 @@ function papeleraFiltra(q){
 async function liberarNumeroPapelera(id,num,boton){
   if(!esAdmin()){toast('Solo el administrador puede liberar números de la papelera.','err');return;}
   if(!confirm(`¿Liberar el número ${num}? La ficha sigue en la papelera, sin número. Si después la restauras, habrá que asignarle uno.`))return;
-  if(boton)boton.disabled=true;
   markWrite();
-  let data=null,error=null;
-  try{({data,error}=await sb.from('trabajadores').update({no_trab:null}).eq('id',id).eq('eliminado',true).eq('no_trab',num).select('id'));}catch(e){error=e;}
-  if(error)toast('No se pudo liberar el número: '+error.message,'err');
-  else if(data?.length!==1)toast('La ficha cambió desde que abriste la papelera. No se liberó nada; revísala de nuevo.','err');
+  const {error,dudoso,ajeno}=await guardarCambio('trabajadores',id,{no_trab:null},null,{filtro:q=>q.eq('eliminado',true).eq('no_trab',num)});
+  if(error&&!dudoso&&(ajeno||/^No se guardó: el registro cambió/.test(error.message)))toast('La ficha cambió desde que abriste la papelera. No se liberó nada; revísala de nuevo.','err');
+  else if(error)toast(motivoNoGuardado(error,'No se pudo liberar el número: '),'err');
   else toast(`El número ${num} quedó libre.`,'ok');
   if(boton&&!boton.isConnected)return;
   openPapelera();
@@ -506,8 +535,8 @@ async function restaurarTrabajador(id){
   if(!confirm(otras.fichas.length||otras.otros?`Esta persona ya tiene otra ficha vigente:\n\n${personaTexto(otras)}\n\nSi la restauras quedará con dos fichas, y eso detiene su aguinaldo y parte su antigüedad. ¿Restaurar de todos modos?`
     :'¿Restaurar a este trabajador? Vuelve a aparecer en todas las vistas con su estatus original.'))return;
   markWrite();
-  const {data,error}=await sb.from('trabajadores').update({eliminado:false}).eq('id',id).select('no_trab');
-  if(error||data&&!data.length){toast('No se restauró: '+(error?.message||'la ficha cambió. Actualiza y revisa.'),'err');return;}
+  const {data,error}=await guardarCambio('trabajadores',id,{eliminado:false},null);
+  if(error){toast(motivoNoGuardado(error,'No se restauró: '),'err');return;}
   toast(data?.[0]&&data[0].no_trab==null?'Trabajador restaurado sin número: asígnalo en su ficha.':'Trabajador restaurado.','ok');
   closeModal();
   await loadObraData(OBRA.id);refreshCounts();

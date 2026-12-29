@@ -151,7 +151,7 @@ const b={window,document,$,console,setTimeout,clearTimeout,setImmediate,OBRA:O1,
  exportados:null};
 vm.createContext(Object.assign(b,require('./soporte_semana_operativa.cjs')));
 vm.runInContext([/^const fechaMexico=.*$/m,/^const today=.*$/m].map(re=>leer('00-configuracion-utilidades.js').match(re)[0]).join('\n'),b);
-for(const f of ['89-cheques-preregistro.js','63-gestion-cheques.js','86-cancelacion-reposicion-cheques.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
+for(const f of ['121-guardado-confirmado.js','89-cheques-preregistro.js','63-gestion-cheques.js','86-cancelacion-reposicion-cheques.js','19-cheques.js'])vm.runInContext(leer(f),b,{filename:f});
 vm.runInContext(funciones(leer('12-bloques-entregas.js'),['expedirChequeReunion']),b);
 b.exportCheques=rs=>{b.exportados=rs;};
 const ultimo=(nombre,accion)=>llamadas(nombre,accion).at(-1)?.args;
@@ -271,7 +271,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  await b.eliminarChequeErroneo('q1');await settle();ok($('del-chq-btn')&&$('modals').textContent.includes('La obligación de pago queda pendiente'),'Retiro permitido explica efecto');
  $('del-motivo').value='corto';await b.doEliminarCheque('q1');eq(llamadas('control_cheque_operar','ELIMINAR').length,antes,'Motivo de 10 caracteres');
  $('del-motivo').value='Captura duplicada de prueba';await b.doEliminarCheque('q1');await b.doEliminarCheque('q1');await settle();
- eq(llamadas('control_cheque_operar','ELIMINAR').length,antes+1,'Un solo retiro');ok(S.cheques.get('q1').eliminado&&mensajes.some(x=>x.m.includes('la obligación queda PENDIENTE')),'Obligación pendiente informada');
+ eq(llamadas('control_cheque_operar','ELIMINAR').length,antes+1,'Un solo retiro');ok(S.cheques.get('q1').eliminado&&mensajes.some(x=>/la obligación queda pendiente/i.test(x.m)),'Obligación pendiente informada');
  // 9. Cancelación: dos acciones separadas, cheque concreto, motivo ≥ 10 y bloqueo por pago.
  b.CHEQUES=local();await window.PLATINUM_CHEQUES_REPOSICION.cancelar('q3',{ejercicio:2026});ok($('cr-sin-reponer')&&$('cr-reponer'),'Elegir entre cancelar sin reponer o reponer');
  await clic('#cr-sin-reponer');let prep=ultimo('control_cancelar_reponer_cheque');eq([prep.p_accion,prep.p_datos.paso],['CANCELAR_SIN_REPOSICION','PREPARAR']);
@@ -279,7 +279,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  $('cr-motivo').value='rechazado';await $('cr-confirmar').onclick();ok($('cr-error').textContent.includes('10 caracteres'),'Motivo mínimo');
  $('cr-motivo').value='Cheque rechazado por el banco (ficticio)';const k1=$('cr-confirmar').onclick(),k2=$('cr-confirmar').onclick();await k1;await k2;await settle();
  const conf=llamadas('control_cancelar_reponer_cheque','CANCELAR_SIN_REPOSICION').filter(c=>c.args.p_datos.paso==='CONFIRMAR');eq(conf.length,1,'Doble clic seguro');eq(conf[0].args.p_datos.confirmacion,'CANCELAR SIN REPOSICION');
- ok($('cr-detalle').textContent.includes('Cheque cancelado sin reposición')&&$('cr-detalle').textContent.includes('PENDIENTE'),'Resultado y obligación');ok(b.CHEQUES.find(x=>x.id==='q3').estatus==='CANCELADO'&&!b.CHEQUES.some(x=>x.reemplaza_cheque_id==='q3'),'Sin reposición');
+ ok($('cr-detalle').textContent.includes('Cheque cancelado sin reposición')&&/queda pendiente/i.test($('cr-detalle').textContent),'Resultado y obligación');ok(b.CHEQUES.find(x=>x.id==='q3').estatus==='CANCELADO'&&!b.CHEQUES.some(x=>x.reemplaza_cheque_id==='q3'),'Sin reposición');
  ok(!$('cr-confirmar')&&$('cr-volver').textContent==='Cerrar'&&!$('cr-volver').disabled,'Sin reponer: el pie final sólo ofrece Cerrar');
  // P09: al completar «Cancelar y crear reposición» no queda confirmación; un clic extra no falla ni reenvía.
  b.CHEQUES=local();await window.PLATINUM_CHEQUES_REPOSICION.cancelar('m007',{modo:'REPOSICION',ejercicio:2026});const boton=$('cr-confirmar');$('cr-motivo').value='Cheque devuelto por error físico (ficticio)';await boton.onclick();await settle();
@@ -291,7 +291,7 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  b.openChequeForm(null);ok($('cpr-crear'),'Nuevo cheque abre el asistente');const opciones=[...$('cpr-trabajador').querySelectorAll('option')].map(o=>o.textContent);
  ok(opciones.some(t=>t.includes('#1')&&t.includes('XEXX••••••01'))&&opciones.some(t=>t.includes('#2')&&t.includes('XEXX••••••02'))&&!opciones.some(t=>t.includes('XEXX010101')),'Homónimos distinguibles por número y CURP enmascarada');
  $('cpr-trabajador').value='w2';$('cpr-semana').value='49';$('cpr-concepto').value='NOMINA';await $('cpr-preparar').onclick();
- const res=$('cpr-resumen').textContent;for(const t of ['#2','CENTRO NORTE FICTICIO','CONTRATISTA DOS','S49','30/11/2026 al 06/12/2026','Nómina','$2345.67','NOI autorizado','cierre AUTORIZADO','saldo $2345.67','FOLIO-FICTICIO','XEXX••••••02'])ok(res.includes(t),'Resumen incluye '+t);
+ const res=$('cpr-resumen').textContent;for(const t of ['#2','CENTRO NORTE FICTICIO','CONTRATISTA DOS','S49','30/11/2026 al 06/12/2026','Nómina','$2345.67','NOI autorizado','cierre autorizado','saldo $2345.67','FOLIO-FICTICIO','XEXX••••••02'])ok(res.includes(t),'Resumen incluye '+t);
  ok(!$('cpr-confirmar').hidden,'Confirmación disponible');await $('cpr-confirmar').onclick();ok($('cpr-error').textContent.includes('10 caracteres'),'Motivo requerido');
  $('cpr-motivo').value='Trabajador sin cuenta bancaria registrada';await $('cpr-confirmar').onclick();ok($('cpr-error').textContent.includes('revisaste'),'Revisión explícita');
  ok(res.includes('FOLIO-FICTICIO'),'Evidencia bancaria en el resumen');$('cpr-revisado').checked=true;S.perder='CONFIRMAR';await $('cpr-confirmar').onclick();await settle();ok($('cpr-error').textContent.includes('Se perdió'),'Respuesta perdida');
@@ -330,7 +330,8 @@ const api=window.PLATINUM_GESTION_CHEQUES;
  {const src=leer('06-movimientos-historial.js'),h={window:{_HIST:[{id:1,accion:'CHEQUE_MODIFICADO',datos_antes:{id:'q1'},trabajador_nombre:'X',fecha:'2026-12-01'},{id:2,accion:'MODIFICACION',datos_antes:{id:'w1',telefono:'1',estatus:'PENDIENTE'},datos_despues:{id:'w1',telefono:'2',estatus:'ACTIVO'},trabajador_id:'w1',trabajador_nombre:'Y',fecha:'2026-12-01'}]},IGNORE_H:[],escritas:[],msgs:[],
   toast:m=>h.msgs.push(m),confirm:()=>true,markWrite(){},closeModal(){},loadObraData:async()=>{},refreshCounts(){},OBRA:{id:'o1'},OBRAS:[],USER:{email:'prueba@e2e.invalid'},CAMPOS_BANCO:['cuenta'],esc:String,fmtD:String,fullName:()=>'Y',puedeEditarTrabajador:()=>true,modal2:x=>{h.revision=x;},closeModal2(){},$:id=>id==='hist-restaurar'?h.boton:null,boton:{disabled:false},
   sb:{from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{id:'w1',telefono:'2',estatus:'ACTIVO',cuenta:'99',updated_at:'v1'}})})}),update:d=>{const f=[],q={eq:(k,v)=>{f.push([k,v]);return q;},select:async()=>{h.escritas.push([t,d,f]);return{data:[{id:'w1'}]};}};return q;}})}};
-  vm.createContext(h);vm.runInContext(src.slice(src.indexOf("const CHEQUE_SIN_RESTAURAR"),src.indexOf('/* ---------- CONTROL DE CAMBIOS DE SALARIO')),h);
+  vm.createContext(h);vm.runInContext(src.slice(src.indexOf("const CHEQUE_SIN_RESTAURAR"),src.indexOf('/* ---------- CONTROL DE CAMBIOS DE SALARIO'))+leer('121-guardado-confirmado.js')+
+   leer('29-bajas-creditos-motor.js').match(/function exigeEdicion[\s\S]*?\n}\n|function motivoNoGuardado[^\n]*\n|async function guardarCaptura[\s\S]*?\n}\n|async function unaVez[\s\S]*?\n}\n/g).join(''),h);
   await h.restoreVersion(1,true);ok(!h.escritas.length&&h.msgs.at(-1).includes('folios, importe, cancelar o reponer'),'Cheque: sin restauración directa, con explicación');
   await h.restoreVersion(2,false);ok(!h.escritas.length&&h.revision.includes('Quedará')&&h.revision.includes('Teléfono'),'Trabajador: primero muestra lo que va a cambiar');
   await h.confirmarRestauracion();eq(JSON.parse(JSON.stringify(h.escritas)),[['trabajadores',{telefono:'1',actualizado_por:'prueba@e2e.invalid'},[['id','w1'],['updated_at','v1']]]],'Trabajador conserva su restauración: sólo el dato del movimiento, nunca el estatus');

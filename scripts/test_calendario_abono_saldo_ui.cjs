@@ -25,7 +25,8 @@ const box={window,document,crypto,USER:{id:'u'},OBRA:{id:'o'},WORKERS:[w],DESC:[
  sb:{rpc:async(name,a)=>{calls.push(a.p_accion);if(a.p_accion==='LISTAR')return{data:{eventos:[],anteriores:[],certificados:[],catalogo:[],percepciones:[],prestamos:structuredClone(prestamos)}};
   if(a.p_accion==='PREVISUALIZAR')return{data:{firma:'firmada',trabajador:w,origen:{semana:36,desde:'2026-11-30',hasta:'2026-12-06'},destino:{semana:36,desde:'2026-11-30',hasta:'2026-12-06'},eventos:[],descuentos:[],retroactivo:false}};
   writes.push(a);return{data:{id:'e'}};}}};
-vm.createContext(box);vm.runInContext(fs.readFileSync('frontend/modulos/57-calendario-trabajador.js','utf8'),box);
+vm.createContext(box);box.exigeEdicion=()=>box.puedeEditarTrabajador();vm.runInContext(fs.readFileSync('frontend/modulos/121-guardado-confirmado.js','utf8')+'\n'+/async function unaVez[\s\S]*?\n}/.exec(fs.readFileSync('frontend/modulos/29-bajas-creditos-motor.js','utf8'))[0],box);// guardado con el botón ocupado
+vm.runInContext(fs.readFileSync('frontend/modulos/57-calendario-trabajador.js','utf8'),box);
 const tick=()=>new Promise(r=>setImmediate(r));
 async function abono(monto){document.querySelector('[data-fecha="2026-12-04"]').click();await tick();$('cal-clase').value='ABONO';$('cal-clase').onchange();$('cal-prestamo').value='p1';$('cal-monto').value=String(monto);calls=[];await $('cal-revisar').onclick();}
 (async()=>{

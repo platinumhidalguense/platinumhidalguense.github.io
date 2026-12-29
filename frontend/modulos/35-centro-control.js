@@ -128,7 +128,7 @@ async function ctrlEliminarCierre(id){
   if(motivo===null)return;
   if(motivo.trim().length<10){toast('Escribe un motivo de al menos 10 caracteres.','err');return;}
   markWrite();const {data,error}=await sb.rpc('control_eliminar_cierre_admin',{p_cierre_id:id,p_confirmacion:escrita,p_motivo:motivo.trim()});
-  if(error){toast('No se eliminó: '+ctrlFaltaScript(error),'err');return;}
+  if(error){toast(sinRespuesta(error)?avisoDudoso('el retiro del cierre'):'No se eliminó: '+ctrlFaltaScript(error),'err');return;}
   toast(`Cierre ${typeof periodoBreve==='function'?periodoBreve(c.semana):'S'+c.semana} archivado y retirado. ${data?.cheques_conservados??0} cheque(s) conservado(s).`,'ok');
   await loadObraData(OBRA.id);openCtrlCierres();
 }
@@ -180,16 +180,49 @@ function ctrlDetectarLayoutNOI(matriz){
   }
   return mejor;
 }
+/* Además de los renglones leídos, el arreglo lleva «descartadas»: [{hoja,fila,texto}] con los que parecen de una persona y no
+   se pudieron leer (clave con letras, neto en blanco o escrito como texto). Los totales, encabezados repetidos y renglones
+   vacíos no se listan. Así nadie desaparece de la comparación sin que se diga. */
 function ctrlExtraerFilasNOI(matriz,layout,hoja){
-  const filas=[],headers=(matriz[layout.fila]||[]).map(ctrlNormHdr);
+  const filas=[],descartadas=[];let leido=0,parcial=0,fuera=0;
+  const descartar=(r,f,s)=>{
+    const nombre=layout.nombre>=0?String(r[layout.nombre]??'').trim():'',crudo=String(r[layout.neto]??'').trim(),m=crudo===''?null:ctrlNumero(r[layout.neto]);
+    const total=r.some(v=>typeof v==='string'&&/^(SUB\s*-?\s*TOTAL|(GRAN\s+)?TOTAL(ES)?|SUMAS?)(?![A-ZÑ])/i.test(v.trim()))&&!(nombre&&/\d/.test(s));
+    if(total){parcial=0;return;}
+    if(!nombre&&!crudo||ctrlPuntajeColNOI('no',ctrlNormHdr(s))||ctrlPuntajeColNOI('neto',ctrlNormHdr(crudo)))return;
+    if(crudo===''&&!/\d/.test(s))return; // título de departamento o firma: ni clave ni importe
+    const cerca=(a,b)=>Math.abs(a-b)<.015;
+    if(!nombre&&!s&&m!=null&&[leido,parcial,leido+fuera,parcial+fuera].some(x=>x&&cerca(m,x))){parcial=0;return;} // total sin rótulo
+    if(m!=null)fuera+=m;
+    descartadas.push({hoja,fila:f+1,texto:[nombre||'sin nombre',s?'clave '+String(r[layout.no]).trim():'sin clave',crudo===''?'sin neto':m!=null?'$'+money(m):'neto «'+crudo+'»'].join(' · ')});
+  };
+  const headers=(matriz[layout.fila]||[]).map(ctrlNormHdr);
   const cols={rfc:headers.findIndex(h=>/^(RFC|RFCTRABAJADOR|RFCEMPLEADO)$/.test(h)),curp:headers.findIndex(h=>/^(CURP|CURPTRABAJADOR)$/.test(h)),nss:headers.findIndex(h=>/^(NSS|NUMEROSEGURIDADSOCIAL|NUMERODESEGURIDADSOCIAL|REGISTROIMSS)$/.test(h))};
   for(let f=layout.fila+1;f<matriz.length;f++){
     const r=matriz[f]||[],s=String(r[layout.no]??'').trim().replace(/\s/g,'');
-    if(!/^\d+(?:\.0+)?$/.test(s))continue;
-    const no=Math.trunc(Number(s)),m=ctrlNumero(r[layout.neto]);if(!no||r[layout.neto]==null||String(r[layout.neto]).trim()===''||m==null||!Number.isFinite(m))continue;
+    if(!/^\d+(?:\.0+)?$/.test(s)){descartar(r,f,s);continue;}
+    const no=Math.trunc(Number(s)),m=ctrlNumero(r[layout.neto]);if(!no||r[layout.neto]==null||String(r[layout.neto]).trim()===''||m==null||!Number.isFinite(m)){descartar(r,f,s);continue;}
+    leido+=m;parcial+=m;
     filas.push({no,m:redondearCentavos(m),nombre:layout.nombre>=0?String(r[layout.nombre]||'').trim():'',rfc:cols.rfc>=0?r[cols.rfc]:'',curp:cols.curp>=0?r[cols.curp]:'',nss:cols.nss>=0?r[cols.nss]:'',tipo:layout.tipo>=0&&/FINIQ/i.test(String(r[layout.tipo]))?'FINIQUITO':'NOMINA',hoja,fila:f+1});
   }
-  return filas;
+  filas.descartadas=descartadas;return filas;
+}
+function ctrlAvisoDescartadasNOI(xs){
+  if(!xs.length)return '';
+  return `<div role="alert" data-noi-descartadas style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:9px;padding:9px 12px;margin-bottom:10px;font-size:12.5px"><b>${xs.length===1?'1 renglón del archivo no se pudo leer y no entra':xs.length+' renglones del archivo no se pudieron leer y no entran'} en la comparación:</b><ul style="margin:6px 0 6px 18px">${xs.slice(0,15).map(x=>`<li>${esc(x.hoja)}, fila ${x.fila}: ${esc(x.texto)}</li>`).join('')}</ul>${xs.length>15?`Y ${xs.length-15} más. `:''}Si son trabajadores, corrige su clave o su neto en el archivo y vuelve a elegirlo.</div>`;
+}
+/* Con qué fechas y números se conoce el periodo del cierre, para comparar con lo que el archivo dice de sí mismo.
+   Una fotografía quincenal guardada con número de semana lleva fechas de semana: se usan las de su quincena.
+   Primero va el número NOI, que es el que se ve en pantalla (la clave interna 24 puede ser el NOI 55). */
+function ctrlPeriodoEsperadoNOI(c,obra=OBRA){
+  let desde=c?.snapshot?.desde||'',hasta=c?.snapshot?.hasta||'';const numeros=[Number(c?.semana)],P=window.PLATINUM_PERIODOS;
+  try{
+    const p=P?.resolver?.(obra?.id,c.periodo==='QUINCENAL'?{fecha:desde,periodicidad:'QUINCENAL'}:{semana:Number(c.semana)});
+    if(p){if(c.periodo==='QUINCENAL'&&p.desde){desde=p.desde;hasta=p.hasta;}numeros.unshift(Number(p.numero_noi));numeros.push(Number(p.semana),Number(p.semana)%100);}
+  }catch(e){}
+  // El reporte puede traer el número de semana del año en vez del de la obra.
+  if(c?.periodo!=='QUINCENAL')for(const f of [desde,hasta])if(f){const d=new Date(f+'T12:00Z');d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));numeros.push(Math.ceil(((d-Date.UTC(d.getUTCFullYear(),0,1))/86400000+1)/7));}
+  return {desde,hasta,numeros:[...new Set(numeros)].filter(n=>n>0),obraId:obra?.id,obraNombre:obra?.nombre};
 }
 /* La clave NOI es una referencia del archivo, no una identidad. Se conserva
    junto con el UUID y la clave de la fotografía, incluso si se renumera la ficha. */
@@ -252,6 +285,11 @@ function ctrlRenderConciliacion(rows,editable=false){
       <td>${x.detalle?.excepcion_noi?'EFECTIVO · EXCEPCIÓN AUTORIZADA':x.detalle?.sin_servicio_confirmado&&x.monto_platinum===0&&x.monto_noi===0?'SIN SERVICIO CONFIRMADO · sin pago'+(x.detalle.sin_servicio_confirmado.idse_pendiente?'<br><small>IDSE pendiente de completar</small>':''):x.tipo_calculo==='FINIQUITO'&&x.monto_platinum===0&&x.monto_noi===0?'FINIQUITO NETO $0 · sin cheque':editable?(x.tipo_calculo==='FINIQUITO'?ctrlEstado(x.metodo_pago||'CHEQUE'):'PAGO PENDIENTE · sin cheque automático'):`${ctrlEstado(x.metodo_pago||'TRANSFERENCIA')}${x.cheque_id?' <span title="Cheque vinculado">🧾</span>':x.pago_id?' <span title="Transferencia vinculada">💸</span>':''}`}</td>
       <td>${x.monto_platinum==null?'—':'$'+money(x.monto_platinum)}</td><td>${x.monto_noi==null?'—':'$'+money(x.monto_noi)}${x.detalle?.excepcion_noi?`<br><small>NOI original $${money(x.detalle.excepcion_noi.neto_original)}<br>Nómina por transferencia $${money(x.detalle.excepcion_noi.nomina_transferencia)}<br>Finiquito en efectivo $${money(x.detalle.excepcion_noi.finiquito_efectivo)}</small>`:''}</td><td style="color:${Number(x.diferencia)?'var(--red)':'var(--green)'}"><b>$${money(x.diferencia)}</b></td><td>${ctrlEstado(x.estatus)}</td></tr>`))}`;
 }
+/* Quien autoriza ve lo que advertía el reporte guardado, aunque lo haya guardado otra persona. */
+function ctrlNotaArchivoNOI(archivos,cierre){
+  const a=[...(archivos||[])].reverse().find(x=>x.etapa===1&&cierre?.archivo_noi_sha256&&x.sha256===cierre.archivo_noi_sha256),m=a?.propuesta?.aviso_archivo;
+  return m?.length?`<div role="alert" data-noi-contexto-guardado style="background:var(--red-bg);border:1px solid var(--red);border-radius:8px;padding:9px 11px;margin-top:8px"><b>El reporte guardado parece de otro periodo o de otro centro:</b> ${esc(m.join('; '))}. Compruébalo antes de autorizar.</div>`:'';
+}
 function ctrlMetodoNOI(i,metodo){
   const st=window._CTRLNOI,r=st&&st.rows&&st.rows[i];if(!r)return;
   if(r.tipo_calculo!=='FINIQUITO')r.metodo_pago='TRANSFERENCIA';
@@ -301,9 +339,13 @@ async function ctrlLeerArchivoNOI(inp){
     const hojas=wb.SheetNames.map(nombre=>({nombre,matriz:XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,defval:'',raw:true,blankrows:true})}));
     if(!hojas.some(h=>h.matriz.length))throw new Error('El archivo no contiene filas.');
     let detectadas=hojas.map(hoja=>({hoja,layout:ctrlDetectarLayoutNOI(hoja.matriz)})).filter(x=>x.layout),porIA=false;
-    let leidas=detectadas.flatMap(x=>ctrlExtraerFilasNOI(x.hoja.matriz,x.layout,x.hoja.nombre));
-    if(!detectadas.length||!leidas.length){detectadas=[await ctrlLayoutNOIConIA(hojas)];porIA=true;leidas=detectadas.flatMap(x=>ctrlExtraerFilasNOI(x.hoja.matriz,x.layout,x.hoja.nombre));}
-    if(!leidas.length)throw new Error('Se localizaron encabezados, pero no se encontraron trabajadores con un neto válido.');
+    const leer=()=>detectadas.map(x=>ctrlExtraerFilasNOI(x.hoja.matriz,x.layout,x.hoja.nombre));
+    let lecturas=leer();
+    if(!detectadas.length||!lecturas.flat().length){detectadas=[await ctrlLayoutNOIConIA(hojas)];porIA=true;lecturas=leer();}
+    const leidas=lecturas.flat(),descartadas=lecturas.flatMap(x=>x.descartadas);
+    if(!leidas.length)throw new Error('Se localizaron encabezados, pero no se encontraron trabajadores con un neto válido.'+(descartadas.length?` No se pudo leer, por ejemplo, la fila ${descartadas[0].fila}: ${descartadas[0].texto}.`:''));
+    // Lo que el archivo dice de sí mismo se compara con el periodo y el centro abiertos; el aviso queda también en lo guardado.
+    const avisos=contradiccionesNOI(contextoArchivoNOI({filas:detectadas.flatMap(d=>d.hoja.matriz.slice(0,d.layout.fila)),nombre:file.name,obras:OBRAS}),ctrlPeriodoEsperadoNOI(contexto.cierre)),aviso=avisos.length?{aviso_archivo:avisos}:{};
     if(OBRA.id!==contexto.obra||window._CTRL_CIERRE!==contexto.cierre||$('noi-preview')!==contexto.preview||inp.files[0]!==file)throw Error('Cambió el centro, el cierre o el archivo durante la lectura. Vuelve a seleccionar el archivo.');
     const exp=(window._CTRL_CIERRE.snapshot&&window._CTRL_CIERRE.snapshot.items)||[],out=[],usados=new Set();
     const hash=await ctrlSha(buf);
@@ -314,26 +356,27 @@ async function ctrlLeerArchivoNOI(inp){
     if(exp.some(x=>noi.has(x.trabajador_id)&&exp.filter(z=>z.trabajador_id===x.trabajador_id).length>1))throw Error('Una persona tiene varios conceptos en la fotografía. Se requiere un desglose NOI por concepto; no se reutilizará el mismo neto.');
     exp.forEach(x=>{const cruce=noi.get(x.trabajador_id),n=cruce?.n,w=WORKERS.find(z=>z.id===x.trabajador_id);if(n)usados.add(cruce);out.push({obra_id:OBRA.id,cierre_id:window._CTRL_CIERRE.id,trabajador_id:x.trabajador_id,
       trabajador_numero:x.numero,trabajador_nombre:x.nombre,tipo_calculo:x.tipo||'NOMINA',metodo_pago:x.tipo==='FINIQUITO'?(finTransDe(w,window._CTRL_CIERRE.semana)?'TRANSFERENCIA':'CHEQUE'):'TRANSFERENCIA',monto_platinum:redondearCentavos(Number(x.monto)-(x.tipo==='FINIQUITO'?0:Math.min(Number(x.prevision_social)||0,Number(x.monto)))),monto_noi:n?n.m:null,
-      detalle:{sueldo_nomina:x.sueldo_nomina||0,prevision_social:x.prevision_social||0,retenciones:x.retenciones||0,identidad_noi:cruce?.identidad||null,archivo:file.name,hojas:detectadas.map(d=>d.hoja.nombre),lector:porIA?'IA_LAYOUT':'AUTOMATICO'},importado_por_email:USER.email||''});});
+      detalle:{sueldo_nomina:x.sueldo_nomina||0,prevision_social:x.prevision_social||0,retenciones:x.retenciones||0,identidad_noi:cruce?.identidad||null,archivo:file.name,hojas:detectadas.map(d=>d.hoja.nombre),lector:porIA?'IA_LAYOUT':'AUTOMATICO',...aviso},importado_por_email:USER.email||''});});
     cruces.forEach(cruce=>{if(usados.has(cruce))return;const {n,w}=cruce,sinServicio=n.m===0&&w?ceros.sinServicio.get(w.id):null;
       const finCero=n.m===0&&w&&ceros.finiquitos.has(w.id),tipo=finCero?'FINIQUITO':n.tipo;
       out.push({obra_id:OBRA.id,cierre_id:window._CTRL_CIERRE.id,trabajador_id:w?.id||null,trabajador_numero:w?.no_trab??n.no,trabajador_nombre:String(n.nombre||'NO EN SNAPSHOT'),
       tipo_calculo:tipo,metodo_pago:tipo==='FINIQUITO'?'CHEQUE':'TRANSFERENCIA',monto_platinum:sinServicio&&tipo==='NOMINA'?0:null,monto_noi:n.m,
-      detalle:{identidad_noi:cruce.identidad,...(sinServicio&&tipo==='NOMINA'?{sin_servicio_confirmado:sinServicio}:{}),archivo:file.name,hoja:n.hoja,fila:n.fila,lector:porIA?'IA_LAYOUT':'AUTOMATICO'},importado_por_email:USER.email||''});});
+      detalle:{identidad_noi:cruce.identidad,...(sinServicio&&tipo==='NOMINA'?{sin_servicio_confirmado:sinServicio}:{}),archivo:file.name,hoja:n.hoja,fila:n.fila,lector:porIA?'IA_LAYOUT':'AUTOMATICO',...aviso},importado_por_email:USER.email||''});});
     const {data:excepciones,error:errorExcepciones}=await sb.rpc('control_excepciones_noi',{p_cierre:contexto.cierre.id,p_sha:hash});
     if(errorExcepciones)throw errorExcepciones;
     if(!Array.isArray(excepciones))throw Error('No se pudo comprobar el alcance de las excepciones autorizadas.');
     const excepcionPorId=new Map(excepciones.map(e=>[e.trabajador_id,e]));
     if(OBRA.id!==contexto.obra||window._CTRL_CIERRE!==contexto.cierre||$('noi-preview')!==contexto.preview||inp.files[0]!==file)throw Error('Cambió el centro, el cierre o el archivo durante la lectura. Vuelve a seleccionar el archivo.');
-    window._CTRLNOI={rows:out,file,hash,lector:porIA?'IA_LAYOUT':'AUTOMATICO',registrosNOI:cruces.length,finiquitosFuera:[...ceros.finiquitos]};
+    window._CTRLNOI={rows:out,file,hash,lector:porIA?'IA_LAYOUT':'AUTOMATICO',registrosNOI:cruces.length,contradicciones:avisos,descartadas,finiquitosFuera:[...ceros.finiquitos]};
     const prev=out.map((x,i)=>{const e=excepcionPorId.get(x.trabajador_id),aplica=e&&x.tipo_calculo==='FINIQUITO'&&x.monto_noi===Number(e.neto_original);
       const m=aplica?Number(e.finiquito_efectivo):x.monto_noi;
       return {...x,_i:i,monto_noi:m,detalle:{...x.detalle,...(aplica?{excepcion_noi:e}:{})},diferencia:redondearCentavos((x.monto_platinum||0)-(m||0)),estatus:x.monto_platinum==null?'SIN_PLATINUM':m==null?'SIN_NOI':redondearCentavos(x.monto_platinum-m)===0?'COINCIDE':'DIFERENCIA'};});
     window._CTRLNOI.porRevisar=prev.filter(x=>x.estatus!=='COINCIDE').length;
-    const resumen=`<div style="background:var(--blue-bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin-bottom:10px;font-size:12px"><b>Lectura por identidad:</b> ${cruces.length} trabajador(es) · ${detectadas.map(d=>`${esc(d.hoja.nombre)}, encabezados fila ${d.layout.fila+1}`).join(' · ')}. Se conservan las claves de NOI y de la fotografía.</div>`;
+    const resumen=`<div style="background:var(--blue-bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin-bottom:10px;font-size:12px"><b>Lectura por identidad:</b> ${cruces.length} trabajador(es) · ${detectadas.map(d=>`${esc(d.hoja.nombre)}, encabezados fila ${d.layout.fila+1}`).join(' · ')}. Se conservan las claves de NOI y de la fotografía.</div>`+ctrlAvisoDescartadasNOI(descartadas);
+    const otro=avisos.length?`<div role="alert" data-noi-contexto style="background:var(--red-bg);border:1px solid var(--red);border-radius:9px;padding:10px 12px;margin-bottom:10px;font-size:13px"><b style="color:var(--red)">Este archivo parece de otro periodo o de otro centro.</b><ul style="margin:6px 0 6px 18px">${avisos.map(a=>`<li>${esc(a.charAt(0).toUpperCase()+a.slice(1))}.</li>`).join('')}</ul>Ábrelo y compruébalo antes de guardar. Si te equivocaste de archivo, elige el correcto.</div>`:'';
     const identidades=resueltas.length?`<div role="status" class="fhint">Identidad histórica documentada: ${resueltas.map(r=>`RFC del reporte ${esc(r.rfc_origen)} · RFC vigente ${esc(r.rfc_validado)}`).join('; ')}. Se conserva el RFC original del archivo; la resolución sólo aplica a este periodo, trabajador y huella.</div>`:'';
     const foto=identidades+(ceros.finiquitos.size?`<div role="alert" style="padding:10px;border:1px solid var(--amber);border-radius:9px;margin-bottom:8px">${ceros.finiquitos.size} finiquito(s) cero confirmado(s) aún no está(n) en la fotografía guardada. ${corrige?'Guarda esta conciliación y después pulsa «Preparar fotografía actual» para incluirlo(s).':pasado?'La fotografía de un periodo pasado no se actualiza desde aquí: quedará(n) como diferencia por revisar.':'No se omitirá su desglose de retenciones. <button class="btn" id="noi-foto" onclick="ctrlActualizarFotoNOI()">Preparar fotografía y volver a comparar</button>'}</div>`:'');
-    $('noi-preview').innerHTML=(porIA?IA_BANNER:'')+resumen+foto+`<div style="margin-bottom:8px"><button class="btn dark" id="noi-save" onclick="ctrlGuardarNOI()">💾 Guardar conciliación</button> <b>${esc(file.name)}</b><div class="fhint">${pasado?'Periodo pasado: se guarda la comparación con su fotografía; los pagos registrados no cambian. Un finiquito por cheque sin folio queda PENDIENTE por el neto de NOI; los cheques con folio no cambian.':'Nómina normal: pago pendiente, sin cheque automático. Desde el sábado 12:00 revisa y confirma candidatos. Finiquitos: cheque por defecto, salvo transferencia previamente autorizada. Casos sin servicio y finiquitos de neto cero: sin pago ni cheque.'}</div></div>`+ctrlRenderConciliacion(prev,!pasado);
+    $('noi-preview').innerHTML=otro+(porIA?IA_BANNER:'')+resumen+foto+`<div style="margin-bottom:8px"><button class="btn dark" id="noi-save" onclick="ctrlGuardarNOI()">💾 Guardar conciliación</button> <b>${esc(file.name)}</b><div class="fhint">${pasado?'Periodo pasado: se guarda la comparación con su fotografía; los pagos registrados no cambian. Un finiquito por cheque sin folio queda PENDIENTE por el neto de NOI; los cheques con folio no cambian.':'Nómina normal: pago pendiente, sin cheque automático. Desde el sábado 12:00 revisa y confirma candidatos. Finiquitos: cheque por defecto, salvo transferencia previamente autorizada. Casos sin servicio y finiquitos de neto cero: sin pago ni cheque.'}</div></div>`+ctrlRenderConciliacion(prev,!pasado);
   }catch(e){
     if(e.conflictosNOI?.length&&OBRA.id===contexto.obra&&window._CTRL_CIERRE===contexto.cierre&&$('noi-preview')===contexto.preview){
       $('noi-preview').innerHTML=`<div role="alert" style="padding:12px;border:1px solid var(--red);border-radius:9px"><b>Archivo leído: ${e.conflictosNOI.length} conflicto(s) de identidad por revisar.</b><p>No se guardó ni se sustituyó la conciliación. Las fichas y los pagos están intactos. Compara estos campos con los documentos y vuelve a importar después de corregir la fuente equivocada.</p>${ctrlTabla(['Hoja / fila','No. NOI / nombre','Diferencia'],e.conflictosNOI.map(x=>`<tr><td>${esc(x.hoja)} / ${esc(x.fila)}</td><td>#${esc(x.numero)} ${esc(x.nombre)}</td><td>${esc(x.mensaje)}</td></tr>`))}</div>`;
@@ -341,12 +384,17 @@ async function ctrlLeerArchivoNOI(inp){
     }else toast('No se pudo leer NOI: '+e.message,'err');
   }
 }
-async function ctrlGuardarNOI(){if(!window.PLATINUM_CONCILIADOR){toast("Actualiza la plataforma para abrir el Conciliador General.","err");return;}return window.PLATINUM_CONCILIADOR.guardarNOI();}
+async function ctrlGuardarNOI(){if(!window.PLATINUM_CONCILIADOR){toast("Actualiza la plataforma para abrir el Conciliador General.","err");return;}
+  const st=window._CTRLNOI,c=window._CTRL_CIERRE;
+  if(st?.contradicciones?.length&&!confirm(`ATENCIÓN: este archivo parece de otro periodo o de otro centro.\n\n${st.contradicciones.map(a=>'· '+a).join('\n')}\n\nArchivo: ${st.file?.name||''}\n¿Guardarlo de todos modos como la conciliación de ${typeof periodoBreve==='function'?periodoBreve(c?.semana):'S'+c?.semana} de ${OBRA?.nombre||''}? La advertencia queda anotada en la conciliación.`))return;
+  return window.PLATINUM_CONCILIADOR.guardarNOI();}
 async function ctrlExportConciliacion(){
   const c=window._CTRL_CIERRE;if(!c)return;const {data,error}=await fetchAllRows(()=>sb.from(CTRL_TABLAS.noi).select('*').eq('obra_id',OBRA.id).eq('cierre_id',c.id));
   if(error){toast('No se pudo leer la conciliación guardada: '+textoError(error),'err');return;}
   if(!(data||[]).length){toast('No hay conciliación guardada.','err');return;}
-  await ctrlExportar('CONCILIACIÓN NOI',['NO.','TRABAJADOR','TIPO','MÉTODO PAGO','PLATINUM','NOI','DIFERENCIA','ESTADO'],data.map(x=>[x.trabajador_numero??'',x.trabajador_nombre,x.tipo_calculo,x.metodo_pago||'TRANSFERENCIA',x.monto_platinum??'',x.monto_noi??'',x.diferencia,x.estatus]),`CONCILIACION_NOI_S${c.semana}`,'CONCILIACION_NOI');
+  const aviso=data.find(x=>x.detalle?.aviso_archivo?.length)?.detalle.aviso_archivo;
+  data.sort((a,b)=>(Number(a.trabajador_numero)||9e9)-(Number(b.trabajador_numero)||9e9)||String(a.trabajador_nombre||'').localeCompare(String(b.trabajador_nombre||'')));
+  await ctrlExportar('CONCILIACIÓN NOI'+(aviso?' · ADVERTENCIA AL GUARDAR: '+aviso.join('; '):''),['NO.','TRABAJADOR','TIPO','MÉTODO PAGO','PLATINUM','NOI','DIFERENCIA','ESTADO'],data.map(x=>[x.trabajador_numero??'',x.trabajador_nombre,x.tipo_calculo,x.metodo_pago||'TRANSFERENCIA',x.monto_platinum??'',x.monto_noi??'',x.diferencia,x.estatus]),`CONCILIACION_NOI_S${c.semana}`,'CONCILIACION_NOI');
 }
 async function ctrlExportCierres(){
   const a=window._CTRLCIERRES||[];await ctrlExportar('CIERRES DE NÓMINA',['SEMANA','PERIODO','ESTADO','TRABAJADORES','NÓMINA','PREVISIÓN','RETENCIONES','FINIQUITOS','NETO','REVISÓ','AUTORIZÓ'],a.map(c=>['S'+c.semana,c.periodo,c.estado,c.total_trabajadores,c.total_nomina,c.total_prevision,c.total_retenciones,c.total_finiquitos,c.total_neto,c.revisado_por_email||'',c.autorizado_por_email||'']),'CIERRES_NOMINA','CIERRE_NOMINA');
@@ -361,7 +409,7 @@ async function openCtrlMovimientos(){
   ctrlAuditar('SEGURIDAD_SOCIAL','ABRIR');const {data,error}=await ctrlLeer(CTRL_TABLAS.mov);if(error){toast(ctrlFaltaScript(error),'err');return;}
   const a=(data||[]).sort((x,y)=>String(y.fecha_efectiva).localeCompare(String(x.fecha_efectiva)));window._CTRLMOV=a;
   const editar=puedeEditarTrabajador();
-  modal(ctrlNav('📅 IMSS · IDSE · SUA')+`<div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap">${editar?`<button class="btn dark" onclick="openCtrlNuevoMovimiento()">＋ Registrar</button><button class="btn" onclick="ctrlSincronizarMovimientos()">↻ Detectar movimientos</button>`:''}<button class="btn" onclick="openCtrlCasosIMSS()">🏥 Expediente IMSS único</button><button class="btn" onclick="openCtrlAltasCortas()">↔️ Sin servicio</button><button class="btn" onclick="ctrlExportMovimientos()">⬇ Excel</button></div>
+  modal(ctrlNav('📅 IMSS · IDSE · SUA')+`<div class="m-body" data-lista="openCtrlMovimientos"><div style="display:flex;gap:8px;flex-wrap:wrap">${editar?`<button class="btn dark" onclick="openCtrlNuevoMovimiento()">＋ Registrar</button><button class="btn" onclick="ctrlSincronizarMovimientos()">↻ Detectar movimientos</button>`:''}<button class="btn" onclick="openCtrlIncidentes()">🏥 Expediente IMSS único</button><button class="btn" onclick="openCtrlAltasCortas()">↔️ Sin servicio</button><button class="btn" onclick="ctrlExportMovimientos()">⬇ Excel</button></div>
     <p class="fhint" style="margin-top:8px">“Proceso interno” aplica la regla lunes (solicitudes lunes-miércoles: lunes de esa semana; jueves-domingo: lunes siguiente). “Límite legal” es un control separado de 5 días hábiles y debe validarse con el calendario oficial.</p>
     ${ctrlListaMovimientos(a,editar)}</div>`,'lg');
 }
@@ -371,12 +419,12 @@ function ctrlPedirMotivo({titulo,aviso='',boton='Guardar',campos='',guardar}){
     <div class="m-body">${aviso?`<p style="font-size:12.5px;margin-bottom:10px">${esc(aviso)}</p>`:''}${campos}<label for="ctrl-motivo">Motivo *</label><textarea id="ctrl-motivo" rows="2" maxlength="500" placeholder="Por qué se corrige"></textarea><div id="ctrl-motivo-error" role="alert" style="color:var(--red);font-size:12.5px;margin-top:8px"></div></div>
     <div class="m-foot"><button class="btn" onclick="closeModal2()">Cancelar</button><button class="btn dark" id="ctrl-motivo-ok">${esc(boton)}</button></div>`,'md');
   const btn=$('ctrl-motivo-ok');
-  btn.onclick=async()=>{
+  btn.onclick=()=>ocupado(btn,async()=>{
     const m=$('ctrl-motivo').value.trim(),falla=t=>{const e=$('ctrl-motivo-error');if(e)e.textContent=t;else toast(t,'err');};
     if(m.length<5){falla('Escribe el motivo (mínimo 5 letras).');$('ctrl-motivo').focus();return;}
-    btn.disabled=true;markWrite();
-    try{await guardar(m);}catch(e){falla(ctrlFaltaScript(e));btn.disabled=false;}
-  };
+    markWrite();
+    try{await guardar(m);}catch(e){falla(ctrlNoGuardado(e,'la corrección'));}
+  });
 }
 /* Anular un acta o una evaluación NOM-035: se conserva con su motivo y deja de contar en listas, reportes y formatos. */
 function registroAnular(tipo,id){
@@ -386,55 +434,72 @@ function registroAnular(tipo,id){
     const r=await sb.rpc('registro_laboral_anular',{p_tipo:tipo,p_id:id,p_motivo:motivo});if(r.error)throw r.error;
     x.activo=false;closeModal2();toast('Registro anulado.','ok');renderActasView();renderNomView();}});
 }
+const CTRL_PASO_ANTERIOR={ACEPTADO:'PRESENTADO',PRESENTADO:'PREPARADO',RECHAZADO:'PREPARADO',PREPARADO:'PENDIENTE'};
 function openCtrlCorregirMov(id){
   const x=(window._CTRLMOV||[]).find(m=>m.id===id);if(!x)return;
-  const presentado=['PRESENTADO','ACEPTADO'].includes(x.estado),anterior={ACEPTADO:'PRESENTADO',PRESENTADO:'PREPARADO',RECHAZADO:'PREPARADO',PREPARADO:'PENDIENTE'}[x.estado];
-  modal(ctrlNav('✎ Corregir movimiento','openCtrlMovimientos')+`<div class="m-body"><p><b>${esc(x.trabajador_nombre)}</b> · ${esc(typeof textoEstado==='function'?textoEstado(x.tipo):x.tipo)} · efectiva ${fmtD(x.fecha_efectiva)} · ${ctrlEstado(x.estado)}${x.folio?` · folio ${esc(x.folio)}`:''}</p>
+  const presentado=['PRESENTADO','ACEPTADO'].includes(x.estado),anterior=CTRL_PASO_ANTERIOR[x.estado];
+  modal(ctrlNav('✎ Corregir movimiento','openCtrlMovimientos')+`<div class="m-body"><p><b>${esc(x.trabajador_nombre)}</b> · ${esc(typeof CTRL_MOV_TEXTO==='object'&&CTRL_MOV_TEXTO[x.tipo]||x.tipo)} · efectiva ${fmtD(x.fecha_efectiva)} · ${ctrlEstado(x.estado)}${x.folio?` · folio ${esc(x.folio)}`:''}</p>
     <div style="display:grid;gap:8px;margin-top:14px">${presentado?`<button class="btn" onclick="ctrlCorregirMov('${id}','FOLIO')">Corregir el folio o la evidencia</button>`:''}${anterior?`<button class="btn" onclick="ctrlCorregirMov('${id}','REGRESAR')">Regresar a ${esc(anterior)}</button>`:''}<button class="btn" onclick="ctrlCorregirMov('${id}','CANCELAR')">Cancelar este movimiento</button></div>
     <p class="fhint" style="margin-top:12px">Nada se borra: queda registrado quién lo corrigió, cuándo y por qué. Esto no presenta ni cancela nada ante el IMSS.</p></div>`,'md');
 }
 function ctrlCorregirMov(id,accion){
   const x=(window._CTRLMOV||[]).find(m=>m.id===id);if(!x||!puedeEditarTrabajador())return;
   const ficha=['PRESENTADO','ACEPTADO'].includes(x.estado)&&CTRL_MOV_FICHA[x.tipo]&&(accion==='CANCELAR'||(accion==='REGRESAR'&&x.estado==='PRESENTADO'))?` La ficha del trabajador también deja de decir «${CTRL_MOV_FICHA[x.tipo]} PRESENTADA» y regresa a lo que decía antes.`:'';
-  ctrlPedirMotivo({titulo:{FOLIO:'Corregir folio o evidencia',REGRESAR:'Regresar un paso',CANCELAR:'Cancelar movimiento'}[accion],aviso:`${x.trabajador_nombre} · ${x.tipo} del ${fmtD(x.fecha_efectiva)}.${ficha}`,boton:accion==='CANCELAR'?'Cancelar movimiento':'Guardar',
+  let dudoso=false;
+  ctrlPedirMotivo({titulo:{FOLIO:'Corregir folio o evidencia',REGRESAR:'Regresar un paso',CANCELAR:'Cancelar movimiento'}[accion],aviso:`${x.trabajador_nombre} · ${typeof CTRL_MOV_TEXTO==='object'&&CTRL_MOV_TEXTO[x.tipo]||x.tipo} del ${fmtD(x.fecha_efectiva)}.${ficha}`,boton:accion==='CANCELAR'?'Cancelar movimiento':'Guardar',
     campos:accion==='FOLIO'?`<label for="ctrl-folio">Folio o acuse</label><input id="ctrl-folio" value="${esc(x.folio||'')}"><label for="ctrl-evid" style="margin-top:8px">Enlace de evidencia</label><input id="ctrl-evid" value="${esc(x.evidencia_url||'')}" style="margin-bottom:8px">`:'',
     guardar:async motivo=>{
-      const r=await sb.rpc('control_movimiento_ss_corregir',{p_accion:accion,p_id:id,p_datos:{motivo,version:x.updated_at,folio:$('ctrl-folio')?.value||null,evidencia_url:$('ctrl-evid')?.value||null}});if(r.error)throw r.error;
-      if(r.data?.ficha_regresada){const w=WORKERS.find(w=>w.id===x.trabajador_id);if(w){w.movimiento_imss=r.data.ficha_movimiento||'SIN MOVIMIENTO';w.fecha_mov_imss=r.data.ficha_fecha||null;}renderTable();}
-      closeModal2();toast('Movimiento corregido.','ok');openCtrlMovimientos();
+      const nuevo={folio:$('ctrl-folio')?.value||null,evidencia_url:$('ctrl-evid')?.value||null};
+      const leer=()=>sb.from(CTRL_TABLAS.mov).select('*').eq('id',id).maybeSingle();
+      // Sin respuesta se relee antes de decir que falló, y también antes de repetirlo: enviarlo a ciegas regresaría dos pasos.
+      const llego=async()=>{
+        const l=await leer();dudoso=!!l.error;if(l.error)throw Error(avisoDudoso('la corrección'));
+        return accion==='FOLIO'?mismoDato(l.data,nuevo):l.data?.estado===(accion==='CANCELAR'?'CANCELADO':CTRL_PASO_ANTERIOR[x.estado]);
+      };
+      const listo=dudoso&&await llego();
+      // Si otra persona ya lo movió desde que se abrió la lista, repetir el paso lo regresaría dos: se avisa cómo quedó y no se envía.
+      if(!listo){const {data:hoy,error}=await leer();if(error)throw error;if(!hoy||hoy.estado!==x.estado)throw Error(`No se guardó: otra persona ya cambió este movimiento${hoy?' y ahora está '+String(hoy.estado).toLowerCase():''}. Cierra esta ventana y vuelve a la lista para verlo.`);}
+      const r=listo?{}:await sb.rpc('control_movimiento_ss_corregir',{p_accion:accion,p_id:id,p_datos:{motivo,version:x.updated_at,...nuevo}});
+      if(r.error&&!sinRespuesta(r.error))throw r.error;
+      if(r.error&&!await llego())throw Error('No se guardó porque se cortó la conexión. Vuelve a guardar.');
+      if(!r.data)await loadObraData(OBRA.id,{trasGuardar:['trabajadores']}); // sin la respuesta no se sabe si cambió la ficha: se vuelve a leer
+      else if(r.data.ficha_regresada){const w=WORKERS.find(w=>w.id===x.trabajador_id);if(w){w.movimiento_imss=r.data.ficha_movimiento||'SIN MOVIMIENTO';w.fecha_mov_imss=r.data.ficha_fecha||null;}renderTable();}
+      closeModal2();toast('Movimiento corregido.','ok');await openCtrlMovimientos();
     }});
 }
 function openCtrlNuevoMovimiento(){
+  window._CTRLOP=nuevaOperacion();
   modal(ctrlNav('＋ Movimiento de seguridad social','openCtrlMovimientos')+`<div class="m-body"><div class="grid" style="grid-template-columns:2fr 1fr">
     <div><label>Trabajador</label><select id="cm-w">${ctrlOpcionesTrabajador()}</select></div>
     <div><label>Movimiento</label><select id="cm-t"><option>ALTA</option><option>REINGRESO</option><option>BAJA</option><option value="MODIFICACION_SALARIO">CAMBIO DE SALARIO</option><option>INCAPACIDAD</option></select></div>
     <div><label>Fecha en que se recibió</label><input id="cm-sol" type="date" value="${today()}"></div><div><label>Fecha efectiva</label><input id="cm-efe" type="date" value="${today()}"></div>
     <div class="c2" style="grid-column:span 2"><label>Canales</label><input id="cm-can" value="IMSS, IDSE, SUA, NOI" placeholder="IMSS, IDSE, SUA, NOI, INFONAVIT"></div>
     <div class="c2" style="grid-column:span 2"><label>Observaciones</label><textarea id="cm-obs" rows="2"></textarea></div></div></div>
-    <div class="m-foot"><button class="btn" onclick="openCtrlMovimientos()">Cancelar</button><button class="btn dark" onclick="ctrlGuardarMovimiento()">Guardar</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="openCtrlMovimientos()">Cancelar</button><button class="btn dark" onclick="unaVez(this,ctrlGuardarMovimiento)">Guardar</button></div>`,'md');
 }
 async function ctrlGuardarMovimiento(){
   const w=WORKERS.find(x=>x.id===$('cm-w').value),sol=$('cm-sol').value,efe=$('cm-efe').value;if(!w||!sol||!efe){toast('Completa trabajador y fechas.','err');return;}
+  const op=window._CTRLOP,ventana=ctrlVentana();
   const fila={obra_id:OBRA.id,trabajador_id:w.id,trabajador_numero:w.no_trab,trabajador_nombre:fullName(w),tipo:$('cm-t').value,fecha_solicitud:sol,fecha_efectiva:efe,
     fecha_proceso_interno:ctrlLunes(sol),fecha_limite_legal:ctrlHabiles(efe),canales:$('cm-can').value.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean),observaciones:$('cm-obs').value.trim(),creado_por_email:USER.email||''};
-  markWrite();const {data,error}=await sb.from(CTRL_TABLAS.mov).insert(fila).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}
-  await ctrlAuditar('SEGURIDAD_SOCIAL','REGISTRAR',fila,'MOVIMIENTO',data.id);toast('Movimiento registrado.','ok');openCtrlMovimientos();
+  markWrite();const {error}=await guardarNuevo(CTRL_TABLAS.mov,fila,op,{que:'el movimiento'});if(error){toast(ctrlFaltaScript(error),'err');return;}
+  await ctrlAuditar('SEGURIDAD_SOCIAL','REGISTRAR',fila,'MOVIMIENTO',op.id);toast('Movimiento registrado.','ok');await ctrlTrasGuardar(ventana,openCtrlMovimientos);
 }
 /* Detectar, presentar y aceptar movimientos (uno o varios con el mismo folio): 36-imss-sin-servicio-st7.js. */
-async function ctrlMovEstado(id,estado,extra={}){if(await ctrlMoverMovimientos([id],estado,extra))openCtrlMovimientos();}
+async function ctrlMovEstado(id,estado,extra={}){const ventana=ctrlVentana();if(await ctrlMoverMovimientos([id],estado,extra))await ctrlTrasGuardar(ventana,openCtrlMovimientos);}
 async function ctrlExportMovimientos(){const a=window._CTRLMOV||[];await ctrlExportar('MOVIMIENTOS DE SEGURIDAD SOCIAL',['NO.','TRABAJADOR','TIPO','SOLICITUD','EFECTIVA','PROCESO INTERNO','LÍMITE LEGAL','CANALES','ESTADO','FOLIO'],a.map(x=>[x.trabajador_numero??'',x.trabajador_nombre,x.tipo,x.fecha_solicitud,x.fecha_efectiva,x.fecha_proceso_interno,x.fecha_limite_legal,(x.canales||[]).join(', '),x.estado,x.folio||'']),'MOVIMIENTOS_IMSS_IDSE_SUA','SEGURIDAD_SOCIAL');}
 async function openCtrlDocumentos(historial=false){
   ctrlAuditar('CUMPLIMIENTO_OBRA','ABRIR');const {data,error}=await fetchAllRows(()=>sb.from('v_control_documentos_semaforo').select('*').eq('obra_id',OBRA.id));if(error){toast(ctrlFaltaScript(error),'err');return;}
   const todos=(data||[]).sort((x,y)=>String(x.fecha_vencimiento||'9999').localeCompare(String(y.fecha_vencimiento||'9999'))),pasado=x=>['RENOVADO','ANULADO'].includes(x.estado_manual),escribe=puedeEditarTrabajador();
   const viejos=todos.filter(pasado),a=historial?todos:todos.filter(x=>!pasado(x));window._CTRLDOCS=a;
-  modal(ctrlNav('🗂️ Expediente de cumplimiento')+`<div class="m-body"><div style="display:flex;gap:8px;flex-wrap:wrap">${escribe?'<button class="btn dark" onclick="openCtrlNuevoDocumento()">＋ Documento</button>':''}<button class="btn" onclick="ctrlExportDocumentos()">⬇ Excel</button>${viejos.length?`<button class="btn" onclick="openCtrlDocumentos(${!historial})">${historial?'Ocultar':'Ver'} renovados y anulados (${viejos.length})</button>`:''}</div>
-  ${ctrlTabla(['Tipo','Documento / tercero','Folio','Vence','Semáforo','Responsable','Evidencia','Acción'],a.map(x=>`<tr><td>${esc(typeof textoEstado==='function'?textoEstado(x.tipo):x.tipo)}</td><td><b>${esc(x.titulo)}</b><br><span style="font-size:10px">${esc(x.tercero||'')}</span>${pasado(x)&&x.cambio_motivo?`<br><span style="font-size:10px;color:var(--mut)">${esc(x.cambio_motivo)} · ${esc(x.cambio_por||'')} · ${fmtD(x.cambio_en)}</span>`:''}</td><td>${esc(x.folio||'—')}</td><td>${fmtD(x.fecha_vencimiento)||'—'}</td><td>${ctrlEstado(x.semaforo)}</td><td>${esc(x.responsable||'—')}</td><td>${x.evidencia_url?`<a href="${esc(x.evidencia_url)}" target="_blank" rel="noopener">Abrir</a>`:'Pendiente'}</td><td style="white-space:nowrap">${escribe&&!pasado(x)?`<button class="btn${['VENCIDO','POR_VENCER'].includes(x.semaforo)?' dark':''}" onclick="openCtrlNuevoDocumento('${x.id}','RENOVAR')">Renovar</button> <button class="btn" onclick="openCtrlNuevoDocumento('${x.id}','CORREGIR')">Corregir</button> <button class="btn" onclick="ctrlAnularDocumento('${x.id}')">Anular</button>`:''}</td></tr>`),'Sin documentos de cumplimiento.')}</div>`,'lg');
+  modal(ctrlNav('🗂️ Expediente de cumplimiento')+`<div class="m-body" data-lista="openCtrlDocumentos"><div style="display:flex;gap:8px;flex-wrap:wrap">${escribe?'<button class="btn dark" onclick="openCtrlNuevoDocumento()">＋ Documento</button>':''}<button class="btn" onclick="ctrlExportDocumentos()">⬇ Excel</button>${viejos.length?`<button class="btn" onclick="openCtrlDocumentos(${!historial})">${historial?'Ocultar':'Ver'} renovados y anulados (${viejos.length})</button>`:''}</div>
+  ${ctrlTabla(['Tipo','Documento / tercero','Folio','Vence','Semáforo','Responsable','Evidencia','Acción'],a.map(x=>`<tr><td>${esc(String(x.tipo||'').replaceAll('_',' '))}</td><td><b>${esc(x.titulo)}</b><br><span style="font-size:10px">${esc(x.tercero||'')}</span>${pasado(x)&&x.cambio_motivo?`<br><span style="font-size:10px;color:var(--mut)">${esc(x.cambio_motivo)} · ${esc(x.cambio_por||'')} · ${fmtD(x.cambio_en)}</span>`:''}</td><td>${esc(x.folio||'—')}</td><td>${fmtD(x.fecha_vencimiento)||'—'}</td><td>${ctrlEstado(x.semaforo)}</td><td>${esc(x.responsable||'—')}</td><td>${x.evidencia_url?`<a href="${esc(x.evidencia_url)}" target="_blank" rel="noopener">Abrir</a>`:'Pendiente'}</td><td style="white-space:nowrap">${escribe&&!pasado(x)?`<button class="btn${['VENCIDO','POR_VENCER'].includes(x.semaforo)?' dark':''}" onclick="openCtrlNuevoDocumento('${x.id}','RENOVAR')">Renovar</button> <button class="btn" onclick="openCtrlNuevoDocumento('${x.id}','CORREGIR')">Corregir</button> <button class="btn" onclick="ctrlAnularDocumento('${x.id}')">Anular</button>`:''}</td></tr>`),'Sin documentos de cumplimiento.')}</div>`,'lg');
 }
 /* Sin documento: captura nueva. RENOVAR guarda uno nuevo y saca al anterior de los vencidos; CORREGIR cambia el mismo renglón. */
 function openCtrlNuevoDocumento(id=null,accion='NUEVO'){
   const x=id?(window._CTRLDOCS||[]).find(d=>d.id===id):null;if(id&&!x)return;
-  const ren=accion==='RENOVAR',v=k=>x?esc(x[k]??''):'',sel=(o,k,def)=>o.map(t=>`<option ${(x?x[k]:def)===t?'selected':''}>${t}</option>`).join('');
-  window._CTRLDOC={id,accion,version:x?.updated_at||null};
+  const ren=accion==='RENOVAR',v=k=>x?esc(x[k]??''):'',sel=(o,k,def)=>o.map(t=>`<option value="${t}" ${(x?x[k]:def)===t?'selected':''}>${t.replaceAll('_',' ')}</option>`).join('');
+  window._CTRLDOC={id,accion,version:x?.updated_at||null};window._CTRLOP=nuevaOperacion();
   modal(ctrlNav(ren?'🔄 Renovar documento':x?'✎ Corregir documento':'＋ Documento de cumplimiento','openCtrlDocumentos')+`<div class="m-body">${ren?`<p style="font-size:12.5px;margin-bottom:12px">Captura los datos del documento nuevo. El anterior (vence ${fmtD(x.fecha_vencimiento)||'sin fecha'}) queda como <b>RENOVADO</b> y sale de los vencidos.</p>`:''}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
     <div><label for="cd-t">Tipo</label><select id="cd-t">${sel(['SIROC','REPSE','CONTRATO','OPINION_32D','OPINION_IMSS','OPINION_INFONAVIT','POLIZA','LICENCIA','OTRO'],'tipo','SIROC')}</select></div>
     <div><label for="cd-n">Título *</label><input id="cd-n" value="${v('titulo')}"></div><div><label for="cd-ter">Tercero / emisor</label><input id="cd-ter" value="${v('tercero')}"></div><div><label for="cd-fol">Folio${ren?' del documento nuevo':''}</label><input id="cd-fol" value="${ren?'':v('folio')}"></div>
@@ -442,7 +507,7 @@ function openCtrlNuevoDocumento(id=null,accion='NUEVO'){
     <div><label for="cd-al">Alertar con días</label><input id="cd-al" type="number" min="0" max="365" value="${x?.alerta_dias??30}"></div><div><label for="cd-es">Estado</label><select id="cd-es">${sel(['VIGENTE','EN_TRAMITE','NO_APLICA','SUSPENDIDO'],'estado_manual','VIGENTE')}</select></div>
     <div><label for="cd-res">Responsable</label><input id="cd-res" value="${v('responsable')}"></div><div><label for="cd-url">Enlace evidencia</label><input id="cd-url" placeholder="https://..." value="${ren?'':v('evidencia_url')}"></div>
     <div style="grid-column:1/-1"><label for="cd-obs">Observaciones</label><textarea id="cd-obs" rows="2">${v('observaciones')}</textarea></div></div></div>
-    <div class="m-foot"><button class="btn" onclick="openCtrlDocumentos()">Cancelar</button><button class="btn dark" id="cd-ok" onclick="ctrlGuardarDocumento()">${ren?'Guardar renovación':'Guardar'}</button></div>`,'md');
+    <div class="m-foot"><button class="btn" onclick="openCtrlDocumentos()">Cancelar</button><button class="btn dark" id="cd-ok" onclick="unaVez(this,ctrlGuardarDocumento)">${ren?'Guardar renovación':'Guardar'}</button></div>`,'md');
 }
 async function ctrlGuardarDocumento(){
   const c=window._CTRLDOC||{accion:'NUEVO'},titulo=$('cd-n').value.trim();if(!titulo){toast('Escribe el título.','err');return;}
@@ -451,19 +516,33 @@ async function ctrlGuardarDocumento(){
   if(c.accion==='RENOVAR'&&!ve){toast('Captura el vencimiento del documento nuevo.','err');return;}
   const f={obra_id:OBRA.id,tipo:$('cd-t').value,titulo,tercero:$('cd-ter').value.trim(),folio:$('cd-fol').value.trim(),fecha_emision:em||null,fecha_vencimiento:ve||null,
     alerta_dias:Number.isInteger(al)?Math.min(365,Math.max(0,al)):30,evidencia_url:$('cd-url').value.trim()||null,responsable:$('cd-res').value.trim(),estado_manual:$('cd-es').value,observaciones:$('cd-obs').value.trim(),creado_por_email:USER.email||''};
-  const btn=$('cd-ok');if(btn?.disabled)return;if(btn)btn.disabled=true;markWrite();
+  const op=window._CTRLOP,ventana=ctrlVentana();markWrite();
   if(c.id){
-    const r=await sb.rpc('control_documento_cumplimiento',{p_accion:c.accion,p_id:c.id,p_datos:{...f,version:c.version}});
-    if(r.error){if(btn)btn.disabled=false;toast(ctrlFaltaScript(r.error),'err');return;}
-    toast(c.accion==='RENOVAR'?'Documento renovado; el anterior ya no cuenta como vencido.':'Documento corregido.','ok');openCtrlDocumentos();return;
+    const hecho=await ctrlCambiarDocumento(c,f);if(hecho.error){toast(hecho.error,'err');return;}
+    toast(c.accion==='RENOVAR'?'Documento renovado; el anterior ya no cuenta como vencido.':'Documento corregido.','ok');await ctrlTrasGuardar(ventana,openCtrlDocumentos);return;
   }
-  const {data,error}=await sb.from(CTRL_TABLAS.docs).insert(f).select('id').single();if(error){if(btn)btn.disabled=false;toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('CUMPLIMIENTO_OBRA','REGISTRAR',f,'DOCUMENTO',data.id);toast('Documento guardado.','ok');openCtrlDocumentos();
+  const {error}=await guardarNuevo(CTRL_TABLAS.docs,f,op,{que:'el documento'});if(error){toast(ctrlFaltaScript(error),'err');return;}
+  await ctrlAuditar('CUMPLIMIENTO_OBRA','REGISTRAR',f,'DOCUMENTO',op.id);toast('Documento guardado.','ok');await ctrlTrasGuardar(ventana,openCtrlDocumentos);
+}
+/* Corregir o renovar. Si se cortó la respuesta, o el servidor ve otra versión porque el intento anterior sí llegó, se relee antes de
+   decir que falló: la corrección se reconoce por sus datos y la renovación por el documento que sustituye al anterior. */
+async function ctrlCambiarDocumento(c,f){
+  const {error}=await sb.rpc('control_documento_cumplimiento',{p_accion:c.accion,p_id:c.id,p_datos:{...f,version:c.version}});
+  if(!error)return {};
+  if(!sinRespuesta(error)&&!c.dudoso)return {error:ctrlFaltaScript(error)};
+  const q=sb.from(CTRL_TABLAS.docs).select('*').eq('obra_id',f.obra_id),l=await(c.accion==='RENOVAR'?q.eq('sustituye_a',c.id):q.eq('id',c.id));
+  c.dudoso=true;if(l.error)return {error:avisoDudoso(c.accion==='RENOVAR'?'la renovación':'la corrección')};
+  if((l.data||[]).some(x=>mismoDato(x,f)))return {};
+  if(c.accion==='RENOVAR'&&l.data?.length)return {error:'La renovación ya quedó guardada en el intento anterior, con los datos de entonces. Actualiza la lista y corrígela ahí.'};
+  return {error:sinRespuesta(error)?'No se guardó porque se cortó la conexión. Vuelve a guardar: no se va a repetir.':ctrlFaltaScript(error)};
 }
 function ctrlAnularDocumento(id){
   const x=(window._CTRLDOCS||[]).find(d=>d.id===id);if(!x||!puedeEditarTrabajador())return;
   ctrlPedirMotivo({titulo:'Anular documento',aviso:`${x.titulo}${x.folio?' · folio '+x.folio:''}. Se conserva en el historial y deja de contar.${x.sustituye_a?' El documento al que renovó vuelve a quedar vigente.':''}`,boton:'Anular documento',guardar:async motivo=>{
-    const r=await sb.rpc('control_documento_cumplimiento',{p_accion:'ANULAR',p_id:id,p_datos:{motivo,version:x.updated_at}});if(r.error)throw r.error;
-    closeModal2();toast('Documento anulado.','ok');openCtrlDocumentos();}});
+    const r=await sb.rpc('control_documento_cumplimiento',{p_accion:'ANULAR',p_id:id,p_datos:{motivo,version:x.updated_at}});
+    // Sin respuesta, o al repetir un intento que sí llegó, vale lo que quedó guardado.
+    if(r.error){const l=await sb.from(CTRL_TABLAS.docs).select('estado_manual').eq('id',id).maybeSingle();if(l.error||l.data?.estado_manual!=='ANULADO')throw r.error;}
+    closeModal2();toast('Documento anulado.','ok');await openCtrlDocumentos();}});
 }
 async function ctrlExportDocumentos(){const a=window._CTRLDOCS||[];await ctrlExportar('EXPEDIENTE DE CUMPLIMIENTO',['TIPO','TÍTULO','TERCERO','FOLIO','EMISIÓN','VENCIMIENTO','SEMÁFORO','DÍAS RESTANTES','RESPONSABLE','EVIDENCIA'],a.map(x=>[x.tipo,x.titulo,x.tercero||'',x.folio||'',x.fecha_emision||'',x.fecha_vencimiento||'',x.semaforo,x.dias_restantes??'',x.responsable||'',x.evidencia_url||'']),'EXPEDIENTE_CUMPLIMIENTO','CUMPLIMIENTO_OBRA');}
 /* Dinero que ya salió en la semana: transferencias EXITOSAS (el mismo folio capturado como global e individual cuenta una
@@ -511,21 +590,23 @@ async function openCtrlCostos(semElegida){
       <div><label>Presupuesto otros</label><input id="co-po" type="number" step=".01" value="${b.presupuesto_otros||0}"></div><div><label>Carga patronal real (según SUA)</label><input id="co-rc" type="number" step=".01" value="${b.real_carga_patronal||0}"></div>
       <div><label>Otros reales</label><input id="co-ro" type="number" step=".01" value="${b.real_otros||0}"></div><div><label>Observaciones</label><input id="co-obs" value="${esc(b.observaciones||'')}"></div></div>
     <div class="fhint" style="margin-top:8px">Pagado de ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}: transferencias de nómina $${money(r.transfer)} · cheques de sueldo $${money(r.cheques)}${r.prevision?` · previsión $${money(r.prevision)}`:''} · finiquitos $${money(r.finiquitos)}. Cuentan las transferencias exitosas y los cheques expedidos o entregados; un cheque pendiente todavía no es gasto. La carga real se captura desde la determinación del SUA.${r.sinVinculo?` Hay $${money(r.sinVinculo)} en transferencias sin trabajador identificado, no incluidos.`:''}${avisoProy?` No se pudo calcular la proyección: ${esc(avisoProy)}`:''}</div></div>
-    <div class="m-foot"><span id="co-aviso" class="fhint" role="status" style="color:var(--amber)"></span>${puedeEditarTrabajador()?'<button class="btn dark" id="co-guardar" onclick="ctrlGuardarCosto()">💾 Guardar presupuesto y reales</button>':''}</div>`,'lg');
+    <div class="m-foot"><span id="co-aviso" class="fhint" role="status" style="color:var(--amber)"></span>${puedeEditarTrabajador()?'<button class="btn dark" id="co-guardar" onclick="unaVez(this,ctrlGuardarCosto)">💾 Guardar presupuesto y reales</button>':''}</div>`,'lg');
 }
 function ctrlCambiarSemanaCostos(){openCtrlCostos(parseInt($('co-sem').value)||semObra());}
 // Los importes en pantalla son de la semana consultada: con otro número escrito no se guarda (reemplazaría el de esa semana).
 function ctrlAvisoSemanaCostos(){
   const x=window._CTRLCOST,igual=!!x&&parseInt($('co-sem')?.value)===x.sem&&OBRA?.id===x.obra,b=$('co-guardar'),t=$('co-aviso');
-  if(b)b.disabled=!igual;if(t)t.textContent=igual?'':`Estos importes son de ${typeof periodoBreve==='function'?periodoBreve(x?.sem??'—'):'S'+(x?.sem??'—')}. Pulsa «Consultar» para ver y guardar la otra semana.`;
+  if(b&&!b.closest?.('.overlay')?.dataset?.guardando)b.disabled=!igual;if(t)t.textContent=igual?'':`Estos importes son de ${typeof periodoBreve==='function'?periodoBreve(x?.sem??'—'):'S'+(x?.sem??'—')}. Pulsa «Consultar» para ver y guardar la otra semana.`;
   return igual;
 }
 async function ctrlGuardarCosto(){
   if(!ctrlAvisoSemanaCostos()){toast('Pulsa «Consultar» antes de guardar: los importes en pantalla son de otra semana.','err');return;}
   const sem=window._CTRLCOST.sem,f={obra_id:OBRA.id,semana:sem,periodo:'TODOS',contratista:'',presupuesto_nomina:Number($('co-pn').value)||0,presupuesto_prevision:Number($('co-pp').value)||0,presupuesto_finiquitos:Number($('co-pf').value)||0,presupuesto_carga_patronal:Number($('co-pc').value)||0,presupuesto_otros:Number($('co-po').value)||0,real_carga_patronal:Number($('co-rc').value)||0,real_otros:Number($('co-ro').value)||0,observaciones:$('co-obs').value.trim(),creado_por_email:USER.email||''};
-  const v=await sb.from(CTRL_TABLAS.costos).select('updated_at').eq('obra_id',f.obra_id).eq('semana',sem).eq('periodo','TODOS').eq('contratista','').maybeSingle();
+  const v=await sb.from(CTRL_TABLAS.costos).select('*').eq('obra_id',f.obra_id).eq('semana',sem).eq('periodo','TODOS').eq('contratista','').maybeSingle();
   if(v.error){toast(ctrlFaltaScript(v.error),'err');return;}
-  if((v.data?.updated_at||null)!==(window._CTRLCOST.b?.updated_at||null)){toast('Otra persona guardó esta semana mientras la tenías abierta. Pulsa «Consultar» y vuelve a capturar tu cambio.','err');return;}
-  markWrite();const {data,error}=await sb.from(CTRL_TABLAS.costos).upsert(f,{onConflict:'obra_id,semana,periodo,contratista'}).select('id').single();if(error){toast(ctrlFaltaScript(error),'err');return;}await ctrlAuditar('COSTOS_OBRA','GUARDAR',f,'PRESUPUESTO',data.id);toast('Costo y presupuesto guardados.','ok');openCtrlCostos(sem);
+  // Si la respuesta de un intento anterior se perdió, lo guardado es lo propio y no lo de otra persona.
+  const enviados=window._CTRLCOST.enviados||(window._CTRLCOST.enviados=[]),propio=!!v.data&&enviados.some(x=>mismoDato(v.data,x));
+  if(!propio&&(v.data?.updated_at||null)!==(window._CTRLCOST.b?.updated_at||null)){toast('Otra persona guardó esta semana mientras la tenías abierta. Pulsa «Consultar» y vuelve a capturar tu cambio.','err');return;}
+  enviados.push(f);markWrite();const {data,error}=await sb.from(CTRL_TABLAS.costos).upsert(f,{onConflict:'obra_id,semana,periodo,contratista'}).select('id').single();if(error){toast(sinRespuesta(error)?avisoDudoso('el presupuesto'):ctrlFaltaScript(error),'err');return;}await ctrlAuditar('COSTOS_OBRA','GUARDAR',f,'PRESUPUESTO',data.id);toast('Costo y presupuesto guardados.','ok');openCtrlCostos(sem);
 }
 async function ctrlExportCostos(){const x=window._CTRLCOST;if(!x)return;const b=x.b||{},r=x.r;await ctrlExportar('COSTO REAL DE OBRA',['CONCEPTO','PRESUPUESTO','REAL PAGADO'],[['Nómina',b.presupuesto_nomina||0,redondearCentavos(r.transfer+r.cheques)],['Previsión social',b.presupuesto_prevision||0,r.prevision],['Finiquitos',b.presupuesto_finiquitos||0,r.finiquitos],['Carga patronal',b.presupuesto_carga_patronal||0,b.real_carga_patronal||0],['Otros',b.presupuesto_otros||0,b.real_otros||0],['TOTAL',x.pres,x.real],['COMPROMETIDO · CHEQUES SIN EXPEDIR','',r.comprometido],['PROYECCIÓN DEL MOTOR','',r.proyeccion??'']],`COSTO_REAL_S${x.sem}`,'COSTOS_OBRA');}

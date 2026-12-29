@@ -27,7 +27,7 @@ let n=0;const eq=(a,b,m)=>{assert.deepEqual(a,b,m);n++;};
  const nodo=()=>({innerHTML:'',textContent:'',value:'clave',disabled:false}),el={},avisos=[];let resp;
  const d=vm.createContext({$:id=>el[id]??=nodo(),USER:{email:'cuenta@ejemplo.test'},OBRAS:[{id:'o1',nombre:'CENTRO'}],OBRA:null,WORKERS:[],esAdmin:()=>true,markWrite(){},toast:m=>avisos.push(m),closeModal(){avisos.push('CERRADO');},loadObras:async()=>{},renderObraBar(){},esc:String,showNavStep(){},setView(){},
   sb:{auth:{signInWithPassword:async()=>({error:null})},from:()=>{const q={delete:()=>q,eq:()=>q,select:()=>q,then:(r,x)=>Promise.resolve(resp).then(r,x)};return q;}}});
- vm.runInContext(extraer(modulo('01-sesion-centros-sincronizacion'),['execDeleteObra']),d);
+ vm.runInContext(modulo('121-guardado-confirmado'),d);vm.runInContext(extraer(modulo('01-sesion-centros-sincronizacion'),['execDeleteObra']),d);
  resp={data:[],error:null};await vm.runInContext("execDeleteObra('o1')",d);
  assert.match(el['del-obra-msg'].textContent,/No se eliminó: sólo la cuenta administradora/);n++;eq(avisos,[],'ni aviso de éxito ni ventana cerrada');
  resp={data:null,error:{message:'update or delete on table "obras" violates foreign key constraint'}};await vm.runInContext("execDeleteObra('o1')",d);
