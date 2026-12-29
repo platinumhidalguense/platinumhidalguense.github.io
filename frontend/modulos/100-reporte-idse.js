@@ -204,47 +204,57 @@
     es una modificación de salario, no parte del alta. Sin historial (o sin SDI en él) se usa la ficha sólo si es su ingreso
     vigente. Se presenta con 2 decimales redondeados, igual que el TXT de altas SUA (Math.round(sdi*100)). */
  const CORRECCION_SDI_MS=7*864e5;
- /* Correcciones de SDI que forman parte del ingreso e (ver arriba): filas del historial. */
- function correccionesIngreso(e,hs,eventos){
+ /* Aumento del «Ajuste de salarios» (116) que se puso en la ficha con esta fila del historial. aplicados: los de la persona,
+    [{sdi,desde,t,ap}]. Cada uno es una sola fila: la primera que llega a ese SDI. Si después baja y vuelve al mismo importe, es otro cambio.
+    Se da un día de margen porque «ap» es la hora de la computadora donde se aplicó. */
+ const llegaA=(x,y)=>y.accion==='MODIFICACION'&&Math.abs(Number(x.sdi)-Number(y.sdi))<.015&&Math.abs(Number(x.sdi)-Number(y.a_sdi))>=.00005&&Date.parse(y.fecha)>=Date.parse(x.ap)-864e5;
+ const delAjuste=(h,hs,aplicados=[])=>aplicados.findLast(x=>hs.find(y=>llegaA(x,y))===h)||null;
+ /* Correcciones de SDI que forman parte del ingreso e (ver arriba): filas del historial. Un aumento que rige después del ingreso no lo es. */
+ function correccionesIngreso(e,hs,eventos,aplicados){
   const i=hs.findIndex(h=>String(h.id)===String(e.historial_id)),out=[];
   if(i<0||String(e.id).startsWith('p'))return out;
   const t0=Math.max(Date.parse(hs[i].fecha),fechaValida(e.fecha)?Date.parse(e.fecha+'T06:00:00Z'):0),otros=new Set(eventos.filter(x=>x!==e&&x.historial_id!=null).map(x=>String(x.historial_id)));
   for(const r of hs.slice(i+1)){
    if(r.accion==='BAJA'||r.accion==='REACTIVACION'||otros.has(String(r.id)))break;
    if(r.accion!=='MODIFICACION')continue;
-   if(!(Date.parse(r.fecha)-t0<=CORRECCION_SDI_MS))break;
+   if(!(Date.parse(r.fecha)-t0<=CORRECCION_SDI_MS)||delAjuste(r,hs,aplicados)?.desde>e.fecha)break;
    out.push(r);
   }
   return out;
  }
  function importeSDI(v){const n=Number(v);return v!=null&&v!==''&&Number.isFinite(n)&&n>0?Math.round(n*100)/100:null;}
- function sdiIngreso(e,hs,ficha,eventos){
+ function sdiIngreso(e,hs,ficha,eventos,aplicados){
   const vigente=()=>eventos.filter(x=>x.tipo==='ALTA').pop()===e?importeSDI(ficha?.sdi):null;
   const i=hs.findIndex(h=>String(h.id)===String(e.historial_id));
   if(i<0)return vigente();
   const h=hs[i],previo=String(e.id).startsWith('p'); // estado anterior al historial: el SDI de ese momento
   let sdi=importeSDI(previo?h.a_sdi:h.sdi);
-  for(const r of correccionesIngreso(e,hs,eventos))sdi=importeSDI(r.sdi)??sdi;
+  for(const r of correccionesIngreso(e,hs,eventos,aplicados))sdi=importeSDI(r.sdi)??sdi;
   return sdi??vigente();
  }
  /* Modificaciones de salario (2026-12-23): cambios del SDI capturados en el centro que mueven el importe a 2 decimales, de una
     persona que no quedó dada de baja. El historial sólo guarda cuándo se capturó: esa es la fecha propuesta. Varios cambios de
     la misma persona en una semana son uno (del primer SDI al último). en_ingreso: corrige el SDI de un alta reciente, o se guardó
     junto con ella: el alta ya lo lleva (ver sdiIngreso); no cuenta si el alta se capturó más de 30 días después de su fecha
-    (carga de personal que ya trabajaba). Una primera captura (sin SDI antes en ese ciclo) no es modificación. */
+    (carga de personal que ya trabajaba). Una primera captura (sin SDI antes en ese ciclo) no es modificación.
+    Un aumento del ajuste va con la fecha en que rige (ajuste: es de ahí; escrito: cuándo se decidió), y la corrección de su SDI que se
+    le hace esa misma semana, también. Si lo que cambia es el salario diario es otro aumento, con su fecha; si vuelve al que tenía antes,
+    el ajuste se deshizo. */
  const diaMexico=ts=>Number.isFinite(Date.parse(ts))?fechaMexico(new Date(ts)):null;
- function cambiosSDI(hs,eventos,obraId,semanas){
+ function cambiosSDI(hs,eventos,obraId,semanas,aplicados){
   const recientes=eventos.filter(e=>e.tipo==='ALTA'&&!String(e.id).startsWith('p')&&!(fechaValida(e.fecha)&&Date.parse(e.capturado)-Date.parse(e.fecha)>30*864e5));
-  const delIngreso=new Set(recientes.flatMap(e=>[e.historial_id,...correccionesIngreso(e,hs,eventos).map(h=>h.id)]).map(String)),grupos=new Map();
-  let ultimo=null; // último SDI del ciclo: un SDI borrado y vuelto a capturar se compara con el que tenía
+  const delIngreso=new Set(recientes.flatMap(e=>[e.historial_id,...correccionesIngreso(e,hs,eventos,aplicados).map(h=>h.id)]).map(String)),grupos=new Map();
+  let rige=null,ultimo=null; // último SDI del ciclo: un SDI borrado y vuelto a capturar se compara con el que tenía
   for(const h of hs){
    const previo=importeSDI(h.a_sdi)??ultimo;
    ultimo=['ALTA','BAJA','REACTIVACION'].includes(h.accion)?importeSDI(h.sdi):importeSDI(h.sdi)??previo;
    if(h.accion!=='MODIFICACION'||h.obra_id!==obraId||h.est==='BAJA')continue;
    const antes=previo,sdi=importeSDI(h.sdi);
-   if(!antes||!sdi||antes===sdi)continue;
-   const fecha=diaMexico(h.fecha),s=semanaDe(semanas,fecha),en_ingreso=delIngreso.has(String(h.id)),k=(s.semana?.id||s.motivo+fecha)+'|'+en_ingreso;
-   grupos.set(k,{sdi_previo:grupos.get(k)?.sdi_previo??antes,sdi,fecha,en_ingreso,semana:s.semana||null,motivo:s.motivo,evento:'s'+h.id,historial_id:h.id,capturado:h.fecha});
+   if(!sdi||antes===sdi)continue;const suyo=delAjuste(h,hs,aplicados);if(!antes&&!suyo)continue;
+   const fecha=diaMexico(h.fecha),s=semanaDe(semanas,fecha),en_ingreso=delIngreso.has(String(h.id)),k0=(s.semana?.id||s.motivo+fecha)+'|'+en_ingreso,x=en_ingreso?null:suyo,otro=h.sd!==h.a_sd&&Number(h.sd)!==Number(h.a_sd)&&Number(h.sd)!==rige?.sd0;
+   if(x||rige?.k0!==k0||otro)rige=x&&{k0,desde:x.desde,sd0:rige?.k0===k0&&rige.desde===x.desde?rige.sd0:Number(h.a_sd)};
+   const k=k0+'|'+(rige?.desde||'');
+   grupos.set(k,{sdi_previo:grupos.get(k)?.sdi_previo??antes,sdi,fecha:rige?.desde||fecha,en_ingreso,semana:s.semana||null,motivo:s.motivo,evento:'s'+h.id,historial_id:h.id,capturado:h.fecha,...(rige?{ajuste:true,programado:true,escrito:x?.t||h.fecha}:{})});
   }
   return [...grupos.values()].filter(g=>g.sdi!==g.sdi_previo);
  }
@@ -275,8 +285,8 @@
  /* Movimientos de un centro. filas: historial efectivo de las personas involucradas (todos sus centros); fichas: fichas
     vigentes o de papelera de esas personas; obras: catálogo con registro patronal; observaciones: Map historial_id →
     {despues, antes} de los cambios directos de centro (opcional). episodios: Map persona → sus altas, reingresos y bajas en
-    cualquier centro, por fecha. */
- function construir({obraId,filas=[],fichas=[],obras=[],semanas=[],observaciones=new Map()}){
+    cualquier centro, por fecha. aplicados: persona → aumentos del ajuste de salarios puestos en su ficha. */
+ function construir({obraId,filas=[],fichas=[],obras=[],semanas=[],observaciones=new Map(),aplicados={}}){
   const porTrab=new Map(),fichaDe=new Map(fichas.filter(w=>w&&w.id).map(w=>[w.id,w]));
   for(const h of filas){
    if(!h||!h.trabajador_id||!ACCIONES.includes(h.accion))continue;
@@ -299,7 +309,7 @@
    for(const e of r.eventos){
     if(e.obra_id!==obraId)continue;
     const base={trabajador_id:id,tipo:e.tipo,subtipo:e.subtipo,fecha:e.fecha,evento:e.id,historial_id:e.historial_id,capturado:e.capturado,...persona,
-     ...(e.tipo==='ALTA'?{sdi:sdiIngreso(e,hs,w,r.eventos)}:{motivo_baja:w&&normFecha(w.fecha_baja)===e.fecha?w.motivo_baja||null:null})};
+     ...(e.tipo==='ALTA'?{sdi:sdiIngreso(e,hs,w,r.eventos,aplicados[id])}:{motivo_baja:w&&normFecha(w.fecha_baja)===e.fecha?w.motivo_baja||null:null})};
     if(conserva&&e.subtipo==='ALTA'&&String(e.id).startsWith('h')){excepciones.push({...base,motivo:'ALTA_CONSERVA_ANTIGUEDAD',fecha_indicada:fechaReingreso(w.observaciones)});continue;}
     if(e.motivo||!fechaValida(e.fecha)){excepciones.push({...base,motivo:e.motivo||'FECHA_INVALIDA',fecha_previa:e.fecha_previa||null,baja_relacionada:e.baja_relacionada||null});continue;}
     const s=semanaDe(semanas,e.fecha);
@@ -308,7 +318,7 @@
     if(vistos.has(llave)){vistos.get(llave).duplicados++;continue;} // mismo evento (persona, tipo y fecha efectiva)
     const m={...base,semana_id:s.semana.id,duplicados:0};vistos.set(llave,m);movimientos.push(m);
    }
-   for(const {semana,motivo,...c} of cambiosSDI(hs,r.eventos,obraId,semanas)){
+   for(const {semana,motivo,...c} of cambiosSDI(hs,r.eventos,obraId,semanas,aplicados[id])){
     const base={trabajador_id:id,tipo:'MODIFICACION',subtipo:'MODIFICACION',...persona,...c};
     if(semana)movimientos.push({...base,semana_id:semana.id,duplicados:0});else excepciones.push({...base,motivo});
    }
@@ -339,7 +349,7 @@
  /* ---------------- Lecturas (sólo lectura, paginadas, contexto vigente) ---------------- */
  const COLS_FICHA='id,obra_id,eliminado,estatus,fecha_alta,fecha_baja,fecha_reingreso,nss,curp,nombres,primer_apellido,segundo_apellido,observaciones,sdi,no_trab,registro_patronal,motivo_baja';
  const COLS_HIST='id,obra_id,trabajador_id,accion,fecha,alta:datos_despues->>fecha_alta,baja:datos_despues->>fecha_baja,re:datos_despues->>fecha_reingreso,est:datos_despues->>estatus,obra:datos_despues->>obra_id,'
-  +'a_alta:datos_antes->>fecha_alta,a_baja:datos_antes->>fecha_baja,a_re:datos_antes->>fecha_reingreso,a_est:datos_antes->>estatus,a_obra:datos_antes->>obra_id,reversion:datos_despues->>reversion_historial_id,sdi:datos_despues->>sdi,a_sdi:datos_antes->>sdi';
+  +'a_alta:datos_antes->>fecha_alta,a_baja:datos_antes->>fecha_baja,a_re:datos_antes->>fecha_reingreso,a_est:datos_antes->>estatus,a_obra:datos_antes->>obra_id,reversion:datos_despues->>reversion_historial_id,sdi:datos_despues->>sdi,a_sdi:datos_antes->>sdi,sd:datos_despues->>sd,a_sd:datos_antes->>sd';
  const LOTE=80,PARALELO=3;
  async function enLotes(ids,fn,avance){
   const lotes=[];for(let i=0;i<ids.length;i+=LOTE)lotes.push(ids.slice(i,i+LOTE));
@@ -366,7 +376,7 @@
    (n,t)=>avance?.('Consultando historial laboral (lote '+n+' de '+t+')…'));
   // Observaciones sólo de los cambios directos de centro de este centro (fecha informativa en la excepción).
   const cambios=filas.filter(h=>h.accion==='MODIFICACION'&&h.a_obra&&h.obra&&h.a_obra!==h.obra&&(h.a_obra===obra.id||h.obra===obra.id)).map(h=>h.id);
-  const obs=cambios.length?await enLotes(cambios,(lote,i)=>leer('historial','obs'+i,q=>q.select('id,despues:datos_despues->>observaciones,antes:datos_antes->>observaciones').in('id',lote))):[];
+  const obs=cambios.length?await enLotes(cambios,(lote,i)=>leer('historial','obs'+i,q=>q.select('id,despues:datos_despues->>observaciones,antes:datos_antes->>observaciones,numero:datos_antes->>no_trab').in('id',lote))):[];
   return {periodos:cal?.periodos||[],fichas:[...fichasCentro,...fichasFuera],filas,observaciones:new Map(obs.map(o=>[String(o.id),o]))};
  }
  /* Historial efectivo de un conjunto de personas (columnas de reconstruir), en lotes; sólo lectura. Lo usa «Movimientos de

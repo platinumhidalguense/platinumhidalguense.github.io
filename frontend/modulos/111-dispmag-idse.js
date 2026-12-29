@@ -21,7 +21,8 @@
   ALTAS:Object.freeze({tipo:'ALTAS',subtipo:'ALTA',texto:'Sólo altas',uno:'alta',varios:'altas'}),
   REINGRESOS:Object.freeze({tipo:'ALTAS',subtipo:'REINGRESO',texto:'Sólo reingresos',uno:'reingreso',varios:'reingresos'}),
   BAJAS:Object.freeze({tipo:'BAJAS',texto:'Bajas',uno:'baja',varios:'bajas'}),
-  MODIFICACIONES:Object.freeze({tipo:'MODIFICACIONES',texto:'Salario',uno:'modificación de salario',varios:'modificaciones de salario'})
+  MODIFICACIONES:Object.freeze({tipo:'MODIFICACIONES',texto:'Salario',uno:'modificación de salario',varios:'modificaciones de salario'}),
+  AJUSTE:Object.freeze({tipo:'MODIFICACIONES',texto:'Ajuste de salarios',uno:'modificación de salario',varios:'modificaciones de salario'})
  });
  const TRABAJADOR=[['1','Permanente'],['2','Eventual'],['3','Eventual de la construcción'],['4','Eventual del campo']];
  const SALARIO=[['0','Fijo'],['1','Variable'],['2','Mixto']];
@@ -58,7 +59,7 @@
  }
  const N=()=>root.PLATINUM_IDSE;
  const textoError=e=>root.textoError?.(e)??String(e?.message??e??'');
- function nombreTxt(filtro,rp,obra,semana){return ['DISPMAG',filtro,rp,N().limpiar(obra?.nombre),String(semana.ejercicio),N().rotuloArchivo(semana)].filter(Boolean).join('_')+'.txt';}
+ function nombreTxt(filtro,rp,obra,semana,vigencia){return ['DISPMAG',filtro,rp,N().limpiar(obra?.nombre),...(vigencia?[vigencia]:[String(semana.ejercicio),N().rotuloArchivo(semana)])].filter(Boolean).join('_')+'.txt';}
  /* Límites del SDI con los valores fiscales de la plataforma: tope de 25 UMA y mínimo con prestaciones de ley (factor 1.0493).
     limitesDe: los de la fecha del movimiento; faltan dice qué valor de ese año todavía no se captura (se usa el último). */
  function limites(f){const c=v=>Math.round(v*100)/100;return {tope:c(Number(f.uma)*25),minimo:c(Number(f.sm)*1.0493)};}
@@ -70,12 +71,13 @@
  function diaHabilSiguiente(iso){const d=new Date(iso+'T00:00:00Z');do d.setUTCDate(d.getUTCDate()+1);while([0,6].includes(d.getUTCDay())||festivo(d.toISOString().slice(0,10)));return d.toISOString().slice(0,10);}
  const pesos=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
  /* Revisa un movimiento con las opciones del archivo y lo editado en su renglón. lim: límites del SDI, o cómo obtenerlos por fecha. errores: no entra al TXT. avisos: entra.
-    fuera: motivo por el que se propone sin marcar. episodios: altas y bajas de la persona, por fecha. */
+    fuera: motivo por el que se propone sin marcar. episodios: altas y bajas de la persona, por fecha. salidas: con qué SDI y fecha salió
+    en los TXT del ajuste (116), porque el acuse archivado no dice de qué importe fue. */
  function fueraDeEpisodio(fecha,episodios){
   const u=episodios.filter(e=>e.fecha<=fecha).pop(),texto=N().fechaTexto;
   return u?u.tipo==='BAJA'&&u.fecha<fecha?'Posterior a su baja del '+texto(u.fecha):'':episodios[0]?.tipo==='ALTA'?'Anterior a su ingreso del '+texto(episodios[0].fecha):'';
  }
- function revisar(tipo,m,{op={},ed={},hoy,lim,acuses=[],otrasFechas=new Set(),episodios=[]}){
+ function revisar(tipo,m,{op={},ed={},hoy,lim,acuses=[],otrasFechas=new Set(),episodios=[],salidas=[]}){
   const {fechaValida,fechaTexto,importeSDI}=N(),errores=[],avisos=[],t=TIPOS[tipo];
   let paterno=nombreImss(m.primer_apellido),materno=nombreImss(m.segundo_apellido);
   if(!paterno&&materno){paterno=materno;materno='';} // el IMSS pide el apellido único en «paterno»
@@ -101,20 +103,31 @@
   // Los campos aceptan espacios («14 400»): se revisa lo que quedó, no lo que se tecleó.
   if(d.guia.length>5)errores.push('La guía lleva hasta 5 dígitos');if(tipo==='ALTAS'&&d.umf.length>3)errores.push('La UMF lleva hasta 3 dígitos');
   let fuera='';
-  {const suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f));
+  {const suyos=acuses.filter(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())).map(a=>({f:String(a.fecha_doc||'').slice(0,10),archivado:a.created_at})).filter(a=>fechaValida(a.f))
+    .map(a=>{const h=salidas.findLast(h=>h.fecha===a.f&&Date.parse(h.t)<=Date.parse(a.archivado)),suyo=!!h&&Math.abs(h.sdi-d.sdi)<.015;return {...a,suyo,ajeno:h&&!suyo?h:null};});
    // Acuse con otra fecha que puede ser de este movimiento: cercano, o archivado después de capturarlo (el aumento rige desde
    // otro día; hasta el 23/12/2026 la constancia de un solo movimiento se archivaba con la fecha en que se subió).
-   const ajenos=!fechaOk?[]:suyos.filter(a=>!otrasFechas.has(a.f)),despues=ajenos.find(a=>m.capturado&&Date.parse(a.archivado)>Date.parse(m.capturado));
+   const ajenos=!fechaOk?[]:suyos.filter(a=>!otrasFechas.has(a.f)&&!a.ajeno),cuando=m.escrito||m.capturado,despues=ajenos.find(a=>cuando&&Date.parse(a.archivado)>Date.parse(cuando)&&!(m.programado&&a.f<m.fecha&&!m.fechas?.includes(a.f)));
+   const suFecha=suyos.filter(a=>a.f===d.fecha||a.f===m.fecha),propios=suFecha.filter(a=>!a.ajeno),ajeno=suFecha.find(a=>a.ajeno&&a.f===d.fecha)?.ajeno; // aunque se le haya cambiado la fecha
+   // El salario del ajuste se volvió a cambiar después de archivar ese acuse: el acuse no dice de qué importe fue.
+   const anterior=!!m.escrito&&propios.length>0&&propios.every(a=>Date.parse(a.archivado)<Date.parse(m.escrito));
    const otro=despues||ajenos.find(a=>Math.abs(Date.parse(a.f)-Date.parse(d.fecha))<=7*864e5),episodio=fechaOk&&tipo==='MODIFICACIONES'?fueraDeEpisodio(d.fecha,episodios):'';
-   if(suyos.some(a=>a.f===d.fecha||a.f===m.fecha))fuera=CON_ACUSE; // aunque se le haya cambiado la fecha
+   if(propios.length&&!anterior||m.en_ajuste==='ACUSE')fuera=CON_ACUSE;
    else if(!fechaOk)fuera=''; // primero se corrige la fecha
+   else if(suyos.some(a=>a.suyo&&!suFecha.includes(a)))fuera='Ya se presentó con este SDI desde el '+fechaTexto(suyos.find(a=>a.suyo&&!suFecha.includes(a)).f)+': márcala sólo si también va con esta fecha';
+   else if(ajeno)fuera='Se presentó con '+pesos(ajeno.sdi)+' y ahora son '+pesos(d.sdi)+': compara su acuse y, si falta, márcala con otra fecha';
    else if(tipo==='MODIFICACIONES'&&despues)fuera='Hay un acuse del '+fechaTexto(despues.f)+' archivado después de este cambio: márcala sólo si es de otro';
+   else if(propios.some(a=>a.f===d.fecha))fuera='Su acuse del '+fechaTexto(d.fecha)+' es de antes de cambiar este salario y puede ser de otro importe: compáralo y, si falta, márcala con otra fecha';
    else if(episodio)fuera=episodio;
+   else if(m.llego&&d.fecha<=m.llego)fuera='Llegó a este registro patronal el '+fechaTexto(m.llego)+': su alta aquí va con el salario nuevo. Márcala sólo si se presentó con el anterior, y con una fecha posterior';
+   else if(m.posterior&&d.fecha<=m.posterior)fuera='Su salario también cambió el '+fechaTexto(m.posterior)+': con esta fecha, en el IMSS quedaría vigente el de ese día. Márcala con una fecha posterior';
    else if(m.en_ingreso)fuera='Corrige el SDI de un alta reciente: márcala sólo si el alta se presentó con el anterior';
    else if(m.sdi_previo&&Math.abs(d.sdi-Math.min(m.sdi_previo,lim.tope))<0.015)fuera=m.sdi_previo>=lim.tope?'Ya cotizaba con el tope':'Sólo cambia un centavo';
-   else if(tipo!=='ALTAS'&&d.fecha>hoy)fuera='Fecha futura: IDSE la acepta a partir de ese día';
+   else if(m.en_ajuste)fuera=m.en_ajuste==='OTRO'?'Se volvió a cambiar desde la misma fecha: va el último cambio':'Va en «Ajuste de salarios»';
+   else if(tipo!=='ALTAS'&&d.fecha>hoy&&!m.programado)fuera='Fecha futura: IDSE la acepta a partir de ese día';
    else if(otro)avisos.push('Tiene acuse con otra fecha: '+fechaTexto(otro.f));
-   if(!fuera&&!otro&&acuses.some(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())&&!fechaValida(String(a.fecha_doc||'').slice(0,10))&&m.capturado&&Date.parse(a.created_at)>Date.parse(m.capturado)))avisos.push('Tiene un acuse sin fecha: revisa si es de este movimiento');
+   if(!fuera&&!otro&&acuses.some(a=>t.acuses.includes(String(a.subtipo||'').trim().toUpperCase())&&!fechaValida(String(a.fecha_doc||'').slice(0,10))&&cuando&&Date.parse(a.created_at)>Date.parse(cuando)))avisos.push('Tiene un acuse sin fecha: revisa si es de este movimiento');
+   if(fechaOk&&!fuera&&m.programado&&d.fecha>hoy&&d.fecha!==m.fecha)avisos.push('Súbela a partir del '+fechaTexto(d.fecha));
    if(fechaOk&&tipo==='ALTAS'&&d.fecha>diaHabilSiguiente(hoy))avisos.push('IDSE acepta altas con un día hábil de anticipación');
   }
   const incluir=ed.incluir??!fuera;
@@ -140,7 +153,7 @@
  /* abierto: centro de la plataforma al abrir (contexto de lectura). obra: centro elegido en la pantalla; puede ser otro.
     fechas: primer día de la semana elegida, que se busca en cada centro. sesion: opciones por registro patronal, por si el
     navegador no permite guardarlas. */
- const st={turno:0,abierto:null,obra:null,fechas:null,sinFechas:false,datos:null,semanas:[],resultado:null,acuses:new Map(),semana:null,filtro:'ALTAS_REINGRESOS',tipo:'ALTAS',pagina:0,filas:[],op:{},ed:new Map(),agregados:[],sesion:new Map()};
+ const st={ajuste:null,turno:0,abierto:null,obra:null,fechas:null,sinFechas:false,datos:null,semanas:[],resultado:null,acuses:new Map(),semana:null,filtro:'ALTAS_REINGRESOS',tipo:'ALTAS',pagina:0,filas:[],op:{},ed:new Map(),agregados:[],sesion:new Map()};
  const el=id=>document.getElementById(id);
  const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const plural=(n,a,b)=>n+' '+(n===1?a:b);
@@ -159,19 +172,23 @@
   return [...g].map(([k,os])=>`<optgroup label="${escH(k)}">${os.sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es')).map(o=>`<option value="${escH(o.id)}"${o.id===st.obra.id?' selected':''}>${escH(o.nombre)}</option>`).join('')}</optgroup>`).join('');
  }
  const esCorto=k=>k==='umf'||k==='guia';
- function abrir(){
+ /* filtro, centro y fecha (null = la semana de hoy) llegan de la ventana de archivos; sin ellos conserva lo último elegido. */
+ function abrir(filtro,centro,desde){
   const obra=obraActual();if(!obra){aviso('Selecciona un centro de trabajo.','err');return;}
   if(!N()){aviso('No cargó el cálculo de movimientos. Recarga la plataforma.','err');return;}
   if(st.abierto!==obra.id||!st.obra)Object.assign(st,{obra,fechas:null});
   else st.obra=catalogoObras().find(o=>o.id===st.obra.id)||obra;
-  st.abierto=obra.id;
+  st.abierto=obra.id;if(centro)st.obra=centro;if(desde!==undefined)st.fechas=desde;
+  if(FILTROS[filtro])Object.assign(st,{filtro,tipo:FILTROS[filtro].tipo});
+  const A=root.PLATINUM_ARCHIVOS,movimiento=`<fieldset class="idse-filtro-tipo"><legend>Movimiento</legend>${Object.entries(FILTROS).map(([k,x])=>`<label${k==='AJUSTE'?' id="idse-ajuste" hidden':''}><input type="radio" name="idse-tipo" value="${k}"${st.filtro===k?' checked':''}> ${x.texto} <span class="idse-cuenta" data-idse-cuenta="${k}"></span></label>`).join('')}</fieldset>`;
   modal(`<div class="m-head"><h2 id="idse-titulo">DISPMAG para IDSE</h2><span class="idse-contexto" id="idse-contexto"></span><button type="button" class="x" aria-label="Cerrar" onclick="closeModal()">×</button></div>
    <div class="m-body" id="idse-root">
+    ${A?'<div data-sin-guardar>'+A.barra('IDSE',null,movimiento)+'</div>':''}
     <div class="idse-filtros idse-filtros-dispmag" data-sin-guardar>
      <div class="idse-filtro-semana"><label for="idse-centro">Centro</label><select id="idse-centro">${centrosHtml()}</select></div>
      <div class="idse-filtro-semana"><label for="idse-semana">Semana</label><select id="idse-semana" disabled><option>Consultando calendario…</option></select></div>
      <div class="idse-generar" id="idse-txt"><button type="button" class="btn dark" disabled>Descargar TXT</button></div>
-     <fieldset class="idse-filtro-tipo"><legend>Movimiento</legend>${Object.entries(FILTROS).map(([k,x])=>`<label><input type="radio" name="idse-tipo" value="${k}"${st.filtro===k?' checked':''}> ${x.texto} <span class="idse-cuenta" data-idse-cuenta="${k}"></span></label>`).join('')}</fieldset>
+     ${A?'':movimiento}
     </div>
     <div class="idse-opciones" id="idse-opciones" data-sin-guardar></div>
     <p id="idse-estado" class="idse-estado" role="status" aria-live="polite"></p>
@@ -188,7 +205,7 @@
    <div class="m-foot"><button type="button" class="btn" id="idse-recargar" disabled>Actualizar</button><button type="button" class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg idse-modal');
   el('idse-centro').onchange=e=>{const o=catalogoObras().find(x=>x.id===e.target.value);if(!o)return;st.obra=o;return cargar();};
   el('idse-semana').onchange=e=>{const s=st.semanas.find(x=>x.id===e.target.value);if(!s)return;Object.assign(st,{semana:s,fechas:s.desde,sinFechas:false});st.op.fecha='';cambiar();};
-  for(const r of document.querySelectorAll('input[name="idse-tipo"]'))r.onchange=e=>{if(e.target.checked){st.filtro=e.target.value;st.tipo=FILTROS[st.filtro].tipo;cambiar();}};
+  for(const r of document.querySelectorAll('input[name="idse-tipo"]'))r.onchange=e=>{if(e.target.checked){const k=e.target.value;if(k==='AJUSTE'||esAjuste())st.op.fecha='';st.filtro=k;st.tipo=FILTROS[k].tipo;cambiar();}};
   // UMF y guía se aplican al escribir: así, al salir del campo no se rehace nada a mitad del clic en «Descargar» o en una casilla.
   const opcion=e=>{
    const k=e.target.dataset?.idseOp;if(!k)return;
@@ -207,7 +224,7 @@
     suyas con su propio calendario, así que el número puede ser otro. */
  async function cargar(){
   const I=N(),obra=st.obra,t=++st.turno,c=root.PLATINUM_PERSONAL?.contexto();
-  Object.assign(st,{datos:null,semanas:[],resultado:null,acuses:new Map(),semana:null,sinFechas:false,pagina:0,filas:[],ed:new Map(),agregados:[]});
+  Object.assign(st,{ajuste:null,datos:null,semanas:[],resultado:null,acuses:new Map(),semana:null,sinFechas:false,pagina:0,filas:[],ed:new Map(),agregados:[]});
   st.op={salario:'0',jornada:'0',trabajador:'',umf:'',guia:'',...guardadas()[rpCentro()],...st.sesion.get(rpCentro()),fecha:''};
   el('idse-root').dataset.turno=String(t);
   el('idse-contexto').textContent=[empresaDe(obra),rpCentro()?'Registro patronal '+rpCentro():'Sin registro patronal'].filter(Boolean).join(' · ');
@@ -224,13 +241,20 @@
    const base=typeof semanaBaseObra==='function'?semanaBaseObra(obra):(obra.semana_base||obra.fecha_inicio||'2026-03-30');
    const semanas=I.semanasCentro({periodos:datos.periodos,estricto,base:estricto?null:String(base).slice(0,10),hasta:new Date(Date.parse(hoyCentro())+91*864e5).toISOString().slice(0,10)}); // la numeración sigue corriendo (54, 55…)
    if(!semanas.length)throw Error(estricto?'El centro no tiene periodos NOI documentados. Incorpóralos en Recibos PDF y XML → Calendario NOI.':'No se pudo construir el calendario del centro.');
-   const resultado=I.construir({obraId:obra.id,filas:datos.filas,fichas:datos.fichas,obras:catalogoObras().length?catalogoObras():[obra],semanas,observaciones:datos.observaciones});
+   const plan=await root.PLATINUM_AJUSTE?.paraIdse(obra.id);if(!vigente(t,c))return;
+   const resultado=I.construir({aplicados:plan?.aplicados,obraId:obra.id,filas:datos.filas,fichas:datos.fichas,obras:catalogoObras().length?catalogoObras():[obra],semanas,observaciones:datos.observaciones});
    el('idse-estado').textContent='Comprobando qué movimientos ya tienen acuse…';
    const ids=[...resultado.movimientos,...resultado.excepciones].map(m=>m.trabajador_id).concat(datos.fichas.filter(w=>w.obra_id===obra.id).map(w=>w.id));
    const acuses=await I.leerAcuses(ids,'idse:'+obra.id+':'+t);
    if(!vigente(t,c))return;
    for(const a of acuses){if(!st.acuses.has(a.trabajador_id))st.acuses.set(a.trabajador_id,[]);st.acuses.get(a.trabajador_id).push(a);}
-   Object.assign(st,{datos,resultado,semanas});
+   const ajuste=delPlan(plan?.ajuste,obra,datos,resultado);
+   // Quien llegó de otro registro patronal cuando el aumento ya regía: va en su alta aquí, no en una modificación anterior a ella.
+   for(const m of resultado.movimientos)if(m.ajuste&&llegada(resultado,m.trabajador_id)>=m.fecha)m.llego=llegada(resultado,m.trabajador_id);
+   for(const x of resultado.excepciones)if(LLEGADAS.includes(x.motivo))x.sdi=[...resultado.movimientos,...(ajuste?.movimientos||[])].findLast(m=>m.trabajador_id===x.trabajador_id&&m.tipo==='MODIFICACION'&&m.llego)?.sdi??x.sdi;
+   Object.assign(st,{datos,resultado,semanas,ajuste,salidas:plan?.idse||{}});
+   if(el('idse-ajuste'))el('idse-ajuste').hidden=!ajuste;
+   if(st.filtro==='AJUSTE'&&!ajuste)elegirFiltro('MODIFICACIONES');
    st.semana=st.fechas&&I.semanaDe(semanas,st.fechas).semana||null;st.sinFechas=!!st.fechas&&!st.semana;
    if(!st.semana)st.semana=I.semanaInicial(semanas,hoyCentro());
    if(!st.fechas)st.fechas=st.semana.desde;
@@ -243,22 +267,56 @@
    el('idse-estado').textContent='No se pudo consultar: '+textoError(e);el('idse-estado').setAttribute('role','alert');el('idse-recargar').disabled=false;
   }
  }
+ /* Último día en que se dio de alta en el registro patronal de este centro por venir de otro: con cambio de centro o con baja y reingreso
+    que conserva su antigüedad. */
+ const LLEGADAS=['CAMBIO_CENTRO_ENTRADA','ALTA_CONSERVA_ANTIGUEDAD'],llegada=(r,id)=>r.excepciones.filter(m=>m.trabajador_id===id&&LLEGADAS.includes(m.motivo)).map(m=>m.fecha_indicada||(m.capturado?fechaMexico(new Date(m.capturado)):'')).sort().pop()||'';
+ /* Modificaciones del «Ajuste de salarios» (116) de este centro: rigen desde una misma fecha y no dependen de la semana. */
+ function delPlan(a,obra,datos,resultado){
+  if(!a)return null;
+  const I=N(),fichas=new Map(datos.fichas.map(w=>[w.id,w]));
+  return {vigencia:a.vigencia,fuera:a.fuera,movimientos:I.ordenar(a.movimientos.filter(x=>fichas.has(x.trabajador_id)).map(x=>{
+   // llego: vino de otro registro patronal después de que rige; en éste aún no estaba dada de alta.
+   const suyo=m=>m.trabajador_id===x.trabajador_id,corregido=x.de_ficha&&resultado.movimientos.findLast(m=>suyo(m)&&m.tipo==='MODIFICACION'&&Math.abs((m.sdi||0)-x.sdi)<.015),llego=llegada(resultado,x.trabajador_id);
+   return {...I.identidadDe(fichas.get(x.trabajador_id),[],obra.id,rpCentro()),trabajador_id:x.trabajador_id,tipo:'MODIFICACION',subtipo:'MODIFICACION',evento:'ajuste',fecha:a.vigencia,programado:true,sdi:I.importeSDI(x.sdi),sdi_previo:I.importeSDI(x.sdi_previo),
+    // El SDI corregido en la ficha es de cuando se corrigió: un acuse anterior es de otro importe.
+    escrito:corregido?.escrito||corregido?.capturado||x.escrito||null,fechas:a.fechas,...(llego>=a.vigencia?{llego}:{})};
+  }))};
+ }
+ const esAjuste=()=>st.filtro==='AJUSTE',periodoTexto=()=>esAjuste()?'desde el '+N().fechaTexto(st.ajuste.vigencia):N().etiquetaSemana(st.semana);
+ function elegirFiltro(k){Object.assign(st,{filtro:k,tipo:FILTROS[k].tipo});for(const r of document.querySelectorAll('input[name="idse-tipo"]'))r.checked=r.value===k;}
  function cambiar(){
   if(!st.resultado||!st.semana)return;
-  st.pagina=0;
-  for(const k of Object.keys(FILTROS))document.querySelector(`[data-idse-cuenta="${k}"]`).textContent=N().seleccion(st.resultado,st.semana.id,FILTROS[k].tipo).filter(m=>delFiltro(m,k)).length;
+  st.pagina=0;el('idse-semana').disabled=esAjuste();
+  for(const k of Object.keys(FILTROS))document.querySelector(`[data-idse-cuenta="${k}"]`).textContent=k==='AJUSTE'?st.ajuste?.movimientos.length??'':N().seleccion(st.resultado,st.semana.id,FILTROS[k].tipo).filter(m=>delFiltro(m,k)).length;
   pintarOpciones();revisarFilas();pintar();pintarAgregar();pintarExcepciones();
  }
  const delFiltro=(m,k=st.filtro)=>m.tipo===TIPOS[FILTROS[k].tipo].evento&&(!FILTROS[k].subtipo||m.subtipo===FILTROS[k].subtipo);
  const claveDe=m=>[m.tipo,m.trabajador_id,m.evento].join('|');
- const movimientosVisibles=()=>[...N().seleccion(st.resultado,st.semana.id,st.tipo),...st.agregados.filter(m=>m.semana_id===st.semana.id)].filter(m=>delFiltro(m));
+ /* Un cambio del ajuste que ya se aplicó a la ficha también queda en el historial de esa semana: se presenta una sola vez. Otro
+    aumento desde la misma fecha sustituye al anterior. El mismo SDI por otro lado sólo es ese cambio si no hay ya una fila que sí lo sea. */
+ const mismoSdi=(m,a)=>Math.abs((m.sdi||0)-(a.sdi||0))<.015;
+ const mismoCambio=(m,a)=>m.tipo==='MODIFICACION'&&m.trabajador_id===a.trabajador_id&&(!!m.ajuste&&m.fecha===a.fecha||mismoSdi(m,a)&&(!!m.ajuste||!st.resultado.movimientos.some(x=>x.ajuste&&x.trabajador_id===a.trabajador_id&&x.fecha===a.fecha&&mismoSdi(x,a))));
+ const movimientosVisibles=()=>esAjuste()?st.ajuste.movimientos:[...N().seleccion(st.resultado,st.semana.id,st.tipo),...st.agregados.filter(m=>m.semana_id===st.semana.id)].filter(m=>delFiltro(m));
  function revisarFilas(){
   const porDia=new Map(),lim=f=>{if(!porDia.has(f))porDia.set(f,limitesDe(f));return porDia.get(f);},hoy=hoyCentro(),fechas=new Map();
   // Fechas de otros movimientos del mismo tipo de la persona: su acuse no es de este.
   const suma=(tipo,id,f)=>{const k=tipo+'|'+id;if(!fechas.has(k))fechas.set(k,new Set());fechas.get(k).add(f);};
-  for(const m of st.resultado.movimientos)suma(m.tipo,m.trabajador_id,m.fecha);
+  const plan=st.ajuste?.movimientos||[];for(const m of [...st.resultado.movimientos,...plan])suma(m.tipo,m.trabajador_id,m.fecha);
   for(const [id,es] of st.resultado.episodios)for(const e of es)suma(e.tipo,id,e.fecha);
-  st.filas=sinRepetidos(movimientosVisibles().map(m=>revisar(st.tipo,m,{op:st.op,ed:st.ed.get(claveDe(m)),hoy,lim,acuses:st.acuses.get(m.trabajador_id),otrasFechas:new Set([...fechas.get(m.tipo+'|'+m.trabajador_id)||[]].filter(f=>f!==m.fecha)),episodios:st.resultado.episodios.get(m.trabajador_id)})));
+  const ver=m=>{
+   // Las fechas del mismo cambio en el historial no son de otro movimiento: un acuse con ellas es de éste.
+   const suyas=new Set((m.evento==='ajuste'?st.resultado.movimientos.filter(x=>mismoCambio(x,m)):plan.filter(x=>mismoCambio(m,x))).map(x=>x.fecha));
+   // Otro cambio de salario desde un día posterior, capturado antes de decidir éste: con la fecha del ajuste quedaría vigente el otro.
+   const posterior=m.programado?st.resultado.movimientos.filter(x=>x.tipo==='MODIFICACION'&&x.trabajador_id===m.trabajador_id&&!x.en_ingreso&&!suyas.has(x.fecha)&&x.fecha>m.fecha&&Date.parse(x.capturado)<Date.parse(m.escrito)).map(x=>x.fecha).sort().pop():null;
+   return revisar(st.tipo,posterior?{...m,posterior}:m,{op:st.op,ed:st.ed.get(claveDe(m)),hoy,lim,salidas:st.tipo==='MODIFICACIONES'?st.salidas[m.trabajador_id]:[],acuses:st.acuses.get(m.trabajador_id),otrasFechas:new Set([...fechas.get(m.tipo+'|'+m.trabajador_id)||[]].filter(f=>f!==m.fecha&&!suyas.has(f))),episodios:st.resultado.episodios.get(m.trabajador_id)});
+  };
+  // En «Modificaciones», lo que ya va (o ya tiene acuse) en el ajuste no se propone otra vez; lo que allá quedó fuera, sí.
+  const conAjuste=m=>{
+   if(esAjuste())return m;const a=plan.find(x=>mismoCambio(m,x)),r=a&&ver(a);
+   if(r?.fuera===CON_ACUSE)return {...m,en_ajuste:'ACUSE'};if(r?.incluir)return {...m,en_ajuste:'VA'};
+   return m.ajuste&&st.resultado.movimientos.some(x=>x.ajuste&&x.trabajador_id===m.trabajador_id&&x.fecha===m.fecha&&x.capturado>m.capturado)?{...m,en_ajuste:'OTRO'}:m;
+  };
+  st.filas=sinRepetidos(movimientosVisibles().map(m=>ver(conAjuste(m))));
  }
  function pintarOpciones(){
   const o=st.op,mod=st.tipo==='MODIFICACIONES',campo=(k,t,html)=>`<div><label for="idse-op-${k}">${t}</label>${html}</div>`;
@@ -293,8 +351,8 @@
  function pintar(){
   const n=st.filas.length,f=FILTROS[st.filtro],total=Math.max(1,Math.ceil(n/POR_PAGINA));st.pagina=Math.min(st.pagina,total-1);
   const desde=st.pagina*POR_PAGINA,pag=st.filas.slice(desde,desde+POR_PAGINA),cols=COLUMNAS[st.tipo];
-  el('idse-tabla').innerHTML=`<table class="idse"><caption class="idse-oculto">${escH(f.varios+' · '+N().etiquetaSemana(st.semana))}</caption><thead><tr><th scope="col" class="idse-marca"><input type="checkbox" id="idse-todas" aria-label="Marcar o desmarcar todas"></th>${cols.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>`
-   +(pag.length?pag.map((r,i)=>filaHtml(r,desde+i)).join(''):`<tr><td colspan="${cols.length+1}"><div class="empty">${st.tipo==='MODIFICACIONES'?'No se capturaron cambios de SDI en esta semana. Puedes agregar personas abajo.':'No hay '+f.varios+' con fecha de esta semana.'}</div></td></tr>`)+'</tbody></table>';
+  el('idse-tabla').innerHTML=`<table class="idse"><caption class="idse-oculto">${escH(f.varios+' · '+periodoTexto())}</caption><thead><tr><th scope="col" class="idse-marca"><input type="checkbox" id="idse-todas" aria-label="Marcar o desmarcar todas"></th>${cols.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>`
+   +(pag.length?pag.map((r,i)=>filaHtml(r,desde+i)).join(''):`<tr><td colspan="${cols.length+1}"><div class="empty">${esAjuste()?'Nadie sube de salario en el ajuste de este centro.':st.tipo==='MODIFICACIONES'?'No se capturaron cambios de SDI en esta semana. Los aumentos se preparan en NOI › Salarios. También puedes agregar personas abajo.':'No hay '+f.varios+' con fecha de esta semana.'}</div></td></tr>`)+'</tbody></table>';
   el('idse-tabla').scrollTop=0;
   const nav=el('idse-pagina');nav.hidden=total===1;
   nav.innerHTML=total===1?'':`<button type="button" class="btn" data-idse-pag="-1"${st.pagina?'':' disabled'}>Anterior</button><span aria-live="polite">Filas ${desde+1}–${Math.min(n,desde+POR_PAGINA)} de ${n} · página ${st.pagina+1} de ${total}</span><button type="button" class="btn" data-idse-pag="1"${st.pagina<total-1?'':' disabled'}>Siguiente</button>`;
@@ -306,12 +364,15 @@
   const f=st.filas,t=FILTROS[st.filtro],cuenta=x=>f.filter(x).length;
   const entran=cuenta(r=>r.entra),mal=cuenta(r=>r.incluir&&!r.entra),repetidas=cuenta(r=>r.entra&&r.fuera===CON_ACUSE),fuera=new Map();
   for(const r of f)if(!r.incluir){const k=r.fuera===CON_ACUSE?'ya con acuse':'sin marcar';fuera.set(k,(fuera.get(k)||0)+1);}
-  el('idse-estado').textContent=plural(f.length,t.uno,t.varios)+' · '+N().etiquetaSemana(st.semana)+(f.length?' · En el TXT: '+entran+[...fuera].map(([k,v])=>' · '+v+' '+k).join(''):'');
+  el('idse-estado').textContent=plural(f.length,t.uno,t.varios)+' · '+periodoTexto()+(f.length?' · En el TXT: '+entran+[...fuera].map(([k,v])=>' · '+v+' '+k).join(''):'');
   const av=[];
   if(st.tipo!=='BAJAS'&&!st.op.trabajador&&f.some(r=>r.incluir&&!r.datos.trabajador))av.push('Elige arriba el <strong>tipo de trabajador</strong>: es el que traen tus acuses de IDSE. Se recuerda para este registro patronal.');
   const sinValor=st.tipo==='BAJAS'?null:f.find(r=>r.lim?.faltan?.length);
   if(sinValor)av.push('Falta capturar '+(sinValor.lim.faltan.length>1?'el salario mínimo y la UMA':sinValor.lim.faltan[0]==='UMA'?'la UMA':'el salario mínimo')+' de '+sinValor.lim.anio+' en <strong>Sistema → Valores fiscales</strong>: el tope y el mínimo del SDI se revisan con el último registrado.');
-  if(st.sinFechas)av.push('Este centro no tiene un periodo con las fechas que elegiste ('+escH(N().fechaTexto(st.fechas))+'): se muestra otro.');
+  if(esAjuste()&&f.length&&st.ajuste.vigencia>hoyCentro())av.push('IDSE las acepta a partir del <strong>'+N().fechaTexto(st.ajuste.vigencia)+'</strong>: descarga el TXT cuando quieras y súbelo ese día.');
+  if(esAjuste()&&entran&&st.ajuste.vigencia<retSumarDias(hoyCentro(),-31))av.push('Van con fecha <strong>'+N().fechaTexto(st.ajuste.vigencia)+'</strong>. Si rigen desde otro día, corrígelo en <strong>NOI › Salarios</strong>.');
+  if(esAjuste()&&st.ajuste.fuera)av.push(plural(st.ajuste.fuera,'persona del ajuste no va porque tiene','personas del ajuste no van porque tienen')+' algo por corregir en <strong>NOI › Salarios</strong>.');
+  if(st.sinFechas&&!esAjuste())av.push('Este centro no tiene un periodo con las fechas que elegiste ('+escH(N().fechaTexto(st.fechas))+'): se muestra otro.');
   if(repetidas)av.push(`<strong>${plural(repetidas,'movimiento marcado ya tiene acuse','movimientos marcados ya tienen acuse')}</strong>: se presentaría otra vez.`);
   if(mal)av.push(`<strong>${plural(mal,'movimiento marcado no entra','movimientos marcados no entran')} al TXT</strong>: corrige lo que indica su columna «Revisión».`);
   el('idse-avisos').innerHTML=av.map(x=>'<p class="idse-aviso" role="note">'+x+'</p>').join('');
@@ -342,7 +403,7 @@
  }
  /* Modificaciones: cualquier persona de alta, con el SDI de su ficha (p. ej. si el cambio se capturó en otra semana). */
  function pintarAgregar(){
-  const caja=el('idse-agregar'),I=N();caja.hidden=st.tipo!=='MODIFICACIONES';if(caja.hidden)return;
+  const caja=el('idse-agregar'),I=N();caja.hidden=st.tipo!=='MODIFICACIONES'||esAjuste();if(caja.hidden)return;
   const ya=new Set(st.filas.map(r=>r.m.trabajador_id)),mia=m=>m.tipo==='MODIFICACION'&&m.semana_id===st.semana.id,propios=st.agregados.filter(mia).length;
   const libres=I.ordenar(st.datos.fichas.filter(w=>w.obra_id===st.obra.id&&!w.eliminado&&w.estatus!=='BAJA'&&!ya.has(w.id))
    .map(w=>({trabajador_id:w.id,tipo:'MODIFICACION',subtipo:'MODIFICACION',evento:'x'+st.semana.id,fecha:null,activo:w.estatus==='ACTIVO',sdi:I.importeSDI(w.sdi),...I.identidadDe(w,[],st.obra.id,rpCentro())}))),activos=libres.filter(m=>m.activo);
@@ -353,7 +414,7 @@
  function pintarExcepciones(){
   const I=N(),ya=new Set(st.agregados.filter(m=>m.semana_id===st.semana.id).map(claveDe)),papelera=st.resultado.papelera,det=el('idse-excepciones');
   const xs=I.ordenar(st.resultado.excepciones.filter(x=>delFiltro(x))).map(x=>({...x,evento:'e'+(x.evento||x.motivo+x.historial_id)})).filter(x=>!ya.has(claveDe(x)));
-  det.hidden=!xs.length&&!papelera;if(det.hidden)return;
+  det.hidden=esAjuste()||!xs.length&&!papelera;if(det.hidden)return;
   const omitidos=papelera?plural(papelera,'expediente del centro está en papelera y no se muestra','expedientes del centro están en papelera y no se muestran'):'';
   if(!xs.length){det.querySelector('summary').textContent=omitidos;det.querySelector('div').innerHTML='<p class="fhint">Si alguno tuvo movimientos en esta semana, restáuralo desde la papelera.</p>';return;}
   const grupos=new Map();for(const x of xs)grupos.set(x.motivo,(grupos.get(x.motivo)||0)+1);
@@ -364,20 +425,27 @@
     +`</td><td><button type="button" class="btn" data-idse-exc="${i}" aria-label="Agregar a ${escH(nombreDe(x))}">Agregar</button></td></tr>`).join('')+'</tbody></table></div>';
   det.querySelectorAll('[data-idse-exc]').forEach(b=>b.onclick=()=>{const x=xs[Number(b.dataset.idseExc)];agregar([{...x,fecha:x.motivo!=='ALTA_CONSERVA_ANTIGUEDAD'&&I.fechaValida(x.fecha)?x.fecha:x.fecha_indicada||null}]);});
  }
+ /* TXT con un byte por carácter (Windows-1252), como lo leen IDSE y NOI. */
+ function bajar(nombre,texto){
+  const url=URL.createObjectURL(new Blob([bytes(texto)],{type:'text/plain;charset=windows-1252'})),x=document.createElement('a');
+  x.href=url;x.download=nombre;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+ }
  function descargar(rp){
   revisarFilas();
   const a=archivos(st.filas).find(x=>x.rp===rp);if(!a){resumir();return;}
   try{
-   const nombre=nombreTxt(st.filtro,rp,st.obra,st.semana),t=FILTROS[st.filtro],archivo=new Blob([bytes(contenido(st.tipo,a.datos))],{type:'text/plain;charset=windows-1252'});
-   const bajar=()=>{
-    const url=URL.createObjectURL(archivo),x=document.createElement('a');
-    x.href=url;x.download=nombre;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+   const nombre=nombreTxt(st.filtro,rp,st.obra,st.semana,esAjuste()?st.ajuste.vigencia:''),t=FILTROS[st.filtro],texto=contenido(st.tipo,a.datos);
+   const entregar=()=>{
+    bajar(nombre,texto);
+    // Con qué SDI y fecha salió cada aumento del ajuste. Si no se puede anotar, el archivo es el mismo.
+    const obra=st.obra.id,turno=st.turno,xs=st.filas.filter(r=>r.entra&&r.m.programado&&r.datos.registro===rp).map(r=>({id:r.m.trabajador_id,sdi:r.datos.sdi,fecha:r.datos.fecha}));
+    if(xs.length)Promise.resolve(root.PLATINUM_AJUSTE?.anotarIdse(obra,xs)).then(n=>{if(n&&st.turno===turno)Object.assign(st.salidas,n);}).catch(()=>{});
     aviso('TXT generado: '+plural(a.datos.length,t.uno,t.varios)+'. Súbelo en IDSE e importa aquí su acuse.','ok');
    };
-   if(typeof root.registrarDescarga!=='function')return bajar();
+   if(typeof root.registrarDescarga!=='function')return entregar();
    // Lleva NSS y salarios: se anota antes de entregarlo. Si no se pudo anotar, el mismo registro avisa y no se descarga.
-   return root.registrarDescarga(nombre,{tipo:'OTRO',centros:[st.obra.id],renglones:a.datos.length,contiene:st.tipo==='BAJAS'?['NSS']:['NSS','CURP','SUELDOS']}).then(bajar,()=>{});
+   return root.registrarDescarga(nombre,{tipo:'OTRO',centros:[st.obra.id],renglones:a.datos.length,contiene:st.tipo==='BAJAS'?['NSS']:['NSS','CURP','SUELDOS']}).then(entregar,()=>{});
   }catch(e){aviso('No se pudo generar el TXT: '+textoError(e),'err');}
  }
- root.PLATINUM_DISPMAG=Object.freeze({abrir,TIPOS,FILTROS,CAUSAS,CAUSA_DE_MOTIVO,nombreImss,registro,pie,contenido,bytes,nombreTxt,limites,limitesDe,diaHabilSiguiente,revisar,sinRepetidos,archivos,_estado:()=>st});
+ root.PLATINUM_DISPMAG=Object.freeze({abrir,bajar,TIPOS,FILTROS,CAUSAS,CAUSA_DE_MOTIVO,nombreImss,registro,pie,contenido,bytes,nombreTxt,limites,limitesDe,diaHabilSiguiente,revisar,sinRepetidos,archivos,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);
