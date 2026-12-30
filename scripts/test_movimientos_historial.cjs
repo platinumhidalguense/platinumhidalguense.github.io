@@ -64,7 +64,7 @@ vm.runInContext(`var OBRA={id:${JSON.stringify(O)},nombre:'OBRA DE PRUEBA',empre
  var QA={rows:null,toasts:[],pdf:''};function buildSheet(rows){QA.rows=rows;return {};}var XLSX={utils:{book_new:()=>({}),book_append_sheet:()=>{}}};function dl(){}
  function toast(m,c){QA.toasts.push([m,c]);}
  function modal(h){document.getElementById('modals').innerHTML='<div class="overlay"><div class="modal">'+h+'</div></div>';}function closeModal(){document.getElementById('modals').innerHTML='';}`,v);
-vm.runInContext(idse,v);vm.runInContext(fuente,v);
+require('./soporte_periodo_propio.cjs')(v);vm.runInContext(idse,v);vm.runInContext(fuente,v);
 ok(!/\.(insert|update|upsert|delete)\(|\.rpc\(/.test(fuente),'movimientos no escribe ni invoca RPC');
 v.WORKERS=fichas().filter(w=>!w.eliminado);
 const X=v.PLATINUM_IDSE;
@@ -144,6 +144,10 @@ eq(v.movimientosSemana(32,'',null).fuente,'FICHA','fuente: ficha sin historial')
  eq(bajasExcel,[[55,'03/11/2026',999],[501,'03/11/2026','']],'Excel S32: la baja del caso 501 con su fecha y sin el finiquito de otro ciclo');
  v.window.open=()=>({document:{write:h=>v.QA.pdf=h,close:()=>{}}});v.exportMovimientosPDF();
  ok(v.QA.pdf.includes('03/11/2026')&&v.QA.pdf.includes('FICTICIA PRUEBA PERSONA 501'),'PDF S32 con la baja del caso 501');
+ // Días propios: la ventana, el Excel y el PDF dicen qué fechas lleva quien aparece fuera de las del centro.
+ ok(!/su nómina del/.test(txt()+v.QA.pdf+v.QA.rows[0][0]),'sin días propios no se agrega nada');v.window.PLATINUM_PERIODOS={resolver:()=>null,estricto:()=>false,propio:(o,t,{semana})=>t==='t55'&&semana===32?{desde:'2026-11-02',hasta:'2026-11-10'}:null};
+ v.openMovimientos(32,'',true);ok(/1 persona lleva su nómina del 02\/11\/2026 al 10\/11\/2026/.test(txt()),txt().slice(0,300));v.exportMovimientos();v.exportMovimientosPDF();ok(/1 PERSONA LLEVA SU NÓMINA DEL 02\/11\/2026 AL 10\/11\/2026/.test(v.QA.rows[0][0])&&/1 persona lleva su nómina del 02\/11\/2026 al 10\/11\/2026/.test(v.QA.pdf),v.QA.rows[0][0]);
+ vm.runInContext("DESC=[{id:'d1',trabajador_id:'t55',obra_id:OBRA.id,tipo:'FALTA',activo:true,recurrente:false,semana:'S32',monto:100,ajustes_semana:{}}]",v);v.exportMovimientos();ok(/^INCIDENCIAS APLICADAS.*1 PERSONA LLEVA SU NÓMINA DEL 02\/11\/2026 AL 10\/11\/2026/.test(v.QA.rows[0][0]),v.QA.rows[0][0]);vm.runInContext('DESC=[]',v);v.window.PLATINUM_PERIODOS=undefined;
  // Respuesta tardía: cerrar la ventana antes de que llegue el historial no la vuelve a abrir.
  const p2=v.openMovimientos(32);v.closeModal();await drenar();await p2;
  eq($('modals').innerHTML,'','respuesta tardía descartada al cerrar');

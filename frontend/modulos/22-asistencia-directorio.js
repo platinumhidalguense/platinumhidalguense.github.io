@@ -21,9 +21,11 @@ function asSinServicioSemana(d1,obra=OBRA,registros=ALTAS_CORTAS){
   const anio=Number(d1.slice(0,4)),semana=isoWeekDe(obra,new Date(d1+'T12:00'));
   return new Set((registros||[]).filter(a=>(!a.obra_id||a.obra_id===obra.id)&&Number(a.anio)===anio&&Number(a.semana)===semana&&a.estado_servicio==='SIN_SERVICIO_CONFIRMADO').map(a=>a.trabajador_id));
 }
-function asActivosSemana(d1,d2){
+/* `rangoDe` (rangoPropioDe) da los días de cada quien en esa nómina; sin él, todos llevan los de la lista. «Sin servicio» va siempre por la
+   semana del centro. */
+function asActivosSemana(d1,d2,rangoDe){
   const sinServicio=asSinServicioSemana(d1);
-  return WORKERS.filter(w=>!sinServicio.has(w.id)&&asVigenteSemana(w,d1,d2))
+  return WORKERS.filter(w=>!sinServicio.has(w.id)&&asVigenteSemana(w,...(rangoDe?rangoDe(w,d1,d2):[d1,d2])))
     .sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
 }
 /* Los mismos de arriba, pero en el orden de las LISTAS: contratista → cuadrilla →
@@ -773,8 +775,8 @@ function rfPasarFaltas(){
   const h=[...window._RF.revisadas.values()],[y,mo,d]=window._RF.d1.split('-').map(Number),l=new Date(Date.UTC(y,mo-1,d));
   l.setUTCDate(l.getUTCDate()-(l.getUTCDay()+6)%7);
   const desde=l.toISOString().slice(0,10),propuestas=h.flatMap(x=>x.faltas),dudas=h.flatMap(x=>x.dudas);
-  // Hoja con días de dos nóminas (semana partida): se abre la primera y se avisa cuáles van en la otra.
-  const p=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:desde,periodicidad:'SEMANAL'}),fuera=p?.parametros?[...new Set([...propuestas,...dudas].map(x=>x.fecha).filter(f=>f>p.hasta))].sort():[];
+  // Hoja con días de dos nóminas (semana partida): se abre la primera y se avisa cuáles van en la otra, según los días de cada quien.
+  const p=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:desde,periodicidad:'SEMANAL'}),[a,b]=p?[p.desde,p.hasta]:[desde,new Date(l.getTime()+6*864e5).toISOString().slice(0,10)],quien=new Map(WORKERS.map(w=>[w.id,w])),fin=x=>{const w=quien.get(x.trabajador_id);return w?rangoPropioDe(w,a,b)[1]:b;},fuera=[...new Set([...propuestas,...dudas].filter(x=>x.fecha>fin(x)).map(x=>x.fecha))].sort();
   if(fuera.length)toast(`Esta hoja también tiene marcas del ${fuera.map(fmtD).join(', ')}: van en la cuadrícula siguiente. Guarda éstas y márcalas ahí con la flecha ›; a cada persona se le descuentan en su propia nómina.`);
   return window.PLATINUM_CALENDARIO.faltasSemana({desde,propuestas,dudas});
 }

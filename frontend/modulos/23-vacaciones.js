@@ -222,7 +222,7 @@ function openVacForm(trabId,op={}){
   modal(`
     <div class="m-head"><h2>🌴 Vacaciones y permisos · ${esc(fullName(w))}</h2><button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
-      ${op.sinGoce?`<div role="status" style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><b>El permiso sin goce quedó registrado, pero todavía no descuenta en la nómina.</b> Aplícalo en la semana que corresponde con el importe que validó nóminas.<br><button class="btn dark" style="margin-top:8px" onclick="PLATINUM_CALENDARIO.faltasSemana({desde:'${esc(op.sinGoce)}'})">Aplicar en Faltas de la semana</button></div>`:''}
+      ${op.sinGoce?`<div role="status" style="background:var(--amber-bg);border:1px solid var(--amber);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px"><b>El permiso sin goce quedó registrado, pero todavía no descuenta en la nómina.</b> Aplícalo en la semana que corresponde con el importe que validó nóminas.<br><button class="btn dark" style="margin-top:8px" onclick="PLATINUM_CALENDARIO.faltasSemana({desde:'${esc(op.sinGoce)}',lunes:true,persona:'${esc(w.id)}'})">Aplicar en Faltas de la semana</button></div>`:''}
       <div class="stats" style="margin-bottom:8px">
         <div class="stat"><div class="n">${s.anios}</div><div class="l">Años de antigüedad</div></div>
         <div class="stat b"><div class="n">${s.derecho}</div><div class="l">Días por ley (art. 76)</div></div>
@@ -371,10 +371,9 @@ async function saveVac(trabId){
   }
   toast(ed?`Cambios guardados: ${dias} día(s).`:`${tipo} registrado: ${dias} día(s).`,'ok');
   await loadObraData(OBRA.id,{trasGuardar:['vacaciones']});
-  openVacForm(trabId,tipo==='PERMISO SIN GOCE'?{sinGoce:vacLunes(d1)}:{});
+  openVacForm(trabId,tipo==='PERMISO SIN GOCE'?{sinGoce:d1}:{});
     const repetido=$('vc-btn');if(repetido){repetido.disabled=true;setTimeout(()=>{repetido.disabled=false;},700);} // el segundo clic de un doble clic no captura otra vez
 }
-function vacLunes(f){const d=new Date(f+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);}
 async function vacMotivo(que){
   const m=prompt(`¿Por qué se anula ${que}? El motivo queda en el historial.`,'');
   if(m===null)return null;

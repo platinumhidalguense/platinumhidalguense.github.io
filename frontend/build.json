@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.20",
-  "entry": "assets/platinum-app.bf1baf61c7a72d36.js",
-  "sha256": "bf1baf61c7a72d36c64711c098b93267d3ec825602188fe81d8ec941956c442a",
-  "integrity": "sha384-mIyl582q5eEjUbdzCOvWVbCKUFSVEWe+wlHNioP4RgwZ63IJLFo2EA9lNDsjiOOM",
+  "version": "2026-12-29.21",
+  "entry": "assets/platinum-app.154da188673954df.js",
+  "sha256": "154da188673954df855b6a3dd1e787d085f8884e448363140308d78c8517ef95",
+  "integrity": "sha384-Dr3KyNzWcn7BWKAVdY+40d0yz6yMhzX2zq03+sCSGTchj1DdA6Tzfe4vUNJlO/Jr",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "c4eafd56de2b731276d6f30c6f08b7ee3f723d0a4d4ff85ba433a20a4bac67ca",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "6c3cc9a011820490bf47ac998a3539acbfb630fecf03987911189c8d3d565801"
+      "sha256": "4df02a0d8bc7239982bb3249f2db2d201fc14e2314cc16868dad7d72f75a928c"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -45,7 +45,7 @@
     },
     {
       "path": "frontend/modulos/08-retenciones-incidencias.js",
-      "sha256": "aff6ae368b948a2b2b5cfb5ee2ff6a84582dfe2082d054e017a9c7f0215e82a9"
+      "sha256": "ad7c194f52fdc4d366c59aff5cfb45500e9e3eddaaf0b14bc0a547418291d52e"
     },
     {
       "path": "frontend/modulos/09-documentacion-reportes.js",
@@ -93,7 +93,7 @@
     },
     {
       "path": "frontend/modulos/20-movimientos-semanales.js",
-      "sha256": "93f06d576d03049c5140f3f613aed17375aff9f89e56510e590dacade5bd8621"
+      "sha256": "2244d633707071050d94921632148e8b564ca303b6be11901f17d594b81b2299"
     },
     {
       "path": "frontend/modulos/21-cuadrillas.js",
@@ -101,11 +101,11 @@
     },
     {
       "path": "frontend/modulos/22-asistencia-directorio.js",
-      "sha256": "b4dca5cc72c6208d1c4e538c8241c361821d8ff4bad18904cfe02edf47a90e9d"
+      "sha256": "6a2f8a56ab70fec7f44b0861d34b409db99256a49d4496d1a1e9c2608f31f576"
     },
     {
       "path": "frontend/modulos/23-vacaciones.js",
-      "sha256": "6fcaac2edd4e6e8bfbc7cb82e6ebd86b206b8319be5b256fdc65028769c60035"
+      "sha256": "a4f383c9bf44015565b5de0edbf7418286df2b57f0b55c576fcbb052d61ecefc"
     },
     {
       "path": "frontend/modulos/24-actas-nom035.js",
@@ -157,7 +157,7 @@
     },
     {
       "path": "frontend/modulos/36-imss-sin-servicio-st7.js",
-      "sha256": "5d31281b17d426732240bee2c0bafcd4724d090fe8cab8d4228f9ea964f8e8e8"
+      "sha256": "177c47dca6010990f4532aafe3511d7baec44aba3aaefca54009b493a67bf897"
     },
     {
       "path": "frontend/modulos/37-avisos-infonavit.js",
@@ -241,7 +241,7 @@
     },
     {
       "path": "frontend/modulos/57-calendario-trabajador.js",
-      "sha256": "c1ef04961287a4f9de5cd6a851d955dc02500286d385909649641872bb18a939"
+      "sha256": "b01b39208772297199f41c1fff0d1473f131cff5a8fd36b3a22c724a3f5b64e1"
     },
     {
       "path": "frontend/modulos/58-conciliador-core.js",

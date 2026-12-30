@@ -94,7 +94,7 @@ const comparar=o=>{const r=box.vacComparar(box.vacLeerHojas(hojas(o)),fichas,D.v
  previas=null;delete box.leerPrestacionesTraslado.previo;ok(!/supabase/i.test(src.replace(/\/\*[\s\S]*?\*\//g,'')),'sin instrucciones técnicas para la oficina');
  // 10. Permiso sin goce: se registra y dice que falta aplicarlo; consulta no ve botones.
  D.vacaciones=[];await box.loadObraData();box.openVacForm('w1');poner({'vc-tipo':'PERMISO SIN GOCE','vc-d1':'2026-12-22','vc-d2':'2026-12-22','vc-dias':1});box.vcDias();ok(/no descuenta en la nómina/.test(document.getElementById('vc-nomina').textContent),'lo dice antes de guardar');
- await box.saveVac('w1');const h2=document.getElementById('m').innerHTML;ok(/todavía no descuenta en la nómina/.test(h2)&&/faltasSemana\(\{desde:'2026-12-21'\}\)/.test(h2),'y después lleva a la semana correcta');
+ await box.saveVac('w1');const h2=document.getElementById('m').innerHTML;ok(/todavía no descuenta en la nómina/.test(h2)&&/faltasSemana\(\{desde:'2026-12-22',lunes:true,persona:'w1'\}\)/.test(h2),'y después lleva a la semana correcta');
  edita=false;box.openVacForm('w1');ok(!/vacEditar|quitarVac|saveVac/.test(document.getElementById('m').innerHTML)&&/PERMISO SIN GOCE/.test(document.getElementById('m').textContent),'consulta ve el historial sin botones de cambio');
  console.log('PASS vacaciones: '+n+' comprobaciones; importación por diferencia, renglones no leídos, edición con versión, anulación con motivo y aviso de nómina.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

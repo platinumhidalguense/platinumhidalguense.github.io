@@ -91,7 +91,10 @@ function incidenciasMovimientosSemana(n,contratista=''){
 function movimientosSemana(n,contratista='',historial=null){
   n=Math.max(1,parseInt(n)||isoWeek());
   const [d1,d2]=semRange(n);
-  const enR=f=>f&&f>=d1&&f<=d2;
+  // Quien lleva días propios en Parámetros de nómina entra y sale en la semana de SU nómina, igual que en la proyección.
+  const suyo=w=>{const q=periodoPropioDe(w,'S'+n);return q?[q.desde,q.hasta]:[d1,d2];},enR=(w,f)=>{if(!f)return false;const [a,b]=suyo(w);return f>=a&&f<=b;};
+  const propios=(...listas)=>{const g=new Map();for(const w of new Map(listas.flat().map(w=>[w.id,w])).values()){const r=suyo(w);if(r[0]!==d1||r[1]!==d2)g.set(r.join('|'),(g.get(r.join('|'))||0)+1);}
+    return [...g].map(([r,k])=>`${k} persona${k===1?' lleva':'s llevan'} su nómina del ${r.split('|').map(fmtD).join(' al ')}`).join('; ');};
   const trabajadores=WORKERS.filter(w=>w.obra_id===OBRA.id&&(!contratista||w.contratista===contratista));
   const incidencias=incidenciasMovimientosSemana(n,contratista);
   /* 2026-12-15: con el historial laboral (Map id → eventos de PLATINUM_IDSE.eventosPersonas, en orden de creación) cada
@@ -101,7 +104,7 @@ function movimientosSemana(n,contratista='',historial=null){
     const altas=[],reingresos=[],pend=[],bajas=[];
     for(const w of trabajadores){
       const evs=historial.get(w.id)||[],idx=[];
-      evs.forEach((e,i)=>{if(enR(e.fecha))idx.push(i);});
+      evs.forEach((e,i)=>{if(enR(w,e.fecha))idx.push(i);});
       if(!idx.length)continue;
       const ultimo=sub=>{const xs=idx.filter(i=>evs[i].subtipo===sub);return xs.length?xs[xs.length-1]:null;};
       const iRe=ultimo('REINGRESO'),iAl=ultimo('ALTA'),iBa=ultimo('BAJA');
@@ -120,17 +123,17 @@ function movimientosSemana(n,contratista='',historial=null){
       }
     }
     for(const xs of [altas,reingresos,pend,bajas])xs.sort(compararNumeroTrabajador);
-    return {n,d1,d2,altas,reingresos,pend,bajas,incidencias,fuente:'HISTORIAL'};
+    return {n,d1,d2,altas,reingresos,pend,bajas,incidencias,propios:propios(altas,reingresos,pend,bajas,incidencias.flatMap(({w})=>w||[])),fuente:'HISTORIAL'};
   }
   /* Sólo ficha vigente. REINGRESOS: quien vuelve a entrar tras una baja. Su fecha_alta es la ORIGINAL (de hace meses), así
      que filtrando solo por fecha_alta no aparecía en ninguna parte. Va en su propio apartado y NUNCA como alta nueva. */
-  const reingresos=trabajadores.filter(w=>enR(w.fecha_reingreso)).sort(compararNumeroTrabajador);
+  const reingresos=trabajadores.filter(w=>enR(w,w.fecha_reingreso)).sort(compararNumeroTrabajador);
   const reIds=new Set(reingresos.map(w=>w.id));
-  const ingresos=trabajadores.filter(w=>enR(w.fecha_alta)&&!reIds.has(w.id));
-  const altas=ingresos.filter(w=>w.estatus!=='PENDIENTE').map(w=>({...w,mov_baja_misma_semana:w.estatus==='BAJA'&&enR(w.fecha_baja)})).sort(compararNumeroTrabajador); // ACTIVOS y bajas de la misma semana cuentan como alta
+  const ingresos=trabajadores.filter(w=>enR(w,w.fecha_alta)&&!reIds.has(w.id));
+  const altas=ingresos.filter(w=>w.estatus!=='PENDIENTE').map(w=>({...w,mov_baja_misma_semana:w.estatus==='BAJA'&&enR(w,w.fecha_baja)})).sort(compararNumeroTrabajador); // ACTIVOS y bajas de la misma semana cuentan como alta
   const pend=ingresos.filter(w=>w.estatus==='PENDIENTE').sort(compararNumeroTrabajador);
-  const bajas=trabajadores.filter(w=>enR(w.fecha_baja)&&!reIds.has(w.id)).sort(compararNumeroTrabajador);
-  return {n,d1,d2,altas,reingresos,pend,bajas,incidencias,fuente:'FICHA'};
+  const bajas=trabajadores.filter(w=>enR(w,w.fecha_baja)&&!reIds.has(w.id)).sort(compararNumeroTrabajador);
+  return {n,d1,d2,altas,reingresos,pend,bajas,incidencias,propios:propios(altas,reingresos,pend,bajas,incidencias.flatMap(({w})=>w||[])),fuente:'FICHA'};
 }
 /* Historial laboral de las fichas del centro (2026-12-15). Sólo lectura: vista historial_laboral_efectivo en lotes. */
 async function movimientosHistorialCentro(obra,turno){
@@ -159,7 +162,7 @@ function openMovimientos(n,contratista='',reusar=false){
 function pintarMovimientos(n,contratista,hist){
   const disponibles=[...new Set(WORKERS.filter(w=>w.obra_id===OBRA.id&&!w.eliminado).map(w=>w.contratista).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
   if(contratista&&!disponibles.includes(contratista))contratista='';
-  const {n:sem,d1,d2,altas,reingresos,pend,bajas,incidencias,fuente}=movimientosSemana(n,contratista,hist?.eventos||null);
+  const {n:sem,d1,d2,altas,reingresos,pend,bajas,incidencias,propios,fuente}=movimientosSemana(n,contratista,hist?.eventos||null);
   const personasInc=new Set(incidencias.map(({d})=>d.trabajador_id)).size;
   const entradas=altas.length+reingresos.length;
   const porDia={};bajas.forEach(w=>{const k=fmtD(w.fecha_baja);porDia[k]=(porDia[k]||0)+1;});
@@ -172,7 +175,7 @@ function pintarMovimientos(n,contratista,hist){
         <b style="white-space:nowrap">SEMANA ${sem}</b>
         <button class="btn" style="padding:4px 10px" onclick="openMovimientos(${sem+1},window._MOVCONTR,true)">▶</button>
       </div>
-      <span style="color:var(--mut);font-size:12px">${fmtD(d1)} – ${fmtD(d2)}</span>
+      <span style="color:var(--mut);font-size:12px">${fmtD(d1)} – ${fmtD(d2)}${propios?` · ${esc(propios)}`:''}</span>
       <button class="x" onclick="closeModal()">×</button></div>
     <div class="m-body">
       ${fuente==='FICHA'?`<div id="mov-aviso" role="alert" style="border:1px solid var(--red,#dc2626);border-radius:8px;padding:10px 12px;margin-bottom:14px">
@@ -227,9 +230,9 @@ function movimientosHistorialVigente(){
 }
 function exportMovimientos(){
   const contratista=window._MOVCONTR||'';
-  const {n,d1,d2,altas,reingresos,pend,bajas,incidencias=[]}=movimientosSemana(window._MOVSEM||isoWeek(),contratista,movimientosHistorialVigente());
+  const {n,d1,d2,altas,reingresos,pend,bajas,incidencias=[],propios}=movimientosSemana(window._MOVSEM||isoWeek(),contratista,movimientosHistorialVigente());
   const rows=[],styles=[];
-  rows.push([`MOVIMIENTOS DE PERSONAL — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}`]); styles.push(ST.title);
+  rows.push([`MOVIMIENTOS DE PERSONAL — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}${propios?` — ${propios.toUpperCase()}`:''}`]); styles.push(ST.title);
   rows.push(['MOVIMIENTO','NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','FECHA','ESTATUS ACTUAL','FINIQUITO']); styles.push(ST.head);
   const rA=[ST.cellC,ST.cellC,ST.cell,ST.cellC,ST.cell,ST.cellC,ST.cellC,ST.money];
   const rB=[ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.fin,ST.finMoney];
@@ -244,7 +247,7 @@ function exportMovimientos(){
   XLSX.utils.book_append_sheet(wb,ws,`MOVIMIENTOS S${n}`);
   if(incidencias.length){
     // La misma lista y los mismos importes que el PDF.
-    const ri=[[`INCIDENCIAS APLICADAS — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}`],['NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','TIPO','DETALLE','DESCUENTO']],si=[ST.title,ST.head];
+    const ri=[[`INCIDENCIAS APLICADAS — SEMANA ${n} (${rangoTexto(d1,d2)}) — ${OBRA.nombre}${contratista?' — CONTRATISTA: '+contratista:''}${propios?` — ${propios.toUpperCase()}`:''}`],['NO. TRAB.','NOMBRE COMPLETO','CONTRATISTA','PUESTO','TIPO','DETALLE','DESCUENTO']],si=[ST.title,ST.head];
     incidencias.forEach(({d,w})=>{ri.push([w?.no_trab??'',w?fullName(w):'TRABAJADOR NO DISPONIBLE',w?.contratista||'',w?puestoNombre(w):'',d.tipo==='FALTA'?'FALTA':'INCIDENCIA',movMotivo(d)||'SIN DETALLE REGISTRADO',Number(d.monto)||0]);si.push([ST.cellC,ST.cell,ST.cellC,ST.cell,ST.cellC,ST.cell,ST.money]);});
     XLSX.utils.book_append_sheet(wb,buildSheet(ri,si,[10,36,15,24,13,44,14],[{s:{r:0,c:0},e:{r:0,c:6}}],[{hpt:26},{hpt:24}]),`INCIDENCIAS S${n}`);
   }
@@ -252,7 +255,7 @@ function exportMovimientos(){
   toast('Excel de movimientos generado.','ok');
 }
 function movimientosPDFHTML(mov,contratista=''){
-  const {n,d1,d2,altas,reingresos,pend,bajas,incidencias=[]}=mov;
+  const {n,d1,d2,altas,reingresos,pend,bajas,incidencias=[],propios}=mov;
   const codigo=empresaDeObra(OBRA),empresa=CFGEMP['empresa_'+codigo]||{};
   const razon=empresa.razon||razonSocialEmpresa(codigo);
   const secciones=[['ALTAS NUEVAS',altas,'fecha_alta'],['REINGRESOS',reingresos,'fecha_reingreso'],
@@ -263,7 +266,7 @@ function movimientosPDFHTML(mov,contratista=''){
       `<td>${esc(puestoNombre(w)||'—')}</td><td>${esc(w.contratista||'—')}</td><td>${esc(cuadNombre(w)||'—')}</td><td class="fecha">${esc(fmtD(w[fecha]))}</td></tr>`).join('')).join('');
   const neto=altas.length+reingresos.length-bajas.length;
   const membrete=`<tr><td class="membrete" colspan="6"><div class="membrete-box"><img src="${logoEmpresa(codigo)}" alt="${esc(codigo)}"><div class="empresa"><b>${esc(razon)}</b><br>RFC ${esc(empresa.rfc||'—')}<br>${esc(empresa.domicilio||'')}</div></div></td></tr>`;
-  const contexto=`<tr><td class="contexto" colspan="6"><b>Centro:</b> ${esc(OBRA.nombre)} &nbsp; <b>Periodo:</b> ${esc(fmtD(d1))} al ${esc(fmtD(d2))}${contratista?` &nbsp; <b>Contratista:</b> ${esc(contratista)}`:''}</td></tr>`;
+  const contexto=`<tr><td class="contexto" colspan="6"><b>Centro:</b> ${esc(OBRA.nombre)} &nbsp; <b>Periodo:</b> ${esc(fmtD(d1))} al ${esc(fmtD(d2))}${propios?` (${esc(propios)})`:''}${contratista?` &nbsp; <b>Contratista:</b> ${esc(contratista)}`:''}</td></tr>`;
   const tablaIncidencias=incidencias.length?`<section class="incidencias-seccion"><table class="incidencias-tabla">
     <colgroup><col style="width:8%"><col style="width:28%"><col style="width:14%"><col style="width:12%"><col style="width:25%"><col style="width:13%"></colgroup>
     <thead>${membrete}<tr><td class="titulo" colspan="6">INCIDENCIAS APLICADAS · SEMANA ${esc(n)}</td></tr>${contexto}
