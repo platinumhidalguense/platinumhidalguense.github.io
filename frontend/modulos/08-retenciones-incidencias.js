@@ -559,7 +559,7 @@ function incCambioSemana(){
 }
 function incRenderRows(){
   const n=Number($('inc-sem')?.value)||semObra(),[d1,d2]=semRange(n);
-  const act=asActivosSemana(d1,d2).slice().sort(compararNumeroTrabajador);
+  const act=asActivosSemana(d1,d2,rangoPropioDe).slice().sort(compararNumeroTrabajador);
   window._INC=act;
   $('inc-rows').innerHTML=act.map((w,i)=>`<div class="imp-row inc-row" data-buscar="${esc((fullName(w)+' '+(w.contratista||'')+' '+(w.no_trab||'')).toUpperCase())}" style="grid-template-columns:2fr .5fr .55fr .65fr .6fr .8fr 1.5fr">
         <span><b>#${esc(w.no_trab??'—')} · ${esc(fullName(w))}</b><br><span style="color:var(--mut);font-size:11px">${esc(w.contratista)}</span></span>

@@ -98,6 +98,21 @@ const cent=x=>Math.round((x+1e-9)*100)/100,rango=c=>[c.desde,c.hasta,c.fecha_pag
  const quien=(ws,a,b)=>{box.WORKERS=ws;box.asSinServicioSemana=()=>new Set();const r=box.pyCandidatos(a,b,'SEMANAL');return [r.act.map(w=>w.no_trab),r.fins.map(w=>(w.w||w).no_trab)];};
  eq([quien([alta,altaB],'2026-12-28','2026-12-31'),quien([alta,altaB],'2027-01-01','2027-01-10')],[[[1],[]],[[1,3],[]]],'alta del 2 de enero: S40 sólo si su semana llega al 3');
  eq([quien([baja,bajaB],'2026-12-28','2026-12-31'),quien([baja,bajaB],'2027-01-01','2027-01-10')],[[[3],[2]],[[],[3]]],'baja del 2 de enero: finiquito en la nómina de cada quien');
+ // «Movimientos de la semana» ubica a cada quien en la misma nómina que la proyección, con la ficha y con el historial.
+ {const suya='1 persona lleva su nómina del 28/12/2026 al 03/01/2027',mov=(ws,s,h=null)=>{box.WORKERS=ws;const r=box.movimientosSemana(s,'',h);return [...['altas','reingresos','bajas'].map(k=>r[k].map(w=>w.no_trab)),r.propios];};
+  const re=[alta,altaB].map(w=>({...w,fecha_alta:'2026-05-04',fecha_reingreso:'2027-01-02'})),mapa=vm.runInContext('xs=>new Map(xs)',box),hist=(ws,subtipo)=>mapa(ws.map(w=>[w.id,[{subtipo,fecha:'2027-01-02'}]]));
+  for(const [ws,k,tipo] of [[[alta,altaB],0,'ALTA'],[re,1,'REINGRESO'],[[baja,bajaB],2,'BAJA']]){const en=n=>[0,1,2].map(i=>i===k?[n]:[]),suyo=ws[0].no_trab;
+   for(const h of [null,hist(ws,tipo)])eq([mov(ws,40,h),mov(ws,41,h)],[[...en(suyo),suya],[...en(3),'']],tipo+(h?' con historial':' con la ficha'));}
+  eq(mov([persona('a1',9,{periodo_pago:'QUINCENAL',sal_semanal:4800,fecha_alta:'2027-01-02'})],40),[[],[],[],''],'quien cobra por quincena sigue al centro');
+  // Al revés: centro normal con una persona partida, su 2 de enero es de la semana 41. Y la nota cuenta también a quien sólo tiene incidencias.
+  box.OBRA=box.OBRAS[1];const partida='1 persona lleva su nómina del 01/01/2027 al 10/01/2027',m1=persona('n1',4,{obra_id:'normal'}),m2=persona('n2',5,{obra_id:'normal'});
+  for(const [x,k,tipo] of [[{fecha_alta:'2027-01-02'},0,'ALTA'],[{fecha_reingreso:'2027-01-02'},1,'REINGRESO'],[{estatus:'BAJA',fecha_baja:'2027-01-02'},2,'BAJA']]){const ws=[m1,m2].map(w=>({...w,...x})),en=n=>[0,1,2].map(i=>i===k?[n]:[]);
+   for(const h of [null,hist(ws,tipo)])eq([mov(ws,40,h),mov(ws,41,h)],[[...en(5),''],[...en(4),partida]],tipo+' en centro normal'+(h?' con historial':''));}
+  const ab=[m1,m2].map(w=>({...w,fecha_alta:'2026-12-29',fecha_baja:'2027-01-02',estatus:'BAJA'})),marca=(ws,h=null)=>{box.WORKERS=ws;return box.movimientosSemana(40,'',h).altas.map(w=>[w.no_trab,!!w.mov_baja_misma_semana]);},dos=mapa(ab.map(w=>[w.id,[{subtipo:'ALTA',fecha:'2026-12-29'},{subtipo:'BAJA',fecha:'2027-01-02'}]]));
+  eq([marca(ab),marca(ab,dos)],[[[4,false],[5,true]],[[4,false],[5,true]]],'«baja en la misma semana» es la semana de cada quien');
+  const pe=[m1,m2].map(w=>({...w,estatus:'PENDIENTE',fecha_alta:'2027-01-02'}));box.WORKERS=pe;eq([40,41].map(s=>box.movimientosSemana(s).pend.map(w=>w.no_trab)),[[5],[4]],'y los pendientes');
+  box.OBRA=box.OBRAS[0];const falta=w=>({id:'f'+w.id,trabajador_id:w.id,obra_id:O,tipo:'FALTA',activo:true,recurrente:false,semana:'S40',monto:1,ajustes_semana:{}});box.DESC=[falta(a1),falta(b1)];
+  eq(mov([a1,b1],40),[[],[],[],suya],'sólo faltas');eq(mov([{...a2,estatus:'BAJA',fecha_baja:'2027-01-02'},a1,b1],40)[3],'2 personas llevan su nómina del 28/12/2026 al 03/01/2027','una baja y una falta');box.DESC=[];}
 
  /* ---------- Modelo de la proyección ---------- */
  box.WORKERS=[a1,a2,b1];box.motorNominaConfiguracion=()=>null;

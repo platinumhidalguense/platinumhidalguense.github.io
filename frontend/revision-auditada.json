@@ -612,5 +612,7 @@
   "sueldoNetoPeriodo": "29/12/2026: acepta una fecha para calcular con los valores fiscales de ese día; sin ella usa los de hoy, como siempre.",
   "vnNeto": "29/12/2026: un neto que coincide con el calculado antes del último cambio de valores fiscales ya no se toma por sueldo pactado: se marca para actualizar junto con el salario.",
   "reqCandidatos": "30/12/2026: quien tiene días propios en Parámetros de nómina entra a la requisición según esos días; sin ellos, igual que antes.",
-  "detectaSemanaRecibo": "30/12/2026: acepta a la persona del recibo para ubicar su semana con sus días propios de Parámetros de nómina; sin ella, igual que antes."
+  "detectaSemanaRecibo": "30/12/2026: acepta a la persona del recibo para ubicar su semana con sus días propios de Parámetros de nómina; sin ella, igual que antes.",
+  "asActivosSemana": "30/12/2026: admite los días de cada quien en esa nómina (rangoPropioDe) para «Faltas de la semana» y la captura por número de días; las listas de asistencia no lo pasan y siguen igual. Prueba test_faltas_por_persona.",
+  "incRenderRows": "30/12/2026: quien tiene días propios en Parámetros de nómina aparece en la captura de la semana según esos días; sin ellos, igual que antes."
 }
