@@ -155,5 +155,26 @@ const cent=x=>Math.round((x+1e-9)*100)/100,rango=c=>[c.desde,c.hasta,c.fecha_pag
   {const P=box.PLATINUM_PERIODOS;box.PLATINUM_PERIODOS={...P,personas:()=>[],propio:()=>null};
    const dos=libro('NOMINA SEMANA 51.xlsx',[['Hoja1',[...cab('28/Dic/2026','31/Dic/2026'),fila(b1,1000)]],['Hoja2',[['Clave','Nombre del trabajador','Neto pagado'],fila(a2,1000)]]]);eq((await leer([dos])).contradicciones,[],'mandan las fechas del archivo');
    const cero=libro('NOI.xlsx',[['Hoja1',[...cab('28/Dic/2026','31/Dic/2026'),fila(b1,1000)]],['Hoja2',[['Clave','Nombre del trabajador','Neto pagado'],fila(b1,0)]]]);eq(await leer([cero]),null,'el cero no se descarta en silencio');box.PLATINUM_PERIODOS=P;}}
+
+ /* ---------- Faltas ya capturadas al cambiar los días ---------- */
+ {for(const m of ['56-calendario-core','114-parametros-nomina'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
+  const core=box.PLATINUM_CALENDARIO_CORE,P=box.PLATINUM_PARAMETROS,cat=[{id:2,clase:'AUSENTISMO',automatismo:'FALTA'}],seis=['2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-02','2027-01-03'];
+  // Lo mismo que daría capturarlas de nuevo, una por una, con los días ya guardados.
+  const captura=(w,destino,fechas)=>core.useIncidencias(w,{fecha:fechas.at(-1),id_incidencia:2},{destino,eventos:fechas.slice(0,-1).map((f,i)=>({id:'e'+i,clase:'AUSENCIA',estado:'APLICADO',retroactivo:false,id_incidencia:2,fecha_aplicacion:f})),descuentos:[]},cat,box.descuentoFaltasNOI);
+  const plan=(personas,primera,segunda,faltas)=>({primera:{semana:40,...primera},segunda:{semana:41,...segunda},faltas:personas.map(w=>({trabajador_id:w.id,numero:w.no_trab,antes:[{semana:40,monto:1},{semana:41,monto:1}],primera:faltas.filter(f=>f<=primera.hasta),segunda:faltas.filter(f=>f>primera.hasta)}))});
+  const C=completas('x').map(({trabajador_id,semana,...x})=>x),D=partidas('x').map(({trabajador_id,semana,...x})=>x),fichas=ws=>new Map(ws.map(w=>[w.id,w]));
+  for(const w of [a1,a2]){const r=P.recalcularFaltas(plan([w],...C,seis),fichas([w]))[0],q=captura(w,{semana:40,desde:C[0].desde,hasta:C[0].hasta},seis);
+   eq([r.primera,r.segunda],[q.monto_grupo,null],'las seis faltas en la semana completa');eq([r.primera,q.contrato._calculo_incidencia.dias],[w.sal_semanal,7],'quien no trabajó ningún día no cobra');}
+  for(const w of [b1]){const r=P.recalcularFaltas(plan([w],...D,seis),fichas([w]))[0];eq([r.primera,r.segunda],[captura(w,{semana:40,desde:D[0].desde,hasta:D[0].hasta},seis.slice(0,4)).monto_grupo,captura(w,{semana:41,desde:D[1].desde,hasta:D[1].hasta},seis.slice(4)).monto_grupo],'de regreso al centro: 4 y 10 días');}
+  // La siguiente nómina es una semana normal con el neto de la ficha.
+  {const r=P.recalcularFaltas(plan([a1],...C,['2026-12-29','2027-01-05','2027-01-06']),fichas([a1]))[0];eq([r.primera,r.segunda],[captura(a1,{semana:40,desde:C[0].desde,hasta:C[0].hasta},['2026-12-29']).monto_grupo,captura(a1,{semana:41,desde:C[1].desde,hasta:C[1].hasta},['2027-01-05','2027-01-06']).monto_grupo],'cada nómina con lo suyo');ok(r.primera>0&&r.segunda>r.primera);}
+  // El importe nuevo es el que la proyección espera: no lo marca como desactualizado.
+  {const r=P.recalcularFaltas(plan([a1],...C,seis.slice(0,2)),fichas([a1]))[0],d={id:'d',trabajador_id:'a1',obra_id:O,activo:true,recurrente:false,tipo:'FALTA',semana:'S40',monto:r.primera,ajustes_semana:{_grupo_calendario:true,_periodo_nomina:{desde:C[0].desde,hasta:C[0].hasta},_calculo_incidencia:{version:1,motor_nomina:'SEMANAL_V1',modo:'AUTOMATICO',faltas:2,incapacidad_imss:0,premios:0,sd:a1.sd,sdi:a1.sdi,sueldo_registrado:a1.sal_semanal,dias:7}}};
+   box.DESC.push(d);eq(box.incAuditarCalculoGuardado(d,a1).desactualizado,false);box.retencionesFueraDeCalendario(a1,'S40');n++;box.DESC.pop();}
+  falla(()=>P.recalcularFaltas(plan([a1],...C,seis),new Map()),/No se pudo leer la ficha de #1/);
+  falla(()=>P.recalcularFaltas(plan([a1],...C,seis.slice(0,1)),fichas([{...a1,sal_semanal:500}])),/sueldo registrado de #1 es menor/);eq(P.recalcularFaltas({},new Map()),[]);
+  // Manda el salario que revisó el servidor, aunque la ficha se haya leído un instante antes o después.
+  {const q=plan([a1],...C,seis);Object.assign(q.faltas[0],{sd:a1.sd,sdi:a1.sdi,sal_semanal:a1.sal_semanal});eq(P.recalcularFaltas(q,fichas([{...a1,sd:500,sdi:525,sal_semanal:3300}]))[0].primera,a1.sal_semanal);
+   q.faltas[0].sal_semanal=0;falla(()=>P.recalcularFaltas(q,fichas([a1])),/#1 tiene faltas capturadas y su ficha no tiene sueldo semanal/);}}
  console.log('PASS parámetros por persona: '+n+' comprobaciones');
 })().catch(e=>{console.error(e);process.exit(1);});

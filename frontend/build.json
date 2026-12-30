@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.15",
-  "entry": "assets/platinum-app.aaf3c575cf973402.js",
-  "sha256": "aaf3c575cf9734025678118fb34e784b5c6101b984162e448f29f26c57a2624c",
-  "integrity": "sha384-UXmLUI3kflQZ7lvTdQ8yMDD0d+epP+wgbLwZLTt/DNRc8Nz2OAOWBs06rW4sRw63",
+  "version": "2026-12-29.16",
+  "entry": "assets/platinum-app.3fe7d14e07464d33.js",
+  "sha256": "3fe7d14e07464d33f3780f9face43f7ac756a4553ab7dceb69d42795f6a4da78",
+  "integrity": "sha384-u8mU04zGeIV69gmuA1EwRy3yR28dwLes5FCdhwOJCf/EALT16ZJU3ipzQ5o6nMiP",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "c4eafd56de2b731276d6f30c6f08b7ee3f723d0a4d4ff85ba433a20a4bac67ca",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "5affffec6ab7b59f45dad934053f2dbacabec6c35522a83c79c7294d955c132c"
+      "sha256": "5a8716870bf14e0cb6252484f8926824992eeae5311bd6b35ffd8a138bfafeca"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -241,7 +241,7 @@
     },
     {
       "path": "frontend/modulos/57-calendario-trabajador.js",
-      "sha256": "cfa41f8b3778483b132d66f14998508d17b37c622f225b4bbd7f1a257d8e9a50"
+      "sha256": "fbb5da2fd6beb6d448abe67655dc7209b46518920dbbb1c132c5de073ba6adcb"
     },
     {
       "path": "frontend/modulos/58-conciliador-core.js",
@@ -469,7 +469,7 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "813afce166a09f7630c5267a905dd430fb4f1d86d9ba5e5231bfbc8e270c2fd0"
+      "sha256": "42c579b292781804eb82cba3c95a510c1b92f63c76a6c78b68b59ed55706ca84"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",

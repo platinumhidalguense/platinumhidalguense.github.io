@@ -41,6 +41,24 @@
   return {filas,total:{semana:suma(x=>x.semana),primera:suma(x=>x.primera),segunda:suma(x=>x.segunda),subsidio:[0,1].map(i=>suma(x=>x.det[i].subsidio)),isr:[0,1].map(i=>suma(x=>x.det[i].isr)),imss:[0,1].map(i=>suma(x=>x.det[i].imssObr))},
    mano:filas.filter(x=>x.mano.some(m=>m!==0)).length,sinSueldo:filas.filter(x=>x.sinSueldo).length};
  }
+ /* Faltas ya capturadas en las nóminas que cambian: conservan su fecha y su importe se vuelve a calcular con los días que ahora le tocan
+    a cada quien, con el mismo motor con que se capturan. El plan trae las fechas repartidas; `gente` son las fichas por id. */
+ function recalcularFaltas(plan,gente){
+  return (plan.faltas||[]).map(x=>{
+   const ficha=gente.get(x.trabajador_id),quien='#'+(x.numero??'—');if(!ficha)throw Error(`No se pudo leer la ficha de ${quien} para volver a calcular sus faltas. Revisa otra vez.`);
+   // Los salarios son los que revisó el servidor: la ficha pudo cambiar entre las dos lecturas.
+   const w={...ficha};for(const c of ['sd','sdi','sal_semanal'])if(x[c]!==undefined)w[c]=x[c];
+   if(!(Number(w.sal_semanal)>0))throw Error(`${quien} tiene faltas capturadas y su ficha no tiene sueldo semanal. Captúralo antes de guardar.`);
+   const r={trabajador_id:x.trabajador_id,w,antes:x.antes,fechas:{primera:x.primera,segunda:x.segunda},primera:null,segunda:null};
+   for(const k of ['primera','segunda']){
+    const n=x[k].length,p=plan[k];if(!n)continue;
+    const q=descuentoFaltasSemanal(w,n,0,undefined,0,{semana:p.semana,...(p.parametros?calendarioNominaSemanal(p.desde,p.hasta,p):{desde:p.desde,hasta:p.hasta})});
+    if(!(q.monto>=0))throw Error(`El sueldo registrado de ${quien} es menor que el neto que le corresponde aun con sus faltas. Actualiza su ficha antes de guardar.`);
+    r[k]=q.monto;
+   }
+   return r;
+  });
+ }
  /* Valores fiscales que usará una fecha de pago y cuáles faltan por capturar. */
  function fiscales(fecha,dias){
   const f=FISC(fecha),v={sm:f.sm,uma:f.uma,pct:f.subsidio_pct,tope:f.subsidio_tope_mensual,tarifa:f.tarifa};
@@ -74,7 +92,7 @@
  }
 
  /* ---------- Pantalla ---------- */
- const st={turno:0,datos:null,f:null,previa:null,enviado:null,personas:null,guardando:false,hecho:null,tecleo:'',gente:new Map(),leyendo:'',buscar:''};
+ const st={turno:0,datos:null,f:null,previa:null,enviado:null,personas:null,faltas:new Map(),guardando:false,hecho:null,tecleo:'',gente:new Map(),leyendo:'',buscar:''};
  const vigente=t=>t===st.turno&&el('pn-root')?.dataset.turno===String(t);
  const pesos=v=>'$'+money(v),dmy=f=>fmtD(f),plural=(n,a,b)=>n.toLocaleString('es-MX')+' '+(n===1?a:b);
  const escribe=()=>!!st.datos?.escritura&&typeof puedeEditarTrabajador==='function'&&puedeEditarTrabajador();
@@ -272,7 +290,7 @@
   }
   return f.restablecer?{obras:obrasOrden(),fecha:f.fecha,restablecer:true}:{obras:obrasOrden(),fecha:f.fecha,corte:f.corte,primera:x('primera'),segunda:x('segunda')};
  }
- function invalidar(){st.previa=st.enviado=st.personas=null;if(el('pn-previa'))el('pn-previa').innerHTML='';olvidarHecho();}
+ function invalidar(){st.previa=st.enviado=st.personas=null;st.faltas=new Map();if(el('pn-previa'))el('pn-previa').innerHTML='';olvidarHecho();}
  // «Guardado» habla de lo último que se guardó: deja de mostrarse en cuanto el formulario cambia o se revisa otra cosa.
  function olvidarHecho(){st.hecho=null;el('pn-cuerpo')?.querySelector('[data-pn-hecho]')?.remove();}
  /* Pone el formulario al día sin sustituir los campos ni los botones: reemplazarlos a media captura rompe la fecha que se está
@@ -369,6 +387,12 @@
   try{[r,g]=await Promise.all([sb.rpc('control_parametros_nomina',{p_accion:'PREVER',p_datos:q}),fetchAllRows(()=>sb.from('trabajadores').select('*').in('obra_id',q.obras).eq('eliminado',false).eq('estatus','ACTIVO'),'id')]);}catch(e){r={error:e};}
   caja=el('pn-previa');if(!vigente(t)||!caja||JSON.stringify(datos())!==JSON.stringify(q))return;
   if(r.error||g?.error||!Array.isArray(r.data?.centros)){caja.innerHTML=`<div class="pn-av rojo" role="alert">No se pudo revisar: ${esc(falla(r.error||g?.error||'respuesta incompleta'))}</div>`;return;}
+  const gente=new Map((g.data||[]).map(w=>[w.id,w])),sinFicha=[...new Set(r.data.centros.flatMap(c=>(c.faltas||[]).map(x=>x.trabajador_id)))].filter(i=>!gente.has(i));
+  if(sinFicha.length){ // con faltas y ya dadas de baja: no vienen con los activos
+   let b;try{b=await fetchAllRows(()=>sb.from('trabajadores').select('*').in('id',sinFicha),'id');}catch(e){b={error:e};}
+   caja=el('pn-previa');if(!vigente(t)||!caja||JSON.stringify(datos())!==JSON.stringify(q))return;for(const w of b?.data||[])gente.set(w.id,w);
+  }
+  st.faltas=new Map(r.data.centros.filter(c=>c.faltas?.length).map(c=>{try{return [c,{xs:recalcularFaltas(c,gente)}];}catch(e){return [c,{error:falla(e)}];}}));
   st.enviado=q;st.previa=r.data;const suyas=q.personas?new Set(q.personas):null;st.personas=(g.data||[]).filter(w=>periodoPago(w)==='SEMANAL'&&(suyas?suyas.has(w.id):!conPropios(w)));
   pintarPrevia();caja.scrollIntoView?.({block:'nearest'});
  }
@@ -379,12 +403,18 @@
   const avisos=[...(c.bloqueos||[]).map(b=>`<div class="pn-av rojo">${esc(b.texto)}</div>`),...(c.avisos||[]).map(b=>`<div class="pn-av">${esc(b.texto)}</div>`)];
   if(!c.cambia&&!c.bloqueos?.length)avisos.push(`<div class="fhint">${c.personas?'Ya están así.':'Ya tiene estos parámetros.'}</div>`);
   if(c.imss?.length)avisos.push(`<div class="pn-av">Incapacidad IMSS en estas fechas: ${esc(c.imss.map(i=>`#${i.numero??'—'} (${i.dias_primera} y ${i.dias_segunda} días)`).join(', '))}. ${c.mueve?'Sus días se reparten solos; después':'Después'} de guardar hay que volver a aplicar el importe.</div>`);
+  const fs=st.faltas.get(c);if(fs)avisos.push(fs.error?`<div class="pn-av rojo" role="alert">${esc(fs.error)}</div>`:faltasHtml(c,fs.xs));
   const quienes=c.personas?`<br><b>${plural(c.personas.length,'persona','personas')}</b>: ${esc(porContratista(c.personas).map(q=>q.texto).join(', '))}<br><small>${c.propios?'Hoy tienen días propios':'Hoy siguen al centro'}</small>`:'';
   return `<tr><td>${esc(c.nombre)}${quienes}</td><td>${x(c.primera)}</td><td>${x(c.segunda)}</td></tr>${avisos.length?`<tr><td colspan="3">${avisos.join('')}</td></tr>`:''}`;
  }
+ /* Antes y después de cada persona cuyas faltas se vuelven a calcular. */
+ function faltasHtml(c,xs){
+  const quedan=x=>['primera','segunda'].filter(k=>x[k]!==null).map(k=>`S${esc(c[k].semana)}: ${plural(x.fechas[k].length,'falta','faltas')}, <b>${pesos(x[k])}</b>`).join('<br>');
+  return `<details data-pn-faltas style="margin:4px 0"><summary style="cursor:pointer;font-weight:700">Ver ${xs.length===1?'las faltas que se vuelven':`las faltas de ${xs.length} personas que se vuelven`} a calcular</summary><div class="pn-caja"><table class="pn-t"><thead><tr><th>Trabajador</th><th>Días</th><th>Descuento de hoy</th><th>Cómo queda</th></tr></thead><tbody>${xs.map(x=>`<tr><td>#${esc(x.w.no_trab??'—')} ${esc(fullName(x.w))}</td><td>${[...x.fechas.primera,...x.fechas.segunda].map(f=>dmy(f).slice(0,5)).join(', ')}</td><td>${x.antes.map(a=>`S${esc(a.semana)}: ${pesos(a.monto)}`).join('<br>')}</td><td>${quedan(x)}</td></tr>`).join('')}</tbody></table></div></details>`;
+ }
  function pintarPrevia(){
   const caja=el('pn-previa');if(!caja||!st.previa)return;
-  const cs=st.previa.centros,bloq=cs.filter(c=>c.bloqueos?.length),cambian=cs.filter(c=>c.cambia),f=st.f;
+  const cs=st.previa.centros,bloq=cs.filter(c=>c.bloqueos?.length||st.faltas.get(c)?.error),cambian=cs.filter(c=>c.cambia),f=st.f;
   let calculo='';
   if(!f.restablecer&&!f.quitar&&!cs.some(c=>c.error)){
    try{calculo=calculoHtml();}catch(e){calculo=`<div class="pn-av rojo" role="alert">No se pudo calcular la nómina: ${esc(falla(e))}</div>`;}
@@ -419,9 +449,12 @@
  async function guardar(){
   const ref=(el('pn-ref')?.value||'').trim();if(st.guardando||!st.previa||!el('pn-ok')?.checked||ref.length<5)return;
   const t=st.turno,ids=st.enviado.obras,b=el('pn-guardar'),texto=b.textContent;st.guardando=true;b.disabled=true;b.textContent='Guardando…';repintarForm();
-  let r;try{if(typeof markWrite==='function')markWrite();r=await sb.rpc('control_parametros_nomina',{p_accion:'GUARDAR',p_datos:{...st.enviado,firma:st.previa.firma,confirmado:true,referencia:ref}});}catch(e){r={error:e};}
+  const faltas=st.previa.centros.flatMap(c=>c.cambia?(st.faltas.get(c)?.xs||[]).map(({trabajador_id,primera,segunda})=>({trabajador_id,primera,segunda})):[]);
+  let r;try{if(typeof markWrite==='function')markWrite();r=await sb.rpc('control_parametros_nomina',{p_accion:'GUARDAR',p_datos:{...st.enviado,...(faltas.length?{faltas}:{}),firma:st.previa.firma,confirmado:true,referencia:ref}});}catch(e){r={error:e};}
   // Las fechas nuevas valen de inmediato en las demás pantallas. Con error también: pudo guardarse y perderse la respuesta.
   const P=root.PLATINUM_PERIODOS,enviado=st.enviado,cuantas=new Map(st.previa.centros.map(c=>[c.obra_id,c.personas?.length]));await Promise.all(ids.map(id=>P?.cargar?.(id,null,true)?.catch?.(()=>null)));
+  // Los descuentos se releen con sus fechas: con el calendario nuevo y las faltas anteriores, una que cambió de nómina dejaría de restarse.
+  if(typeof OBRA!=='undefined'&&OBRA&&ids.includes(OBRA.id)&&typeof loadObraData==='function')await loadObraData(OBRA.id,{trasGuardar:['descuentos']}).catch(()=>null);
   // El formulario sigue apagado hasta terminar de releer: lo que se vea será lo que se envíe.
   if(r.error){
    toast(falla(r.error),'err');if(!vigente(t)){st.guardando=false;return;}
@@ -430,7 +463,6 @@
    if(st.datos&&enviado.obras.every(o=>centro(o)&&(enviado.personas||igualQue(centro(o),enviado)))&&(!enviado.personas||igualPersonas(enviado))){st.hecho={centros:enviado.obras.map(o=>({nombre:centro(o).nombre,imss:[],...(enviado.personas?{personas:cuantas.get(o),quitar:!!enviado.quitar}:{})}))};st.previa=st.enviado=st.personas=null;st.f=vigentes(st.f.fecha,st.f.obras);pintar();toast('Los parámetros sí quedaron guardados.','ok');}
    return;
   }
-  if(typeof OBRA!=='undefined'&&OBRA&&ids.includes(OBRA.id)&&typeof loadObraData==='function')await loadObraData(OBRA.id,{trasGuardar:['descuentos']}).catch(()=>null);
   toast(enviado.personas?'Parámetros guardados para '+plural(enviado.personas.length,'persona','personas')+'.':'Parámetros guardados en '+plural(r.data.guardados,'centro','centros')+'.','ok');
   if(!vigente(t)){st.guardando=false;return;}
   st.hecho=r.data;st.previa=st.enviado=st.personas=null;st.f=enviado.personas?vigentes(st.f.fecha,st.f.obras):st.f;st.f.tocado=st.f.restablecer=false;el('pn-previa').innerHTML='';await cargar(false);st.guardando=false;repintarForm();alInicio();
@@ -447,9 +479,10 @@
   return ids.length>0&&ids.every(i=>{const x=suyas.get(i);return x&&x.primera.hasta===q.corte&&TABS.every(([k])=>x[k].fecha_pago===q[k].fecha_pago&&Object.keys(REGLAS).every(r=>String(x[k].parametros?.[r]??REGLAS[r])===String(q[k][r])));});
  }
  function hechoHtml(){
+  const nf=st.hecho.centros.reduce((s,c)=>s+(c.faltas?.length||0),0),recalculo=nf?` Las faltas de ${plural(nf,'persona','personas')} ya tienen su importe nuevo.`:'';
   const gs=st.hecho.centros.filter(c=>c.personas);
-  if(gs.length){const n=gs.reduce((s,c)=>s+Number(c.personas),0);return `<div class="pn-av" role="status" tabindex="-1" style="border-color:var(--green);background:var(--green-bg,#e8f5ec)" data-pn-hecho><b>Guardado.</b> ${plural(n,'persona','personas')} de ${esc([...new Set(gs.map(c=>c.nombre))].join(', '))}: ${gs[0].quitar?'vuelven a llevar lo mismo que su centro':'la proyección, las faltas y los créditos ya usan sus propios días'}. Si ya habías generado la proyección o la conciliación de esta semana, vuelve a hacerlas.</div>`;}
-  return `<div class="pn-av" role="status" tabindex="-1" style="border-color:var(--green);background:var(--green-bg,#e8f5ec)" data-pn-hecho><b>Guardado.</b> ${esc(st.hecho.centros.map(c=>c.nombre).join(', '))}: la proyección, las faltas y los créditos ya usan estos días.</div>`;
+  if(gs.length){const n=gs.reduce((s,c)=>s+Number(c.personas),0);return `<div class="pn-av" role="status" tabindex="-1" style="border-color:var(--green);background:var(--green-bg,#e8f5ec)" data-pn-hecho><b>Guardado.</b> ${plural(n,'persona','personas')} de ${esc([...new Set(gs.map(c=>c.nombre))].join(', '))}: ${gs[0].quitar?'vuelven a llevar lo mismo que su centro':'la proyección, las faltas y los créditos ya usan sus propios días'}.${recalculo} Si ya habías generado la proyección o la conciliación de esta semana, vuelve a hacerlas.</div>`;}
+  return `<div class="pn-av" role="status" tabindex="-1" style="border-color:var(--green);background:var(--green-bg,#e8f5ec)" data-pn-hecho><b>Guardado.</b> ${esc(st.hecho.centros.map(c=>c.nombre).join(', '))}: la proyección, las faltas y los créditos ya usan estos días.${recalculo}</div>`;
  }
  /* Incapacidades por aplicar, según el servidor: las que hay que recalcular detienen la nómina; las demás sólo faltan. */
  function pendientesHtml(){
@@ -479,5 +512,5 @@
    await dl(wb,`PARAMETROS_NOMINA_${p.primera.desde}_${p.segunda.hasta}.xlsx`);toast('Excel generado.','ok');
   }catch(e){toast(falla(e),'err');}
  }
- root.PLATINUM_PARAMETROS=Object.freeze({abrir,repartir,cambioDeAnio,calcular,fiscales,pares,grupos,porContratista,corteValido});
+ root.PLATINUM_PARAMETROS=Object.freeze({abrir,repartir,cambioDeAnio,calcular,recalcularFaltas,fiscales,pares,grupos,porContratista,corteValido});
 })(typeof window!=='undefined'?window:globalThis);

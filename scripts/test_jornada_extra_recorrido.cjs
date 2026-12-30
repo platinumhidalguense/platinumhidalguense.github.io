@@ -201,6 +201,10 @@ async function recorrido(llamar,leer,etiqueta){
  const html381=document.getElementById('cal-contenido').innerHTML;
  eq((html381.match(/\$351\.93 por día/g)||[]).length,2,'381: cada falta muestra $351.93 por día');
  ok(/total semanal \$703\.86 por 2 faltas/.test(html381)&&/Registro por orden de captura: \$332\.51/.test(html381)&&/Registro por orden de captura: \$371\.35/.test(html381),'381: total y registro de auditoría visibles');
+ // Una sola falta: se ve el descuento vigente, no el que se capturó antes de cambiar los días de la nómina.
+ box.DESC=[{...descFaltas,monto:280.68,ajustes_semana:{...descFaltas.ajustes_semana,_calculo_incidencia:{...descFaltas.ajustes_semana._calculo_incidencia,faltas:1}}}];
+ rpcImpl=async(fn,acc)=>fn==='control_calendario_trabajador'?{eventos:[{id:'a3',clase:'AUSENCIA',estado:'APLICADO',fecha_aplicacion:'2026-11-18',monto_valor:403.94,semana_aplicacion:34,descuento_id:'d-faltas',retroactivo:false,id_incidencia:2}],catalogo:[{id:2,nombre:'FALTA',clase:'FALTA'}],percepciones:[],prestamos:[],creditos:[],anteriores:[],certificados:[]}:{eventos:[]};
+ await box.PLATINUM_CALENDARIO.montar(wm.id,'2026-11');await espera(()=>/280\.68/.test(document.getElementById('cal-contenido').innerHTML));ok(!/403\.94/.test(document.getElementById('cal-contenido').innerHTML),'una falta: importe vigente');
  box.WORKERS.pop();box.DESC=[];
  await recorrido(simulado,()=>guardados,'simulado');
 

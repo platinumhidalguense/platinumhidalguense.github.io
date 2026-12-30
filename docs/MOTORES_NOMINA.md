@@ -60,9 +60,15 @@ siempre, al centavo.
   de su nómina, igual que el sueldo, y no los del día en que se captura.
 - Una fecha de pago documentada en Calendario NOI es informativa: sólo la que se
   captura en Parámetros de nómina cambia los valores fiscales del periodo.
-- No se puede cambiar una semana con cierre autorizado, faltas, horas extra o
-  aguinaldo ya aplicados con los días anteriores: primero se anulan. Los pagos
-  bancarios y los diferenciales guardados sólo se avisan.
+- No se puede cambiar una semana con cierre autorizado, horas extra o aguinaldo
+  aplicados: primero se reabre o se retiran. Los pagos bancarios y los
+  diferenciales guardados sólo se avisan.
+- Las faltas injustificadas que calculó el motor no estorban: conservan su fecha,
+  pasan a la nómina que ahora tiene ese día y su importe se vuelve a calcular en el
+  mismo guardado (la vista previa enseña el antes y el después de cada persona). Sí
+  hay que anularlas y capturarlas de nuevo si llevan importe manual, son otro tipo
+  de ausencia, un ajuste de un periodo anterior, una captura antigua sin calendario
+  o coinciden con un certificado IMSS; igual las percepciones y los abonos.
 
 ### Unos con unos días y otros con otros en la misma nómina
 
