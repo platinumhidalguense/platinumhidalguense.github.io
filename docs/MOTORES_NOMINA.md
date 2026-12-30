@@ -61,8 +61,13 @@ siempre, al centavo.
 - Una fecha de pago documentada en Calendario NOI es informativa: sólo la que se
   captura en Parámetros de nómina cambia los valores fiscales del periodo.
 - No se puede cambiar una semana con cierre autorizado, horas extra o aguinaldo
-  aplicados: primero se reabre o se retiran. Los pagos bancarios y los
-  diferenciales guardados sólo se avisan.
+  aplicados: primero se reabre o se retiran. Los pagos bancarios sólo se avisan.
+- Un diferencial ya guardado que salió del control interno con los días anteriores
+  se vuelve a calcular con los nuevos en el mismo guardado (la vista previa enseña
+  el antes y el después). El que se puso a mano se conserva y se avisa. Lo hace
+  sólo una cuenta que ve el control interno; con las demás queda el aviso.
+- Si aun así queda uno guardado con otros días, la proyección lo dice en rojo y la
+  ventana Diferenciales ya trae el importe correcto: falta guardarlo.
 - Las faltas injustificadas que calculó el motor no estorban: conservan su fecha,
   pasan a la nómina que ahora tiene ese día y su importe se vuelve a calcular en el
   mismo guardado (la vista previa enseña el antes y el después de cada persona). Sí
@@ -90,8 +95,10 @@ guarda la lista de personas elegidas.
   usan esta opción.
 - El ISR, el subsidio y los valores fiscales salen de los días y de la fecha de
   pago de cada persona, con las mismas reglas al centavo de NOI. El INFONAVIT se
-  divide entre los días del bimestre del último día de su nómina, como en NOI: la
-  semana del 28/12 al 03/01 lleva los de enero y febrero.
+  divide entre los días del bimestre de su fecha de pago: la semana completa del
+  28/12 al 03/01 que se paga el 30/12 retiene lo mismo que las demás de noviembre
+  y diciembre, también en la retención doble y después del recálculo de enero. El
+  aviso de retención que rige sigue siendo el vigente en su último día.
 - En el código, las fechas de una persona se piden siempre con `periodoPropioDe`,
   `rangoPropioDe`, `rangoRetencion` o `calendarioNominaDe`; nunca con las del
   centro.

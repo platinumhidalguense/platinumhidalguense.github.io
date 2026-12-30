@@ -100,14 +100,28 @@ async function siBorrar(id){
    la app y la base no den números distintos. */
 function difSugerido(w,sem){
   if(!w||!esVip())return null;
-  const si=sueldoInternoDe(w.id);
+  const S=sem?'S'+String(sem).replace(/\D/g,''):null;
+  return difDelControl(w,sueldoInternoDe(w.id),S&&periodoPago(w)!=='QUINCENAL'?calendarioConParametros(w,S)||{fecha_pago:calendarioNominaDe(w,S).fecha_pago}:null);
+}
+/* La cuenta, con los días y la fecha de pago que se le indiquen (sin calendario: los sueldos del control interno tal cual).
+   Periodo con parámetros propios: el sueldo real por sus días menos lo que se paga por nómina en esos mismos días.
+   En una semana normal, lo que se paga por nómina es el neto con los valores de su fecha de pago: el total sigue siendo el sueldo real. */
+function difDelControl(w,si,c){
   if(!si||si.sueldo_real==null||si.sueldo_imss==null)return null;
-  // Periodo con parámetros propios: el sueldo real por sus días menos lo que se paga por nómina en esos mismos días.
-  // En una semana normal, lo que se paga por nómina es el neto con los valores de su fecha de pago: el total sigue siendo el sueldo real.
-  const S=sem?'S'+String(sem).replace(/\D/g,''):null,esp=S?calendarioConParametros(w,S):null,imss={...w,sal_semanal:si.sueldo_imss};
-  const dif=esp?Number(si.sueldo_real)*esp.dias/7-sueldoPeriodoSemanal(imss,esp):Number(si.sueldo_real)-(S&&periodoPago(w)!=='QUINCENAL'?sueldoDelPeriodo(imss,S):Number(si.sueldo_imss));
+  const imss={...w,sal_semanal:si.sueldo_imss},real=Number(si.sueldo_real)*(c?.parametros?c.dias/7:1);
+  const dif=real-(c?sueldoPeriodoSemanal(imss,c):Number(si.sueldo_imss));
   if(!(dif>0))return null;                       // sin diferencia, nada que sugerir
   return Math.round(dif*100)/100;
+}
+/* Diferencial guardado con otros días (2026-12-30): se guardó cuando esa persona llevaba los días de su centro, o una semana normal, y
+   después cambiaron en Parámetros de nómina. Se reconoce porque su importe es, al centavo, el que da el control interno con aquellos
+   días. Devuelve el que corresponde a los de hoy; null si está bien o si es una cantidad puesta a mano, que nunca se toca. */
+function difDesfasado(w,sem){
+  const ya=w?.id?difDe(w.id,sem):0;if(!(ya>0)||periodoPago(w)==='QUINCENAL')return null;
+  const hoy=difSugerido(w,sem),igual=(a,b)=>Math.abs((a||0)-b)<.005;if(!hoy||igual(hoy,ya))return null;
+  const S='S'+String(sem).replace(/\D/g,''),c=calendarioNominaDe(w,S),si=sueldoInternoDe(w.id),lunes=retSumarDias(c.desde,-((retFecha(c.desde).getUTCDay()+6)%7));
+  const otros=[calendarioConParametros({...w,id:null},S),{fecha_pago:c.fecha_pago},{fecha_pago:retSumarDias(lunes,4)},{fecha_pago:retSumarDias(lunes,11)}];
+  return otros.some(x=>x&&igual(difDelControl(w,si,x),ya))?hoy:null;
 }
 function openDiferenciales(){
   const sem=normSem($('py-sem')?pySemanaSel('py'):semObra())||String(semObra());
@@ -120,15 +134,19 @@ function openDiferenciales(){
   /* `tocado` guarda a quién le movió el usuario el campo. Lo capturado a
      mano SIEMPRE gana sobre lo sugerido — incluso si lo dejó vacío. */
   window._DF={sem,obra:OBRA.id,gente,tocado:{},inicial:Object.fromEntries(gente.map(w=>[w.id,difDe(w.id,sem)]))};
-  const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w,sem)).length;
+  const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w,sem)).length,otros=gente.map(w=>({w,m:difDesfasado(w,sem)})).filter(x=>x.m),hay=gente.some(w=>difSugerido(w,sem));
+  const pesosDe=f=>'$'+money(redondearCentavos(otros.reduce((s,x)=>s+f(x),0))),recalcular='<button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="dfRecalcular()">↻ Volver a calcular todos</button>';
   modal2(`
     <div class="m-head"><h2>➕ Diferenciales · Semana ${esc(sem)}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Monto <b>extra</b> que se le suma a un trabajador <b>solo en esta semana</b>. Déjalo vacío o en cero para quitarlo. No modifica su sueldo del tabulador ni el cálculo de impuestos: únicamente se suma al monto de la proyección.</p>
       ${nSug?`<div class="fhint" style="background:var(--blue-bg);border-radius:8px;padding:8px 12px;margin-bottom:10px;color:var(--txt)">
-        🔒 <b>${nSug} se llenaron solos</b> con la diferencia del control interno (sueldo real − sueldo IMSS). Están marcados con <b style="color:var(--accent)">auto</b>. Puedes corregir o borrar cualquiera: lo que escribas manda.
-        <button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="dfRecalcular()">↻ Volver a calcular todos</button>
+        🔒 <b>${nSug} se llenaron solos</b> con la diferencia del control interno (sueldo real − sueldo IMSS). Están marcados con <b style="color:var(--accent)">auto</b>. Puedes corregir o borrar cualquiera: lo que escribas manda.${recalcular}
       </div>`:''}
+      ${otros.length?`<div class="fhint" data-df-desfasados role="alert" style="border:1px solid var(--amber);border-radius:8px;padding:8px 12px;margin-bottom:10px;color:var(--txt)">
+        <b>${otros.length===1?'1 diferencial se guardó':otros.length+' diferenciales se guardaron'} con otros días de pago</b> (${pesosDe(x=>difDe(x.w.id,sem))}). Ya ${otros.length===1?'aparece':'aparecen'} con el importe de sus días de hoy (${pesosDe(x=>x.m)}), marcado${otros.length===1?'':'s'} con <b style="color:var(--accent)">auto</b>. Falta darle a «Guardar diferenciales».
+      </div>`:''}
+      ${hay&&!nSug?`<div class="fhint" data-df-recalcular style="margin-bottom:10px">Del control interno (sueldo real − sueldo IMSS), con los días de esta semana:${recalcular}</div>`:''}
       <div id="df-choque" role="alert"></div>
       <input id="df-q" placeholder="Buscar por nombre o número..." oninput="dfPinta()" autocomplete="off" style="margin-bottom:10px">
       <div id="df-out" style="max-height:46vh;overflow:auto"></div>
@@ -142,7 +160,8 @@ function openDiferenciales(){
 }
 /* Qué valor le toca al campo de un trabajador, por orden de prioridad:
      1) lo que el usuario haya tecleado (aunque lo haya dejado vacío)
-     2) lo que ya estaba guardado en la base para esa semana
+     2) lo que ya estaba guardado en la base para esa semana, salvo que se
+        haya guardado con otros días de pago: ésos se vuelven a calcular
      3) el sugerido por el control interno
      4) vacío */
 function dfValor(w){
@@ -151,7 +170,7 @@ function dfValor(w){
   if(e)return e.value;                                  // se está repintando: se conserva
   if(st.tocado[w.id]!==undefined)return st.tocado[w.id];
   const ya=difDe(w.id,st.sem);
-  if(ya)return String(ya);
+  if(ya)return String(difDesfasado(w,st.sem)||ya);
   const sug=difSugerido(w,st.sem);
   return sug?String(sug):'';
 }
@@ -187,7 +206,7 @@ function dfPinta(){
       vis.map(w=>{
         const v=valor(w), sug=difSugerido(w,st.sem);
         // "auto" solo si el valor que se muestra ES el sugerido y nadie lo tocó
-        const esAuto=!!sug&&!difDe(w.id,st.sem)&&st.tocado[w.id]===undefined&&String(v)===String(sug);
+        const ya=difDe(w.id,st.sem),esAuto=!!sug&&(!ya||Math.abs(ya-sug)>=.005)&&st.tocado[w.id]===undefined&&String(v)===String(sug);
         return `<div class="imp-row" style="grid-template-columns:52px 1.7fr 1fr 1fr">
         <span>${w.no_trab??'—'}</span>
         <span><b>${esc(fullName(w))}</b>${w.estatus==='BAJA'?' <span class="badge BAJA" style="font-size:9.5px">BAJA</span>':''}</span>

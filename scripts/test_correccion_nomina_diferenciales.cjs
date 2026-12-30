@@ -16,7 +16,7 @@ function sesion(tabla,{borrar=true}={}){
    return {data:J(van),error:null};}).then(a,b)};return q;};
  const box={document,console,Number,Math,String,Object,Array,Map,Set,Date,Promise,Error,JSON,avisos,escrito,OBRA:{id:'o'},USER:{email:'prueba@ficticio.test'},DIFS:J(tabla),sb:{from},fetchAllRows:f=>f(),
   esc:s=>String(s??''),argJs:v=>"'"+v+"'",money:v=>Number(v||0).toFixed(2),fmtD:x=>x,fullName:w=>w.nombres,toast:(m,t)=>avisos.push([t,m]),markWrite(){},closeModal2(){box.cerrada=true;},
-  modal2:h=>{document.getElementById('m').innerHTML=h;},difSugerido:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),sueldosInternosCarga:async()=>{},esVip:()=>false,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,pyPreview(){},
+  modal2:h=>{document.getElementById('m').innerHTML=h;},difSugerido:()=>null,difDesfasado:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),sueldosInternosCarga:async()=>{},esVip:()=>false,puedeEditarTrabajador:()=>true,exigeEdicion:()=>true,pyPreview(){},
   pyCandidatos:()=>({act:[...gente],fins:[baja]}),pySemanaSel:()=>39,conCentroCompleto:f=>f(),setTimeout:f=>f&&0};
  box.window=box;box.$=id=>document.getElementById(id);vm.createContext(box);
  box.difDe=(id,s)=>Number(box.DIFS.find(x=>x.trabajador_id===id&&String(x.semana)===String(s).replace(/\D/g,''))?.monto)||0;
@@ -48,5 +48,13 @@ function sesion(tabla,{borrar=true}={}){
  t=base();const r2=sesion(t);r2.poner('w1','');await r2.box.dfGuardar();eq(t.map(x=>x.trabajador_id),['w2'],'vacío quita el diferencial');
  // 5. Negativos y sin cambios.
  t=base();const s=sesion(t);s.poner('w3','-5');await s.box.dfGuardar();eq(s.escrito,[],'no admite negativos');s.poner('w3','');await s.box.dfGuardar();eq(s.escrito,[],'sin cambios no escribe');ok(s.box.cerrada,'y cierra');
+ // 6. Guardado con otros días de pago: la ventana trae ya el importe de los días de hoy y sólo ése se escribe; lo tecleado manda.
+ {const abre=(fila,sug)=>{const x=sesion(fila);x.box.normSem=v=>String(v??'').replace(/\D/g,'');x.box.semObra=()=>39;x.box.redondearCentavos=v=>Math.round((Number(v)||0)*100)/100;x.box.difSugerido=w=>sug[w.id]||null;x.box.difDesfasado=w=>x.box.difDe(w.id,'39')===300&&w.id==='w1'?sug.w1:null;x.box.openDiferenciales();return x;};
+  t=base();const d=abre(t,{w1:525}),v=id=>d.document.getElementById('df-m-'+id).getAttribute('value');eq([v('w1'),v('w2'),v('w3')],['525','500',''],'corrige el que se guardó con otros días');
+  const av=d.document.querySelector('[data-df-desfasados]').textContent.replace(/\s+/g,' ');ok(/1 diferencial se guardó con otros días de pago \(\$300\.00\)/.test(av)&&/\$525\.00/.test(av),av);ok(!/none/.test(d.document.getElementById('df-a-w1').getAttribute('style'))&&/none/.test(d.document.getElementById('df-a-w2').getAttribute('style')),'marca auto sólo el recalculado');
+  ok(d.document.querySelector('[data-df-recalcular] button'),'con todos guardados también se pueden volver a calcular');
+  d.document.getElementById('df-m-w1').value='525';d.document.getElementById('df-m-w2').value='500';d.document.getElementById('df-m-w3').value='';await d.box.dfGuardar();eq(d.escrito,[['w1',525]],'y al guardar sólo escribe ése');
+  t=base();const e=abre(t,{w1:525});e.poner('w1','400');e.document.getElementById('df-m-w2').value='500';e.document.getElementById('df-m-w3').value='';await e.box.dfGuardar();eq(e.escrito,[['w1',400]],'lo tecleado manda');
+  t=base();const z=abre(t,{});ok(!z.document.querySelector('[data-df-desfasados]')&&!z.document.querySelector('[data-df-recalcular]'),'sin control interno la ventana queda igual');}
  console.log('PASS diferenciales: '+n+' comprobaciones; sólo cambios, dos personas a la vez, borrado confirmado y bajas fuera.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

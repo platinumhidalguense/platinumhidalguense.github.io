@@ -59,6 +59,21 @@
    return r;
   });
  }
+ /* Diferenciales ya guardados en las nóminas que cambian: el que salió del control interno con los días anteriores se vuelve a calcular
+    con los nuevos; una cantidad puesta a mano se conserva. `gente` y `sueldos` van por id; `guardados` son los renglones de esas semanas. */
+ function recalcularDiferenciales(plan,gente,sueldos,guardados){
+  const cal=x=>x.parametros?calendarioNominaSemanal(x.desde,x.hasta,x):{fecha_pago:x.fecha_pago},igual=(a,b)=>a!=null&&Math.abs(a-b)<.005,r={cambian:[],quedan:[]};
+  for(const k of ['primera','segunda']){
+   const p=plan[k];if(!p?.cambia||!p.antes)continue;
+   const antes=[cal(p.antes),{fecha_pago:p.antes.fecha_pago}],hoy=cal(p);
+   for(const g of guardados){
+    const w=gente.get(g.trabajador_id),ya=redondearCentavos(Number(g.monto)||0);if(!w||g.obra_id!==plan.obra_id||Number(g.semana)!==Number(p.semana)||!(ya>0))continue;
+    const si=sueldos.get(w.id),nuevo=difDelControl(w,si,hoy),x={w,obra_id:g.obra_id,semana:Number(p.semana),antes:ya};if(igual(nuevo,ya))continue;
+    if(nuevo!=null&&antes.some(c=>igual(difDelControl(w,si,c),ya)))r.cambian.push({...x,monto:nuevo});else r.quedan.push(x);
+   }
+  }
+  return r;
+ }
  /* Valores fiscales que usará una fecha de pago y cuáles faltan por capturar. */
  function fiscales(fecha,dias){
   const f=FISC(fecha),v={sm:f.sm,uma:f.uma,pct:f.subsidio_pct,tope:f.subsidio_tope_mensual,tarifa:f.tarifa};
@@ -92,7 +107,7 @@
  }
 
  /* ---------- Pantalla ---------- */
- const st={turno:0,datos:null,f:null,previa:null,enviado:null,personas:null,faltas:new Map(),guardando:false,hecho:null,tecleo:'',gente:new Map(),leyendo:'',buscar:''};
+ const st={turno:0,datos:null,f:null,previa:null,enviado:null,personas:null,faltas:new Map(),difs:null,guardando:false,hecho:null,tecleo:'',gente:new Map(),leyendo:'',buscar:''};
  const vigente=t=>t===st.turno&&el('pn-root')?.dataset.turno===String(t);
  const pesos=v=>'$'+money(v),dmy=f=>fmtD(f),plural=(n,a,b)=>n.toLocaleString('es-MX')+' '+(n===1?a:b);
  const escribe=()=>!!st.datos?.escritura&&typeof puedeEditarTrabajador==='function'&&puedeEditarTrabajador();
@@ -290,7 +305,7 @@
   }
   return f.restablecer?{obras:obrasOrden(),fecha:f.fecha,restablecer:true}:{obras:obrasOrden(),fecha:f.fecha,corte:f.corte,primera:x('primera'),segunda:x('segunda')};
  }
- function invalidar(){st.previa=st.enviado=st.personas=null;st.faltas=new Map();if(el('pn-previa'))el('pn-previa').innerHTML='';olvidarHecho();}
+ function invalidar(){st.previa=st.enviado=st.personas=null;st.faltas=new Map();st.difs=null;if(el('pn-previa'))el('pn-previa').innerHTML='';olvidarHecho();}
  // «Guardado» habla de lo último que se guardó: deja de mostrarse en cuanto el formulario cambia o se revisa otra cosa.
  function olvidarHecho(){st.hecho=null;el('pn-cuerpo')?.querySelector('[data-pn-hecho]')?.remove();}
  /* Pone el formulario al día sin sustituir los campos ni los botones: reemplazarlos a media captura rompe la fecha que se está
@@ -393,17 +408,46 @@
    caja=el('pn-previa');if(!vigente(t)||!caja||JSON.stringify(datos())!==JSON.stringify(q))return;for(const w of b?.data||[])gente.set(w.id,w);
   }
   st.faltas=new Map(r.data.centros.filter(c=>c.faltas?.length).map(c=>{try{return [c,{xs:recalcularFaltas(c,gente)}];}catch(e){return [c,{error:falla(e)}];}}));
-  st.enviado=q;st.previa=r.data;const suyas=q.personas?new Set(q.personas):null;st.personas=(g.data||[]).filter(w=>periodoPago(w)==='SEMANAL'&&(suyas?suyas.has(w.id):!conPropios(w)));
+  const suyas=q.personas?new Set(q.personas):null,personas=(g.data||[]).filter(w=>periodoPago(w)==='SEMANAL'&&(suyas?suyas.has(w.id):!conPropios(w))),difs=await leerDiferenciales(r.data.centros,personas);
+  caja=el('pn-previa');if(!vigente(t)||!caja||JSON.stringify(datos())!==JSON.stringify(q))return;
+  st.enviado=q;st.previa=r.data;st.personas=personas;st.difs=difs;
   pintarPrevia();caja.scrollIntoView?.({block:'nearest'});
+ }
+ /* Sólo quien ve el control interno salarial puede saber de dónde salió un diferencial: a los demás se les deja el aviso del servidor (null). */
+ async function leerDiferenciales(centros,personas){
+  if(typeof esVip!=='function'||!esVip())return null;
+  const cs=centros.filter(c=>c.cambia&&(c.avisos||[]).some(a=>a.tipo==='DIFERENCIALES'));if(!cs.length)return null;
+  try{
+   const obras=[...new Set(cs.map(c=>c.obra_id))],semanas=[...new Set(cs.flatMap(c=>[c.primera?.semana,c.segunda?.semana]).map(Number))].filter(n=>n>0);
+   const [d,s]=await Promise.all([fetchAllRows(()=>sb.from('diferenciales').select('id,obra_id,trabajador_id,semana,monto').in('obra_id',obras).in('semana',semanas).eq('activo',true),'id'),
+    fetchAllRows(()=>sb.from('sueldos_internos').select('trabajador_id,obra_id,sueldo_real,sueldo_imss').in('obra_id',obras),'trabajador_id',undefined,{desempate:false})]);
+   if(d.error||s.error||!Array.isArray(d.data)||!Array.isArray(s.data))throw d.error||s.error||Error('respuesta incompleta');
+   const sueldos=new Map(s.data.map(x=>[x.trabajador_id,x]));
+   return new Map(cs.map(c=>{const ids=c.personas?new Set(c.personas.map(x=>x.id)):null;return [c,recalcularDiferenciales(c,new Map(personas.filter(w=>w.obra_id===c.obra_id&&(!ids||ids.has(w.id))).map(w=>[w.id,w])),sueldos,d.data)];}));
+  }catch(e){return null;}
+ }
+ /* Guarda los importes nuevos. Se releen antes: si alguien movió un renglón después de la revisión, ése no se toca. */
+ async function guardarDiferenciales(xs){
+  const q={guardados:0,faltan:[]};if(!xs.length)return q;
+  try{
+   const r=await fetchAllRows(()=>sb.from('diferenciales').select('id,trabajador_id,semana,monto').in('obra_id',[...new Set(xs.map(x=>x.obra_id))]).in('semana',[...new Set(xs.map(x=>x.semana))]).eq('activo',true),'id');
+   if(r.error||!Array.isArray(r.data))throw r.error||Error('respuesta incompleta');
+   const hay=new Map(r.data.map(d=>[d.trabajador_id+'|'+Number(d.semana),redondearCentavos(Number(d.monto)||0)])),van=xs.filter(x=>hay.get(x.w.id+'|'+x.semana)===x.antes);
+   q.faltan=xs.filter(x=>!van.includes(x));
+   if(van.length){const {error}=await sb.from('diferenciales').upsert(van.map(x=>({obra_id:x.obra_id,trabajador_id:x.w.id,semana:x.semana,monto:x.monto,activo:true,creado_por:USER.email,updated_at:new Date().toISOString()})),{onConflict:'trabajador_id,semana'});if(error)throw error;}
+   q.guardados=van.length;
+  }catch(e){q.faltan=xs;q.guardados=0;q.error=falla(e);}
+  return q;
  }
  /* Con «Todo el centro», quien ya tiene días propios en esas dos nóminas conserva los suyos: no entra en el cálculo. */
  const conPropios=w=>(centro(w.obra_id)?.personas||[]).some(x=>x.trabajador_id===w.id&&x.lunes===st.f.fecha);
  function centroHtml(c){
   const x=(p,k)=>p?`<b>Semana ${esc(p.semana)}${p.numero_noi?' · NOI '+esc(p.numero_noi):''}</b><br>${dmy(p.desde)} al ${dmy(p.hasta)} · ${p.dias} días<br><small>Se paga ${dmy(p.fecha_pago)}${p.cambia?` · antes ${dmy(p.antes.desde)} al ${dmy(p.antes.hasta)}, pago ${dmy(p.antes.fecha_pago)}`:' · sin cambio'}</small>${reglasCambian(p.antes?.parametros,p.parametros).map(t=>`<br><b data-pn-regla>Cambia: ${t}</b>`).join('')}`:'—';
-  const avisos=[...(c.bloqueos||[]).map(b=>`<div class="pn-av rojo">${esc(b.texto)}</div>`),...(c.avisos||[]).map(b=>`<div class="pn-av">${esc(b.texto)}</div>`)];
+  const avisos=[...(c.bloqueos||[]).map(b=>`<div class="pn-av rojo">${esc(b.texto)}</div>`),...(c.avisos||[]).filter(b=>b.tipo!=='DIFERENCIALES'||!st.difs?.has(c)).map(b=>`<div class="pn-av">${esc(b.texto)}</div>`)];
   if(!c.cambia&&!c.bloqueos?.length)avisos.push(`<div class="fhint">${c.personas?'Ya están así.':'Ya tiene estos parámetros.'}</div>`);
   if(c.imss?.length)avisos.push(`<div class="pn-av">Incapacidad IMSS en estas fechas: ${esc(c.imss.map(i=>`#${i.numero??'—'} (${i.dias_primera} y ${i.dias_segunda} días)`).join(', '))}. ${c.mueve?'Sus días se reparten solos; después':'Después'} de guardar hay que volver a aplicar el importe.</div>`);
   const fs=st.faltas.get(c);if(fs)avisos.push(fs.error?`<div class="pn-av rojo" role="alert">${esc(fs.error)}</div>`:faltasHtml(c,fs.xs));
+  const ds=st.difs?.get(c);if(ds)avisos.push(difsHtml(ds));
   const quienes=c.personas?`<br><b>${plural(c.personas.length,'persona','personas')}</b>: ${esc(porContratista(c.personas).map(q=>q.texto).join(', '))}<br><small>${c.propios?'Hoy tienen días propios':'Hoy siguen al centro'}</small>`:'';
   return `<tr><td>${esc(c.nombre)}${quienes}</td><td>${x(c.primera)}</td><td>${x(c.segunda)}</td></tr>${avisos.length?`<tr><td colspan="3">${avisos.join('')}</td></tr>`:''}`;
  }
@@ -411,6 +455,12 @@
  function faltasHtml(c,xs){
   const quedan=x=>['primera','segunda'].filter(k=>x[k]!==null).map(k=>`S${esc(c[k].semana)}: ${plural(x.fechas[k].length,'falta','faltas')}, <b>${pesos(x[k])}</b>`).join('<br>');
   return `<details data-pn-faltas style="margin:4px 0"><summary style="cursor:pointer;font-weight:700">Ver ${xs.length===1?'las faltas que se vuelven':`las faltas de ${xs.length} personas que se vuelven`} a calcular</summary><div class="pn-caja"><table class="pn-t"><thead><tr><th>Trabajador</th><th>Días</th><th>Descuento de hoy</th><th>Cómo queda</th></tr></thead><tbody>${xs.map(x=>`<tr><td>#${esc(x.w.no_trab??'—')} ${esc(fullName(x.w))}</td><td>${[...x.fechas.primera,...x.fechas.segunda].map(f=>dmy(f).slice(0,5)).join(', ')}</td><td>${x.antes.map(a=>`S${esc(a.semana)}: ${pesos(a.monto)}`).join('<br>')}</td><td>${quedan(x)}</td></tr>`).join('')}</tbody></table></div></details>`;
+ }
+ /* Diferenciales que se vuelven a calcular y los que se quedan como están por ser cantidades puestas a mano. */
+ function difsHtml({cambian,quedan}){
+  const suma=(xs,k)=>pesos(redondearCentavos(xs.reduce((s,x)=>s+x[k],0))),una=cambian.length===1;
+  return (cambian.length?`<div class="pn-av" data-pn-difs>${una?'1 diferencial guardado se vuelve':cambian.length+' diferenciales guardados se vuelven'} a calcular con los días nuevos al guardar: de ${suma(cambian,'antes')} a <b>${suma(cambian,'monto')}</b>.</div><details style="margin:4px 0"><summary style="cursor:pointer;font-weight:700">Ver ${una?'el diferencial':'los diferenciales'}</summary><div class="pn-caja"><table class="pn-t"><thead><tr><th>Trabajador</th><th class="pn-n">Guardado</th><th class="pn-n">Cómo queda</th></tr></thead><tbody>${cambian.map(x=>`<tr><td>#${esc(x.w.no_trab??'—')} ${esc(fullName(x.w))} · S${esc(x.semana)}</td><td class="pn-n">${pesos(x.antes)}</td><td class="pn-n"><b>${pesos(x.monto)}</b></td></tr>`).join('')}</tbody></table></div></details>`:'')
+   +(quedan.length?`<div class="pn-av" data-pn-difs-mano>${quedan.length===1?'1 diferencial no sale':quedan.length+' diferenciales no salen'} del control interno y ${quedan.length===1?'se conserva':'se conservan'} como ${quedan.length===1?'está':'están'}: ${esc(quedan.map(x=>`#${x.w.no_trab??'—'} (${pesos(x.antes)})`).join(', '))}. Revisa si ${quedan.length===1?'corresponde':'corresponden'} a los días nuevos.</div>`:'');
  }
  function pintarPrevia(){
   const caja=el('pn-previa');if(!caja||!st.previa)return;
@@ -448,13 +498,14 @@
  }
  async function guardar(){
   const ref=(el('pn-ref')?.value||'').trim();if(st.guardando||!st.previa||!el('pn-ok')?.checked||ref.length<5)return;
-  const t=st.turno,ids=st.enviado.obras,b=el('pn-guardar'),texto=b.textContent;st.guardando=true;b.disabled=true;b.textContent='Guardando…';repintarForm();
+  const t=st.turno,ids=st.enviado.obras,difs=[...(st.difs||new Map())].flatMap(([,x])=>x.cambian),b=el('pn-guardar'),texto=b.textContent;st.guardando=true;b.disabled=true;b.textContent='Guardando…';repintarForm();
   const faltas=st.previa.centros.flatMap(c=>c.cambia?(st.faltas.get(c)?.xs||[]).map(({trabajador_id,primera,segunda})=>({trabajador_id,primera,segunda})):[]);
   let r;try{if(typeof markWrite==='function')markWrite();r=await sb.rpc('control_parametros_nomina',{p_accion:'GUARDAR',p_datos:{...st.enviado,...(faltas.length?{faltas}:{}),firma:st.previa.firma,confirmado:true,referencia:ref}});}catch(e){r={error:e};}
+  const dg=r.error?null:await guardarDiferenciales(difs);
   // Las fechas nuevas valen de inmediato en las demás pantallas. Con error también: pudo guardarse y perderse la respuesta.
   const P=root.PLATINUM_PERIODOS,enviado=st.enviado,cuantas=new Map(st.previa.centros.map(c=>[c.obra_id,c.personas?.length]));await Promise.all(ids.map(id=>P?.cargar?.(id,null,true)?.catch?.(()=>null)));
   // Los descuentos se releen con sus fechas: con el calendario nuevo y las faltas anteriores, una que cambió de nómina dejaría de restarse.
-  if(typeof OBRA!=='undefined'&&OBRA&&ids.includes(OBRA.id)&&typeof loadObraData==='function')await loadObraData(OBRA.id,{trasGuardar:['descuentos']}).catch(()=>null);
+  if(typeof OBRA!=='undefined'&&OBRA&&ids.includes(OBRA.id)&&typeof loadObraData==='function')await loadObraData(OBRA.id,{trasGuardar:difs.length?['descuentos','diferenciales']:['descuentos']}).catch(()=>null);
   // El formulario sigue apagado hasta terminar de releer: lo que se vea será lo que se envíe.
   if(r.error){
    toast(falla(r.error),'err');if(!vigente(t)){st.guardando=false;return;}
@@ -465,7 +516,8 @@
   }
   toast(enviado.personas?'Parámetros guardados para '+plural(enviado.personas.length,'persona','personas')+'.':'Parámetros guardados en '+plural(r.data.guardados,'centro','centros')+'.','ok');
   if(!vigente(t)){st.guardando=false;return;}
-  st.hecho=r.data;st.previa=st.enviado=st.personas=null;st.f=enviado.personas?vigentes(st.f.fecha,st.f.obras):st.f;st.f.tocado=st.f.restablecer=false;el('pn-previa').innerHTML='';await cargar(false);st.guardando=false;repintarForm();alInicio();
+  if(dg?.faltan.length)toast('Los parámetros sí se guardaron, pero faltó volver a calcular '+plural(dg.faltan.length,'diferencial','diferenciales')+'.','err');
+  st.hecho={...r.data,difs:dg};st.previa=st.enviado=st.personas=st.difs=null;st.f=enviado.personas?vigentes(st.f.fecha,st.f.obras):st.f;st.f.tocado=st.f.restablecer=false;el('pn-previa').innerHTML='';await cargar(false);st.guardando=false;repintarForm();alInicio();
  }
  function alInicio(){el('pn-root')?.closest('.overlay')?.scrollTo?.(0,0);el('pn-cuerpo')?.querySelector('[data-pn-hecho]')?.focus?.({preventScroll:true});}
  /* ¿El centro ya tiene exactamente lo que se envió? */
@@ -479,7 +531,10 @@
   return ids.length>0&&ids.every(i=>{const x=suyas.get(i);return x&&x.primera.hasta===q.corte&&TABS.every(([k])=>x[k].fecha_pago===q[k].fecha_pago&&Object.keys(REGLAS).every(r=>String(x[k].parametros?.[r]??REGLAS[r])===String(q[k][r])));});
  }
  function hechoHtml(){
-  const nf=st.hecho.centros.reduce((s,c)=>s+(c.faltas?.length||0),0),recalculo=nf?` Las faltas de ${plural(nf,'persona','personas')} ya tienen su importe nuevo.`:'';
+  const nf=st.hecho.centros.reduce((s,c)=>s+(c.faltas?.length||0),0),dg=st.hecho.difs,mal=dg?.faltan||[];
+  const recalculo=(nf?` Las faltas de ${plural(nf,'persona','personas')} ya tienen su importe nuevo.`:'')
+   +(dg?.guardados?` ${dg.guardados===1?'1 diferencial se volvió':dg.guardados+' diferenciales se volvieron'} a calcular con los días nuevos.`:'')
+   +(mal.length?` <b style="color:var(--red)" data-pn-difs-faltan>Faltó volver a calcular ${plural(mal.length,'diferencial','diferenciales')} (${esc(mal.map(x=>'#'+(x.w.no_trab??'—')).join(', '))}): ${dg.error?esc(dg.error):'alguien los cambió después de la revisión'}. Revísalos en la proyección, en «Diferenciales».</b>`:'');
   const gs=st.hecho.centros.filter(c=>c.personas);
   if(gs.length){const n=gs.reduce((s,c)=>s+Number(c.personas),0);return `<div class="pn-av" role="status" tabindex="-1" style="border-color:var(--green);background:var(--green-bg,#e8f5ec)" data-pn-hecho><b>Guardado.</b> ${plural(n,'persona','personas')} de ${esc([...new Set(gs.map(c=>c.nombre))].join(', '))}: ${gs[0].quitar?'vuelven a llevar lo mismo que su centro':'la proyección, las faltas y los créditos ya usan sus propios días'}.${recalculo} Si ya habías generado la proyección o la conciliación de esta semana, vuelve a hacerlas.</div>`;}
   return `<div class="pn-av" role="status" tabindex="-1" style="border-color:var(--green);background:var(--green-bg,#e8f5ec)" data-pn-hecho><b>Guardado.</b> ${esc(st.hecho.centros.map(c=>c.nombre).join(', '))}: la proyección, las faltas y los créditos ya usan estos días.${recalculo}</div>`;
@@ -512,5 +567,5 @@
    await dl(wb,`PARAMETROS_NOMINA_${p.primera.desde}_${p.segunda.hasta}.xlsx`);toast('Excel generado.','ok');
   }catch(e){toast(falla(e),'err');}
  }
- root.PLATINUM_PARAMETROS=Object.freeze({abrir,repartir,cambioDeAnio,calcular,recalcularFaltas,fiscales,pares,grupos,porContratista,corteValido});
+ root.PLATINUM_PARAMETROS=Object.freeze({abrir,repartir,cambioDeAnio,calcular,recalcularFaltas,recalcularDiferenciales,fiscales,pares,grupos,porContratista,corteValido});
 })(typeof window!=='undefined'?window:globalThis);

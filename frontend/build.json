@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.19",
-  "entry": "assets/platinum-app.f867823c9e6359d9.js",
-  "sha256": "f867823c9e6359d9c814e7cf1998fdc2135a1908661d6ce6677fb2faed598871",
-  "integrity": "sha384-UCyAnlmQwGYkmE/w6gpqMsEmAbElmsq/59m592zj2OXvJ+xz5TT6EwcuEiaHRX8X",
+  "version": "2026-12-29.20",
+  "entry": "assets/platinum-app.117accdb13f8a7fc.js",
+  "sha256": "117accdb13f8a7fcf310822f1e68b27afa395adae1cb9cdfcc5f24f05de3245c",
+  "integrity": "sha384-Tp595hIRL4QRn7nWxMzAwSNtkoao2Nhu/3Pe4fFsvmTdJP3PG7SNwx8tHa/W6pI0",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "c4eafd56de2b731276d6f30c6f08b7ee3f723d0a4d4ff85ba433a20a4bac67ca",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "8e4b1e2c36739a8f445b0bcf30b3175214ca0284770e5ba47d3f4c6f1b264071"
+      "sha256": "6c3cc9a011820490bf47ac998a3539acbfb630fecf03987911189c8d3d565801"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -45,7 +45,7 @@
     },
     {
       "path": "frontend/modulos/08-retenciones-incidencias.js",
-      "sha256": "b0e66813d63ae696c2c34cff860162782ce51c3f008c4c9cfda979a422ce31ef"
+      "sha256": "4e4b4a5d4b7f0555be995edc150c78eb24c550b3ec5ad0699032c25e835557cb"
     },
     {
       "path": "frontend/modulos/09-documentacion-reportes.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "a4d1541e479c95cf97ad724876c495e37181ce4e841c3f291cf4784c31d11f88"
+      "sha256": "15e9d4923017d842fd0ab29de3d8f2d4575f2d071108d9b0e65c57f2e8dc4363"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -65,7 +65,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "4928faceb99d70c4e55985d80daad1bd3aa542277954f9174feb177f00d0c407"
+      "sha256": "705bff1f31d6e3766a1b604987d843b090df7a086fabbf2e69d2bb91f2368bba"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -469,7 +469,7 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "e6e6840e842bfe739bdc217ccc35bfb4426ba1e29831dc879ba837a0778ee6af"
+      "sha256": "c6d30b65e91127cd117f0d005bc15fb29a59b916ab45c0cf4e12175cfdb8dfd4"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",
