@@ -640,7 +640,7 @@ function nominaEsperada(w,sem){
     throw Error(`No se pudo verificar el sueldo registrado de #${w.no_trab??'—'} para ${sem}.`);
   const retenciones=Number(retencionesDePeriodo(w,'S'+n).total);
   if(!Number.isFinite(retenciones)||retenciones<0)throw Error(`Retenciones inválidas de #${w.no_trab??'—'} para S${n}.`);
-  return redondearCentavos(Math.max(0,(periodoPago(w)==='QUINCENAL'?sueldo:sueldoDelPeriodo(w,'S'+n))-retenciones));
+  return redondearCentavos(Math.max(0,(periodoPago(w)==='QUINCENAL'?sueldo:proySueldoPeriodo(w,'S'+n).sueldo)-retenciones)); // el mismo de la proyección: quien entró a medio periodo cobra desde su ingreso
 }
 async function ctrlSincronizarChequesCierre(sem){
   // Abrir una revisión ya no escribe ni regenera cheques. NOI los prepara atómicamente.

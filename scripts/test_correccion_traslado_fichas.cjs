@@ -18,7 +18,7 @@ function base(filas,{permiso=true}={}){
  const from=t=>{
   const st={t,f:[]},pasa=w=>st.f.every(([k,v])=>String(w[k]??null)===String(v));
   const q={select(){st.sel=true;return q;},update(v){st.v=v;return q;},insert(v){st.ins=v;return q;},eq(k,v){st.f.push([k,v]);return q;},is(k,v){st.f.push([k,v]);return q;},
-   gte:()=>q,order:()=>q,limit:()=>q,maybeSingle(){st.una=true;return q;},
+   gte:()=>q,lte:()=>q,order:()=>q,limit:()=>q,maybeSingle(){st.una=true;return q;},
    then(res,rej){return Promise.resolve().then(()=>{
     const w=filas.filter(pasa);
     if(st.v){reg.push(st);if(!permiso)return {data:[],error:null};w.forEach(x=>Object.assign(x,st.v,{updated_at:'v'+(reg.length+10)}));}
@@ -92,7 +92,7 @@ const correr=(c,js)=>vm.runInContext(js,c),GUARDAS=tomar('29-bajas-creditos-moto
   // Dos envíos de la misma ventana llevan la misma referencia.
   const v=caja({WORKERS:[{id:'w1',obra_id:'A'}],openVacForm(){},vacEsAjuste:()=>false,saldoVac:()=>({saldo:20}),detalleDiasVac:()=>({dias:3}),_uuid:()=>'otra',today:()=>'2026-12-23',iniAntig:()=>'2020-01-15',VAC:[],_VACOP:{id:'ventana-1',enviados:[]}});correr(v,GUARDAS);v.sb=base([]);
   v.document.body.innerHTML+='<input id="vc-tipo" value="VACACIONES"><input id="vc-d1" value="2026-12-01"><input id="vc-d2" value="2026-12-03"><input id="vc-dias" value="3"><input id="vc-notas" value="">';
-  correr(v,tomar('23-vacaciones.js',['saveVac']));await correr(v,"saveVac('w1')");await correr(v,"saveVac('w1')");eq(v.sb.reg.map(x=>x.ins.id),['ventana-1','ventana-1'],'vacaciones: una referencia por ventana');
+  correr(v,tomar('23-vacaciones.js',['detalleDiasVac','vacDiasConFalta','saveVac']));await correr(v,"saveVac('w1')");await correr(v,"saveVac('w1')");eq(v.sb.reg.map(x=>x.ins.id),['ventana-1','ventana-1'],'vacaciones: una referencia por ventana');
  }
  // ---------- 5. Alta y edición ----------
  {const c=caja();const RX=fs.readFileSync(DIR+'00-configuracion-utilidades.js','utf8').match(/const RX = \{[^\n]*\};/)[0].replace('const','var');

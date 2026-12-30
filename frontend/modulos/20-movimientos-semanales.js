@@ -1,8 +1,12 @@
 /* ---------- MOVIMIENTOS POR SEMANA (altas, bajas y pendientes de la semana) ---------- */
 /* periodicidad (opcional): 'QUINCENAL' resuelve la nómina quincenal documentada del centro (p. ej. ADMON QUINCENAL:
    nómina 23 = 1–15 dic). Sin ella, los centros PLATINUM usan su numeración semanal (semana_base / fecha_inicio). */
-/* Lo capturado en el calendario guarda en el motivo su clave interna: no se muestra. */
-function movMotivo(d){return String(d?.motivo||'').replace(/\s*·?\s*CAL:[0-9a-f-]{36}/gi,'').trim();}
+/* Lo capturado en el calendario guarda en el motivo su clave interna: no se muestra. El descuento de la nómina es uno solo aunque sean
+   varias faltas: se dice cuántas, para poder cotejarlo con NOI y con las actas. */
+function movMotivo(d){
+  const t=String(d?.motivo||'').replace(/\s*·?\s*CAL:[0-9a-f-]{36}/gi,'').trim(),a=d?.ajustes_semana,n=a?._grupo_calendario?Number(a._calculo_incidencia?.faltas)||0:0;
+  return n?`${n} FALTA${n===1?'':'S'}${t?' · '+t.replace(/^AUSENCIAS CALENDARIO\s*·?\s*/i,''):''}`.replace(/ · $/,''):t;
+}
 function semRange(n,periodicidad){
   const sol=periodicidad==='QUINCENAL'?{semana:n,periodicidad}:{semana:n};
   if(typeof window!=='undefined'&&(window.PLATINUM_PERIODOS?.resolver(OBRA?.id,sol)||window.PLATINUM_PERIODOS?.estricto(OBRA))){const p=window.PLATINUM_PERIODOS.de(OBRA,sol);return[p.desde,p.hasta];}

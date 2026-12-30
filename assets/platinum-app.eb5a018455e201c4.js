@@ -1556,7 +1556,7 @@ async function loadConfig(){
    contra el de la base de datos — que siempre está al día — y si no
    coinciden, muestra un aviso para recargar. No requiere que nadie refresque
    "porque sí": el aviso solo aparece cuando de verdad hay algo más nuevo. */
-const APP_VERSION='2026-12-29.17';
+const APP_VERSION='2026-12-29.18';
 window.__PLATINUM_REQUIERE_FLUJO=true;
 let _verIgnorada=null; // "Después" silencia esa versión durante la sesión
 /* La versión es AAAA-MM-DD.N: primero la fecha y luego N como NÚMERO (.10 es posterior a .9). */
@@ -5915,7 +5915,7 @@ function retencionesFueraDeCalendario(w,semStr){
     const dias=new Set(imss.flatMap(x=>x.dias||[]).filter(x=>['IMSS','SIN_PAGO'].includes(x.pagador)&&x.fecha>=c.desde&&x.fecha<=c.hasta).map(x=>x.fecha)).size;
     // Sin mover días también cambia: tarifa o subsidio capturados después, otro salario. Se revisa hasta el día del pago.
     if(!movido&&Math.abs((dias?descuentoFaltasNOI(w,0,0,undefined,dias,contextoIncidenciaNomina(w,semStr,{desde:c.desde,hasta:c.hasta})).monto:0)-Number(d.monto))<0.015)continue;
-    if(dias||Number(d.monto))throw Error(`${quien}: la incapacidad IMSS está guardada por $${money(d.monto)}, calculada con los parámetros anteriores del periodo. Abre Casos IMSS, revisa su calendario y vuelve a guardarlo para recalcularla.${DESC.some(x=>x!==d&&x.trabajador_id===w.id&&x.activo&&!x.recurrente&&x.semana===semStr&&x.obra_id===d.obra_id&&['FALTA','INCIDENCIA'].includes(x.tipo)&&!x.ajustes_semana?._imss_certificados)?' En esta nómina también hay una falta: retírala antes en su calendario, con importe validado, y regístrala de nuevo al terminar.':''}`);
+    if(dias||Number(d.monto))throw Error(`${quien}: la incapacidad IMSS está guardada por $${money(d.monto)}, calculada con los parámetros anteriores del periodo, o con otro salario o fecha de ingreso. Abre Casos IMSS, revisa su calendario y vuelve a guardarlo para recalcularla.${DESC.some(x=>x!==d&&x.trabajador_id===w.id&&x.activo&&!x.recurrente&&x.semana===semStr&&x.obra_id===d.obra_id&&['FALTA','INCIDENCIA'].includes(x.tipo)&&!x.ajustes_semana?._imss_certificados)?' En esta nómina también hay una falta: retírala antes en su calendario, con importe validado, y regístrala de nuevo al terminar.':''}`);
   }
 }
 // No infiere días de notas libres ni recalcula importes manuales. Reutiliza el motor.
@@ -6328,11 +6328,25 @@ function crIr(ref){
   renderCalRet();
 }
 /* Nómina ya autorizada: el desglose que quedó en su fotografía. Las retenciones de hoy no la cambian. */
+/* Con muchas faltas el sueldo no alcanza para todos los descuentos: se muestra lo que la proyección sí va a retener, con su mismo reparto.
+   Si el sueldo de alguien no se puede calcular, sus renglones se quedan como están. */
+function retLoQueAlcanza(filas,sem){
+  const por=new Map(),sal=filas.slice();filas.forEach((f,n)=>{if(f.enNomina)por.set(f.w.id,[...(por.get(f.w.id)||[]),n]);});
+  for(const ns of por.values()){
+    ns.sort((a,b)=>DESC.indexOf(filas[a].d)-DESC.indexOf(filas[b].d)); // el orden de la proyección: decide cuál se cobra primero entre dos del mismo tipo
+    const w=filas[ns[0]].w;let sueldo=0;try{sueldo=proySueldoPeriodo(w,sem).sueldo;}catch(e){}
+    if(!(sueldo>0))continue;
+    const items=ns.map(n=>{const {d,monto}=filas[n],tipo=String(d.tipo||'').toUpperCase();return {n,tipo,motivo:d.motivo,monto:redondearCentavos(monto),clase:['INFONAVIT','FONACOT'].includes(tipo)?'CREDITO':['FALTA','INCIDENCIA'].includes(tipo)?'INCIDENCIA':'OTRA'};});
+    for(const i of proyRepartirRetenciones(proySumarRetenciones({w,sueldo,prevision:redondearCentavos(difDe(w.id,sem)),items})).items)
+      if(i.no_alcanzo)sal[i.n]={...filas[i.n],monto:i.monto,solicitado:i.solicitado,no_alcanzo:i.no_alcanzo};
+  }
+  return sal;
+}
 async function crFilasAutorizadas(c,p){
   const s=(await window.PLATINUM_CIERRES.completo(c.id)).snapshot||{};
   if(!Array.isArray(s.modelo?.filas))throw Error(`La fotografía de esa nómina no trae el desglose por persona. Total retenido registrado: $${money(c.total_retenciones)}.`);
   return s.modelo.filas.filter(f=>!f.fin&&periodoPago(f.w)===p.periodicidad).flatMap(f=>(f.items||[]).map(i=>{const incidencia=i.origen==='INCIDENCIA GUARDADA';
-    return {w:f.w,d:{tipo:i.tipo,motivo:i.motivo},origen:incidencia?'INCIDENCIA':'FIJO',estado:incidencia?'—':i.estado||'NORMAL',monto:Number(i.monto)||0,enNomina:true};}));
+    return {w:f.w,d:{tipo:i.tipo,motivo:i.motivo},origen:incidencia?'INCIDENCIA':'FIJO',estado:incidencia?'—':i.estado||'NORMAL',monto:Number(i.monto)||0,...(i.no_alcanzo?{solicitado:i.solicitado,no_alcanzo:i.no_alcanzo}:{}),enNomina:true};}));
 }
 function renderCalRet(){
   const turno=window._CRTURNO=(window._CRTURNO||0)+1;window._CRVISTA=null;
@@ -6342,13 +6356,13 @@ function renderCalRet(){
   const cierre=q=>retCierreDe({obra_id:OBRA.id,periodo_pago:q.periodicidad},q);
   // tira de los últimos 12 periodos: total retenido, clic para saltar. Los autorizados usan el total de su fotografía.
   const tramo=lista.slice(Math.max(0,i-11),i+1);
-  const tot=tramo.map(q=>{const c=cierre(q);return c?Number(c.total_retenciones)||0:retFilasDe('S'+q.semana,q.periodicidad).filter(f=>f.enNomina).reduce((s,f)=>s+f.monto,0);}),maxT=Math.max(...tot,1);
+  const tot=tramo.map(q=>{const c=cierre(q);return c?Number(c.total_retenciones)||0:retLoQueAlcanza(retFilasDe('S'+q.semana,q.periodicidad),'S'+q.semana).filter(f=>f.enNomina).reduce((s,f)=>s+f.monto,0);}),maxT=Math.max(...tot,1);
   $('cr-strip').innerHTML=`<div style="display:flex;gap:4px;align-items:flex-end;height:64px">${tramo.map((q,k)=>{const cur=q===p,corto=q.rotulo==='Quincena'?q.desde.slice(8)+'/'+q.desde.slice(5,7):q.rotulo.replace(/^Semana /,'S');
     return `<div onclick="crIr('${esc(q.periodo_id||q.semana)}')" title="${esc(q.rotulo)} · ${retFechas(q)}: $${money(tot[k])}" style="flex:1;cursor:pointer;text-align:center">
       <div style="background:${cur?'var(--gold)':'var(--navy)'};opacity:${cur?1:.55};border-radius:4px 4px 0 0;height:${Math.max(4,Math.round(tot[k]/maxT*44))}px"></div>
       <div style="font-size:10px;color:${cur?'var(--navy)':'var(--mut)'};font-weight:${cur?800:400}">${esc(corto)}</div></div>`;}).join('')}</div>`;
   const c=cierre(p);
-  if(!c)return renderCalRetCuerpo(p,retFilasDe('S'+p.semana,p.periodicidad),null);
+  if(!c)return renderCalRetCuerpo(p,retLoQueAlcanza(retFilasDe('S'+p.semana,p.periodicidad),'S'+p.semana),null);
   $('cr-body').innerHTML='<div style="color:var(--mut);padding:30px;text-align:center">Consultando la nómina autorizada…</div>';
   return crFilasAutorizadas(c,p).then(filas=>{if(turno===window._CRTURNO&&$('cr-body'))renderCalRetCuerpo(p,filas,c);})
     .catch(e=>{if(turno===window._CRTURNO&&$('cr-body'))$('cr-body').innerHTML=`<div class="fhint" style="padding:20px;color:var(--red)">${esc(textoError(e))}</div>`;});
@@ -6385,7 +6399,7 @@ function renderCalRetCuerpo(p,filas,cierre){
       <span>${f.origen==='FIJO'?'🔁 Fijo':'📉 Incidencia'}</span>
       <span>${tag(f.estado)}</span>
       <span style="font-weight:700;${f.monto===0?'color:var(--mut)':''}">$${money(f.monto)}</span>
-      <span style="font-size:11.5px">${esc(movMotivo(f.d)||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}</span>
+      <span style="font-size:11.5px">${esc(movMotivo(f.d)||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}${f.no_alcanzo?` · <b style="color:var(--red)">no alcanza el sueldo: faltan $${money(f.no_alcanzo)} de $${money(f.solicitado)}</b>`:''}</span>
       <span>${f.origen==='FIJO'&&!cierre&&puedeEditarTrabajador()?`<button class="btn" style="padding:2px 8px;font-size:10.5px" onclick="openAjusteRetencion('${f.d.id}',${semN})">✏️ Ajustar</button>`:''}</span>
     </div>`).join('')}
     </div>`;
@@ -6402,7 +6416,7 @@ function exportCalendarioRet(){
     if(f.enNomina)t+=f.monto;
     rows.push([f.w.no_trab??'',fullName(f.w),f.w.contratista||'',f.enNomina?'EN NÓMINA':f.w.estatus,f.d.tipo,f.origen,
        f.estado==='PAUSADO'?'PAUSADO (no se retiene)':f.estado==='DOBLE'?'DOBLE (compensación)':f.estado==='AJUSTADO'?'AJUSTADO':f.estado==='NORMAL'?'NORMAL':'—',
-       f.monto,(movMotivo(f.d)||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
+       f.monto,(movMotivo(f.d)||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')+(f.no_alcanzo?` · NO ALCANZA EL SUELDO: FALTAN $${money(f.no_alcanzo)} DE $${money(f.solicitado)}`:'')]);
     styles.push([ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cell]);
   });
   rows.push(['TOTAL A RETENER (SÓLO EN NÓMINA)','','','','','','',t,'']);
@@ -7071,8 +7085,9 @@ function proySumarRetenciones(f){
 }
 function proyVistaNoAlcanzo(m){
   const xs=m.filas.filter(f=>f.no_alcanzo>0);if(!xs.length)return '';
+  const otros=xs.filter(f=>f.neto>0); // sus horas extra, descansos o aguinaldo se pagan aparte del sueldo
   const tipo={INFONAVIT:'INFONAVIT',FONACOT:'FONACOT',FALTA:'Falta',INCIDENCIA:'Incidencia',PRESTAMO:'Préstamo',OTRO:'Otro descuento'};
-  return `<div class="fhint" data-py-no-alcanzo style="margin-top:10px;border:1px solid var(--red);border-radius:8px;padding:10px 12px;color:var(--txt)"><b style="color:var(--red)">A ${xs.length} trabajador${xs.length===1?'':'es'} no le${xs.length===1?'':'s'} alcanza el sueldo para todos sus descuentos</b><p style="margin:4px 0 8px">Su neto queda en $0.00 y sólo se retiene lo que alcanza. Lo que falta no se cobró: acuerda cómo recuperarlo antes de pagarlo al instituto.</p><div style="overflow:auto"><table style="min-width:0"><thead><tr><th>Trabajador</th><th>Descuento</th><th style="text-align:right">Solicitado</th><th style="text-align:right">Retenido</th><th style="text-align:right">No alcanzó</th></tr></thead><tbody>${xs.flatMap(f=>f.items.filter(i=>i.no_alcanzo>0).map(i=>`<tr><td>#${esc(f.w.no_trab??'—')} ${esc(fullName(f.w))}</td><td>${esc(tipo[i.tipo]||i.tipo)}</td><td style="text-align:right">$${money(i.solicitado)}</td><td style="text-align:right">$${money(i.monto)}</td><td style="text-align:right">$${money(i.no_alcanzo)}</td></tr>`)).join('')}</tbody></table></div></div>`;
+  return `<div class="fhint" data-py-no-alcanzo style="margin-top:10px;border:1px solid var(--red);border-radius:8px;padding:10px 12px;color:var(--txt)"><b style="color:var(--red)">A ${xs.length} trabajador${xs.length===1?'':'es'} no le${xs.length===1?'':'s'} alcanza el sueldo para todos sus descuentos</b><p style="margin:4px 0 8px">${otros.length?`Su sueldo queda en $0.00 y sólo se retiene lo que alcanza. ${otros.map(f=>`#${esc(f.w.no_trab??'—')} sí cobra $${money(f.neto)} de horas extra, descansos o aguinaldo`).join('; ')}.`:'Su neto queda en $0.00 y sólo se retiene lo que alcanza.'} Lo que falta no se cobró: acuerda cómo recuperarlo antes de pagarlo al instituto.</p><div style="overflow:auto"><table style="min-width:0"><thead><tr><th>Trabajador</th><th>Descuento</th><th style="text-align:right">Solicitado</th><th style="text-align:right">Retenido</th><th style="text-align:right">No alcanzó</th></tr></thead><tbody>${xs.flatMap(f=>f.items.filter(i=>i.no_alcanzo>0).map(i=>`<tr><td>#${esc(f.w.no_trab??'—')} ${esc(fullName(f.w))}</td><td>${esc(tipo[i.tipo]||i.tipo)}</td><td style="text-align:right">$${money(i.solicitado)}</td><td style="text-align:right">$${money(i.monto)}</td><td style="text-align:right">$${money(i.no_alcanzo)}</td></tr>`)).join('')}</tbody></table></div></div>`;
 }
 /* Bajas del periodo que todavía no tienen finiquito aplicado: no salen en nómina ni como finiquito. */
 function proyVistaBajasSinFiniquito(d1,d2,periodo,fins){
@@ -8618,59 +8633,32 @@ async function pcDatosFrescos(codigo){
   const ingresos=(rs[0].data||[]).some(w=>w.periodo_pago==='QUINCENAL')?await proyLeerIngresosParciales(ids):[];
   return {all:rs[0].data||[],desc:rs[1].data||[],difs:rs[2].data||[],altas:rs[3].data||[],fintrans:rs[4].data||[],historicos,aguinaldos,jornadas,ingresos};
 }
-/* Contratistas con gente en el centro elegido (o en toda la empresa) para esas fechas: la misma vigencia que usa el archivo,
-   más las bajas del periodo por su finiquito. El catálogo no cuenta: quien no tiene personal ahí no genera nada. */
-function pcConPresencia(all,oid,d1,d2){
-  const esta=w=>{const [a,b]=rangoPropioDe(w,d1,d2);return asVigenteSemana(w,a,b)||(w.fecha_baja>=a&&w.fecha_baja<=b);};
-  return [...new Set(all.filter(w=>(!oid||w.obra_id===oid)&&['ACTIVO','BAJA'].includes(w.estatus)&&String(w.contratista||'').trim()&&esta(w))
-    .map(w=>String(w.contratista).trim()))].sort((a,b)=>a.localeCompare(b,'es'));
-}
-/* Contratistas que sólo están en una nómina ya autorizada de ese centro: su gente pudo cambiar después de centro o de contratista. */
-function pcSellados(versiones,periodo){
-  const filas=(versiones?.cierres||[]).filter(c=>['AUTORIZADO','TIMBRADO','PAGADO'].includes(c.estado)).flatMap(c=>c.snapshot?.modelo?.filas||[]);
-  return [...new Set(filas.filter(f=>periodo==='TODOS'||f.fin||(f.w.periodo_pago||'SEMANAL')===periodo).map(f=>String(f.w.contratista||'').trim()).filter(Boolean))];
-}
-/* Pinta las casillas, siempre vacías al abrir o al cambiar de centro. Al mover las fechas se conserva lo ya marcado. Ningún botón
-   de aquí dice «marcar»: CAPTURA lo tomaría por uno que guarda y preguntaría al cerrar. */
-function pcContratistas(deCero=false){
-  const caja=$('pc-cts');if(!caja)return;
-  const marcados=window._PCSEL||(window._PCSEL=new Set());
-  if(deCero===true)marcados.clear();
-  else (window._PCCT||[]).forEach((c,i)=>{const x=$('pc-ct-'+i);if(x)x.checked?marcados.add(c):marcados.delete(c);});
-  const d1=$('pc-d1').value,d2=$('pc-d2').value,oid=$('pc-obra').value,bien=d1&&d2&&d1<=d2;
-  const mas=window._PCMAS?.clave===[oid,d1,d2].join('|')?window._PCMAS.cts:[];
-  const cts=window._PCCT=bien?[...new Set([...pcConPresencia(window._PC||[],oid,d1,d2),...mas])].sort((a,b)=>a.localeCompare(b,'es')):[];
-  const donde=oid?OBRAS.find(o=>o.id===oid)?.nombre||'este centro':'los centros de esta empresa';
-  caja.innerHTML=!bien?'<p class="fhint" role="status">Revisa las fechas para ver a los contratistas.</p>'
-    :!cts.length?`<p class="fhint" role="status">Ningún contratista tiene personal en ${esc(donde)} del ${fmtD(d1)} al ${fmtD(d2)}. Cambia el centro o las fechas.</p>`
-    :`<p class="fhint">Con personal en ${esc(donde)} en estas fechas. Sólo se genera a quienes marques.${cts.length>1?' <button type="button" class="btn" onclick="pcMarcarTodos()">Seleccionar todos</button>':''}</p>`
-      +cts.map((c,i)=>`<label style="display:inline-flex;gap:8px;align-items:center;min-width:220px;padding:5px 6px"><input type="checkbox" id="pc-ct-${i}"${marcados.has(c)?' checked':''} style="width:18px;height:18px;flex:none;margin:0"><span>${esc(c)}</span></label>`).join('');
-}
-function pcMarcarTodos(){(window._PCCT||[]).forEach((c,i)=>{const x=$('pc-ct-'+i);if(x)x.checked=true;});}
 async function openProyContratista(){
   // Desde «Proyección de nómina» conserva la semana, las fechas y el tipo de periodo ya elegidos.
   let previo=null;if($('py-periodo')&&$('py-d1')?.value&&$('py-d2')?.value)try{previo={semana:Number(pySemanaSel('py')),d1:$('py-d1').value,d2:$('py-d2').value,periodo:$('py-periodo').value,destino:$('py-destino')?.value};}catch(e){}
   const [d1,d2]=previo?[previo.d1,previo.d2]:weekBounds(),codigo=EMPRESA_ACTIVA,semana=previo?.semana||isoWeek();
   try{
     const datos=await pcDatosFrescos(codigo);
-    window._PCEMP=codigo;window._PC=datos.all;window._PCMAS=null;
+    window._PCEMP=codigo;window._PC=datos.all;
+    const cts=[...new Set(datos.all.filter(w=>String(w.contratista||'').trim()).map(w=>String(w.contratista).trim()).concat(CONTRATISTAS.map(x=>x.nombre).filter(Boolean)))].sort();
+    window._PCCT=cts;
     modal(`
       <div class="m-head"><h2>Proyección por contratista · ${esc(EMPRESAS[codigo].corto)}</h2><button class="x" onclick="closeModal()">×</button></div>
       <div class="m-body">
         <p class="fhint">Un libro por contratista y por destino seleccionado. Nunca mezcla razones sociales. Mandan las fechas: cada centro se calcula con su propio número de semana para esos días.</p>
         <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
-          ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,valorNumero:semana,cb:'pcContratistas'}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${semana}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2',pcContratistas)"></div>`}
-          <div><label>Del día</label><input id="pc-d1" type="date" value="${d1}" oninput="pcContratistas()"></div>
-          <div><label>Al día</label><input id="pc-d2" type="date" value="${d2}" oninput="pcContratistas()"></div>
-          <div><label>Periodo</label><select id="pc-periodo" onchange="periodoSincroniza('pc',pcContratistas)"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
+          ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,valorNumero:semana}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${semana}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2')"></div>`}
+          <div><label>Del día</label><input id="pc-d1" type="date" value="${d1}"></div>
+          <div><label>Al día</label><input id="pc-d2" type="date" value="${d2}"></div>
+          <div><label>Periodo</label><select id="pc-periodo" onchange="periodoSincroniza('pc')"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
         </div>
-        <div style="margin-top:12px"><label>Centro de trabajo</label><select id="pc-obra" onchange="pcContratistas(true);if(window.PLATINUM_PERIODOS?.estricto(OBRAS.find(o=>o.id===(this.value||OBRA?.id))))window.PLATINUM_PERIODOS.montar('pc',{cb:'pcContratistas'}).catch(e=>toast(e.message,'err'))">
+        <div style="margin-top:12px"><label>Centro de trabajo</label><select id="pc-obra" onchange="if(window.PLATINUM_PERIODOS?.estricto(OBRAS.find(o=>o.id===(this.value||OBRA?.id))))window.PLATINUM_PERIODOS.montar('pc',{}).catch(e=>toast(e.message,'err'))">
           <option value="">Todos los centros de esta empresa</option>
           ${obrasEmpresa(codigo).map(o=>`<option value="${o.id}" ${OBRA?.id===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}
         </select></div>
         ${proySelector('pc-destino')}
         <div class="sect" style="margin-top:14px">Contratistas — selecciona los que necesites</div>
-        <div id="pc-cts"></div>
+        ${cts.map((c,i)=>`<label style="display:inline-flex;gap:8px;align-items:center;min-width:220px;padding:5px 6px"><input type="checkbox" id="pc-ct-${i}" checked style="width:18px;height:18px;flex:none;margin:0"><span>${esc(c)}</span></label>`).join('')}
       </div>
       <div class="m-foot">
         <button class="btn" onclick="closeModal()">Cancelar</button>
@@ -8681,8 +8669,7 @@ async function openProyContratista(){
     // Un centro donde todos cobran por quincena abre en su quincena, no en una semana con 0 personas.
     const suyos=previo||!OBRA||window.PLATINUM_PERIODOS?.estricto(OBRA)?[]:datos.all.filter(w=>w.obra_id===OBRA.id&&w.estatus==='ACTIVO');
     if(suyos.length&&suyos.every(w=>w.periodo_pago==='QUINCENAL')){$('pc-periodo').value='QUINCENAL';periodoSincroniza('pc');}
-    pcContratistas(true);
-    if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,cb:'pcContratistas'}).catch(e=>toast(e.message,'err'));
+    if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null}).catch(e=>toast(e.message,'err'));
   }catch(e){toast(e.message,'err');}
 }
 /* «Por contratista» abarca varios centros y cada uno numera sus semanas desde su inicio. El periodo elegido se
@@ -8726,7 +8713,7 @@ function pcSemanasCentros(filas,semDe){
 async function exportProyContratista(eleccion){
   if(window._PROY_EXPORTANDO)return;
   const cts=(window._PCCT||[]).filter((c,i)=>$('pc-ct-'+i)?.checked);
-  if(!cts.length){const a=$('pc-d1').value,b=$('pc-d2').value;toast(!a||!b||a>b?'Revisa las fechas de la proyección.':'Selecciona al menos un contratista.','err');return;}
+  if(!cts.length){toast('Selecciona al menos un contratista.','err');return;}
   const codigo=window._PCEMP;
   if(!codigo||codigo!==EMPRESA_ACTIVA){toast('Abre nuevamente la proyección de esta empresa.','err');return;}
   let semN,rot;try{const p=window.PLATINUM_PERIODOS?.seleccionado('pc');semN=p?String(p.semana):($('pc-sem').value||isoWeek());rot=p?window.PLATINUM_PERIODOS.rotulo(p):'SEMANA '+semN;}catch(e){toast(e.message,'err');return;}
@@ -8750,14 +8737,11 @@ async function exportProyContratista(eleccion){
     if(!candidatos.length)throw Error('No hay personal para esos contratistas y fechas.');
     if(periodo!=='QUINCENAL')pcExigirMismasFechas(candidatos.flatMap(c=>c.act).filter(w=>periodoPago(w)==='SEMANAL'),d1,d2);
     const versiones=await pcVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,d1,d2,periodo,candidatos.flatMap(c=>[...c.act,...c.fins]));
-    // La lista se armó al abrir: si alguien más tiene nómina en este centro y no se ofreció, se agrega y se avisa antes de generar.
-    const sellados=pcSellados(versiones,periodo),fuera=[...new Set([...pcConPresencia(datos.all,oid,d1,d2),...sellados])].filter(c=>!window._PCCT.includes(c));
-    if(fuera.length){window._PC=datos.all;window._PCMAS={clave:[oid,d1,d2].join('|'),cts:sellados};pcContratistas();throw Error(`la lista no incluía a ${fuera.join(', ')}. ${fuera.length===1?'Ya aparece, sin marcar: márcalo si lo necesitas':'Ya aparecen, sin marcar: márcalos si los necesitas'} y vuelve a generar.`);}
     if(versiones)candidatos.forEach(c=>Object.assign(c,window.PLATINUM_FLOWS.filtrarAbiertos(c.act,c.fins,versiones)));
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
     previo={DESC,DIFS,FINTRANS,INGRESOS:globalThis._PY_INGRESOS_PARCIALES};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;globalThis._PY_INGRESOS_PARCIALES=datos.ingresos;
-    const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[],otraFoto=[],sinGente=[];
+    const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[],otraFoto=[];
     // Cada trabajador con la semana de SU centro para las fechas elegidas (diferenciales, incidencias y créditos).
     const semDe=w=>pcSemanaTrabajador(w,sem,d1);
     const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits,semDe)}));
@@ -8771,7 +8755,7 @@ async function exportProyContratista(eleccion){
       if(window.__PLATINUM_REQUIERE_FLUJO&&!window.PLATINUM_FLOWS)throw Error('El módulo de coordinación no cargó. Recarga la plataforma.');
       if(window.PLATINUM_FLOWS)m=await window.PLATINUM_FLOWS.versionarModelo(m,{obras:oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,periodo,contratista:c.ct,desde:d1,hasta:d2,versiones});
       aguinaldoExigirCompleto(m,datos.aguinaldos,{periodo,trabajadores:c.ids});jornadaExigirCompleto(m,datos.jornadas,{periodo,trabajadores:c.ids});
-      if(!m.filas.length){sinGente.push(c.ct);continue;}
+      if(!m.filas.length)continue;
       // El libro se rotula con el número del centro cuando es uno solo; con numeraciones distintas mandan las fechas.
       const centros=rot.startsWith('NOI')?[]:pcSemanasCentros(m.filas,semDe),numeros=[...new Set(centros.map(x=>x[1]))];
       const rotulo=numeros.length>1?`DEL ${d1} AL ${d2}`:numeros.length===1?'SEMANA '+numeros[0].replace('S',''):rot;
@@ -8790,7 +8774,7 @@ async function exportProyContratista(eleccion){
     // Restaurar ANTES de las operaciones asíncronas de auditoría/descarga.
     await registrarBitacoraNomina(registros,{silencioso:false});
     for(const x of libros)await dl(x.wb,x.nombre);
-    closeModal();toast(`${libros.length} archivo(s) generado(s) con detalle de retenciones.${sinGente.length?` Sin nadie que pagar en ese periodo: ${sinGente.join(', ')}.`:''}`,'ok');
+    closeModal();toast(`${libros.length} archivo(s) generado(s) con detalle de retenciones.`,'ok');
   }catch(e){toast('No se generó la proyección: '+e.message,'err');}
   finally{if(previo){DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;}window._PROY_EXPORTANDO=false;for(const id of ['pc-btn','pc-ambas'])if($(id))$(id).disabled=false;}
 }
@@ -9899,7 +9883,7 @@ function nominaEsperada(w,sem){
     throw Error(`No se pudo verificar el sueldo registrado de #${w.no_trab??'—'} para ${sem}.`);
   const retenciones=Number(retencionesDePeriodo(w,'S'+n).total);
   if(!Number.isFinite(retenciones)||retenciones<0)throw Error(`Retenciones inválidas de #${w.no_trab??'—'} para S${n}.`);
-  return redondearCentavos(Math.max(0,(periodoPago(w)==='QUINCENAL'?sueldo:sueldoDelPeriodo(w,'S'+n))-retenciones));
+  return redondearCentavos(Math.max(0,(periodoPago(w)==='QUINCENAL'?sueldo:proySueldoPeriodo(w,'S'+n).sueldo)-retenciones)); // el mismo de la proyección: quien entró a medio periodo cobra desde su ingreso
 }
 async function ctrlSincronizarChequesCierre(sem){
   // Abrir una revisión ya no escribe ni regenera cheques. NOI los prepara atómicamente.
@@ -12595,8 +12579,12 @@ function chequeDuplicado(rec,idActual){
 /* ---------- MOVIMIENTOS POR SEMANA (altas, bajas y pendientes de la semana) ---------- */
 /* periodicidad (opcional): 'QUINCENAL' resuelve la nómina quincenal documentada del centro (p. ej. ADMON QUINCENAL:
    nómina 23 = 1–15 dic). Sin ella, los centros PLATINUM usan su numeración semanal (semana_base / fecha_inicio). */
-/* Lo capturado en el calendario guarda en el motivo su clave interna: no se muestra. */
-function movMotivo(d){return String(d?.motivo||'').replace(/\s*·?\s*CAL:[0-9a-f-]{36}/gi,'').trim();}
+/* Lo capturado en el calendario guarda en el motivo su clave interna: no se muestra. El descuento de la nómina es uno solo aunque sean
+   varias faltas: se dice cuántas, para poder cotejarlo con NOI y con las actas. */
+function movMotivo(d){
+  const t=String(d?.motivo||'').replace(/\s*·?\s*CAL:[0-9a-f-]{36}/gi,'').trim(),a=d?.ajustes_semana,n=a?._grupo_calendario?Number(a._calculo_incidencia?.faltas)||0:0;
+  return n?`${n} FALTA${n===1?'':'S'}${t?' · '+t.replace(/^AUSENCIAS CALENDARIO\s*·?\s*/i,''):''}`.replace(/ · $/,''):t;
+}
 function semRange(n,periodicidad){
   const sol=periodicidad==='QUINCENAL'?{semana:n,periodicidad}:{semana:n};
   if(typeof window!=='undefined'&&(window.PLATINUM_PERIODOS?.resolver(OBRA?.id,sol)||window.PLATINUM_PERIODOS?.estricto(OBRA))){const p=window.PLATINUM_PERIODOS.de(OBRA,sol);return[p.desde,p.hasta];}
@@ -14666,8 +14654,23 @@ async function vacAnulados(trabId){
 }
 /* guardarNuevo y guardarCambio ya devuelven frases completas; el prefijo es para lo que contesta la base. */
 function vacFallo(e,prefijo){return e.code?textoNoGuardado(e,prefijo):e.message;}
+/* Días laborables del periodo con falta ya descontada en la nómina; null si no se pudo leer. */
+async function vacDiasConFalta(trabId,d1,d2){
+  const f=await sb.from('incidencias_empleados').select('fecha_aplicacion').eq('empleado_id',trabId).eq('clase','AUSENCIA').eq('estado','APLICADO').gte('fecha_aplicacion',d1).lte('fecha_aplicacion',d2);
+  if(f.error||!Array.isArray(f.data))return null;
+  const no=new Set(detalleDiasVac(d1,d2).excluidos.map(x=>x.fecha));
+  return [...new Set(f.data.map(x=>x.fecha_aplicacion))].filter(x=>!no.has(x)).sort();
+}
 async function vacRecuperar(tabla,id,trabId){
   if(!esAdmin()||!confirm('¿Recuperar este registro? Volverá a contar en el saldo o en la prima.'))return;
+  if(tabla==='vacaciones'){
+    const v=await sb.from('vacaciones').select('*').eq('id',id).maybeSingle(),x=v.data;
+    if(v.error||!x){toast('Sigue anulado: no se pudo leer el registro. Intenta de nuevo.','err');return;}
+    if(['VACACIONES','PERMISO CON GOCE'].includes(x.tipo)&&!vacEsAjuste(x)){
+      const caen=await vacDiasConFalta(trabId,String(x.fecha_inicio).slice(0,10),String(x.fecha_fin).slice(0,10));
+      if(!caen||caen.length){toast(caen?`Sigue anulado. Ya tiene falta descontada el ${caen.map(fmtD).join(', ')}. Anúlala primero en el calendario de su ficha.`:'Sigue anulado: no se pudo revisar si esos días ya tienen falta. Intenta de nuevo.','err');return;}
+    }
+  }
   markWrite();
   const r=await guardarCambio(tabla,id,{activo:true,motivo_anulacion:null,actualizado_por:USER.email},null,{filtro:q=>q.eq('activo',false)});
   if(r.error){toast(vacFallo(r.error,'Sigue anulado: '),'err');return;}
@@ -14675,7 +14678,7 @@ async function vacRecuperar(tabla,id,trabId){
 }
 function vacEditar(id){
   const v=VAC.find(x=>x.id===id);if(!v||!$('vc-tipo'))return;
-  window._VACED={id:v.id,updated_at:v.updated_at,ajuste:vacEsAjuste(v),d1:String(v.fecha_inicio).slice(0,10),d2:String(v.fecha_fin).slice(0,10),dias:v.dias};
+  window._VACED={id:v.id,updated_at:v.updated_at,ajuste:vacEsAjuste(v),d1:String(v.fecha_inicio).slice(0,10),d2:String(v.fecha_fin).slice(0,10),dias:v.dias,tipo:v.tipo};
   $('vc-tipo').value=v.tipo;$('vc-tipo').disabled=vacEsAjuste(v);$('vc-d1').value=String(v.fecha_inicio).slice(0,10);$('vc-d2').value=String(v.fecha_fin).slice(0,10);vcDias();
   $('vc-dias').value=v.dias;$('vc-notas').value=v.notas||'';
   $('vc-titulo').textContent=`Editar ${vacEsAjuste(v)?'ajuste de saldo':v.tipo} del ${fmtD(v.fecha_inicio)}`;$('vc-btn').textContent='Guardar cambios';$('vc-cancelar').classList.remove('hide');
@@ -14714,6 +14717,11 @@ async function saveVac(trabId){
   if(lectura.error||!Array.isArray(lectura.data)){toast('No se guardó: no se pudo revisar lo que esta persona ya tiene registrado. Intenta de nuevo.','err');return;}
   VAC=VAC.filter(v=>v.trabajador_id!==trabId).concat(lectura.data.filter(v=>v.id!==op.id));
   const otros=VAC.filter(v=>v.trabajador_id===trabId&&v.activo&&v.id!==ed?.id),encima=v=>v.fecha_inicio<=d2&&v.fecha_fin>=d1&&!vacEsAjuste(v);
+  if(['VACACIONES','PERMISO CON GOCE'].includes(tipo)&&!ed?.ajuste&&!(ed&&d1===ed.d1&&d2===ed.d2&&tipo===ed.tipo)){
+    const caen=await vacDiasConFalta(trabId,d1,d2);
+    if(!caen){toast('No se guardó: no se pudo revisar si esos días ya tienen falta. Intenta de nuevo.','err');return;}
+    if(caen.length){toast(`No se guardó. Ya tiene falta descontada el ${caen.map(fmtD).join(', ')}. Anúlala primero en el calendario de su ficha; si no, perdería la falta y el día de ${tipo==='VACACIONES'?'vacaciones':'permiso'}.`,'err');return;}
+  }
   if(tipo==='VACACIONES'){
     const s=saldoVac(w),propio=ed?VAC.find(v=>v.id===ed.id&&v.activo&&v.tipo==='VACACIONES'&&v.fecha_inicio>=s.aniv&&v.fecha_inicio<s.vigencia):null,saldo=s.saldo+(propio?.dias||0);
     if(s.vigencia&&d1>=s.vigencia){
@@ -17093,7 +17101,7 @@ function nominaPeriodo(w,opts){
 /* Diferencia de NETO entre semana normal y semana con faltas — esto es lo que se descuenta
    en la proyección para cuadrar AL CENTAVO con el neto de NOI. */
 function descuentoFaltasNOI(w,faltas,premios,dias,incapacidadIMSS,contexto){
-  return periodoPago(w)==='QUINCENAL'?descuentoFaltasQuincenal(w,faltas,premios,dias,incapacidadIMSS,contexto):descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,contextoSemanalExacto(w,contexto));
+  return periodoPago(w)==='QUINCENAL'?descuentoFaltasQuincenal(w,faltas,premios,dias,incapacidadIMSS,contexto):descuentoFaltasDesdeIngreso(w,faltas,premios,dias,incapacidadIMSS,contextoSemanalExacto(w,contexto));
 }
 
 /* ---------- v11: EXPORT ALTAS PARA CONTADORA (NOI + SUA + TXT) ---------- */
@@ -21300,7 +21308,8 @@ function ctrlEstadoCasoIMSS(c,{desde,riesgo,calificacion=c.calificacion_rt}){
   if(riesgo&&!['SI_TRABAJO','NO_TRABAJO'].includes(calificacion))return 'PENDIENTE_CALIFICACION';
   return 'EN_SEGUIMIENTO';
 }
-async function openCtrlNuevoCasoIMSS(incidenteId=''){
+/* previo: persona y fechas ya elegidas en «Faltas de la semana»; se pueden cambiar antes de guardar. */
+async function openCtrlNuevoCasoIMSS(incidenteId='',previo=null){
   const obra=OBRA?.id,usuario=USER?.id,anterior=$('modals')?.lastElementChild,permiso=await ctrlPermisoSalud();
   if(OBRA?.id!==obra||USER?.id!==usuario||$('modals')?.lastElementChild!==anterior)return;
   if(!permiso.salud){toast(ctrlAvisoSinSalud(permiso.error),'err');return;}
@@ -21309,12 +21318,12 @@ async function openCtrlNuevoCasoIMSS(incidenteId=''){
   modal(ctrlNav('＋ Caso IMSS','openCtrlCasosIMSS')+`<div class="m-body">
     <div style="padding:11px;border:1px solid var(--line);border-radius:9px;margin-bottom:12px"><label>Importar certificado IMSS (imagen o PDF, máximo 8 MB)</label><input id="im-archivo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onchange="ctrlLeerCertificadoIMSS(this)"><div class="fhint">La lectura envía el documento a Gemini únicamente después de tu confirmación. Verifica el original antes de guardar; el archivo quedará privado en el expediente de incapacidad.</div><div id="im-lectura"></div></div>
     <div class="grid" style="grid-template-columns:repeat(2,1fr)">
-      <div style="grid-column:span 2"><label>Trabajador</label><select id="im-w">${ctrlOpcionesTrabajador(inc?.trabajador_id||window._CTRLSALUD_DE)}</select></div>
+      <div style="grid-column:span 2"><label>Trabajador</label><select id="im-w">${ctrlOpcionesTrabajador(inc?.trabajador_id||previo?.trabajador_id||window._CTRLSALUD_DE)}</select></div>
       <div><label>Tipo de caso</label><select id="im-t"><option>INCAPACIDAD</option><option>ACCIDENTE</option><option>ENFERMEDAD</option></select></div>
       <div><label>Fecha del evento (si se conoce)</label><input id="im-e" type="date" value="${inc?.fecha_hora?fechaMexico(inc.fecha_hora):''}"></div>
       <div><label>Ramo del certificado</label><select id="im-r"><option value="ENFERMEDAD_GENERAL">ENFERMEDAD GENERAL</option><option value="RIESGO_TRABAJO">RIESGO DE TRABAJO</option><option>MATERNIDAD</option><option value="SIN_CERTIFICADO">SIN CERTIFICADO</option></select></div>
       <div><label>Tipo de certificado</label><select id="im-tc"><option>INICIAL</option><option>SUBSECUENTE</option><option>ENLACE</option><option>RECAIDA</option><option value="SIN_CERTIFICADO">SIN CERTIFICADO</option></select></div>
-      <div><label>Desde (certificado)</label><input id="im-d" type="date" value="${inc?.incapacidad_desde||''}"></div><div><label>Hasta (certificado)</label><input id="im-h" type="date" value="${inc?.incapacidad_hasta||''}"></div>
+      <div><label>Desde (certificado)</label><input id="im-d" type="date" value="${esc(inc?.incapacidad_desde||previo?.desde||'')}"></div><div><label>Hasta (certificado)</label><input id="im-h" type="date" value="${esc(inc?.incapacidad_hasta||previo?.hasta||'')}"></div>
       <div><label>Folio del certificado</label><input id="im-f" maxlength="80" value="${esc(inc?.folio_imss||'')}"></div><div><label>Folio ST-7 / ST-9</label><input id="im-st" maxlength="80" value="${esc(inc?.folio_st7||'')}"></div>
       <div style="grid-column:span 2"><label><input id="im-prt" type="checkbox" ${inc?.posible_riesgo_trabajo?'checked':''}> El documento indica probable riesgo de trabajo (pendiente de calificación)</label></div>
       <div style="grid-column:span 2"><label>Referencia interna del expediente (sin diagnóstico ni URL pública)</label><input id="im-ref" maxlength="200"></div>
@@ -21500,6 +21509,9 @@ async function ctrlArchivarCasoIMSS(id){
   if(!esAdmin()){toast('Sólo el administrador puede eliminar un caso IMSS.','err');return;}
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;
   const w=WORKERS.find(x=>x.id===c.trabajador_id);
+  // Dos certificados de la misma nómina comparten un solo descuento: al retirar uno, el servidor desactiva también el del otro.
+  const mios=new Set((c.control_casos_imss_semanas||[]).map(s=>s.descuento_id).filter(Boolean)),otro=(window._CTRLIMSS||[]).find(x=>x.id!==id&&(x.control_casos_imss_semanas||[]).some(s=>mios.has(s.descuento_id)));
+  if(otro&&!confirm(`Esta incapacidad comparte su descuento de nómina con otra${otro.folio_certificado?` (certificado ${otro.folio_certificado})`:''}, del ${fmtD(otro.certificado_desde)} al ${fmtD(otro.certificado_hasta)}.\n\nSi la retiras, el descuento de las dos se quita. Para que la otra se vuelva a descontar tendrás que retirarla también, registrarla de nuevo y aplicarla.\n\n¿Continuar?`))return;
   if(!confirm(`Primera confirmación: ¿retirar la incapacidad de ${w?fullName(w):'este trabajador'}?\n\nSe conservará una copia auditada y se desactivarán únicamente las incidencias vinculadas. Un cierre existente debe retirarse primero.`))return;
   const clave=prompt('Segunda confirmación: escribe exactamente ELIMINAR INCAPACIDAD','');
   if(clave!=='ELIMINAR INCAPACIDAD'){if(clave!==null)toast('La confirmación no coincide.','err');return;}
@@ -21573,7 +21585,7 @@ function openCtrlSemanaIMSS(id,semElegida){
       <div id="ims-resumen" class="fhint" style="margin-top:8px"></div>
       <div style="margin-top:10px"><label>Nota de conciliación</label><input id="ims-nota" value="${esc(vigente?.nota||'')}" maxlength="500" placeholder="Razón del pago patronal o comprobante IMSS"></div>
       <p class="fhint" style="margin-top:8px">En enfermedad general, IMSS normalmente subsidia desde el cuarto día si se cumplen las semanas cotizadas; los primeros tres no se asignan a la empresa por ley. Riesgo de trabajo exige calificación del IMSS. Si ya existe cierre de esta semana, deberá retirarse y recrearse antes de cambiar importes.</p>`:'<p class="fhint">Completa primero las fechas del certificado.</p>'}
-    </div><div class="m-foot"><button class="btn" onclick="openCtrlCasosIMSS()">Volver</button>${semanas.length?`<button class="btn dark" onclick="unaVez(this,()=>ctrlGuardarSemanaIMSS('${id}'))">Guardar calendario ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}</button>`:''}</div>`,'lg');
+    </div><div class="m-foot"><button class="btn" onclick="openCtrlCasosIMSS()">Volver</button>${semanas.length&&window.PLATINUM_CALENDARIO?.faltasSemana?`<button class="btn" onclick="PLATINUM_CALENDARIO.faltasSemana({desde:'${dias[0]||inicio}',lunes:true})">Faltas de la semana</button>`:''}${semanas.length?`<button class="btn dark" onclick="unaVez(this,()=>ctrlGuardarSemanaIMSS('${id}'))">Guardar calendario ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}</button>`:''}</div>`,'lg');
   ctrlPreviewDiasIMSS();
 }
 /* El calendario se captura por semana, pero la nómina quincenal debe leer
@@ -21665,11 +21677,19 @@ async function ctrlPreviaSemanaIMSS(c,s){
   if(OBRA?.id!==obraActual)return {cambio:true};
   if(ePrevia)return {motivo:ctrlFaltaScript(ePrevia)};
   if(!previa||previa.obra_id!==obraActual||previa.trabajador_id!==w.id||!previa.firma||!Array.isArray(previa.certificados))return {motivo:'No se pudo confirmar el calendario del periodo.'};
-  if(previa.incidencias_ajenas?.length)return {motivo:'Hay faltas o incidencias activas ajenas al calendario IMSS. Revisa esas incidencias; las de incapacidad se consolidarán sin duplicarse.'};
+  if(previa.incidencias_ajenas?.length){
+    const faltas=(DESC||[]).filter(d=>d.trabajador_id===w.id&&d.activo&&!d.recurrente&&d.ajustes_semana?._grupo_calendario&&d.ajustes_semana._periodo_nomina?.desde===previa.desde&&d.ajustes_semana._periodo_nomina?.hasta===previa.hasta).reduce((n,d)=>n+(Number(d.ajustes_semana._calculo_incidencia?.faltas)||0),0);
+    return {motivo:faltas?`Ya tiene ${faltas} falta(s) guardada(s) en la nómina del ${fmtD(previa.desde)} al ${fmtD(previa.hasta)}, y la incapacidad va primero. Anula esas faltas en el calendario de su ficha, aplica la incapacidad y vuelve a poner en «Faltas de la semana» las que no cubra el certificado.`:'Hay faltas o incidencias activas ajenas al calendario IMSS. Revisa esas incidencias; las de incapacidad se consolidarán sin duplicarse.'};
+  }
   let monto;
   try{const actual={...w,...previa.trabajador};monto=Number(previa.sin_salario)===0?0:previa.quincenal&&previa.total_sin_salario?Number(previa.sueldo):ctrlTopeIMSS(descuentoFaltasNOI(actual,0,0,undefined,Number(previa.sin_salario),contextoIncidenciaNomina(actual,'S'+s.semana,{desde:previa.desde,hasta:previa.hasta})).monto,previa.sueldo,previa.sin_salario);}catch(e){return {motivo:e.message};}
   if(!Number.isFinite(monto)||monto<0||Number(previa.sin_salario)>0&&monto<=0)return {motivo:'No fue posible calcular un importe válido.'};
   return {previa,monto,w};
+}
+/* ¿El descuento de la incapacidad ya está en la nómina que se acaba de volver a leer, con el importe que se confirmó? */
+function ctrlQuedoIMSS(w,previa,monto){
+  const suyos=(DESC||[]).filter(d=>d.trabajador_id===w.id&&d.activo&&!d.recurrente&&d.ajustes_semana?._imss_certificados&&d.ajustes_semana._periodo_nomina?.desde===previa.desde&&d.ajustes_semana._periodo_nomina?.hasta===previa.hasta);
+  return Math.round(suyos.reduce((a,d)=>a+Number(d.monto),0)*100)===Math.round(monto*100);
 }
 async function ctrlAplicarSemanaIMSS(casoId,semanaId){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===casoId),s=(c?.control_casos_imss_semanas||[]).find(x=>x.id===semanaId);
@@ -21681,7 +21701,10 @@ async function ctrlAplicarSemanaIMSS(casoId,semanaId){
   if(OBRA?.id!==obraActual)return;
   markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:s.id,p_monto:monto,p_firma:previa.firma});
   if(error){toast(ctrlNoGuardado(error,'la aplicación a nómina'),'err');return;}
-  toast('Incidencia IMSS aplicada y vinculada al caso.','ok');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});if(await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))openCtrlSemanaIMSS(casoId);
+  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});if(OBRA?.id!==obraActual)return;
+  // La nómina se vuelve a leer: se confirma lo que de verdad quedó, no sólo que el servidor respondió.
+  const bien=ctrlQuedoIMSS(w,previa,monto);
+  toast(`Incapacidad aplicada y vinculada al caso: ${previa.sin_salario} día(s), $${money(monto)} en la nómina del ${fmtD(previa.desde)} al ${fmtD(previa.hasta)}. `+(bien?'Comprobada en la nómina.':'Falta comprobarla: actualiza la página y revisa Movimientos de la semana.'),bien?'ok':'err');if(await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))openCtrlSemanaIMSS(casoId);
 }
 /* ---------- El certificado completo de una vez: repartir los días y aplicar todas las semanas abiertas ----------
    Usa el mismo calendario y el mismo cálculo de cada semana; las semanas aplicadas o con nómina autorizada no se tocan. */
@@ -21764,22 +21787,30 @@ function ctrlTotalTodasIMSS(){
   b.disabled=!e.length;b.textContent=e.length?`Aplicar ${e.length} semana(s)`:'Aplicar a nómina';
   if($('ict-total'))$('ict-total').innerHTML=e.length?`Descuento total: <b>$${money(ctrlSumaPeriodosIMSS(e))}</b> en ${e.length} semana(s).`:'';
 }
+/* Aplica una semana cuyo importe ya se revisó y confirmó. Se vuelve a consultar: si algo cambió desde la vista previa, no se aplica
+   un importe que nadie revisó. La usan «Repartir y aplicar todo» y «Faltas de la semana». */
+async function ctrlAplicarRevisadaIMSS(c,s,monto,obra){
+  const r=await ctrlPreviaSemanaIMSS(c,s);if(r.cambio||OBRA?.id!==obra)return {cambio:true};
+  if(r.motivo)return {motivo:r.motivo};
+  if(Math.abs(r.monto-monto)>0.004)return {motivo:`el importe cambió de $${money(monto)} a $${money(r.monto)}. Revísalo y confirma de nuevo.`};
+  markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:s.id,p_monto:r.monto,p_firma:r.previa.firma}).then(x=>x,e=>({error:e}));
+  return error?{motivo:ctrlNoGuardado(error,'la aplicación de esa semana')}:{previa:r.previa,monto:r.monto};
+}
 async function ctrlAplicarTodasIMSS(id){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id),elegidas=ctrlElegidasIMSS(),ventana=ctrlVentana(),obra=OBRA.id;
   if(!c||!elegidas.length)return;
   if(!confirm(`¿Aplicar a nómina ${elegidas.length} semana(s) de ${fullName(elegidas[0].w)}?\n\n${elegidas.map(f=>`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem} (${fmtD(f.previa.desde)} a ${fmtD(f.previa.hasta)}): ${f.previa.sin_salario} día(s) sin salario · $${money(f.monto)}`).join('\n')}\n\nTotal: $${money(ctrlSumaPeriodosIMSS(elegidas))}. Se guarda una sola incidencia IMSS por periodo y se conservan los certificados. Verifica después contra NOI.`))return;
   const hechas=[];let fallo='';
   for(const f of elegidas){
-    // Se vuelve a consultar cada semana: si algo cambió desde la vista previa, no se aplica un importe que no se revisó.
-    const r=await ctrlPreviaSemanaIMSS(c,f.s);if(r.cambio||OBRA?.id!==obra)return;
+    const r=await ctrlAplicarRevisadaIMSS(c,f.s,f.monto,obra);if(r.cambio)return;
     if(r.motivo){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: ${r.motivo}`;break;}
-    if(Math.abs(r.monto-f.monto)>0.004){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: el importe cambió de $${money(f.monto)} a $${money(r.monto)}. Revísalo y confirma de nuevo.`;break;}
-    markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:f.s.id,p_monto:r.monto,p_firma:r.previa.firma}).then(x=>x,e=>({error:e}));
-    if(error){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: ${ctrlNoGuardado(error,'la aplicación de esa semana')}`;break;}
-    hechas.push(f.sem);
+    hechas.push(f);
   }
-  toast((hechas.length?`Aplicadas: ${hechas.map(s=>(typeof periodoBreve==='function'?periodoBreve(s):'S'+s)).join(', ')}. `:'')+(fallo?'Se detuvo en '+fallo:'Las semanas quedaron vinculadas al caso.'),fallo?'err':'ok');
-  await loadObraData(OBRA.id);if(!await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))return;if(ctrlSinAplicarIMSS((window._CTRLIMSS||[]).find(x=>x.id===id)||{}).length||fallo)await openCtrlTodasSemanasIMSS(id);
+  const breve=f=>typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem;
+  await loadObraData(OBRA.id);if(OBRA?.id!==obra)return;
+  const duda=hechas.filter(f=>!ctrlQuedoIMSS(f.w,f.previa,f.monto));
+  toast((hechas.length?`Aplicadas: ${hechas.map(breve).join(', ')}. `:'')+(duda.length?`Falta comprobar en la nómina: ${duda.map(breve).join(', ')}; actualiza la página y revisa Movimientos de la semana. `:hechas.length?'Comprobadas en la nómina. ':'')+(fallo?'Se detuvo en '+fallo:'Las semanas quedaron vinculadas al caso.'),fallo||duda.length?'err':'ok');
+  if(!await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))return;if(ctrlSinAplicarIMSS((window._CTRLIMSS||[]).find(x=>x.id===id)||{}).length||fallo)await openCtrlTodasSemanasIMSS(id);
 }
 function openCtrlActualizarCasoIMSS(id){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;
@@ -25373,11 +25404,11 @@ function rangoPropioDe(w,d1,d2){
 function contextoIncidenciaNomina(w,sem,periodo){
   // Semanal: la fecha de pago del periodo decide los valores fiscales (una semana de 2026 se recalcula siempre con 2026).
   if(periodoPago(w)!=='QUINCENAL'){const suyo=periodoPropioDe(w,sem,periodo);if(suyo)periodo={desde:suyo.desde,hasta:suyo.hasta};
-    let c=periodo?.desde?{desde:periodo.desde}:null;if(!c)try{c=calendarioNominaDe(w,sem);}catch(e){}
+    let c=periodo?.desde?{desde:periodo.desde,hasta:periodo.hasta}:null;if(!c)try{c=calendarioNominaDe(w,sem);}catch(e){}
     const x=periodo?.desde?calendarioConParametros(w,sem,periodo):c?.parametros?c:null;
     if(x)return {semana:sem,dias:x.dias,motor:'SEMANAL_V1',fecha_pago:x.fecha_pago,desde:x.desde,hasta:x.hasta,parametros:x.parametros};
     contextoSemanalExacto(w,{semana:sem,desde:periodo?.desde,hasta:periodo?.hasta}); // se detiene si esas fechas no son siete días
-    return {semana:sem,dias:7,motor:'SEMANAL_V1',...(fechaFiscalSemanal(c)?{fecha_pago:fechaFiscalSemanal(c)}:{})};}
+    return {semana:sem,dias:7,motor:'SEMANAL_V1',...(fechaFiscalSemanal(c)?{fecha_pago:fechaFiscalSemanal(c)}:{}),...(c?.desde&&c?.hasta?{desde:c.desde,hasta:c.hasta}:{})};}
   const p=periodo?.desde&&periodo?.hasta?periodo:calendarioNominaDe(w,sem);
   return {...p,semana:sem,dias:Math.round((retFecha(p.hasta)-retFecha(p.desde))/86400000)+1,motor:'QUINCENAL_V1'};
 }
@@ -25416,6 +25447,16 @@ function contextoSemanalExacto(w,contexto){
   const n=Math.round((retFecha(contexto.hasta)-retFecha(contexto.desde))/86400000)+1;
   if(n!==7)throw Error(`La nómina del ${contexto.desde.split('-').reverse().join('/')} al ${contexto.hasta.split('-').reverse().join('/')} es de ${n} días y sus parámetros no están cargados. Recarga la plataforma y vuelve a intentar.`);
   return contexto;
+}
+/* Quien entró o reingresó a medio periodo: la proyección ya le paga sólo desde su ingreso (proySueldoPeriodo). Sus faltas se valúan sobre
+   ese sueldo, no sobre la semana completa; así, si falta todos sus días, su nómina queda en cero. El motor semanal no cambia. */
+function descuentoFaltasDesdeIngreso(w,faltas,premios,dias,incapacidadIMSS,c){
+  const r=descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,c),ini=c?.desde&&c?.hasta?proyInicioVigencia(w,c.desde,c.hasta):'';
+  if(!ini)return r;
+  const previos=Math.round((retFecha(ini)-retFecha(c.desde))/86400000),V=descuentoFaltasSemanal(w,0,premios,dias,previos,c);
+  const F=descuentoFaltasSemanal(w,faltas,premios,dias,(Number(incapacidadIMSS)||0)+previos,c),completo=V.sueldo??(Number(w.sal_semanal)||V.normal.neto);
+  const sueldo=redondearCentavos(Math.max(0,completo-(V.normal.neto-V.conFaltas.neto))),menos=k=>redondearCentavos(F[k]-V[k]);
+  return {...F,monto:redondearCentavos(sueldo-F.conFaltas.neto),sueldo,normal:V.conFaltas,dBruto:menos('dBruto'),dIsr:menos('dIsr'),dImss:menos('dImss')};
 }
 function calendarioNominaDe(w,sem){
   const suyo=periodoPropioDe(w,sem);if(suyo)return calendarioNominaSemanal(suyo.desde,suyo.hasta,suyo);
@@ -25544,7 +25585,7 @@ function nominaFormularioPeriodo(){
   const r=calcular(calculado,f,0,undefined,i,contexto);let total=r.monto;
   if(i){const imss=calcular(calculado,0,0,undefined,i,contexto);if(cent(imss.monto)!==cent(base.monto))throw Error('La incidencia IMSS cambió; actualiza su calendario antes de combinar faltas');total=cent(r.monto-imss.monto);}
   // La falta se resta del sueldo registrado para que lo pagado sea el neto de NOI con la falta; si la ficha tiene menos que ese neto, el dato está atrasado y no se inventa un descuento.
-  if(f&&total<0)throw Error(`El sueldo registrado en la ficha ($${pesos(calculado.sal_semanal)}) es menor que el neto que corresponde aun con la falta ($${pesos(r.conFaltas?.neto)}). Actualiza el sueldo registrado en la ficha antes de continuar.`);
+  if(f&&total<0)throw Error(`El sueldo registrado en la ficha ($${pesos(r.sueldo??calculado.sal_semanal)}${r.sueldo!=null&&cent(r.sueldo)!==cent(calculado.sal_semanal)?' en este periodo':''}) es menor que el neto que corresponde aun con la falta ($${pesos(r.conFaltas?.neto)}). Actualiza el sueldo registrado en la ficha antes de continuar.`);
   const complemento=!q.retroactivo&&w.periodo_pago!=='QUINCENAL'&&f&&r.normal?Math.max(0,cent(Number(r.sueldo??calculado.sal_semanal)-r.normal.neto)):0;
   const meta={version:1,motor_nomina:w.periodo_pago==='QUINCENAL'?'QUINCENAL_V1':'SEMANAL_V1',modo:i&&f?'INCREMENTAL_IMSS':'AUTOMATICO',faltas:f,incapacidad_imss:i&&f?i:0,premios:0,sd:Number(calculado.sd),sdi:Number(calculado.sdi),sueldo_registrado:Number(calculado.sal_semanal),dias:contexto.dias};if(i&&f)meta.descuento_base_id=base.id;
   return{monto:q.retroactivo?total:Math.abs(cent(total-anterior)),monto_grupo:total,contrato:contrato(meta),resultado:r,complemento};
@@ -25607,14 +25648,19 @@ function nominaFormularioPeriodo(){
   const anterior=DESC;let ds;try{DESC=q.descuentos;ds=retencionesDePeriodo(w,'S'+q.destino.semana);}finally{DESC=anterior;}
   const suma=t=>ds.ds.filter(d=>t.includes(d.tipo)).reduce((a,d)=>a+Number(d.recurrente?retencionAplicadaPeriodo(d,w,'S'+q.destino.semana,perDe(w)).monto:d.monto),0),extra=t=>j.clase==='RETENCION_EXTRA'&&q.descuentos.find(d=>d.id===j.credito_id)?.tipo===t?j.monto:0;
   const dias=Math.round((retFecha(q.destino.hasta)-retFecha(q.destino.desde))/86400000)+1;
-  return core.alertasLegales({sd:Number(w.sd),sm:Number(FISC(calendarioConParametros(w,'S'+q.destino.semana)?.fecha_pago||q.destino.hasta).sm),dias,salarioDisponible:(periodoPago(w)==='QUINCENAL'?Number(w.sal_semanal):sueldoDelPeriodo(w,'S'+q.destino.semana))-suma(['FALTA','INCIDENCIA','OTRO'])-(j.clase==='AUSENCIA'?j.monto:0)+(j.clase==='PERCEPCION'?j.monto:0),infonavit:suma(['INFONAVIT'])+extra('INFONAVIT'),fonacot:suma(['FONACOT'])+extra('FONACOT'),prestamos:suma(['PRESTAMO'])+(j.clase==='ABONO'?j.monto:0),ausencia:j.clase==='AUSENCIA',sbc:j.clase==='PERCEPCION'&&percepciones.find(p=>p.id===j.percepcion_id).aplica_integracion_sbc,extra:0});
+  return core.alertasLegales({sd:Number(w.sd),sm:Number(FISC(calendarioConParametros(w,'S'+q.destino.semana)?.fecha_pago||q.destino.hasta).sm),dias,salarioDisponible:(periodoPago(w)==='QUINCENAL'?Number(w.sal_semanal):proySueldoPeriodo(w,'S'+q.destino.semana).sueldo)-suma(['FALTA','INCIDENCIA','OTRO'])-(j.clase==='AUSENCIA'?j.monto:0)+(j.clase==='PERCEPCION'?j.monto:0),infonavit:suma(['INFONAVIT'])+extra('INFONAVIT'),fonacot:suma(['FONACOT'])+extra('FONACOT'),prestamos:suma(['PRESTAMO'])+(j.clase==='ABONO'?j.monto:0),ausencia:j.clase==='AUSENCIA',sbc:j.clase==='PERCEPCION'&&percepciones.find(p=>p.id===j.percepcion_id).aplica_integracion_sbc,extra:0});
  }
  const avisoComplemento=x=>x>1?`<div class="cal-aviso">En un periodo con falta se paga el neto que resulta en NOI. Esta persona tiene $${money(x)} de complemento sobre ese neto y este periodo no lo recibe: ya está incluido en el importe.</div>`:'';
  async function capturar(fecha){if(!puedeEditarTrabajador()){toast('Tu usuario sólo puede consultar.','err');return;}const s=estado;modal2(`<div class="m-head"><h2>${esc(fullName(s.w))} · ${esc(fechaClara(fecha))}</h2><button class="x" onclick="closeModal2()">×</button></div><div class="m-body"><label>Movimiento</label><select id="cal-clase"><option value="AUSENCIA">Falta o incapacidad</option><option value="RETENCION_EXTRA">Días de retención extra</option><option value="PERCEPCION">Percepción extraordinaria</option><option value="ABONO">Cuota de préstamo</option>${window.PLATINUM_JORNADA_UI?'<optgroup label="Percepciones con cálculo legal"><option value="JORNADA_HORAS_EXTRA">Horas extra</option><option value="JORNADA_DESCANSO_SEMANAL">Descanso semanal laborado</option><option value="JORNADA_DESCANSO_OBLIGATORIO">Descanso obligatorio laborado</option></optgroup>':''}</select><div id="cal-campos"></div><div id="cal-error" role="alert"></div><div id="cal-previa"></div></div><div class="m-foot"><button class="btn" onclick="closeModal2()">Cerrar</button><button class="btn dark" id="cal-revisar">Revisar aplicación</button><button class="btn dark" id="cal-guardar" disabled>Guardar</button></div>`,'lg');let propuesta=null,revision=0,captura={huella:'',clave:''};const enviadas=new Map(),token=crypto.randomUUID();el('clase').dataset.turno=token;const vigente=()=>contexto()&&estado===s&&el('clase')?.dataset.turno===token;
-  function campos(){revision++;propuesta=null;el('guardar').disabled=true;el('guardar').textContent='Guardar';el('previa').textContent='';const a=el('clase').value;if(a.startsWith('JORNADA_')&&window.PLATINUM_JORNADA_UI){closeModal2();window.PLATINUM_JORNADA_UI.abrir({w:s.w,fecha,tipo:a.slice(8),alGuardar:()=>releerMovimiento(s)});return;}el('campos').innerHTML=a==='AUSENCIA'?`<label>Tipo NOI (selecciona la clave configurada en su nómina)</label><select id="cal-tipo">${s.datos.catalogo.map(c=>`<option value="${c.id}" ${c.id===2?'selected':''}>${c.id} · ${esc(c.nombre)} · ${c.clase}</option>`).join('')}</select><div class="fhint">Las 19 claves son combinaciones de afectación NOI, no diagnósticos. Las incapacidades se editan desde su certificado y pagadores.</div><button class="btn" id="cal-certificado">Gestionar incapacidad en expediente IMSS</button><details><summary>Combinación NOI con importe validado externamente</summary><label><input id="cal-manual" type="checkbox" style="width:auto"> Importe validado: total de ausencias del periodo abierto, o sólo el ajuste neto si es histórico</label><input id="cal-manual-monto" type="number" min="0" step="0.01" placeholder="Total neto de ausencias del periodo"></details>`:a==='PERCEPCION'?`<label>Concepto</label><select id="cal-percepcion">${s.datos.percepciones.map(p=>`<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select><label>Importe</label><select id="cal-naturaleza"><option value="NETO_DIRECTO">Neto Autorizado · fiscal calculado externamente</option><option value="BRUTO_GRAVABLE">Bruto · antes de impuestos</option></select><label>Monto</label><input type="number" step="0.01" min="0" id="cal-monto"><p class="fhint">Neto no equivale a exento. Revisión de integración SBC según concepto.</p>`:a==='ABONO'?`<label>Préstamo</label><select id="cal-prestamo">${s.datos.prestamos.map(p=>`<option value="${p.id}">${esc(fechaClara(p.fecha))} · saldo $${money(p.saldo)} · reservado $${money(p.reservado)}</option>`).join('')}</select><label>Cuota autorizada</label><input id="cal-monto" type="number" min="0" step="0.01"><p class="fhint">Se reserva; no acredita cobro hasta el pago de nómina aplicado.</p>`:`<label>Crédito activo</label><select id="cal-credito">${(s.datos.creditos||DESC.filter(d=>d.trabajador_id===s.id&&d.activo&&d.recurrente&&['INFONAVIT','FONACOT'].includes(d.tipo))).map(d=>`<option value="${d.id}">${esc(d.tipo)} · ${esc(d.numero_credito||'número pendiente')}</option>`).join('')}</select><label>Días adicionales desde el ${esc(fechaClara(fecha))}</label><input id="cal-dias" type="number" min="1" max="31" value="1"><p class="fhint">También se pueden sumar días desde la ficha, en «Días/importe» de la retención. Usa sólo uno de los dos: los mismos días no se aceptan dos veces.</p>`;if(el('certificado'))el('certificado').onclick=()=>{closeModal2();openFichaIncidentes(s.id);};}
+  function campos(){revision++;propuesta=null;el('guardar').disabled=true;el('guardar').textContent='Guardar';el('previa').textContent='';const a=el('clase').value;if(a.startsWith('JORNADA_')&&window.PLATINUM_JORNADA_UI){closeModal2();window.PLATINUM_JORNADA_UI.abrir({w:s.w,fecha,tipo:a.slice(8),alGuardar:()=>releerMovimiento(s)});return;}el('campos').innerHTML=a==='AUSENCIA'?`<label>Tipo NOI (selecciona la clave configurada en su nómina)</label><select id="cal-tipo">${s.datos.catalogo.map(c=>`<option value="${c.id}" ${c.id===2?'selected':''}>${c.id} · ${esc(c.nombre)} · ${c.clase}</option>`).join('')}</select><div id="cal-varios"><label for="cal-cuantos">¿Cuántos días faltó?</label><select id="cal-cuantos">${opcionesDias(fecha)}</select></div><div class="fhint">Las 19 claves son combinaciones de afectación NOI, no diagnósticos. Las incapacidades se editan desde su certificado y pagadores.</div><button class="btn" id="cal-certificado">Gestionar incapacidad en expediente IMSS</button><details><summary>Combinación NOI con importe validado externamente</summary><label><input id="cal-manual" type="checkbox" style="width:auto"> Importe validado: total de ausencias del periodo abierto, o sólo el ajuste neto si es histórico</label><input id="cal-manual-monto" type="number" min="0" step="0.01" placeholder="Total neto de ausencias del periodo"></details>`:a==='PERCEPCION'?`<label>Concepto</label><select id="cal-percepcion">${s.datos.percepciones.map(p=>`<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select><label>Importe</label><select id="cal-naturaleza"><option value="NETO_DIRECTO">Neto Autorizado · fiscal calculado externamente</option><option value="BRUTO_GRAVABLE">Bruto · antes de impuestos</option></select><label>Monto</label><input type="number" step="0.01" min="0" id="cal-monto"><p class="fhint">Neto no equivale a exento. Revisión de integración SBC según concepto.</p>`:a==='ABONO'?`<label>Préstamo</label><select id="cal-prestamo">${s.datos.prestamos.map(p=>`<option value="${p.id}">${esc(fechaClara(p.fecha))} · saldo $${money(p.saldo)} · reservado $${money(p.reservado)}</option>`).join('')}</select><label>Cuota autorizada</label><input id="cal-monto" type="number" min="0" step="0.01"><p class="fhint">Se reserva; no acredita cobro hasta el pago de nómina aplicado.</p>`:`<label>Crédito activo</label><select id="cal-credito">${(s.datos.creditos||DESC.filter(d=>d.trabajador_id===s.id&&d.activo&&d.recurrente&&['INFONAVIT','FONACOT'].includes(d.tipo))).map(d=>`<option value="${d.id}">${esc(d.tipo)} · ${esc(d.numero_credito||'número pendiente')}</option>`).join('')}</select><label>Días adicionales desde el ${esc(fechaClara(fecha))}</label><input id="cal-dias" type="number" min="1" max="31" value="1"><p class="fhint">También se pueden sumar días desde la ficha, en «Días/importe» de la retención. Usa sólo uno de los dos: los mismos días no se aceptan dos veces.</p>`;if(el('tipo'))el('tipo').onchange=()=>{el('varios').hidden=el('tipo').value!=='2';};if(el('certificado'))el('certificado').onclick=()=>{closeModal2();openFichaIncidentes(s.id);};}
   el('clase').onchange=campos;campos();el('campos').addEventListener('input',()=>{revision++;propuesta=null;el('guardar').disabled=true;el('previa').textContent='';});
   const listo=async texto=>{closeModal2();toast(texto,'ok');await releerMovimiento(s);},importe=e=>`${textoEstado(e.clase).toLowerCase()} por $${money(e.monto_valor)}`;
-  el('revisar').onclick=async()=>{const rev=++revision;try{if(!vigente())throw Error('Cambió la ficha; vuelve a abrir la captura');const j={trabajador_id:s.id,fecha,clase:el('clase').value};if(j.clase==='AUSENCIA'){j.id_incidencia=Number(el('tipo').value);if(el('manual').checked){j.manual_validado=true;j.monto_manual=Number(el('manual-monto').value);}}if(j.clase==='PERCEPCION'){j.percepcion_id=el('percepcion').value;j.naturaleza_importe=el('naturaleza').value;j.monto=Number(el('monto').value);core.useInyectorPercepciones(j);}if(j.clase==='ABONO'){j.prestamo_id=el('prestamo').value;j.monto=Number(el('monto').value);}if(j.clase==='RETENCION_EXTRA'){j.credito_id=el('credito').value;j.dias_extra=Number(el('dias').value);}
+  el('revisar').onclick=async()=>{const rev=++revision;try{if(!vigente())throw Error('Cambió la ficha; vuelve a abrir la captura');
+   // Varios días de una vez: los mismos importes y la misma confirmación de «Faltas de la semana», sólo con esta persona.
+   const cuantos=el('clase').value==='AUSENCIA'&&el('tipo')?.value==='2'?el('cuantos')?.value:'';
+   if(cuantos&&cuantos!=='1'&&el('manual')?.checked)throw Error('El importe validado se captura un día a la vez. Elige «Sólo este día», o quita la casilla para que se calculen juntos los días elegidos.');
+   if(cuantos&&cuantos!=='1'){const [desde,hasta]=rangoLote({desde:fecha,lunes:true});closeModal2();await faltasSemana({desde,ids:[s.id],revisar:true,...(cuantos==='TODAS'?{cuentas:new Map([[s.id,Infinity]])}:{marcas:diasDe(fecha,hasta).slice(0,Number(cuantos)).map(f=>[s.id,f])})});return;}
+   const j={trabajador_id:s.id,fecha,clase:el('clase').value};if(j.clase==='AUSENCIA'){j.id_incidencia=Number(el('tipo').value);if(el('manual').checked){j.manual_validado=true;j.monto_manual=Number(el('manual-monto').value);}}if(j.clase==='PERCEPCION'){j.percepcion_id=el('percepcion').value;j.naturaleza_importe=el('naturaleza').value;j.monto=Number(el('monto').value);core.useInyectorPercepciones(j);}if(j.clase==='ABONO'){j.prestamo_id=el('prestamo').value;j.monto=Number(el('monto').value);}if(j.clase==='RETENCION_EXTRA'){j.credito_id=el('credito').value;j.dias_extra=Number(el('dias').value);}
    // La clave es de la captura, no del clic: mientras no cambien los datos, revisar y guardar otra vez nunca crea un segundo movimiento.
    const huella=JSON.stringify(j);if(huella!==captura.huella)captura={huella,clave:crypto.randomUUID()};j.clave_idempotencia=captura.clave;
    const r=core.celdasMes(s.mes),vivo=await rpc('LISTAR',{trabajador_id:s.id,desde:r.desde,hasta:r.hasta});if(!vigente()||rev!==revision)return;
@@ -25686,12 +25732,23 @@ function nominaFormularioPeriodo(){
   const guardar=async()=>{if(guardando||!propuesta||!vigente())return;guardando=true;try{if(!confirm('¿Confirmar el retiro y nuevo total de ausencias?'))return;await rpc('ANULAR',propuesta).catch(x=>trasCorte(s,x,e.fecha_aplicacion,retirado,'el retiro'));if(!vigente())return;closeModal2();await releerMovimiento(s);}catch(err){if(vigente())el('retiro-error').textContent=err.message;}finally{guardando=false;}};
  }
  const rotulo=n=>typeof rotuloPeriodo==='function'?rotuloPeriodo(n,estado?.w):'S'+n;
+ /* Lo elegido en la lista y todavía no enviado a los importes: se conserva como las marcas de la rejilla, por centro, usuario y nómina. */
+ const ELEGIDAS=new Map(),claveElegidas=(desde,hasta)=>[OBRA.id,USER.id,desde,hasta].join('|');
  function elegir(){
   if(!OBRA)return;
-  modal(`<div class="m-head"><h2>Incidencias de la semana</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:14px;border:1px solid var(--border);border-radius:8px;background:var(--head-bg)"><span style="flex:1;min-width:220px"><b>¿Son varias personas?</b><br><span class="fhint">Marca las faltas, o escribe las horas extra, de toda la semana por cuadrilla y guárdalas juntas.</span></span><button class="btn dark" id="cal-varias">Faltas de la semana</button>${hayHoras()?'<button class="btn" id="cal-horas">Horas extra de la semana</button>':''}</div><label for="cal-buscar-persona">Una persona: buscar nombre o número</label><input id="cal-buscar-persona"><label style="display:flex;gap:7px;align-items:center;margin:8px 0;text-transform:none;letter-spacing:0"><input type="checkbox" id="cal-bajas" style="width:auto"> Incluir bajas</label><div id="cal-personas" style="max-height:52vh;overflow:auto"></div><p class="fhint">Abre el calendario de la ficha: ausencias, créditos extra, percepciones y préstamos. Lo ya registrado esta semana está en <button type="button" class="btn" onclick="openMovimientos()">Movimientos de la semana</button></p></div>`,'lg');
-  const pintar=()=>{const llano=v=>typeof padronTextoBusqueda==='function'?padronTextoBusqueda(v):String(v).toUpperCase(),q=llano(el('buscar-persona').value),bajas=el('bajas').checked;el('personas').innerHTML=WORKERS.filter(w=>(bajas||w.estatus!=='BAJA')&&llano(fullName(w)+' '+w.no_trab).includes(q)).sort((a,b)=>Number(a.no_trab)-Number(b.no_trab)).map(w=>`<button class="btn" style="display:block;width:100%;text-align:left;margin:4px 0" data-id="${w.id}">#${w.no_trab} · ${esc(fullName(w))}${w.estatus==='BAJA'?' · <b style="color:var(--red)">BAJA</b>':''}</button>`).join('')||'<p class="fhint">No hay nadie con ese nombre o número.</p>';};
-  el('buscar-persona').oninput=pintar;el('bajas').onchange=pintar;el('varias').onclick=()=>faltasSemana();if(el('horas'))el('horas').onclick=()=>faltasSemana({modo:'HORAS'});
+  const edita=puedeEditarTrabajador(),[desde,hasta]=rangoLote({}),dias=diasDe(desde,hasta).length,claveE=claveElegidas(desde,hasta),cuentas=ELEGIDAS.get(claveE)||new Map(),enLista=new Set(asActivosSemana(desde,hasta).map(w=>w.id)),nuevas=()=>[...cuentas].reduce((t,[id,n])=>t+n-ya(id),0);
+  // Las faltas ya aplicadas en esta nómina se leen de su descuento: el campo parte de ahí y no permite bajarlas.
+  const registradas=new Map();for(const d of DESC||[]){const a=d.ajustes_semana||{};if(d.activo&&!d.recurrente&&a._grupo_calendario&&mismoPeriodo(a._periodo_nomina||{},{desde,hasta}))registradas.set(d.trabajador_id,Math.min(dias,Number(a._calculo_incidencia?.faltas)||0));}
+  const ya=id=>registradas.get(id)||0;ELEGIDAS.set(claveE,cuentas);for(const [id,n] of [...cuentas])if(!edita||!enLista.has(id)||n<=ya(id))cuentas.delete(id);
+  modal(`<div class="m-head"><h2>Incidencias de la semana</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-bottom:14px;border:1px solid var(--border);border-radius:8px;background:var(--head-bg)"><span style="flex:1;min-width:220px"><b>¿Son varias personas?</b><br><span class="fhint">Marca las faltas, o escribe las horas extra, de toda la semana por cuadrilla y guárdalas juntas.</span></span><button class="btn dark" id="cal-varias">Faltas de la semana</button>${hayHoras()?'<button class="btn" id="cal-horas">Horas extra de la semana</button>':''}</div><label for="cal-buscar-persona">Por persona: buscar nombre o número</label><input id="cal-buscar-persona"><label style="display:flex;gap:7px;align-items:center;margin:8px 0;text-transform:none;letter-spacing:0"><input type="checkbox" id="cal-bajas" style="width:auto"> Incluir bajas</label><style>.cal-pers{display:flex;gap:8px;align-items:center;margin:4px 0}.cal-pers .btn{flex:1;min-width:0;text-align:left;white-space:normal}.cal-pers select{width:auto;min-width:96px;font-weight:700}</style>${edita?`<p class="fhint" style="display:flex;justify-content:space-between;gap:8px;margin:6px 0"><span>El nombre abre su calendario</span><b>Faltas del ${esc(fmtD(desde))} al ${esc(fmtD(hasta))}</b></p>`:''}<div id="cal-personas" data-sin-guardar style="max-height:48vh;overflow:auto"></div><p class="fhint">En el calendario de la ficha: ausencias por día, créditos extra, percepciones y préstamos. Lo ya registrado esta semana está en <button type="button" class="btn" onclick="openMovimientos()">Movimientos de la semana</button></p></div>${edita?'<div class="m-foot"><button class="btn dark" id="cal-aplicar" disabled>Elige las faltas de al menos una persona</button></div>':''}`,'lg');
+  const pintar=()=>{const llano=v=>typeof padronTextoBusqueda==='function'?padronTextoBusqueda(v):String(v).toUpperCase(),q=llano(el('buscar-persona').value),bajas=el('bajas').checked;el('personas').innerHTML=WORKERS.filter(w=>(bajas||w.estatus!=='BAJA')&&llano(fullName(w)+' '+w.no_trab).includes(q)).sort((a,b)=>Number(a.no_trab)-Number(b.no_trab)).map(w=>`<div class="cal-pers"><button class="btn" data-id="${w.id}">#${w.no_trab} · ${esc(fullName(w))}${w.estatus==='BAJA'?' · <b style="color:var(--red)">BAJA</b>':''}</button>${edita&&enLista.has(w.id)?`<select data-faltas="${w.id}" aria-label="Faltas de ${esc(fullName(w))}">${Array.from({length:dias+1-ya(w.id)},(_,i)=>i+ya(w.id)).map(n=>`<option value="${n}" ${(cuentas.get(w.id)??ya(w.id))===n?'selected':''}>${n&&n===ya(w.id)?`${n} · ya registrada${n>1?'s':''}`:n?n===dias?`${n} · todas`:n:'—'}</option>`).join('')}</select>`:''}</div>`).join('')||'<p class="fhint">No hay nadie con ese nombre o número.</p>';};
+  el('buscar-persona').oninput=pintar;el('bajas').onchange=pintar;const enviar=()=>({desde,cuentas:new Map([...cuentas].map(([id,n])=>[id,n===dias?Infinity:n])),ids:[...cuentas.keys()]});el('varias').onclick=()=>faltasSemana(cuentas.size?enviar():{});if(el('horas'))el('horas').onclick=()=>faltasSemana({modo:'HORAS'});
   el('personas').onclick=e=>{const id=e.target.closest('[data-id]')?.dataset.id;if(id)openDetail(id,undefined,{seccion:'incidencias'});};pintar();
+  if(!edita)return;
+  // El campo sólo reúne lo elegido: los días, los importes y la confirmación son los de «Faltas de la semana».
+  const pie=()=>{const t=nuevas();el('aplicar').disabled=!t;el('aplicar').textContent=t?`Ver importes: ${t} falta(s) de ${cuentas.size} persona(s)`:'Elige las faltas de al menos una persona';};pie();
+  el('personas').onchange=e=>{const c=e.target.closest('[data-faltas]');if(!c)return;const n=Number(c.value);if(n>ya(c.dataset.faltas))cuentas.set(c.dataset.faltas,n);else cuentas.delete(c.dataset.faltas);pie();};
+  el('aplicar').onclick=()=>faltasSemana({...enviar(),revisar:true});
  }
  /* ---------- Faltas de la semana (2026-12-23) ----------
     Una rejilla por cuadrilla con las faltas de todo el centro. Llega marcada con lo que salió de «Revisar firmas» y con los
@@ -25703,37 +25760,51 @@ function nominaFormularioPeriodo(){
  const sumarDias=(f,n)=>{const d=new Date(f+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},diaDe=f=>new Date(f+'T12:00:00Z').getUTCDay();
  const loteVivo=l=>lote===l&&OBRA?.id===l.obra&&USER?.id===l.usuario&&!!gl('cuerpo');
  function faltasSemana(op={}){if(!OBRA)return;return conCentroCompleto(()=>abrirLote(op));}
- async function abrirLote(op){
-  // La semana de calendario, o los días exactos de la nómina si el centro la partió en Parámetros de nómina.
+ // La semana de calendario, o los días exactos de la nómina si el centro la partió en Parámetros de nómina.
+ function rangoLote(op){
   const pedido=op.desde||weekBounds()[0],esp=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:pedido,periodicidad:'SEMANAL'}),partida=!!esp?.parametros;
-  const desde=partida?esp.desde:op.lunes?sumarDias(pedido,-((diaDe(pedido)+6)%7)):pedido,hasta=partida?esp.hasta:sumarDias(desde,6),clave=OBRA.id+'|'+desde+'|'+hasta,previo=LOTES.get(clave),modo=op.modo==='HORAS'&&hayHoras()?'HORAS':'FALTAS';
+  const desde=partida?esp.desde:op.lunes?sumarDias(pedido,-((diaDe(pedido)+6)%7)):pedido;return [desde,partida?esp.hasta:sumarDias(desde,6)];
+ }
+ const diasDe=(desde,hasta)=>Array.from({length:Math.max(0,Math.round((Date.parse(hasta)-Date.parse(desde))/86400000)+1)},(_,i)=>sumarDias(desde,i));
+ // Desde el día que se tocó hasta el final de la semana, o la semana completa.
+ function opcionesDias(fecha){
+  const [desde,hasta]=rangoLote({desde:fecha,lunes:true}),quedan=diasDe(fecha,hasta),todos=diasDe(desde,hasta).length,d=f=>`${DIA[diaDe(f)].toLowerCase()} ${Number(f.slice(-2))}`;
+  return `<option value="1">Sólo este día</option>${quedan.slice(1).map((f,i)=>i+2<todos?`<option value="${i+2}">${i+2} días: del ${d(fecha)} al ${d(f)}</option>`:'').join('')}${todos>1?`<option value="TODAS">Toda la semana: ${todos} días, del ${d(desde)} al ${d(hasta)}</option>`:''}`;
+ }
+ async function abrirLote(op){
+  const [desde,hasta]=rangoLote(op),clave=OBRA.id+'|'+desde+'|'+hasta,previo=LOTES.get(clave),modo=op.modo==='HORAS'&&hayHoras()?'HORAS':'FALTAS';
   // Las marcas sin guardar se conservan mientras no se cierre la sesión: cerrar la ventana por error no obliga a repetirlas.
-  const l=lote={clave,obra:OBRA.id,usuario:USER.id,desde,hasta,dias:Array.from({length:Math.round((Date.parse(hasta)-Date.parse(desde))/86400000)+1},(_,i)=>sumarDias(desde,i)),marcas:previo?.usuario===USER.id?previo.marcas:new Map(),quitadas:previo?.usuario===USER.id?previo.quitadas:new Set(),dudas:new Map(),fijos:new Map(),propuestas:op.propuestas||[],origen:{},q:op.q||'',solo:false,clave_noi:previo?.clave_noi||'',catalogo:[],modo,horas:previo?.usuario===USER.id?previo.horas:new Map(),claves:previo?.usuario===USER.id?previo.claves:new Map(),extras:new Map()};
+  const l=lote={clave,obra:OBRA.id,usuario:USER.id,desde,hasta,dias:diasDe(desde,hasta),entrada:op.cuentas||op.marcas?op:null,adelanto:false,marcas:previo?.usuario===USER.id?previo.marcas:new Map(),quitadas:previo?.usuario===USER.id?previo.quitadas:new Set(),dudas:new Map(),fijos:new Map(),propuestas:op.propuestas||[],origen:{},q:op.q||'',solo:false,clave_noi:previo?.clave_noi||'',catalogo:[],modo,horas:previo?.usuario===USER.id?previo.horas:new Map(),claves:previo?.usuario===USER.id?previo.claves:new Map(),extras:new Map()};
   LOTES.set(clave,l);for(const x of op.dudas||[])l.dudas.set(x.trabajador_id+'|'+x.fecha,x.texto||'Falta una firma');
-  modal(`<style>.flt-t{border-collapse:separate;border-spacing:0;min-width:0;width:100%}.flt-t th,.flt-t td{padding:4px 5px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}.flt-t th:first-child,.flt-t td:first-child{text-align:left;position:sticky;left:0;background:var(--card);z-index:1;white-space:normal;min-width:150px}.flt-t thead th{position:sticky;top:0;background:var(--head-bg);z-index:2}.flt-t thead th:first-child{background:var(--head-bg);z-index:3}.flt-t tr.flt-g td{background:var(--head-bg);font-weight:700;font-size:12px}.flt-c{width:36px;height:34px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--txt);font-weight:700;cursor:pointer;padding:0}.flt-c.F{background:var(--red);color:#fff;border-color:var(--red)}.flt-c.S{background:var(--amber);color:#fff;border-color:var(--amber)}.flt-c.duda{border:2px dashed var(--amber)}.flt-c:disabled{cursor:default;opacity:1;background:var(--head-bg);color:var(--mut);border-style:dotted}.flt-ley{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:8px 0}.flt-ley b{color:var(--txt)}.flt-caja{isolation:isolate;max-height:54vh;overflow:auto;border:1px solid var(--border);border-radius:8px}.flt-av{padding:9px 11px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:7px;margin:8px 0;font-size:12.5px}.flt-av.rojo{background:var(--red-bg);border-color:var(--red)}.flt-h{width:46px;height:34px;padding:0 3px;text-align:center;border-radius:7px}.flt-h.mal{border:2px solid var(--red);background:var(--red-bg)}.flt-modo{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.flt-modo button{border:0;background:var(--card);color:var(--txt);padding:8px 12px;font-weight:600;cursor:pointer}.flt-modo button[aria-pressed=true]{background:var(--blue);color:#fff}.flt-modo button:focus-visible{outline:2px solid var(--amber);outline-offset:-3px}.flt-p{border-bottom:1px solid var(--line);padding:10px 12px;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:4px 10px;align-items:start}.flt-p>*{min-width:0}.flt-p .flt-m{font-weight:700;text-align:right;white-space:nowrap}.flt-p .flt-d{grid-column:2/4;font-size:12.5px;color:var(--mut)}</style><div class="m-head"><h2>${modo==='HORAS'?'Horas extra':'Faltas'} de la semana · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body" id="flt-cuerpo"><p class="fhint">Consultando ${modo==='HORAS'?'horas extra, faltas':'faltas'}, permisos y vacaciones de la semana…</p></div><div class="m-foot" id="flt-pie"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
+  modal(`<style>.flt-t{border-collapse:separate;border-spacing:0;min-width:0;width:100%}.flt-t th,.flt-t td{padding:4px 5px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}.flt-t th:first-child,.flt-t td:first-child{text-align:left;position:sticky;left:0;background:var(--card);z-index:1;white-space:normal;min-width:150px}.flt-t thead th{position:sticky;top:0;background:var(--head-bg);z-index:2}.flt-t thead th:first-child{background:var(--head-bg);z-index:3}.flt-t tr.flt-g td{background:var(--head-bg);font-weight:700;font-size:12px}.flt-c{width:36px;height:34px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--txt);font-weight:700;cursor:pointer;padding:0}.flt-c.F{background:var(--red);color:#fff;border-color:var(--red)}.flt-c.S{background:var(--amber);color:#fff;border-color:var(--amber)}.flt-c.duda{border:2px dashed var(--amber)}.flt-c.fut{border:2px dashed var(--card);outline:1px solid var(--red)}.flt-c.pend{border:2px dashed var(--amber)!important;color:var(--txt)!important}.flt-n{width:auto;min-width:92px;height:34px;padding:0 6px;font-weight:700}.flt-i{padding:4px 8px;font-size:12px}.flt-c:disabled{cursor:default;opacity:1;background:var(--head-bg);color:var(--mut);border-style:dotted}.flt-ley{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:8px 0}.flt-ley b{color:var(--txt)}.flt-caja{isolation:isolate;max-height:54vh;overflow:auto;border:1px solid var(--border);border-radius:8px}.flt-av{padding:9px 11px;background:var(--amber-bg);border:1px solid var(--amber);border-radius:7px;margin:8px 0;font-size:12.5px}.flt-av.rojo{background:var(--red-bg);border-color:var(--red)}.flt-h{width:46px;height:34px;padding:0 3px;text-align:center;border-radius:7px}.flt-h.mal{border:2px solid var(--red);background:var(--red-bg)}.flt-modo{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.flt-modo button{border:0;background:var(--card);color:var(--txt);padding:8px 12px;font-weight:600;cursor:pointer}.flt-modo button[aria-pressed=true]{background:var(--blue);color:#fff}.flt-modo button:focus-visible{outline:2px solid var(--amber);outline-offset:-3px}.flt-p{border-bottom:1px solid var(--line);padding:10px 12px;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:4px 10px;align-items:start}.flt-p>*{min-width:0}.flt-p .flt-m{font-weight:700;text-align:right;white-space:nowrap}.flt-p .flt-d{grid-column:2/4;font-size:12.5px;color:var(--mut)}</style><div class="m-head"><h2>${modo==='HORAS'?'Horas extra':'Faltas'} de la semana · ${esc(OBRA.nombre)}</h2><button class="x" onclick="closeModal()">×</button></div><div class="m-body" id="flt-cuerpo"><p class="fhint">Consultando ${modo==='HORAS'?'horas extra, faltas':'faltas'}, permisos y vacaciones de la semana…</p></div><div class="m-foot" id="flt-pie"><button class="btn" onclick="closeModal()">Cerrar</button></div>`,'lg');
   await leerLote(l);
  }
  async function leerLote(l){
   try{
-   const [cat,ev,im,ex]=await Promise.all([sb.from('catalogo_incidencias').select('id,nombre,clase,automatismo').order('id'),
+   const [cat,ev,im,ex,salud]=await Promise.all([sb.from('catalogo_incidencias').select('id,nombre,clase,automatismo').order('id'),
     fetchAllRows(()=>sb.from('incidencias_empleados').select('id,empleado_id,fecha_aplicacion,id_incidencia').eq('obra_id',l.obra).eq('clase','AUSENCIA').eq('estado','APLICADO').gte('fecha_aplicacion',l.desde).lte('fecha_aplicacion',l.hasta)),
-    fetchAllRows(()=>sb.from('control_casos_imss').select('id,trabajador_id,certificado_desde,certificado_hasta').eq('obra_id',l.obra).is('eliminado_en',null).lte('certificado_desde',l.hasta).gte('certificado_hasta',l.desde)),
-    l.modo==='HORAS'?fetchAllRows(()=>sb.from('control_jornada_eventos').select('id,trabajador_id,tipo,fecha_trabajada,bruto,calculo,clave_idempotencia').eq('obra_id',l.obra).eq('estado','APLICADO').gte('fecha_trabajada',l.desde).lte('fecha_trabajada',l.hasta)):{data:[]}]);
-   if(!loteVivo(l))return;
+    fetchAllRows(()=>sb.from('control_casos_imss').select('id,obra_id,trabajador_id,estado,folio_certificado,ramo_certificado,certificado_desde,certificado_hasta,control_casos_imss_semanas(*)').eq('obra_id',l.obra).is('eliminado_en',null).lte('certificado_desde',sumarDias(l.hasta,16)).gte('certificado_hasta',sumarDias(l.desde,-16))),
+    hayHoras()?fetchAllRows(()=>sb.from('control_jornada_eventos').select('id,trabajador_id,tipo,fecha_trabajada,bruto,calculo,clave_idempotencia').eq('obra_id',l.obra).eq('estado','APLICADO').gte('fecha_trabajada',l.desde).lte('fecha_trabajada',l.hasta)):{data:[]},puedeEditarTrabajador()&&typeof ctrlPermisoSalud==='function'?ctrlPermisoSalud():{salud:true}]);
+   if(!loteVivo(l))return;l.sinSalud=salud.salud===false&&!im.data?.length&&salud;
    const fallo=[cat,ev,im,ex].find(r=>r.error||!Array.isArray(r.data));if(fallo)throw Error(textoError(fallo.error)||'La respuesta llegó incompleta');
    l.catalogo=cat.data;l.gente=asActivosSemana(l.desde,l.hasta);l.grupos=asGruposCuadrilla(l.gente);
-   prepararLote(l,ev.data,im.data);if(l.modo==='HORAS')prepararHoras(l,ex.data);pintarRejilla(l);
+   prepararLote(l,ev.data,im.data,ex.data);if(l.modo==='HORAS')prepararHoras(l,ex.data);
+   const op=l.entrada;l.entrada=null;if(op){recibirMarcas(l,op);for(const id of op.cuentas?.keys()||[])ELEGIDAS.get(claveElegidas(l.desde,l.hasta))?.delete(id);}pintarRejilla(l);
+   if(op?.revisar&&!l.avisos.length&&op.ids.some(id=>[...l.marcas.keys()].some(k=>k.startsWith(id+'|'))))await revisarLote(l,new Set(op.ids));
   }catch(e){if(loteVivo(l))gl('cuerpo').innerHTML=`<div class="flt-av rojo">No se pudo consultar la semana: ${esc(e.message)}. No se ${l.modo==='HORAS'?'guardó':'marcó ni descontó'} nada.</div>`;}
  }
  /* Qué hay ya en cada día. Lo registrado no se puede marcar otra vez; lo propuesto llega marcado y se puede quitar. */
- function prepararLote(l,eventos,certificados){
-  const fijo=(id,f,letra,texto)=>{const k=id+'|'+f;if(!l.fijos.has(k))l.fijos.set(k,{letra,texto});};
+ function prepararLote(l,eventos,certificados,jornadas=[]){
+  l.trabajados=new Map();for(const e of jornadas)l.trabajados.set(e.trabajador_id+'|'+e.fecha_trabajada,e.tipo==='HORAS_EXTRA'?'horas extra registradas':'descanso laborado registrado');
+  const fijo=(id,f,letra,texto,pend)=>{const k=id+'|'+f;if(!l.fijos.has(k))l.fijos.set(k,{letra,texto,pend:!!pend});};
   const excluidos=new Set(asExcluidosEn(l.desde,l.hasta,13)),enL=new Map(l.gente.map(w=>[w.id,w]));l.fijos.clear();l.permisos=new Map();l.origen={firmas:0,permisos:0,omitidas:[]};
   for(const e of eventos)fijo(e.empleado_id,e.fecha_aplicacion,e.id_incidencia===2?'F':'A',e.id_incidencia===2?'Falta ya registrada':'Ausencia ya registrada');
-  for(const c of certificados)for(const f of l.dias)if(c.certificado_desde<=f&&c.certificado_hasta>=f)fijo(c.trabajador_id,f,'I','Incapacidad con certificado IMSS');
+  l.incap=incapacidadesDe(l,certificados);l.avisos=[];
+  for(const c of certificados)for(const f of l.dias)if(c.certificado_desde<=f&&c.certificado_hasta>=f){const falta=(l.incap.get(c.trabajador_id)||[]).some(x=>x.c===c&&!x.aplicada&&x.desde<=f&&x.hasta>=f);fijo(c.trabajador_id,f,'I',falta?'Incapacidad con certificado IMSS, sin aplicar en la nómina':'Incapacidad con certificado IMSS',falta);}
   const VER={'VACACIONES':['V','Vacaciones'],'PERMISO CON GOCE':['P','Permiso con goce'],'INCAPACIDAD':['I','Incapacidad registrada']};
   for(const w of l.gente)for(const f of l.dias){
-   if(!asVigenteSemana(w,f,f)){fijo(w.id,f,'·','No estaba dado de alta ese día');continue;}
+   // El día de la baja todavía cuenta, igual que en NOI, en su ficha y en el finiquito.
+   if(!asVigenteSemana(w,f,f)&&w.fecha_baja!==f){fijo(w.id,f,'·','No estaba dado de alta ese día');continue;}
    for(const v of ausenciasDe(w.id,f)){if(VER[v.tipo])fijo(w.id,f,...VER[v.tipo]);else if(detalleDiasVac(f,f).dias&&!excluidos.has(f))l.permisos.set(w.id+'|'+f,v);}
    if(excluidos.has(f))fijo(w.id,f,'·','Día sin labores en este centro');
   }
@@ -25743,47 +25814,121 @@ function nominaFormularioPeriodo(){
    const k=x.trabajador_id+'|'+x.fecha,w=enL.get(x.trabajador_id),n=l.fijos.get(k);
    if(!w||!l.dias.includes(x.fecha))continue;
    if(n){if(n.letra!=='F'&&n.letra!=='·')l.origen.omitidas.push(`${fullName(w)}, ${DIA[diaDe(x.fecha)].toLowerCase()} ${Number(x.fecha.slice(-2))}: ${n.texto.toLowerCase()}`);continue;}
+   if(l.trabajados.has(k)&&!l.marcas.has(k)){l.origen.omitidas.push(`${fullName(w)}, ${DIA[diaDe(x.fecha)].toLowerCase()} ${Number(x.fecha.slice(-2))}: ya tiene ${l.trabajados.get(k)}`);continue;}
    if(!l.marcas.has(k))l.marcas.set(k,'F');l.origen.firmas++;
   }
   l.propuestas=[];if(l.origen.firmas||l.origen.permisos)l.solo=!!l.origen.firmas;
  }
  const celda=(l,w,f,edita)=>{
-  const k=w.id+'|'+f,fijo=l.fijos.get(k),m=l.marcas.get(k)||'',duda=l.dudas.get(k),permiso=l.permisos.has(k);
-  const texto=fijo?fijo.texto:m==='F'?'Falta por guardar':m==='S'?'Permiso sin goce por guardar':permiso?'Permiso sin goce registrado, no se va a descontar':duda||'Sin falta';
-  return `<td><button type="button" class="flt-c ${fijo?'':m} ${duda&&!m&&!fijo?'duda':''}" data-k="${esc(k)}" ${fijo||!edita?'disabled':''} title="${esc(texto)}" aria-label="${esc(`${fullName(w)}, ${DIA[diaDe(f)]} ${Number(f.slice(-2))}: ${texto}`)}">${esc(fijo?fijo.letra:m||(duda?'½':''))}</button></td>`;
+  const k=w.id+'|'+f,fijo=l.fijos.get(k),m=l.marcas.get(k)||'',duda=l.dudas.get(k),permiso=l.permisos.has(k),extra=l.trabajados?.get(k);
+  const fut=m&&f>today();
+  const texto=fijo?fijo.texto:m==='F'?`Falta por guardar${fut?', el día todavía no llega':''}${extra?', pero ese día ya tiene '+extra:''}`:m==='S'?'Permiso sin goce por guardar':permiso?'Permiso sin goce registrado, no se va a descontar':duda||(extra?`Ya tiene ${extra} ese día`:'Sin falta');
+  return `<td><button type="button" class="flt-c ${fijo?fijo.pend?'pend':'':m} ${duda&&!m&&!fijo?'duda':''} ${fut&&!fijo?'fut':''}" data-k="${esc(k)}" ${fijo||!edita?'disabled':''} title="${esc(texto)}" aria-label="${esc(`${fullName(w)}, ${DIA[diaDe(f)]} ${Number(f.slice(-2))}: ${texto}`)}">${esc(fijo?fijo.letra:m||(duda?'½':extra?'H':''))}</button></td>`;
  };
+ /* ---------- Número de faltas por persona (2026-12-30) ----------
+    El campo y el calendario son la misma captura: elegir un número marca esos días y tocar un día cambia el número.
+    Lo ya registrado cuenta y no se puede bajar desde aquí; vacaciones, permisos, incapacidades y días con horas extra no se pisan. */
+ function faltasDe(l,id){
+  const ya=[],libres=[],puestas=[];
+  for(const f of l.dias){const k=id+'|'+f,fijo=l.fijos.get(k),m=l.marcas.get(k);if(fijo){if(fijo.letra==='F')ya.push(f);}else if(m==='F'){libres.push(f);puestas.push(f);}else if(m!=='S'&&!l.permisos.has(k)&&!l.trabajados?.has(k))libres.push(f);}
+  return {ya,libres,puestas};
+ }
+ function ponerFaltas(l,id,n){
+  const {ya,libres,puestas}=faltasDe(l,id),van=Math.min(Math.max(0,n-ya.length),libres.length);let horas=0;
+  // Al subir se agregan los primeros días libres de la semana; al bajar se quitan los últimos. Las marcas hechas a mano se respetan.
+  const poner=libres.filter(f=>!puestas.includes(f)).slice(0,Math.max(0,van-puestas.length)),quitar=puestas.slice(van);
+  for(const f of poner){const k=id+'|'+f;l.marcas.set(k,'F');l.quitadas.delete(k);if(l.horas.delete(k))horas++;}
+  for(const f of quitar){const k=id+'|'+f;l.marcas.delete(k);l.quitadas.add(k);}
+  if(horas)toast('Se quitaron las horas extra que habías escrito esos días.');
+  return ya.length+van;
+ }
+ // Lo elegido en la ventana de incidencias o en la ficha entra a la rejilla; lo que no cupo se dice y no pasa directo a los importes.
+ function recibirMarcas(l,op){
+  const quien=id=>{const w=l.gente.find(x=>x.id===id)||(WORKERS||[]).find(x=>x.id===id);return w?fullName(w):'Esa persona';},ids=new Set(l.gente.map(w=>w.id)),dia=f=>`${DIA[diaDe(f)].toLowerCase()} ${Number(f.slice(-2))}`;
+  for(const id of op.ids||[])if(!ids.has(id))l.avisos.push(`${quien(id)} no aparece en esta semana: no estaba de alta o está sin servicio.`);
+  for(const [id,n] of op.cuentas||[]){if(!ids.has(id))continue;const {ya,libres}=faltasDe(l,id),tope=ya.length+libres.length,q=ponerFaltas(l,id,n);
+   if(!libres.length)l.avisos.push(`${quien(id)}: no hay días libres en esta semana; ya tiene ${ya.length} falta(s) registrada(s).`);
+   else if(Number.isFinite(n)&&n<=ya.length)l.avisos.push(`${quien(id)}: ya tiene ${ya.length} falta(s) registrada(s) en esta semana; no se agregó ninguna.`);
+   else if(ya.length||n>tope&&(Number.isFinite(n)||tope<l.dias.length))l.avisos.push(`${quien(id)}: quedan ${q} falta(s) en total${ya.length?`, ${ya.length} ya registrada(s)`:''}. No se marcan los días en gris ni los que ya tienen horas extra.`);}
+  for(const id of new Set((op.marcas||[]).map(x=>x[0]))){const otras=ids.has(id)?faltasDe(l,id).puestas.filter(f=>!op.marcas.some(x=>x[0]===id&&x[1]===f)):[];if(otras.length)l.avisos.push(`${quien(id)}: también estaba marcado, sin guardar, ${otras.map(dia).join(', ')}. Quítalo si no faltó ese día.`);}
+  for(const [id,f] of op.marcas||[]){const k=id+'|'+f;if(!ids.has(id)||!l.dias.includes(f))continue;const fijo=l.fijos.get(k);if(fijo||l.trabajados.has(k)){l.avisos.push(`${quien(id)}, ${dia(f)}: ${fijo?fijo.texto.toLowerCase():'ya tiene '+l.trabajados.get(k)}.`);continue;}l.marcas.set(k,'F');l.quitadas.delete(k);l.horas.delete(k);}
+  if(op.ids?.length===1&&l.avisos.length)l.q=String(l.gente.find(w=>w.id===op.ids[0])?.no_trab??'');
+ }
+ function campoFaltas(l,w,edita){
+  const {ya,libres,puestas}=faltasDe(l,w.id),tope=ya.length+libres.length,van=ya.length+puestas.length;
+  if(!edita||!libres.length)return `<b title="${ya.length?'Faltas ya registradas':'Sin días para marcar'}">${van||'—'}</b>`;
+  return `<select class="flt-n" data-n="${esc(w.id)}" aria-label="Faltas de ${esc(fullName(w))} en la semana" title="${ya.length?`${ya.length} ya registrada(s); se retiran en su ficha`:'Elige cuántas faltas; los días se ven en el calendario'}">${Array.from({length:libres.length+1},(_,i)=>ya.length+i).map(n=>`<option value="${n}" ${n===van?'selected':''}>${n?n===tope&&n>1?`${n} · todas`:n:'—'}</option>`).join('')}</select>`;
+ }
+ /* Incapacidades con certificado que caen en la semana. Cada una se aplica por su semana de nómina, con el calendario de pagadores del
+    expediente IMSS; aquí se ven, se revisa su importe y se confirman junto con las faltas. */
+ function incapacidadesDe(l,certificados){
+  const m=new Map();l.cerca=[];if(typeof ctrlSemanasIMSS!=='function')return m;
+  for(const c of certificados){
+   if(['CERRADO','DESCARTADO'].includes(c.estado)&&!(c.control_casos_imss_semanas||[]).length)continue;
+   const w=l.gente.find(x=>x.id===c.trabajador_id);if(!w)continue;
+   for(const sem of ctrlSemanasIMSS(c)){const [desde,hasta]=ctrlRangoIMSS(w,sem),s=ctrlSemanaGuardadaIMSS(c,sem);
+    // Fuera de la rejilla sólo importa si cae en la misma nómina (una quincena): entonces también debe aplicarse antes que las faltas.
+    if(desde>l.hasta||hasta<l.desde){if(s?.estado!=='APLICADO')l.cerca.push({id:w.id,desde,hasta});continue;}
+    if(!m.has(w.id))m.set(w.id,[]);m.get(w.id).push({c,s,sem,desde,hasta,aplicada:s?.estado==='APLICADO'});}
+  }
+  return m;
+ }
+ const porAplicar=(l,id)=>(l.incap?.get(id)||[]).filter(x=>!x.aplicada);
+ function campoIncapacidad(l,w,edita){
+  const xs=l.incap?.get(w.id)||[],falta=xs.find(x=>!x.aplicada);
+  if(falta&&edita)return `<button type="button" class="btn flt-i" data-incap="${esc(w.id)}" title="${falta.s?'Los días ya están clasificados; su importe sale en «Ver importes»':'Falta indicar quién paga cada día'}">${falta.s?'Por aplicar':'Clasificar'}</button>`;
+  if(falta)return `<b title="Incapacidad con certificado, sin aplicar en la nómina">${falta.s?'Por aplicar':'Sin clasificar'}</b>`;
+  if(xs.length)return `<b title="Incapacidad ya aplicada en la nómina">Aplicada</b>`;
+  if(edita&&l.sinSalud)return `<span class="fhint" title="${l.sinSalud.error?'No se pudo comprobar tu permiso de salud':'Tu usuario no puede ver incapacidades'}">No visible</span>`;
+  return edita?`<button type="button" class="btn flt-i" data-incap="${esc(w.id)}" aria-label="Registrar incapacidad de ${esc(fullName(w))}">＋</button>`:'';
+ }
+ // Abre el expediente IMSS de la persona: su certificado pendiente, o uno nuevo con las fechas marcadas en la rejilla.
+ async function abrirIncapacidad(l,id){
+  const falta=porAplicar(l,id)[0],ds=faltasDe(l,id).puestas;window._CTRLSALUD_DE=id;
+  if(!falta)return openCtrlNuevoCasoIMSS('',{trabajador_id:id,desde:ds[0]||'',hasta:ds[ds.length-1]||''});
+  if(await openCtrlIncidentes(id)===false)return;
+  if((window._CTRLIMSS||[]).some(c=>c.id===falta.c.id))openCtrlSemanaIMSS(falta.c.id,falta.sem);
+ }
+ const filaFaltas=(l,w,edita)=>`<tr data-w="${esc(w.id)}"><td><b>${esc(fullName(w))}</b> <span class="fhint">#${esc(w.no_trab??'—')}</span></td><td>${campoFaltas(l,w,edita)}</td>${l.dias.map(f=>celda(l,w,f,edita)).join('')}<td>${campoIncapacidad(l,w,edita)}</td></tr>`;
  function pintarRejilla(l){
-  const llano=v=>typeof padronTextoBusqueda==='function'?padronTextoBusqueda(v):String(v).toUpperCase().trim(),edita=puedeEditarTrabajador(),q=llano(l.q),H=l.modo==='HORAS',con=new Set([...(H?[...l.horas.keys(),...l.extras.keys()]:[...l.marcas.keys(),...l.dudas.keys()])].map(k=>k.split('|')[0])),cols=l.dias.length+(H?2:1);
+  const llano=v=>typeof padronTextoBusqueda==='function'?padronTextoBusqueda(v):String(v).toUpperCase().trim(),edita=puedeEditarTrabajador(),q=llano(l.q),H=l.modo==='HORAS',con=new Set([...(H?[...l.horas.keys(),...l.extras.keys()]:[...l.marcas.keys(),...l.dudas.keys(),...[...(l.incap||[])].filter(([id])=>porAplicar(l,id).length).map(([id])=>id)])].map(k=>k.split('|')[0])),cols=l.dias.length+(H?2:3);
   const filas=l.grupos.map(g=>{const gente=g.gente.filter(w=>(!q||llano(fullName(w)+' '+w.no_trab).includes(q))&&(!l.solo||con.has(w.id)));
-   return gente.length?`<tr class="flt-g"><td colspan="${cols}">${esc(g.contratista)}${g.cuadrilla?' · '+esc(g.cuadrilla):''} · ${gente.length}</td></tr>`+gente.map(w=>`<tr><td><b>${esc(fullName(w))}</b> <span class="fhint">#${esc(w.no_trab??'—')}</span></td>${l.dias.map(f=>H?celdaHoras(l,w,f,edita):celda(l,w,f,edita)).join('')}${H?`<td data-total="${esc(w.id)}">${totalHoras(l,w.id)}</td>`:''}</tr>`).join(''):'';}).join('');
+   return gente.length?`<tr class="flt-g"><td colspan="${cols}">${esc(g.contratista)}${g.cuadrilla?' · '+esc(g.cuadrilla):''} · ${gente.length}</td></tr>`+gente.map(w=>H?`<tr><td><b>${esc(fullName(w))}</b> <span class="fhint">#${esc(w.no_trab??'—')}</span></td>${l.dias.map(f=>celdaHoras(l,w,f,edita)).join('')}<td data-total="${esc(w.id)}">${totalHoras(l,w.id)}</td></tr>`:filaFaltas(l,w,edita)).join(''):'';}).join('');
   const n=isoWeekDe(OBRA,new Date(l.desde+'T12:00')),o=l.origen;
   gl('cuerpo').innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${hayHoras()?`<div class="flt-modo" role="group" aria-label="Qué se captura"><button type="button" data-modo="FALTAS" aria-pressed="${!H}">Faltas</button><button type="button" data-modo="HORAS" aria-pressed="${H}">Horas extra</button></div>`:''}<button class="btn" data-flt="antes" aria-label="Semana anterior">‹</button><b>Semana ${esc(n)} · ${esc(fmtD(l.desde))} al ${esc(fmtD(l.hasta))}</b><button class="btn" data-flt="despues" aria-label="Semana siguiente">›</button><input id="flt-q" placeholder="Buscar nombre o número" aria-label="Buscar nombre o número" value="${esc(l.q)}" style="flex:1;min-width:170px;width:auto"><label style="display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0"><input type="checkbox" id="flt-solo" style="width:auto" ${l.solo?'checked':''}> ${H?'Sólo con horas':'Sólo con marcas'}</label></div>
    ${H?`${o.quitadas?.length?`<div class="flt-av">Se quitaron horas que habías escrito porque ese día ya tiene otro registro: ${o.quitadas.map(esc).join(' · ')}.</div>`:''}<div class="flt-ley"><span>Escribe las horas de cada día: <b>2</b>, <b>1.5</b> o <b>1:30</b></span><span>En gris, lo ya registrado: horas, <b>F</b> falta, <b>V</b> vacaciones, <b>S</b> o <b>P</b> permiso, <b>I</b> incapacidad, <b>D</b> descanso laborado</span></div>`:`${o.firmas?`<div class="flt-av"><b>${o.firmas} día(s) sin firma</b> llegaron marcados como falta desde la foto. Compáralos con la hoja física y quita los que no correspondan.${l.dudas.size?` Los que dicen «½» sólo tienen una de las dos firmas: decide tú.`:''}</div>`:''}
    ${o.permisos?`<div class="flt-av"><b>${o.permisos} día(s) de permiso sin goce</b> ya registrados en Vacaciones y permisos llegaron marcados con «S»: el permiso por sí solo no descuenta.</div>`:''}
+   ${l.avisos?.length?`<div class="flt-av" role="status">${l.avisos.map(esc).join('<br>')}</div>`:''}
    ${o.omitidas.length?`<div class="flt-av">No se marcaron, aunque no hay firma: ${o.omitidas.map(esc).join(' · ')}.</div>`:''}
-   <div class="flt-ley"><span><b>F</b> falta</span><span><b>S</b> permiso sin goce</span><span><b>V</b> vacaciones</span><span><b>P</b> permiso con goce</span><span><b>I</b> incapacidad</span><span><b>A</b> otra ausencia registrada</span><span>En gris: ya está registrado o no se puede marcar</span></div>`}
-   <div class="flt-caja" id="flt-caja"><table class="flt-t" data-sin-guardar><thead><tr><th>Trabajador</th>${l.dias.map(f=>`<th>${DIA[diaDe(f)]}<br>${Number(f.slice(-2))}</th>`).join('')}${H?'<th>Total</th>':''}</tr></thead><tbody>${filas||`<tr><td colspan="${cols}"><div class="empty">${l.solo?(H?'No hay horas en esta semana. Quita «Sólo con horas» para ver a todos.':'No hay marcas en esta semana. Quita «Sólo con marcas» para ver a todos.'):'No hay trabajadores con ese nombre o número.'}</div></td></tr>`}</tbody></table></div>
-   ${edita&&H?'<p class="fhint">Enter o la flecha hacia abajo pasa a la siguiente persona. Todavía no se paga nada: primero verás el importe de cada persona. Descansos laborados y horarios con entrada y salida se capturan en su ficha.</p>':edita?'<p class="fhint">Toca el día para marcar o quitar la falta. Todavía no se descuenta nada: primero verás el importe de cada persona.</p>':'<p class="fhint">Tu usuario sólo puede consultar.</p>'}`;
+   <div class="flt-ley"><span><b>F</b> falta</span><span><b>S</b> permiso sin goce</span><span><b>V</b> vacaciones</span><span><b>P</b> permiso con goce</span><span><b>I</b> incapacidad</span><span><b>A</b> otra ausencia registrada</span>${l.trabajados?.size?'<span><b>H</b> ya tiene horas extra o descanso laborado ese día</span>':''}<span>En gris: ya está registrado o no se puede marcar</span></div>`}
+   <div class="flt-caja" id="flt-caja"><table class="flt-t" data-sin-guardar><thead><tr><th>Trabajador</th>${H?'':'<th>Faltas</th>'}${l.dias.map(f=>`<th>${DIA[diaDe(f)]}<br>${Number(f.slice(-2))}</th>`).join('')}<th>${H?'Total':'Incapa-<br>cidad'}</th></tr></thead><tbody>${filas||`<tr><td colspan="${cols}"><div class="empty">${l.solo?(H?'No hay horas en esta semana. Quita «Sólo con horas» para ver a todos.':'No hay marcas en esta semana. Quita «Sólo con marcas» para ver a todos.'):'No hay trabajadores con ese nombre o número.'}</div></td></tr>`}</tbody></table></div>
+   ${edita&&H?'<p class="fhint">Enter o la flecha hacia abajo pasa a la siguiente persona. Todavía no se paga nada: primero verás el importe de cada persona. Descansos laborados y horarios con entrada y salida se capturan en su ficha.</p>':edita?'<p class="fhint">Elige cuántas faltas en el campo de cada persona, o toca los días en el calendario; son la misma captura. Si son menos que la semana, se marcan desde el primer día libre: ajusta en el calendario los que correspondan. Todavía no se descuenta nada: primero verás el importe de cada persona.</p><div id="flt-nota" role="status"></div>':'<p class="fhint">Tu usuario sólo puede consultar.</p>'}`;
   pieRejilla(l,edita);
   gl('q').oninput=()=>{l.q=gl('q').value;clearTimeout(l.espera);l.espera=setTimeout(()=>{if(!loteVivo(l)||!gl('q'))return;const p=gl('q').selectionStart;pintarRejilla(l);gl('q').focus();gl('q').setSelectionRange(p,p);},250);};
   gl('solo').onchange=()=>{l.solo=gl('solo').checked;pintarRejilla(l);};
   gl('cuerpo').oninput=H&&edita?e=>{const c=e.target.closest('.flt-h');if(c)anotarHoras(l,c);}:null;gl('cuerpo').onkeydown=H&&edita?moverHoras:null;
+  const repintar=(id,foco)=>{const w=l.gente.find(x=>x.id===id),tr=[...gl('cuerpo').querySelectorAll('tr[data-w]')].find(x=>x.getAttribute('data-w')===id);if(tr)tr.outerHTML=filaFaltas(l,w,edita);pieRejilla(l,edita);gl('cuerpo').querySelector(foco)?.focus();};
+  gl('cuerpo').onchange=!H&&edita?e=>{const c=e.target.closest('.flt-n');if(!c)return;const id=c.dataset.n;ponerFaltas(l,id,Number(c.value));repintar(id,`[data-n="${CSS.escape(id)}"]`);}:null;
   gl('cuerpo').onclick=e=>{
    const nav=e.target.closest('[data-flt]')?.dataset.flt;if(nav)return void abrirLote({desde:sumarDias(...(nav==='antes'?[l.desde,-1]:[l.hasta,1])),lunes:true,modo:l.modo});
    const modo=e.target.closest('[data-modo]')?.dataset.modo;if(modo){if(modo!==l.modo)abrirLote({desde:l.desde,modo,q:l.q}).then(()=>gl('cuerpo')?.querySelector(`[data-modo="${modo}"]`)?.focus());return;}
+   const inc=e.target.closest('[data-incap]')?.dataset.incap;if(inc){if(edita)abrirIncapacidad(l,inc).catch(x=>toast(x.message,'err'));return;}
    const b=e.target.closest('.flt-c');if(!b||b.disabled||!edita)return;
    const k=b.dataset.k,[id,f]=k.split('|'),m=l.marcas.get(k)||'',permiso=l.permisos.has(k);
    // En un día con permiso sin goce se alterna permiso → falta → nada; en los demás, falta → nada.
    const sigue=permiso?({'':'S',S:'F',F:''})[m]:m?'':'F';
-   if(sigue==='F'&&f>today()){if(!permiso)return void toast('Ese día todavía no llega: no se puede registrar como falta.','err');l.marcas.delete(k);l.quitadas.add(k);}
+   if(sigue==='F'&&l.trabajados.has(k)&&!confirm(`Ese día ya tiene ${l.trabajados.get(k)}. ¿Marcarlo como falta?\n\nSi de verdad faltó, retira también ese registro en su ficha: si no, lo seguiría cobrando.`))return;
+   // Un día que no ha llegado se puede descontar por adelantado, pero nunca por un toque accidental: se pregunta una vez por ventana.
+   if(sigue==='F'&&f>today()&&!l.adelanto&&!(l.adelanto=confirm('Ese día todavía no llega. ¿Registrar la falta por adelantado?\n\nSi la persona se presenta a trabajar, tendrás que retirarla en su ficha.'))){if(!permiso)return;l.marcas.delete(k);l.quitadas.add(k);}
    else if(sigue){l.marcas.set(k,sigue);l.quitadas.delete(k);if(l.horas.delete(k))toast('Se quitaron las horas extra que habías escrito ese día.');}else{l.marcas.delete(k);l.quitadas.add(k);}
-   const w=l.gente.find(x=>x.id===id);b.closest('td').outerHTML=celda(l,w,f,edita);pieRejilla(l,edita);gl('cuerpo').querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus();
+   repintar(id,`[data-k="${CSS.escape(k)}"]`);
   };
  }
  function pieRejilla(l,edita){
   if(l.modo==='HORAS')return pieHoras(l,edita);
-  const n=l.marcas.size,p=new Set([...l.marcas.keys()].map(k=>k.split('|')[0])).size;
-  gl('pie').innerHTML=`<button class="btn" onclick="closeModal()">Cerrar</button>${edita&&n?`<button class="btn" id="flt-limpiar">Quitar marcas</button>`:''}${edita?`<button class="btn dark" id="flt-revisar" ${n?'':'disabled'}>${n?`Ver importes: ${n} día(s) de ${p} persona(s)`:'Marca al menos un día'}</button>`:''}`;
+  const n=l.marcas.size,p=new Set([...l.marcas.keys()].map(k=>k.split('|')[0])).size,inc=[...(l.incap?.keys()||[])].filter(id=>porAplicar(l,id).length).length,fut=[...l.marcas.keys()].map(k=>k.split('|')).filter(([,f])=>f>today());
+  if(gl('nota'))gl('nota').innerHTML=(fut.length?`<div class="flt-av"><b>${fut.length} día(s) marcados todavía no llegan</b>, de ${new Set(fut.map(x=>x[0])).size} persona(s). Se descuentan por adelantado; si alguien se presenta a trabajar, retira ese día en su ficha.</div>`:'')+(inc?`<div class="flt-av"><b>${inc} persona(s) con incapacidad de esta semana sin aplicar en la nómina.</b> Su importe sale en «Ver importes» para que lo confirmes.</div>`:'');
+  gl('pie').innerHTML=`<button class="btn" onclick="closeModal()">Cerrar</button>${edita&&n?`<button class="btn" id="flt-limpiar">Quitar marcas</button>`:''}${edita?`<button class="btn dark" id="flt-revisar" ${n||inc?'':'disabled'}>${n?`Ver importes: ${n} día(s) de ${p} persona(s)${inc?` y ${inc} incapacidad(es)`:''}`:inc?`Ver importes: ${inc} incapacidad(es)`:'Marca al menos un día'}</button>`:''}`;
   if(gl('limpiar'))gl('limpiar').onclick=()=>{if(!confirm(`¿Quitar las ${n} marca(s) que no se han guardado?`))return;for(const k of l.marcas.keys())l.quitadas.add(k);l.marcas.clear();pintarRejilla(l);};
   if(gl('revisar'))gl('revisar').onclick=()=>revisarLote(l).catch(e=>toast(e.message,'err'));
  }
@@ -25799,38 +25944,76 @@ function nominaFormularioPeriodo(){
   // El descuento del periodo es uno solo: se calcula con todos los días juntos, igual que al capturarlos uno por uno.
   const comoFaltas=()=>core.useIncidencias(ficha,{fecha:ultimo.fecha,id_incidencia:2},{...q,eventos:[...previos.map(e=>({...e,id_incidencia:2})),...dias.slice(0,-1).map(nuevo)]},l.catalogo,descuentoFaltasNOI);
   const d0=(q.descuentos||[]).filter(d=>d.activo&&d.calendario_evento_id&&d.ajustes_semana?._grupo_calendario&&numero(d.semana)===Number(q.destino.semana)),anterior=cent(d0.reduce((s,d)=>s+Number(d.monto),0));
-  if(!manual){const r=comoFaltas(),nuevoMonto=cent(r.monto_grupo-anterior);return {q,dias,manual,anterior,total:cent(r.monto_grupo),monto:nuevoMonto,complemento:r.complemento||0,alertas:alertasDe(ficha,{clase:'AUSENCIA',monto:nuevoMonto},q)};}
+  if(!manual){
+   // Se guarda un día a la vez: cada paso debe poder calcularse, no sólo el total.
+   for(let i=1;i<dias.length;i++)core.useIncidencias(ficha,{fecha:dias[i-1].fecha,id_incidencia:2},{...q,eventos:[...previos,...dias.slice(0,i-1).map(nuevo)]},l.catalogo,descuentoFaltasNOI);
+   const r=comoFaltas(),nuevoMonto=cent(r.monto_grupo-anterior);return {q,dias,manual,anterior,total:cent(r.monto_grupo),monto:nuevoMonto,neto:r.resultado?.conFaltas?.neto,complemento:r.complemento||0,alertas:alertasDe(ficha,{clase:'AUSENCIA',monto:nuevoMonto},q)};}
   let referencia=null;try{referencia=cent(comoFaltas().monto_grupo);}catch(e){}
   return {q,dias,manual,anterior,total:null,monto:null,referencia,previos:previos.length,alertas:[]};
  }
  async function porTandas(lista,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,lista.length)},async()=>{while(i<lista.length)await fn(lista[i++]);}));}
- const diasTexto=ds=>ds.map(d=>`${DIA[diaDe(d.fecha)].toLowerCase()} ${Number(d.fecha.slice(-2))}${d.tipo==='S'?' (permiso)':''}`).join(', ');
- async function revisarLote(l){
+ // «lun 28, mar 29»; de tres días seguidos en adelante, «lun 28 al dom 3», y con varios tramos, cuántos días son.
+ const diasTexto=ds=>{
+  const uno=d=>`${DIA[diaDe(d.fecha)].toLowerCase()} ${Number(d.fecha.slice(-2))}`,tramos=[];
+  for(const d of ds){const t=tramos[tramos.length-1],u=t?.[t.length-1];if(u&&u.tipo===d.tipo&&sumarDias(u.fecha,1)===d.fecha)t.push(d);else tramos.push([d]);}
+  return tramos.flatMap(t=>{const p=t[0].tipo==='S'?' (permiso)':'';return t.length>2?[`${uno(t[0])} al ${uno(t[t.length-1])}${p}${tramos.length>1?` (${t.length} días)`:''}`]:t.map(d=>uno(d)+p);}).join(', ');
+ };
+ /* Importe de cada incapacidad por aplicar, o por qué todavía no se puede. Es la misma vista previa del expediente IMSS. */
+ async function revisarIncapacidades(l,p){
+  const vistos=new Set();
+  for(const x of porAplicar(l,p.w.id)){
+   if(!x.s){p.imss.push({...x,motivo:'Falta indicar quién paga cada día de la incapacidad.'});continue;}
+   const r=await ctrlPreviaSemanaIMSS(x.c,x.s);if(r.cambio)throw Error('Cambió el centro o la sesión');
+   if(r.motivo){p.imss.push({...x,motivo:r.motivo});continue;}
+   // Dos certificados de la misma semana comparten un solo descuento: se aplica una vez y consolida ambos.
+   const per=r.previa.desde+'|'+r.previa.hasta;if(vistos.has(per)&&!r.previa.quincenal)continue;
+   const antes=cent((DESC||[]).filter(d=>d.trabajador_id===p.w.id&&d.activo&&!d.recurrente&&d.ajustes_semana?._imss_certificados&&mismoPeriodo(d.ajustes_semana._periodo_nomina||{},r.previa)).reduce((s,d)=>s+Number(d.monto),0));
+   p.imss.push({...x,previa:r.previa,monto:cent(r.monto),antes,repetida:vistos.has(per)});vistos.add(per);
+  }
+ }
+ const mismoPeriodo=(a,b)=>a.desde===b.desde&&a.hasta===b.hasta;
+ // El servidor calcula la falta sobre la incapacidad ya aplicada: aquí se cuenta con la que se va a aplicar en este mismo guardado.
+ function conIncapacidad(p,q){
+  const x=p.imss.find(x=>x.previa&&!x.repetida&&x.monto>0&&mismoPeriodo(x.previa,q.destino)),ds=q.descuentos||[];
+  if(!x)return q;const otros=ds.filter(d=>!d.ajustes_semana?._imss_certificados||!mismoPeriodo(d.ajustes_semana._periodo_nomina||{},q.destino));
+  return {...q,descuentos:[...otros,{id:'incapacidad-por-aplicar',activo:true,recurrente:false,tipo:'INCIDENCIA',monto:x.monto,semana:'S'+q.destino.semana,ajustes_semana:{_periodo_nomina:{desde:q.destino.desde,hasta:q.destino.hasta},_imss_certificados:x.previa.certificados}}]};
+ }
+ async function revisarLote(l,ids=null){
   const por=new Map();for(const [k,tipo] of l.marcas){const [id,fecha]=k.split('|');if(!por.has(id))por.set(id,[]);por.get(id).push({fecha,tipo});}
-  const personas=l.gente.filter(w=>por.has(w.id)).map(w=>({w,dias:por.get(w.id).sort((a,b)=>a.fecha.localeCompare(b.fecha)),partes:[],error:'',incluir:true}));let listas=0;
-  gl('pie').innerHTML='<button class="btn" onclick="closeModal()">Cerrar</button>';gl('cuerpo').onclick=null;
+  const personas=l.gente.filter(w=>(por.has(w.id)||porAplicar(l,w.id).length)&&(!ids||ids.has(w.id))).map(w=>({w,dias:(por.get(w.id)||[]).sort((a,b)=>a.fecha.localeCompare(b.fecha)),partes:[],imss:[],error:'',incluir:true}));let listas=0;
+  gl('pie').innerHTML='<button class="btn" onclick="closeModal()">Cerrar</button>';gl('cuerpo').onclick=gl('cuerpo').onchange=null;
   const avance=()=>{if(loteVivo(l))gl('cuerpo').innerHTML=`<p role="status">Calculando importes: ${listas} de ${personas.length} persona(s)…</p>`;};avance();
   await porTandas(personas,4,async p=>{
    try{
+    await revisarIncapacidades(l,p);
     // Una quincena puede terminar a media semana: cada periodo de nómina se calcula aparte.
     let faltan=p.dias;
     while(faltan.length){
      const q=await rpc('PREVISUALIZAR',{trabajador_id:p.w.id,fecha:faltan[0].fecha,clase:'AUSENCIA',id_incidencia:2}),{desde,hasta}=q.origen,suyos=faltan.filter(d=>d.fecha>=desde&&d.fecha<=hasta);
      if(!suyos.length)throw Error('No se pudo ubicar el periodo de nómina de ese día');
-     p.partes.push(calcularParte(l,p.w,suyos,q));faltan=faltan.filter(d=>!suyos.includes(d));
+     const parte=calcularParte(l,p.w,suyos,conIncapacidad(p,q));p.partes.push(parte);
+     const trabajo=suyos.filter(d=>l.trabajados.has(p.w.id+'|'+d.fecha));if(trabajo.length)parte.alertas.push({nivel:'rojo',codigo:'DIA_TRABAJADO',texto:`Ya tiene horas extra o descanso laborado el ${diasTexto(trabajo)}: con la falta los seguiría cobrando. Revisa cuál de los dos registros es el correcto.`});
+     // Con faltas en el periodo el servidor ya no deja aplicar la incapacidad: guardarlas antes obligaría a retirarlas después.
+     if([...p.imss.filter(x=>x.motivo),...l.cerca.filter(x=>x.id===p.w.id)].some(x=>x.desde<=q.destino.hasta&&x.hasta>=q.destino.desde))parte.alertas.push({nivel:'rojo',codigo:'INCAPACIDAD_PRIMERO',texto:'Tiene una incapacidad sin aplicar en esta misma nómina. Aplícala primero: con las faltas ya guardadas no se podrá aplicar sin retirarlas.'});faltan=faltan.filter(d=>!suyos.includes(d));
     }
    }catch(e){p.error=e.message;}
-   p.incluir=!p.error&&!p.partes.some(x=>x.alertas.length);listas++;avance();
+   if(!p.dias.length&&!p.error&&!p.imss.some(x=>x.previa))p.error=p.imss[0]?.motivo||'No hay nada por aplicar.';
+   // Quien sólo trae una incapacidad pendiente no se marca solo: puede haberse dejado sin aplicar a propósito.
+   p.incluir=!p.error&&!!p.dias.length&&!p.partes.some(x=>x.alertas.length);listas++;avance();
   });
   if(!loteVivo(l))return;l.personas=personas;pintarRevision(l);
  }
- const lista=p=>!p.error&&p.partes.every(x=>x.monto!==null),montoDe=p=>cent(p.partes.reduce((s,x)=>s+(x.monto||0),0));
+ const lista=p=>!p.error&&p.partes.every(x=>x.monto!==null),listasImss=p=>p.imss.filter(x=>x.previa),montoImss=p=>cent(listasImss(p).reduce((s,x)=>s+(x.repetida?0:x.monto-x.antes),0)),montoDe=p=>cent(p.partes.reduce((s,x)=>s+(x.monto||0),0)+montoImss(p));
+ const previsionDe=(w,x)=>typeof difDe==='function'?Number(difDe(w.id,'S'+x.q.destino.semana))||0:0;
+ const adelantados=p=>p.dias.filter(d=>d.fecha>today());
+ const imssTexto=p=>p.imss.map(x=>`<div class="flt-d">${x.previa?`<b>Incapacidad IMSS:</b> ${x.previa.sin_salario} día(s) sin salario en la nómina del ${esc(fmtD(x.previa.desde))} al ${esc(fmtD(x.previa.hasta))} · $${money(x.monto)}${x.repetida?' (el mismo descuento de la quincena)':x.antes?`. Ya tenía $${money(x.antes)} de incapacidad en esa nómina; ahora se agregan $${money(x.monto-x.antes)}`:''}. `:p.error?'':`<div class="flt-av" style="margin:4px 0"><b>Incapacidad IMSS sin aplicar:</b> ${esc(x.motivo)} <button class="btn" data-flt="imss">Abrir expediente IMSS</button></div>`}</div>`).join('');
  function pintarRevision(l){
   const P=l.personas,permisos=P.some(p=>p.partes.some(x=>x.dias.some(d=>d.tipo==='S'))),claves=l.catalogo.filter(c=>c.clase==='AUSENTISMO');
-  gl('cuerpo').innerHTML=`<p style="margin-top:0">Esto es lo que se va a descontar en la semana del <b>${esc(fmtD(l.desde))}</b> al <b>${esc(fmtD(l.hasta))}</b>. Quita la palomita a quien no deba guardarse.</p>
+  gl('cuerpo').innerHTML=`<p style="margin:0 0 14px"><b>Confirma antes de aplicar.</b> Esto es lo que se va a descontar en la semana del <b>${esc(fmtD(l.desde))}</b> al <b>${esc(fmtD(l.hasta))}</b>. Sólo se guarda a quien tenga palomita.</p>${l.sinSalud?'<div class="flt-av"><b>No se pudieron revisar las incapacidades</b> con tu usuario. Antes de confirmar, pregunta a administración o contabilidad si alguien tiene un certificado del IMSS en estas fechas: se aplica antes que las faltas.</div>':''}
    ${permisos?`<div class="flt-av"><b>Permiso sin goce.</b> El sistema sólo calcula la falta injustificada. Para un permiso escribe el importe neto que validó nóminas y elige con qué clave se captura en NOI.<label for="flt-clave" style="margin-top:8px">Clave de NOI para el permiso sin goce</label><select id="flt-clave"><option value="">Elige la clave…</option>${claves.map(c=>`<option value="${c.id}" ${String(l.clave_noi)===String(c.id)?'selected':''}>${c.id} · ${esc(c.nombre)}</option>`).join('')}</select></div>`:''}
-   <div class="flt-caja">${P.map((p,i)=>`<div class="flt-p" data-i="${i}"><input type="checkbox" style="width:auto;margin-top:3px" data-flt="incluir" aria-label="Incluir a ${esc(fullName(p.w))}" ${p.incluir?'checked':''} ${p.error?'disabled':''}><span><b>${esc(fullName(p.w))}</b> <span class="fhint">#${esc(p.w.no_trab??'—')}</span><br><span class="fhint">${esc(diasTexto(p.dias))}</span></span><span class="flt-m" id="flt-m-${i}"></span>
-    ${p.error?`<div class="flt-d"><div class="flt-av rojo" style="margin:4px 0">${esc(p.error)} <button class="btn" data-flt="ficha">Abrir ficha</button></div></div>`:p.partes.map((x,j)=>`<div class="flt-d">${p.partes.length>1||p.w.periodo_pago==='QUINCENAL'||typeof periodoPropioDe==='function'&&periodoPropioDe(p.w,'S'+x.q.destino.semana)?`${esc(diasTexto(x.dias))} · nómina del ${esc(fmtD(x.q.destino.desde))} al ${esc(fmtD(x.q.destino.hasta))}. `:''}${x.anterior?`Ya tenía $${money(x.anterior)} de ausencias en el periodo. `:''}${x.manual?`<label for="flt-i-${i}-${j}" style="margin-top:4px">Importe neto validado, total de sus ausencias del periodo${x.referencia!==null?` (si fueran faltas: $${money(x.referencia)})`:''}</label><input type="number" min="0" step="0.01" id="flt-i-${i}-${j}" data-flt="monto" data-j="${j}" value="${x.total??''}" style="max-width:190px">`:''}${x.complemento>1?`Con la falta no recibe $${money(x.complemento)} de complemento; ya está incluido. `:''}<span data-alertas="${j}">${alertasTexto(x)}</span></div>`).join('')}</div>`).join('')}</div>`;
+   <div class="flt-caja">${P.map((p,i)=>`<div class="flt-p" data-i="${i}"><input type="checkbox" style="width:auto;margin-top:3px" data-flt="incluir" aria-label="Incluir a ${esc(fullName(p.w))}" ${p.incluir?'checked':''} ${p.error?'disabled':''}><span><b>${esc(fullName(p.w))}</b> <span class="fhint">#${esc(p.w.no_trab??'—')}</span><br><span class="fhint">${p.dias.length?esc(`${p.dias.length===1?'1 día':p.dias.length+' días'}: ${diasTexto(p.dias)}`):'Incapacidad por aplicar'}</span></span><span class="flt-m" id="flt-m-${i}"></span>
+    ${imssTexto(p)}
+    ${p.error?`<div class="flt-d"><div class="flt-av rojo" style="margin:4px 0">${esc(p.error)} <button class="btn" data-flt="${p.dias.length?'ficha':'imss'}">${p.dias.length?'Abrir ficha':'Abrir expediente IMSS'}</button></div></div>`:p.partes.map((x,j)=>`<div class="flt-d">${p.partes.length>1||p.w.periodo_pago==='QUINCENAL'||typeof periodoPropioDe==='function'&&periodoPropioDe(p.w,'S'+x.q.destino.semana)?`${esc(diasTexto(x.dias))} · nómina del ${esc(fmtD(x.q.destino.desde))} al ${esc(fmtD(x.q.destino.hasta))}. `:''}${x.anterior?`Ya tenía $${money(x.anterior)} de ausencias en el periodo${x.monto<0?`; con estos días el descuento baja a $${money(x.total)}`:''}. `:''}${x.manual?`<label for="flt-i-${i}-${j}" style="margin-top:4px">Importe neto validado, total de sus ausencias del periodo${x.referencia!==null?` (si fueran faltas: $${money(x.referencia)})`:''}</label><input type="number" min="0" step="0.01" id="flt-i-${i}-${j}" data-flt="monto" data-j="${j}" value="${x.total??''}" style="max-width:190px">`:''}${x.complemento>1?`Con la falta no recibe $${money(x.complemento)} de complemento; ya está incluido. `:''}${x.neto!==undefined?`Su sueldo neto de esa nómina queda en $${money(x.neto)}. `:''}${x.neto===0&&previsionDe(p.w,x)>0?`Las faltas no bajan su previsión social de $${money(previsionDe(p.w,x))}; si tiene INFONAVIT, FONACOT o préstamos, se descuentan de ella. `:''}<span data-alertas="${j}">${alertasTexto(x)}</span></div>`).join('')}${!p.error&&adelantados(p).length?`<div class="flt-d"><div class="flt-av" style="margin:4px 0">Incluye ${adelantados(p).length} día(s) que todavía no llegan: ${esc(diasTexto(adelantados(p)))}.</div></div>`:''}</div>`).join('')}</div>`;
   if(gl('clave'))gl('clave').onchange=()=>{l.clave_noi=gl('clave').value;pieRevision(l);};
   gl('cuerpo').onchange=e=>{const c=e.target.closest('[data-flt="incluir"]');if(c){P[Number(c.closest('.flt-p').dataset.i)].incluir=c.checked;pieRevision(l);}};
   gl('cuerpo').oninput=e=>{
@@ -25838,18 +26021,23 @@ function nominaFormularioPeriodo(){
    if(!Number.isFinite(v)||v<x.anterior){x.total=x.monto=null;x.alertas=[];}else{x.total=v;x.monto=cent(v-x.anterior);x.alertas=alertasDe({...p.w,...x.q.trabajador},{clase:'AUSENCIA',monto:x.monto},x.q);}
    c.closest('.flt-d').querySelector('[data-alertas]').innerHTML=alertasTexto(x)+(Number.isFinite(v)&&v<x.anterior?`<div class="flt-av rojo" style="margin:4px 0">No puede ser menor que lo ya registrado ($${money(x.anterior)}).</div>`:'');pieRevision(l);
   };
-  gl('cuerpo').onclick=e=>{if(e.target.closest('[data-flt="ficha"]'))openDetail(P[Number(e.target.closest('.flt-p').dataset.i)].w.id,undefined,{seccion:'incidencias'});};
+  gl('cuerpo').onclick=e=>{const a=e.target.closest('[data-flt="ficha"],[data-flt="imss"]');if(!a)return;const id=P[Number(a.closest('.flt-p').dataset.i)].w.id;if(a.dataset.flt==='imss')abrirIncapacidad(l,id).catch(x=>toast(x.message,'err'));else openDetail(id,undefined,{seccion:'incidencias'});};
   pieRevision(l);
  }
  const alertasTexto=x=>x.alertas.length?x.alertas.map(a=>`<div class="flt-av ${a.nivel==='rojo'?'rojo':''}" style="margin:4px 0">${esc(a.texto)}</div>`).join('')+'<b>Si marcas la palomita, confirmas que ya revisaste esta advertencia.</b>':'';
  function pieRevision(l){
-  const P=l.personas,van=P.filter(p=>p.incluir&&!p.error),faltan=van.filter(p=>!lista(p)),dias=van.reduce((s,p)=>s+p.dias.length,0),total=cent(van.reduce((s,p)=>s+montoDe(p),0)),clave=van.some(p=>p.dias.some(d=>d.tipo==='S'))&&!l.clave_noi;
+  const P=l.personas,van=P.filter(p=>p.incluir&&!p.error),faltan=van.filter(p=>!lista(p)),dias=van.reduce((s,p)=>s+p.dias.length,0),total=cent(van.reduce((s,p)=>s+montoDe(p),0)),clave=van.some(p=>p.dias.some(d=>d.tipo==='S'))&&!l.clave_noi,conDias=van.filter(p=>p.dias.length).length,inc=van.reduce((s,p)=>s+listasImss(p).length,0);
   P.forEach((p,i)=>{if(gl('m-'+i))gl('m-'+i).textContent=p.error?'No se guarda':lista(p)?'$'+money(montoDe(p)):'Falta el importe';});
-  gl('pie').innerHTML=`<button class="btn" id="flt-volver">← Volver a la rejilla</button><button class="btn dark" id="flt-guardar" ${van.length&&!faltan.length&&!clave?'':'disabled'}>${!van.length?'Nadie seleccionado':faltan.length?`Falta el importe de ${faltan.length} persona(s)`:clave?'Elige la clave de NOI del permiso':`Guardar ${dias} día(s) de ${van.length} persona(s) · $${money(total)}`}</button>`;
+  gl('pie').innerHTML=`<button class="btn" id="flt-volver">← Volver a la rejilla</button><button class="btn dark" id="flt-guardar" ${van.length&&!faltan.length&&!clave?'':'disabled'}>${!van.length?'Nadie seleccionado':faltan.length?`Falta el importe de ${faltan.length} persona(s)`:clave?'Elige la clave de NOI del permiso':`Confirmar ${[dias?`${dias} día(s) de ${conDias} persona(s)`:'',inc?`${inc} incapacidad(es)`:''].filter(Boolean).join(' y ')} · $${money(total)}`}</button>`;
   gl('volver').onclick=()=>{gl('cuerpo').onchange=gl('cuerpo').oninput=null;pintarRejilla(l);};
   gl('guardar').onclick=()=>unaVez(gl('guardar'),()=>guardarLote(l,van));
  }
  async function guardarPersona(l,p){
+  for(const x of listasImss(p)){
+   if(OBRA?.id!==l.obra||USER?.id!==l.usuario)throw Error('Cambió el centro o la sesión');
+   const r=await ctrlAplicarRevisadaIMSS(x.c,x.s,x.monto,l.obra);if(r.cambio)throw Error('Cambió el centro o la sesión');if(r.motivo)throw Error('Incapacidad IMSS: '+r.motivo);
+   p.aplicadas++;if(!x.repetida)p.importe=cent(p.importe+x.monto-x.antes);
+  }
   for(const x of p.partes){
    const w=p.w,n=x.dias.length;
    for(let i=0;i<n;i++){
@@ -25869,21 +26057,35 @@ function nominaFormularioPeriodo(){
   }
  }
  // Quien llega con advertencia no trae palomita: al terminar se nombra a los que no se guardaron, para que no se queden sin capturar.
- const sinPalomita=(l,van,que)=>{const f=(l.personas||[]).filter(p=>!van.includes(p));return f.length?`<div class="flt-av"><b>No se guard${f.length===1?'ó':'aron'}:</b> ${f.map(p=>esc(`${fullName(p.w)} #${p.w.no_trab??'—'} (${p.dias.length} día${p.dias.length===1?'':'s'}, ${p.error?'no se pudo calcular':'sin palomita'})`)).join(', ')}. ${que} en la rejilla.</div>`:'';};
+ const sinPalomita=(l,van,que)=>{const f=(l.personas||[]).filter(p=>!van.includes(p)&&p.dias.length);return f.length?`<div class="flt-av"><b>No se guard${f.length===1?'ó':'aron'}:</b> ${f.map(p=>esc(`${fullName(p.w)} #${p.w.no_trab??'—'} (${p.dias.length} día${p.dias.length===1?'':'s'}, ${p.error?'no se pudo calcular':'sin palomita'})`)).join(', ')}. ${que} en la rejilla.</div>`:'';};
  async function guardarLote(l,van){
-  if(guardando)return;guardando=true;let hechas=0;for(const p of van){p.guardados=0;p.importe=0;p.fallo='';}
+  if(guardando)return;guardando=true;let hechas=0;for(const p of van){p.guardados=0;p.aplicadas=0;p.importe=0;p.fallo='';}
   gl('pie').innerHTML='';gl('cuerpo').onclick=gl('cuerpo').onchange=gl('cuerpo').oninput=null;
   const avance=()=>{if(loteVivo(l))gl('cuerpo').innerHTML=`<p role="status">Guardando: ${hechas} de ${van.length} persona(s)… No cierres la página.</p>`;};avance();markWrite();
   try{await porTandas(van,3,async p=>{try{await guardarPersona(l,p);}catch(e){p.fallo=e.message;}hechas++;avance();});}finally{guardando=false;}
-  const mal=van.filter(p=>p.fallo),dias=van.reduce((s,p)=>s+p.guardados,0),total=cent(van.reduce((s,p)=>s+p.importe,0));
-  toast(`${dias} día(s) registrados en la nómina${mal.length?` · ${mal.length} persona(s) con pendientes`:''}.`,mal.length?'err':'ok');
-  if(OBRA?.id===l.obra)await loadObraData(l.obra);
-  if(!loteVivo(l))return;
-  gl('cuerpo').innerHTML=`<div class="flt-av" style="background:var(--green-bg);border-color:var(--green)"><b>Se guardaron ${dias} día(s) de ${van.filter(p=>p.guardados).length} persona(s).</b>${mal.length?'':` Descuento total: $${money(total)}. Ya aparecen en la proyección de nómina.`}</div>${mal.length?`<div class="flt-av rojo"><b>Con pendientes:</b>${mal.map(p=>`<div style="margin-top:6px"><b>${esc(fullName(p.w))}</b> · se guardaron ${p.guardados} de ${p.dias.length} día(s): ${esc(p.fallo)}</div>`).join('')}</div>`:''}${sinPalomita(l,van,'Sus días siguen marcados')}
-   <div class="flt-caja"><table class="flt-t"><thead><tr><th>Trabajador</th><th>Días guardados</th><th>Importe</th></tr></thead><tbody>${van.map(p=>`<tr><td>${esc(fullName(p.w))}</td><td>${p.guardados} de ${p.dias.length}</td><td>${p.fallo?'Revisar en su ficha':'$'+money(p.importe)}</td></tr>`).join('')}</tbody></table></div>`;
-  const periodo=van.find(p=>p.guardados)?.partes[0]?.q?.destino,excel=dias&&periodo&&typeof navBoton==='function'&&navBoton(EXCEL_NOI);
+  const mal=van.filter(p=>p.fallo),dias=van.reduce((s,p)=>s+p.guardados,0),inc=van.reduce((s,p)=>s+p.aplicadas,0),total=cent(van.reduce((s,p)=>s+p.importe,0));
+  toast(`${[dias||!inc?`${dias} día(s)`:'',inc?`${inc} incapacidad(es)`:''].filter(Boolean).join(' y ')} registrados en la nómina${mal.length?` · ${mal.length} persona(s) con pendientes`:''}.`,mal.length?'err':'ok');
+  // Si la relectura falla (o la anula otra), se intenta una vez más; sin ella no se comparan importes contra una lista vieja.
+  let leida=true;if(OBRA?.id===l.obra){leida=await loadObraData(l.obra);if(leida===false&&OBRA?.id===l.obra)leida=await loadObraData(l.obra);}
+  const visto=leida===false?new Map():await comprobarLote(l,van);if(!loteVivo(l))return;
+  const hechasBien=van.filter(p=>p.guardados||p.aplicadas),duda=hechasBien.filter(p=>!p.fallo&&visto.get(p)!==true);
+  gl('cuerpo').innerHTML=`<div class="flt-av" ${hechasBien.length?'style="background:var(--green-bg);border-color:var(--green)"':''}><b>Se guardaron ${[dias||!inc?`${dias} día(s) de ${van.filter(p=>p.guardados).length} persona(s)`:'',inc?`${inc} incapacidad(es)`:''].filter(Boolean).join(' y ')}.</b>${mal.length?'':` Descuento total: $${money(total)}.`}${hechasBien.length&&!duda.length&&!mal.length?' Se volvió a leer la nómina y coincide con lo que confirmaste.':''}</div>${duda.length?`<div class="flt-av"><b>Falta comprobar en la nómina:</b> ${duda.map(p=>esc(`${fullName(p.w)}: ${visto.get(p)||'no se pudo volver a leer'}`)).join(' · ')}. Vuelve a la rejilla para ver cómo quedó.</div>`:''}${mal.length?`<div class="flt-av rojo"><b>Con pendientes:</b>${mal.map(p=>`<div style="margin-top:6px"><b>${esc(fullName(p.w))}</b> · se guardaron ${p.guardados} de ${p.dias.length} día(s): ${esc(p.fallo)}</div>`).join('')}</div>`:''}${sinPalomita(l,van,'Sus días siguen marcados')}
+   <div class="flt-caja"><table class="flt-t"><thead><tr><th>Trabajador</th><th>Aplicado</th><th>Importe</th><th>En la nómina</th></tr></thead><tbody>${van.map(p=>`<tr><td>${esc(fullName(p.w))}</td><td style="white-space:normal">${[p.dias.length?`${p.guardados} de ${p.dias.length} día(s)`:'',listasImss(p).length?`${p.aplicadas} de ${listasImss(p).length} incapacidad(es)`:''].filter(Boolean).join('<br>')}</td><td>${p.fallo?'Revisar en su ficha':'$'+money(p.importe)}</td><td>${p.fallo?'Con pendientes':visto.get(p)===true?'✓ Comprobado':'Por comprobar'}</td></tr>`).join('')}</tbody></table></div>`;
+  const periodo=van.find(p=>p.guardados)?.partes[0]?.q?.destino||van.filter(p=>p.aplicadas).map(p=>listasImss(p)[0].previa)[0],excel=(dias||inc)&&periodo&&typeof navBoton==='function'&&navBoton(EXCEL_NOI);
   gl('pie').innerHTML=`<button class="btn" id="flt-otra">← Volver a la rejilla</button>${excel?'<button class="btn" id="flt-excel">Excel de faltas para NOI</button>':''}<button class="btn dark" onclick="closeModal()">Listo</button>`;gl('otra').onclick=()=>{l.solo=false;abrirLote({desde:l.desde});};
   if(excel)gl('excel').onclick=()=>excelFaltas(l.obra,periodo);
+ }
+ /* Lo aplicado se vuelve a leer: los días en el calendario y el descuento que usa la proyección, con el importe confirmado. */
+ async function comprobarLote(l,van){
+  const r=new Map(),hechas=van.filter(p=>!p.fallo);if(!hechas.length||OBRA?.id!==l.obra)return r;
+  let ev=null;try{ev=await fetchAllRows(()=>sb.from('incidencias_empleados').select('id,empleado_id,fecha_aplicacion').eq('obra_id',l.obra).eq('clase','AUSENCIA').eq('estado','APLICADO').gte('fecha_aplicacion',l.desde).lte('fecha_aplicacion',l.hasta));}catch(e){}
+  if(!ev||ev.error||!Array.isArray(ev.data))return r;
+  const dias=new Set(ev.data.map(e=>e.empleado_id+'|'+e.fecha_aplicacion)),de=(p,per,cual)=>cent(DESC.filter(d=>d.trabajador_id===p.w.id&&d.activo&&!d.recurrente&&cual(d.ajustes_semana||{})&&mismoPeriodo(d.ajustes_semana._periodo_nomina||{},per)).reduce((s,d)=>s+Number(d.monto),0));
+  for(const p of hechas){
+   const faltan=p.dias.filter(d=>!dias.has(p.w.id+'|'+d.fecha)),mal=[...p.partes.map(x=>[x.q.destino,x.total,a=>a._grupo_calendario]),...listasImss(p).map(x=>[x.previa,x.monto,a=>a._imss_certificados])].find(([per,monto,cual])=>de(p,per,cual)!==cent(monto));
+   r.set(p,faltan.length?`no aparece ${diasTexto(faltan)}`:mal?`el descuento es de $${money(de(p,mal[0],mal[2]))} y confirmaste $${money(mal[1])}`:true);
+  }
+  return r;
  }
  const EXCEL_NOI='Faltas y vacaciones para NOI';
  /* Abre el Excel de faltas en la misma nómina en que se acaban de guardar; esa ventana abre por sí sola en la de hoy. */
@@ -39997,14 +40199,16 @@ function jornadaContextoIncidencias(w,sem){
     &&['FALTA','INCIDENCIA'].includes(String(d.tipo||'').toUpperCase())
     &&(d.ajustes_semana?._periodo_nomina?d.ajustes_semana._periodo_nomina.desde===p.desde&&d.ajustes_semana._periodo_nomina.hasta===p.hasta
       :Number(String(d.semana||'').replace(/\D/g,''))===n));
-  let faltas=0,incapacidadIMSS=0,premios=0,sinDesglose=false;
+  let faltas=0,incapacidadIMSS=0,premios=0,sinDesglose=false;const imss=new Set();
   for(const d of xs){
-    const m=d.ajustes_semana?._calculo_incidencia;
+    const m=d.ajustes_semana?._calculo_incidencia,cert=d.ajustes_semana?._imss_certificados;
+    // La incapacidad se guarda con sus certificados: cuentan los días sin salario de este periodo.
+    if(Array.isArray(cert)){for(const x of cert.flatMap(c=>c.dias||[]))if(['IMSS','SIN_PAGO'].includes(x.pagador)&&x.fecha>=p.desde&&x.fecha<=p.hasta)imss.add(x.fecha);continue;}
     if(m&&(m.modo==='AUTOMATICO'||m.modo==='INCREMENTAL_IMSS')){
       faltas=Math.max(faltas,Number(m.faltas)||0);incapacidadIMSS=Math.max(incapacidadIMSS,Number(m.incapacidad_imss)||0);premios=Math.max(premios,Number(m.premios)||0);
     }else sinDesglose=true;
   }
-  return {faltas,incapacidadIMSS,premios,sin_desglose:sinDesglose,descuentos:xs.map(d=>d.id)};
+  return {faltas,incapacidadIMSS:Math.max(incapacidadIMSS,imss.size),premios,sin_desglose:sinDesglose,descuentos:xs.map(d=>d.id)};
 }
 function jornadaIsrDe(f,sem){
   const w=f.w,ag=Number(f.aguinaldo?.gravado||0),r=redondearCentavos,inc=jornadaContextoIncidencias(w,sem);
@@ -40016,7 +40220,9 @@ function jornadaIsrDe(f,sem){
     return {metodo:'ART96_QUINCENAL',bruto_ordinario:N.bruto,...comun,dias_fiscales:perfil.dias_fiscales,ajuste_mensual:!!f.isr_mensual,isr};
   }
   const c=contextoIncidenciaNomina(w,sem),x=c.parametros,f0=FISC(c.fecha_pago),fis=x?.subsidio==='NO'?{...f0,subsidio_pct:0}:f0;
-  const N=nominaSemanal(w,{...ctx,fecha:fis.fecha,...(x?{dias:c.dias,parametros:x}:{})}),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
+  // Quien entró a medio periodo sólo tiene sueldo desde su ingreso.
+  const previos=f.vigencia?.desde&&c.desde?Math.round((retFecha(f.vigencia.desde)-retFecha(c.desde))/86400000):0;
+  const N=nominaSemanal(w,{...ctx,incapacidadIMSS:ctx.incapacidadIMSS+previos,fecha:fis.fecha,...(x?{dias:c.dias,parametros:x}:{})}),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
   const diasMes=typeof perfilNominaSemanal==='function'?perfilNominaSemanal(w,fis.fecha).dias_mes:null; // centro cuyo NOI usa el mes de 30.4 días
   return {metodo:'ART96_SEMANAL',bruto_ordinario:N.bruto,...comun,dias:c.dias,isr:g=>diasMes?isrOrdinarioSemanal(r(base+g),c.dias,fis,{diasMes,sinSubsidio:x?.subsidio==='NO'}):A.isrSemanalMotor(r(base+g),c.dias,fis,isrPeriodo)};
 }
@@ -40210,7 +40416,7 @@ function jornadaCamposSnapshot(filas){
  function isrEstimado(w,q){
   try{
    if(typeof jornadaIsrDe!=='function')throw Error('Motor no disponible');
-   const ctx=jornadaIsrDe({w,aguinaldo:null},'S'+q.destino.semana),x=J().efectoIsr(Number(q.evento.gravado),ctx.isr);
+   const ctx=jornadaIsrDe({w,aguinaldo:null,vigencia:proySueldoPeriodo(w,'S'+q.destino.semana).vigencia},'S'+q.destino.semana),x=J().efectoIsr(Number(q.evento.gravado),ctx.isr);
    return {ok:true,metodo:ctx.metodo,...x};
   }catch(e){return {ok:false,motivo:'ISR: se calculará en la prenómina ('+e.message+')'};}
  }
@@ -41627,7 +41833,7 @@ function jornadaCamposSnapshot(filas){
  function esperadosDe(sem,rango){
   const xs=ctrlEsperadosPagoSemana(sem);if(!esQuincena(rango)||xs.some(e=>e.cierre))return xs;const [d1,d2]=rango;
   return xs.filter(e=>up(e.w.periodo_pago)==='QUINCENAL').concat((WORKERS||[]).filter(w=>up(w.periodo_pago)==='QUINCENAL'&&asVigenteSemana(w,d1,d2)&&(w.estatus==='ACTIVO'||w.estatus==='BAJA'&&w.fecha_baja>d2))
-   .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA')})));}
+   .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA'),...(typeof nominaEsperadaPersona==='function'?{...nominaEsperadaPersona(w,'S'+sem),prevision:typeof difDe==='function'?difDe(w.id,'S'+sem):0}:{})})));}
  // Operaciones de los originales que pertenecen a la semana: el original de la semana completo; el de «Varios periodos»
  // (sin semana) sólo con fecha bancaria dentro del periodo. Los fragmentos completan a su original y no cuentan aparte.
  function operacionesDeSemana(originales,sem,anio,rango){
@@ -41643,7 +41849,9 @@ function jornadaCamposSnapshot(filas){
  // Núcleo puro: una fila por persona esperada por transferencia, con su mejor evidencia.
  function clasificar({esperados,pagos,originales,sem,anio,rango}){
   sem=num(sem);const porW=new Map();
-  for(const e of esperados||[]){const w=e?.w;if(!w?.id)continue;const x=porW.get(w.id)||{w,metodos:new Set(),tipos:new Set()};x.metodos.add(up(e.metodo||'POR DEFINIR'));x.tipos.add(up(e.tipo||'NOMINA'));porW.set(w.id,x);}
+  for(const e of esperados||[]){const w=e?.w;if(!w?.id)continue;const x=porW.get(w.id)||{w,metodos:new Set(),tipos:new Set(),cero:true};
+   // Con todas las faltas del periodo el neto queda en cero. Un importe que no se pudo calcular no es cero: se sigue pidiendo.
+   x.cero=x.cero&&e.monto!=null&&!e.revisar&&Number(e.monto)+(Number(e.prevision)||0)<=0;x.metodos.add(up(e.metodo||'POR DEFINIR'));x.tipos.add(up(e.tipo||'NOMINA'));porW.set(w.id,x);}
   const ops=operacionesDeSemana(originales,sem,anio,rango);
   const mejor=new Map(),evidencia=(id,estado,origen)=>{const a=mejor.get(id);if(!a||ORDEN[estado]>ORDEN[a.estado])mejor.set(id,{estado,origen});};
   for(const p of pagos||[]){if(!p?.trabajador_id||num(p.semana)!==sem||up(p.medio||'TRANSFERENCIA')==='CHEQUE')continue;
@@ -41651,14 +41859,16 @@ function jornadaCamposSnapshot(filas){
   const sinTrabajador=[];
   for(const r of ops){const e=up(r.estado);if(!r.trabajador_id){if(e!=='RECHAZADO')sinTrabajador.push({titular:r.titular||'Beneficiario sin leer',cuenta:ult4(r.cuenta||r.mask),importe:r.importe??null,fecha:r.fecha||null,archivo:r.archivo,archivo_id:r.archivo_id,fila:r.fila});continue;}
    evidencia(r.trabajador_id,e==='EXITOSO'?'LEIDO':e==='RECHAZADO'?'RECHAZADO':'BANCO_PENDIENTE',{tipo:'ORIGINAL',archivo:r.archivo,archivo_id:r.archivo_id,fila:r.fila,fecha:r.fecha||null});}
-  const filas=[],otrosMedios=[];
+  const filas=[],otrosMedios=[],enCero=[];
   for(const x of porW.values()){const m=mejor.get(x.w.id);
    // Sin transferencia esperada (cheque, efectivo o sin cuenta) no se exige comprobante bancario, salvo que ya exista uno.
    if(!x.metodos.has('TRANSFERENCIA')&&!m){otrosMedios.push({w:x.w,metodo:[...x.metodos].join(' / ')});continue;}
+   // Neto en cero (faltas o incapacidad de todo el periodo): no hubo transferencia, así que no existe un comprobante que pedir.
+   if(x.cero&&!m){enCero.push({w:x.w});continue;}
    filas.push({w:x.w,estado:m?m.estado:'FALTA',origen:m?.origen||null,tipos:[...x.tipos],cuenta:ult4(x.w.cuenta)||ult4(x.w.clabe)});}
   filas.sort((a,b)=>ORDEN[a.estado]-ORDEN[b.estado]||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9)||nombreDe(a.w).localeCompare(nombreDe(b.w)));
   const t={esperados:filas.length,REGISTRADO:0,LEIDO:0,BANCO_PENDIENTE:0,RECHAZADO:0,FALTA:0};for(const f of filas)t[f.estado]++;
-  return{filas,faltan:filas.filter(f=>f.estado!=='REGISTRADO'&&f.estado!=='LEIDO'),otrosMedios,sinTrabajador,totales:t,operaciones:ops.length};}
+  return{filas,faltan:filas.filter(f=>f.estado!=='REGISTRADO'&&f.estado!=='LEIDO'),otrosMedios,enCero,sinTrabajador,totales:t,operaciones:ops.length};}
  // Ejercicio propio del periodo, no el año de su primer día (NOI 54, del 28/12/2026 al 03/01/2027, es de 2027 en su calendario).
  function anioPeriodo(sem,rango){
   try{const p=globalThis.PLATINUM_PERIODOS?.resolver?.(OBRA?.id,{semana:sem});if(p?.anio)return Number(p.anio);
@@ -41668,13 +41878,20 @@ function jornadaCamposSnapshot(filas){
  async function leerOriginales(obraId,d1){
   const q=()=>sb.from('control_importaciones_bancarias').select('id,nombre,estado,padre_id,contexto,created_at,records:propuesta->records').eq('obra_id',obraId).is('padre_id',null).gte('created_at',d1+'T00:00:00');
   const {data,error}=typeof fetchAllRows==='function'?await fetchAllRows(q,'id',null,{pagina:50}):await q();if(error)throw Error(error.message);return data||[];}
+ /* Sin sueldo en la semana, pero con aguinaldo u horas extra que se pagan en esa nómina: sí se le deposita, así que se le pide
+    comprobante sin comparar el importe. Si no se pudo consultar, también se pide: es preferible a dejar de avisar. */
+ async function conPagoAparte(esperados,obra,sem){
+  const cero=esperados.filter(e=>!e.cierre&&up(e.tipo)!=='FINIQUITO'&&e.monto!=null&&Number(e.monto)+(Number(e.prevision)||0)<=0);if(!cero.length)return esperados;
+  let cobran=null;try{const [ag,he]=await Promise.all([aguinaldoLeerLineas([obra]),jornadaLeerEventos([obra])]);
+   cobran=new Set(cero.filter(e=>ag.some(l=>l.estado==='APLICADO'&&aguinaldoEnPeriodo(l,e.w,'S'+sem))||he.some(x=>x.estado==='APLICADO'&&jornadaEnPeriodo(x,e.w,'S'+sem))));}catch(e){}
+  return esperados.map(e=>cero.includes(e)&&(!cobran||cobran.has(e))?{...e,monto:null}:e);}
  async function revisar(){
   const sem=num($('fc-sem')?.value);if(!sem){toast('Indica una semana válida.','err');return;}
   const out=$('fc-out'),btn=$('fc-btn'),turno=++st.turno,obra=OBRA?.id;if(btn)btn.disabled=true;
   if(out)out.innerHTML=typeof skeletonRows==='function'?skeletonRows(6,'1.6fr .7fr .9fr','Verificando comprobantes bancarios...'):'<p>Verificando comprobantes bancarios...</p>';
   try{
    if(window.PLATINUM_CIERRES?.asegurarSemana)await window.PLATINUM_CIERRES.asegurarSemana(sem);
-   const rango=semRange(sem),esperados=esperadosDe(sem,rango),anio=anioPeriodo(sem,rango);
+   const rango=semRange(sem),esperados=await conPagoAparte(esperadosDe(sem,rango),obra,sem),anio=anioPeriodo(sem,rango);
    const originales=await leerOriginales(obra,rango[0]);
    if(turno!==st.turno||OBRA?.id!==obra)return;
    const res=clasificar({esperados,pagos:PAGOS||[],originales,sem,anio,rango});st.sem=sem;st.res=res;pintar(res,sem,rango);
@@ -41688,9 +41905,10 @@ function jornadaCamposSnapshot(filas){
   out.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap" data-fc-totales><span class="imp-tag imp-ASIGNAR">${t.esperados} por transferencia</span><span class="imp-tag imp-COINCIDE">${t.REGISTRADO} con pago registrado</span><span class="imp-tag imp-ASIGNAR">${t.LEIDO} leído(s) sin registrar</span><span class="imp-tag ${t.FALTA?'imp-CONFLICTO':'imp-COINCIDE'}">${t.FALTA} faltante(s)</span>${t.RECHAZADO+t.BANCO_PENDIENTE?`<span class="imp-tag imp-CONFLICTO">${t.RECHAZADO+t.BANCO_PENDIENTE} rechazada(s) o pendiente(s) en el banco</span>`:''}${res.sinTrabajador.length?`<span class="imp-tag imp-CONFLICTO">${res.sinTrabajador.length} operación(es) leída(s) sin trabajador</span>`:''}</div>
    <p class="fhint" style="margin:0 0 8px">${periodoBreve(sem)} · ${esc(fechaClara(rango[0]||''))} al ${esc(fechaClara(rango[1]||''))} · ${res.operaciones} operación(es) bancaria(s) leída(s) del periodo.</p>
    ${res.sinTrabajador.length?`<details data-fc-sin-trabajador style="margin:0 0 10px" open><summary><b>Operaciones leídas sin trabajador asociado (${res.sinTrabajador.length})</b> · pueden ser de las personas faltantes: asígnalas en «Resolver operación».</summary><ul>${res.sinTrabajador.map(x=>`<li>${esc(x.titular)} · cuenta …${esc(x.cuenta||'—')} · ${x.importe!=null&&typeof money==='function'?'$'+money(x.importe):esc(x.importe??'')} · ${esc(fechaClara(x.fecha||''))} · ${esc(x.archivo)} (operación ${x.fila})${abrirOp(x,x.titular)}</li>`).join('')}</ul></details>`:''}
-   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:t.esperados?`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`:`<div class="empty">En ${periodoBreve(sem)} ${res.otrosMedios.length?'nadie de este centro cobra por transferencia: no hay comprobantes que revisar':'no hay personal vigente en este centro: revisa que el periodo sea el correcto'}.</div>`}
+   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:t.esperados?`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`:`<div class="empty">En ${periodoBreve(sem)} ${res.enCero.length?'nadie tiene una transferencia por comprobar':res.otrosMedios.length?'nadie de este centro cobra por transferencia: no hay comprobantes que revisar':'no hay personal vigente en este centro: revisa que el periodo sea el correcto'}.</div>`}
    ${leidos.length?`<details data-fc-leidos style="margin-top:8px"><summary>Leídos sin registrar (${leidos.length}) · el pago aparece en la ficha al registrarse con «Registrar lo listo»</summary><ul>${leidos.map(f=>`<li>${esc(nombreDe(f.w))} · ${esc(f.origen?.archivo||'')}${abrirOp(f.origen,nombreDe(f.w))}</li>`).join('')}</ul></details>`:''}
-   ${res.otrosMedios.length?`<p class="fhint" data-fc-otros style="margin-top:8px">${res.otrosMedios.length} persona(s) del periodo no cobran por transferencia (cheque, efectivo o sin cuenta): no requieren comprobante bancario.</p>`:''}`;}
+   ${res.otrosMedios.length?`<p class="fhint" data-fc-otros style="margin-top:8px">${res.otrosMedios.length} persona(s) del periodo no cobran por transferencia (cheque, efectivo o sin cuenta): no requieren comprobante bancario.</p>`:''}
+   ${res.enCero.length?`<p class="fhint" data-fc-cero style="margin-top:8px">${res.enCero.length} persona(s) con neto en cero en este periodo, por sus faltas o descuentos: no hay pago que comprobar. ${res.enCero.map(x=>esc(nombreDe(x.w)+' #'+(x.w.no_trab??'—'))).join(', ')}.</p>`:''}`;}
  function exportar(){
   const r=st.res;if(!r||!(r.faltan.length||r.sinTrabajador.length))return;const sem=st.sem,rows=[],styles=[];
   rows.push([`COMPROBANTES BANCARIOS FALTANTES S${sem} — ${OBRA.nombre} — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);
@@ -46105,7 +46323,7 @@ ${docs.map((d,i)=>pieHoja(d,i,docs.length>1)).join('')}
    const r={trabajador_id:x.trabajador_id,w,antes:x.antes,fechas:{primera:x.primera,segunda:x.segunda},primera:null,segunda:null};
    for(const k of ['primera','segunda']){
     const n=x[k].length,p=plan[k];if(!n)continue;
-    const q=descuentoFaltasSemanal(w,n,0,undefined,0,{semana:p.semana,...(p.parametros?calendarioNominaSemanal(p.desde,p.hasta,p):{desde:p.desde,hasta:p.hasta})});
+    const q=descuentoFaltasDesdeIngreso(w,n,0,undefined,0,{semana:p.semana,...(p.parametros?calendarioNominaSemanal(p.desde,p.hasta,p):{desde:p.desde,hasta:p.hasta})});
     if(!(q.monto>=0))throw Error(`El sueldo registrado de ${quien} es menor que el neto que le corresponde aun con sus faltas. Actualiza su ficha antes de guardar.`);
     r[k]=q.monto;
    }

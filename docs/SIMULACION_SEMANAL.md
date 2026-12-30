@@ -21,7 +21,8 @@ persona sin cuenta pagada con cheque; ingreso futuro que no genera salario ni ob
 ## Reglas corregidas o precisadas
 - **Alta o reingreso a media semana:** la semana paga sólo los días naturales de vigencia (del ingreso al fin del periodo) con
   el mismo motor semanal; los días previos no se pagan ni cotizan, y la tarifa de ISR y el subsidio siguen siendo los del
-  periodo semanal de pago. Antes se pagaba la semana completa y el NOI no conciliaba.
+  periodo semanal de pago. Antes se pagaba la semana completa y el NOI no conciliaba. Sus faltas e incapacidades se valúan
+  sobre ese sueldo, junto con los días previos, en `descuentoFaltasDesdeIngreso`; si falta todos sus días, queda en cero (30/12/2026).
 - **Finiquito:** los salarios pendientes entran al gravado del ISR en el asistente igual que en el papel del servidor.
 - **CFDI timbrado de neto 0** con TipoNomina O se clasifica como nómina ordinaria (antes sólo sin timbre).
 - **Cierre:** el diagnóstico de timbrado y el visor usan el neto verificado por la lectura documental, no sólo el total del
