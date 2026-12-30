@@ -304,7 +304,7 @@ function retencionesFueraDeCalendario(w,semStr){
     const dias=new Set(imss.flatMap(x=>x.dias||[]).filter(x=>['IMSS','SIN_PAGO'].includes(x.pagador)&&x.fecha>=c.desde&&x.fecha<=c.hasta).map(x=>x.fecha)).size;
     // Sin mover días también cambia: tarifa o subsidio capturados después, otro salario. Se revisa hasta el día del pago.
     if(!movido&&Math.abs((dias?descuentoFaltasNOI(w,0,0,undefined,dias,contextoIncidenciaNomina(w,semStr,{desde:c.desde,hasta:c.hasta})).monto:0)-Number(d.monto))<0.015)continue;
-    if(dias||Number(d.monto))throw Error(`${quien}: la incapacidad IMSS está guardada por $${money(d.monto)}, calculada con los parámetros anteriores del periodo. Abre Casos IMSS, revisa su calendario y vuelve a guardarlo para recalcularla.${DESC.some(x=>x!==d&&x.trabajador_id===w.id&&x.activo&&!x.recurrente&&x.semana===semStr&&x.obra_id===d.obra_id&&['FALTA','INCIDENCIA'].includes(x.tipo)&&!x.ajustes_semana?._imss_certificados)?' En esta nómina también hay una falta: retírala antes en su calendario, con importe validado, y regístrala de nuevo al terminar.':''}`);
+    if(dias||Number(d.monto))throw Error(`${quien}: la incapacidad IMSS está guardada por $${money(d.monto)}, calculada con los parámetros anteriores del periodo, o con otro salario o fecha de ingreso. Abre Casos IMSS, revisa su calendario y vuelve a guardarlo para recalcularla.${DESC.some(x=>x!==d&&x.trabajador_id===w.id&&x.activo&&!x.recurrente&&x.semana===semStr&&x.obra_id===d.obra_id&&['FALTA','INCIDENCIA'].includes(x.tipo)&&!x.ajustes_semana?._imss_certificados)?' En esta nómina también hay una falta: retírala antes en su calendario, con importe validado, y regístrala de nuevo al terminar.':''}`);
   }
 }
 // No infiere días de notas libres ni recalcula importes manuales. Reutiliza el motor.
@@ -717,11 +717,25 @@ function crIr(ref){
   renderCalRet();
 }
 /* Nómina ya autorizada: el desglose que quedó en su fotografía. Las retenciones de hoy no la cambian. */
+/* Con muchas faltas el sueldo no alcanza para todos los descuentos: se muestra lo que la proyección sí va a retener, con su mismo reparto.
+   Si el sueldo de alguien no se puede calcular, sus renglones se quedan como están. */
+function retLoQueAlcanza(filas,sem){
+  const por=new Map(),sal=filas.slice();filas.forEach((f,n)=>{if(f.enNomina)por.set(f.w.id,[...(por.get(f.w.id)||[]),n]);});
+  for(const ns of por.values()){
+    ns.sort((a,b)=>DESC.indexOf(filas[a].d)-DESC.indexOf(filas[b].d)); // el orden de la proyección: decide cuál se cobra primero entre dos del mismo tipo
+    const w=filas[ns[0]].w;let sueldo=0;try{sueldo=proySueldoPeriodo(w,sem).sueldo;}catch(e){}
+    if(!(sueldo>0))continue;
+    const items=ns.map(n=>{const {d,monto}=filas[n],tipo=String(d.tipo||'').toUpperCase();return {n,tipo,motivo:d.motivo,monto:redondearCentavos(monto),clase:['INFONAVIT','FONACOT'].includes(tipo)?'CREDITO':['FALTA','INCIDENCIA'].includes(tipo)?'INCIDENCIA':'OTRA'};});
+    for(const i of proyRepartirRetenciones(proySumarRetenciones({w,sueldo,prevision:redondearCentavos(difDe(w.id,sem)),items})).items)
+      if(i.no_alcanzo)sal[i.n]={...filas[i.n],monto:i.monto,solicitado:i.solicitado,no_alcanzo:i.no_alcanzo};
+  }
+  return sal;
+}
 async function crFilasAutorizadas(c,p){
   const s=(await window.PLATINUM_CIERRES.completo(c.id)).snapshot||{};
   if(!Array.isArray(s.modelo?.filas))throw Error(`La fotografía de esa nómina no trae el desglose por persona. Total retenido registrado: $${money(c.total_retenciones)}.`);
   return s.modelo.filas.filter(f=>!f.fin&&periodoPago(f.w)===p.periodicidad).flatMap(f=>(f.items||[]).map(i=>{const incidencia=i.origen==='INCIDENCIA GUARDADA';
-    return {w:f.w,d:{tipo:i.tipo,motivo:i.motivo},origen:incidencia?'INCIDENCIA':'FIJO',estado:incidencia?'—':i.estado||'NORMAL',monto:Number(i.monto)||0,enNomina:true};}));
+    return {w:f.w,d:{tipo:i.tipo,motivo:i.motivo},origen:incidencia?'INCIDENCIA':'FIJO',estado:incidencia?'—':i.estado||'NORMAL',monto:Number(i.monto)||0,...(i.no_alcanzo?{solicitado:i.solicitado,no_alcanzo:i.no_alcanzo}:{}),enNomina:true};}));
 }
 function renderCalRet(){
   const turno=window._CRTURNO=(window._CRTURNO||0)+1;window._CRVISTA=null;
@@ -731,13 +745,13 @@ function renderCalRet(){
   const cierre=q=>retCierreDe({obra_id:OBRA.id,periodo_pago:q.periodicidad},q);
   // tira de los últimos 12 periodos: total retenido, clic para saltar. Los autorizados usan el total de su fotografía.
   const tramo=lista.slice(Math.max(0,i-11),i+1);
-  const tot=tramo.map(q=>{const c=cierre(q);return c?Number(c.total_retenciones)||0:retFilasDe('S'+q.semana,q.periodicidad).filter(f=>f.enNomina).reduce((s,f)=>s+f.monto,0);}),maxT=Math.max(...tot,1);
+  const tot=tramo.map(q=>{const c=cierre(q);return c?Number(c.total_retenciones)||0:retLoQueAlcanza(retFilasDe('S'+q.semana,q.periodicidad),'S'+q.semana).filter(f=>f.enNomina).reduce((s,f)=>s+f.monto,0);}),maxT=Math.max(...tot,1);
   $('cr-strip').innerHTML=`<div style="display:flex;gap:4px;align-items:flex-end;height:64px">${tramo.map((q,k)=>{const cur=q===p,corto=q.rotulo==='Quincena'?q.desde.slice(8)+'/'+q.desde.slice(5,7):q.rotulo.replace(/^Semana /,'S');
     return `<div onclick="crIr('${esc(q.periodo_id||q.semana)}')" title="${esc(q.rotulo)} · ${retFechas(q)}: $${money(tot[k])}" style="flex:1;cursor:pointer;text-align:center">
       <div style="background:${cur?'var(--gold)':'var(--navy)'};opacity:${cur?1:.55};border-radius:4px 4px 0 0;height:${Math.max(4,Math.round(tot[k]/maxT*44))}px"></div>
       <div style="font-size:10px;color:${cur?'var(--navy)':'var(--mut)'};font-weight:${cur?800:400}">${esc(corto)}</div></div>`;}).join('')}</div>`;
   const c=cierre(p);
-  if(!c)return renderCalRetCuerpo(p,retFilasDe('S'+p.semana,p.periodicidad),null);
+  if(!c)return renderCalRetCuerpo(p,retLoQueAlcanza(retFilasDe('S'+p.semana,p.periodicidad),'S'+p.semana),null);
   $('cr-body').innerHTML='<div style="color:var(--mut);padding:30px;text-align:center">Consultando la nómina autorizada…</div>';
   return crFilasAutorizadas(c,p).then(filas=>{if(turno===window._CRTURNO&&$('cr-body'))renderCalRetCuerpo(p,filas,c);})
     .catch(e=>{if(turno===window._CRTURNO&&$('cr-body'))$('cr-body').innerHTML=`<div class="fhint" style="padding:20px;color:var(--red)">${esc(textoError(e))}</div>`;});
@@ -774,7 +788,7 @@ function renderCalRetCuerpo(p,filas,cierre){
       <span>${f.origen==='FIJO'?'🔁 Fijo':'📉 Incidencia'}</span>
       <span>${tag(f.estado)}</span>
       <span style="font-weight:700;${f.monto===0?'color:var(--mut)':''}">$${money(f.monto)}</span>
-      <span style="font-size:11.5px">${esc(movMotivo(f.d)||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}</span>
+      <span style="font-size:11.5px">${esc(movMotivo(f.d)||f.d.tipo)}${f.extra?` · <b>+${money(f.extra)} por días previos</b>`:''}${f.no_alcanzo?` · <b style="color:var(--red)">no alcanza el sueldo: faltan $${money(f.no_alcanzo)} de $${money(f.solicitado)}</b>`:''}</span>
       <span>${f.origen==='FIJO'&&!cierre&&puedeEditarTrabajador()?`<button class="btn" style="padding:2px 8px;font-size:10.5px" onclick="openAjusteRetencion('${f.d.id}',${semN})">✏️ Ajustar</button>`:''}</span>
     </div>`).join('')}
     </div>`;
@@ -791,7 +805,7 @@ function exportCalendarioRet(){
     if(f.enNomina)t+=f.monto;
     rows.push([f.w.no_trab??'',fullName(f.w),f.w.contratista||'',f.enNomina?'EN NÓMINA':f.w.estatus,f.d.tipo,f.origen,
        f.estado==='PAUSADO'?'PAUSADO (no se retiene)':f.estado==='DOBLE'?'DOBLE (compensación)':f.estado==='AJUSTADO'?'AJUSTADO':f.estado==='NORMAL'?'NORMAL':'—',
-       f.monto,(movMotivo(f.d)||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')]);
+       f.monto,(movMotivo(f.d)||f.d.tipo)+(f.extra?` · DÍAS ADICIONALES $${money(f.extra)}`:'')+(f.no_alcanzo?` · NO ALCANZA EL SUELDO: FALTAN $${money(f.no_alcanzo)} DE $${money(f.solicitado)}`:'')]);
     styles.push([ST.cellC,ST.cell,ST.cell,ST.cellC,ST.cellC,ST.cellC,ST.cellC,ST.money,ST.cell]);
   });
   rows.push(['TOTAL A RETENER (SÓLO EN NÓMINA)','','','','','','',t,'']);

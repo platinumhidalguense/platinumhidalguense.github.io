@@ -21,7 +21,7 @@ let prestamos=[{id:'p1',fecha:'2026-11-16',monto_inicial:100,saldo:100,reservado
 window.PLATINUM_CALENDARIO_CORE=core;const $=s=>document.getElementById(s);
 const box={window,document,crypto,USER:{id:'u'},OBRA:{id:'o'},WORKERS:[w],DESC:[],today:()=>'2026-12-02',fullName:w=>w.nombres,esc:v=>String(v??'').replaceAll('<','&lt;').replaceAll('"','&quot;'),money:x=>Number(x).toFixed(2),
  puedeEditarTrabajador:()=>true,modal2:h=>$('m2').innerHTML=h,closeModal2:()=>$('m2').innerHTML='',modal:h=>$('m1').innerHTML=h,closeModal(){},openDetail(){},openFichaIncidentes(){},toast(){},confirm:()=>true,
- FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),perDe:()=>({dias:7}),descuentoFaltasNOI:()=>({monto:0}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),retencionDiasExtra:()=>0,
+ FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),proySueldoPeriodo:w=>({sueldo:Number(w.sal_semanal)}),perDe:()=>({dias:7}),descuentoFaltasNOI:()=>({monto:0}),retencionesDePeriodo:()=>({ds:[]}),retencionAplicadaPeriodo:()=>({monto:0}),retencionDiasExtra:()=>0,
  sb:{rpc:async(name,a)=>{calls.push(a.p_accion);if(a.p_accion==='LISTAR')return{data:{eventos:[],anteriores:[],certificados:[],catalogo:[],percepciones:[],prestamos:structuredClone(prestamos)}};
   if(a.p_accion==='PREVISUALIZAR')return{data:{firma:'firmada',trabajador:w,origen:{semana:36,desde:'2026-11-30',hasta:'2026-12-06'},destino:{semana:36,desde:'2026-11-30',hasta:'2026-12-06'},eventos:[],descuentos:[],retroactivo:false}};
   writes.push(a);return{data:{id:'e'}};}}};

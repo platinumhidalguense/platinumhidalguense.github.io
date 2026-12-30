@@ -3,8 +3,8 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),{parseHTML}=require('linkedom'),XLSX=require('xlsx-js-style');
 let n=0;const J=v=>v===undefined?v:JSON.parse(JSON.stringify(v)),ok=(c,m)=>{assert(c,m);n++;},eq=(a,b,m)=>{assert.deepEqual(J(a),J(b),m);n++;};
 const DIR=path.join(__dirname,'../frontend/modulos/'),src=fs.readFileSync(DIR+'23-vacaciones.js','utf8');
-const D={vacaciones:[],prima_pagos:[]};let falla=null,edita=true;const dialogos=[];let responde=()=>true;
-function tabla(t){let op='leer',v=null;const f=[];const q={select:()=>q,order:()=>q,eq:(c,x)=>{f.push(r=>String(r[c]??'')===String(x));return q;},insert:x=>{op='insertar';v=Array.isArray(x)?x:[x];return q;},update:x=>{op='editar';v=x;return q;},maybeSingle:()=>q.then(r=>({...r,data:r.data?.[0]||null})),
+const D={vacaciones:[],prima_pagos:[],incidencias_empleados:[]};let falla=null,edita=true;const dialogos=[];let responde=()=>true;
+function tabla(t){let op='leer',v=null;const f=[];const q={select:()=>q,order:()=>q,eq:(c,x)=>{f.push(r=>String(r[c]??'')===String(x));return q;},gte:(c,x)=>{f.push(r=>r[c]>=x);return q;},lte:(c,x)=>{f.push(r=>r[c]<=x);return q;},insert:x=>{op='insertar';v=Array.isArray(x)?x:[x];return q;},update:x=>{op='editar';v=x;return q;},maybeSingle:()=>q.then(r=>({...r,data:r.data?.[0]||null})),
  then:(a,b)=>Promise.resolve().then(()=>{
   if(op==='insertar'){const e=falla&&falla(v);if(e)return {error:{message:e}};D[t].push(...v.map(x=>({activo:true,updated_at:'v1',...x})));return {error:null};}
   const van=D[t].filter(r=>f.every(p=>p(r)));if(op==='editar'){van.forEach(r=>Object.assign(r,v,{updated_at:r.updated_at+'+'}));}
@@ -62,6 +62,17 @@ const comparar=o=>{const r=box.vacComparar(box.vacLeerHojas(hojas(o)),fichas,D.v
  const poner=o=>{for(const k in o)document.getElementById(k).value=o[k];};
  box.openVacForm('w2');poner({'vc-tipo':'VACACIONES','vc-d1':'2026-12-29','vc-d2':'2026-12-31','vc-dias':3,'vc-notas':''});await box.saveVac('w2');
  ok(/Ya tiene vacaciones del 28\/12\/2026 al 30\/12\/2026.*Edita ese registro/.test(avisos.at(-1)[1])&&D.vacaciones.length===1,'no se capturan dos veces');
+ // 6b. Un día que ya se descontó como falta no se registra además como vacaciones: perdería los dos (30/12/2026).
+ const antesVac=JSON.stringify(D.vacaciones);D.incidencias_empleados=[{id:'i1',empleado_id:'w2',clase:'AUSENCIA',estado:'APLICADO',fecha_aplicacion:'2026-12-23'},{id:'i2',empleado_id:'w2',clase:'AUSENCIA',estado:'ANULADO',fecha_aplicacion:'2026-12-22'},{id:'i3',empleado_id:'w9',clase:'AUSENCIA',estado:'APLICADO',fecha_aplicacion:'2026-12-22'}];
+ for(const tipo of ['VACACIONES','PERMISO CON GOCE']){box.openVacForm('w2');poner({'vc-tipo':tipo,'vc-d1':'2026-12-22','vc-d2':'2026-12-23','vc-dias':2,'vc-notas':''});await box.saveVac('w2');
+  ok(/Ya tiene falta descontada el 23\/12\/2026\. Anúlala primero/.test(avisos.at(-1)[1])&&JSON.stringify(D.vacaciones)===antesVac,tipo+': no se encima con una falta aplicada');}
+ box.openVacForm('w2');poner({'vc-tipo':'VACACIONES','vc-d1':'2026-12-22','vc-d2':'2026-12-22','vc-dias':1,'vc-notas':''});await box.saveVac('w2');eq(D.vacaciones.length,2,'una falta anulada, o de otra persona, no estorba');D.vacaciones=JSON.parse(antesVac);await box.loadObraData();
+ // El domingo no cuenta como vacaciones: una falta de ese día no estorba. Recuperar un registro anulado se revisa igual.
+ D.incidencias_empleados=[{id:'i4',empleado_id:'w2',clase:'AUSENCIA',estado:'APLICADO',fecha_aplicacion:'2026-12-20'}];box.openVacForm('w2');poner({'vc-tipo':'VACACIONES','vc-d1':'2026-12-19','vc-d2':'2026-12-21','vc-dias':2,'vc-notas':''});await box.saveVac('w2');eq(D.vacaciones.length,2,'domingo');
+ const anulado=(id,x)=>({id,trabajador_id:'w2',activo:false,tipo:'VACACIONES',fecha_inicio:'2026-12-09',fecha_fin:'2026-12-10',dias:2,notas:'',updated_at:'v1',motivo_anulacion:'PRUEBA',...x});D.incidencias_empleados=[{id:'i5',empleado_id:'w2',clase:'AUSENCIA',estado:'APLICADO',fecha_aplicacion:'2026-12-10'}];
+ D.vacaciones=[...JSON.parse(antesVac),anulado('r1'),anulado('r2',{fecha_inicio:'2026-12-11',fecha_fin:'2026-12-11',dias:1}),anulado('r3',{tipo:'PERMISO SIN GOCE'})];box.esAdmin=()=>true;for(const id of ['r1','r2','r3'])await box.vacRecuperar('vacaciones',id,'w2');box.esAdmin=()=>false;
+ eq(D.vacaciones.filter(v=>v.id[0]==='r').map(v=>v.activo),[false,true,true],'sólo se detiene el que perdería el día dos veces');ok(avisos.some(a=>/^Sigue anulado\. Ya tiene falta descontada el 10\/12\/2026/.test(a[1])),'y dice por qué');
+ D.vacaciones=JSON.parse(antesVac);D.incidencias_empleados=[];await box.loadObraData();
  // 7. Editar: el propio registro no choca consigo mismo y se respeta lo que cambió otra persona.
  box.openVacForm('w2');box.vacEditar('v1');eq([document.getElementById('vc-d1').value,document.getElementById('vc-btn').textContent],['2026-12-28','Guardar cambios'],'carga el registro en el formulario');
  poner({'vc-d2':'2026-12-29','vc-dias':2});await box.saveVac('w2');eq(D.vacaciones.map(v=>[v.fecha_fin,v.dias,v.actualizado_por]),[['2026-12-29',2,'prueba@ficticio.test']],'edita el mismo registro');

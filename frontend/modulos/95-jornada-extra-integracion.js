@@ -45,14 +45,16 @@ function jornadaContextoIncidencias(w,sem){
     &&['FALTA','INCIDENCIA'].includes(String(d.tipo||'').toUpperCase())
     &&(d.ajustes_semana?._periodo_nomina?d.ajustes_semana._periodo_nomina.desde===p.desde&&d.ajustes_semana._periodo_nomina.hasta===p.hasta
       :Number(String(d.semana||'').replace(/\D/g,''))===n));
-  let faltas=0,incapacidadIMSS=0,premios=0,sinDesglose=false;
+  let faltas=0,incapacidadIMSS=0,premios=0,sinDesglose=false;const imss=new Set();
   for(const d of xs){
-    const m=d.ajustes_semana?._calculo_incidencia;
+    const m=d.ajustes_semana?._calculo_incidencia,cert=d.ajustes_semana?._imss_certificados;
+    // La incapacidad se guarda con sus certificados: cuentan los días sin salario de este periodo.
+    if(Array.isArray(cert)){for(const x of cert.flatMap(c=>c.dias||[]))if(['IMSS','SIN_PAGO'].includes(x.pagador)&&x.fecha>=p.desde&&x.fecha<=p.hasta)imss.add(x.fecha);continue;}
     if(m&&(m.modo==='AUTOMATICO'||m.modo==='INCREMENTAL_IMSS')){
       faltas=Math.max(faltas,Number(m.faltas)||0);incapacidadIMSS=Math.max(incapacidadIMSS,Number(m.incapacidad_imss)||0);premios=Math.max(premios,Number(m.premios)||0);
     }else sinDesglose=true;
   }
-  return {faltas,incapacidadIMSS,premios,sin_desglose:sinDesglose,descuentos:xs.map(d=>d.id)};
+  return {faltas,incapacidadIMSS:Math.max(incapacidadIMSS,imss.size),premios,sin_desglose:sinDesglose,descuentos:xs.map(d=>d.id)};
 }
 function jornadaIsrDe(f,sem){
   const w=f.w,ag=Number(f.aguinaldo?.gravado||0),r=redondearCentavos,inc=jornadaContextoIncidencias(w,sem);
@@ -64,7 +66,9 @@ function jornadaIsrDe(f,sem){
     return {metodo:'ART96_QUINCENAL',bruto_ordinario:N.bruto,...comun,dias_fiscales:perfil.dias_fiscales,ajuste_mensual:!!f.isr_mensual,isr};
   }
   const c=contextoIncidenciaNomina(w,sem),x=c.parametros,f0=FISC(c.fecha_pago),fis=x?.subsidio==='NO'?{...f0,subsidio_pct:0}:f0;
-  const N=nominaSemanal(w,{...ctx,fecha:fis.fecha,...(x?{dias:c.dias,parametros:x}:{})}),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
+  // Quien entró a medio periodo sólo tiene sueldo desde su ingreso.
+  const previos=f.vigencia?.desde&&c.desde?Math.round((retFecha(f.vigencia.desde)-retFecha(c.desde))/86400000):0;
+  const N=nominaSemanal(w,{...ctx,incapacidadIMSS:ctx.incapacidadIMSS+previos,fecha:fis.fecha,...(x?{dias:c.dias,parametros:x}:{})}),base=r(N.bruto+ag),A=window.PLATINUM_AGUINALDO;
   const diasMes=typeof perfilNominaSemanal==='function'?perfilNominaSemanal(w,fis.fecha).dias_mes:null; // centro cuyo NOI usa el mes de 30.4 días
   return {metodo:'ART96_SEMANAL',bruto_ordinario:N.bruto,...comun,dias:c.dias,isr:g=>diasMes?isrOrdinarioSemanal(r(base+g),c.dias,fis,{diasMes,sinSubsidio:x?.subsidio==='NO'}):A.isrSemanalMotor(r(base+g),c.dias,fis,isrPeriodo)};
 }

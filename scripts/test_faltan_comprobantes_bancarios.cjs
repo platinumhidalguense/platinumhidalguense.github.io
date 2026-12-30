@@ -38,6 +38,7 @@ function contexto({originalesLeidos=originales,error=null}={}){
  ctx.modal=html=>{document.getElementById('modals').innerHTML=`<div class="overlay"><div class="modal lg">${html}</div></div>`;};
  ctx.closeModal=()=>{document.getElementById('modals').innerHTML='';};
  ctx.concSemanaDefault=()=>37;ctx.semRange=()=>rango;ctx.ctrlEsperadosPagoSemana=sem=>{ctx.semanaPedida=sem;return esperados;};
+ ctx.aguinaldoLeerLineas=async()=>[];ctx.jornadaLeerEventos=async()=>[];ctx.aguinaldoEnPeriodo=ctx.jornadaEnPeriodo=(x,w,s)=>x.trabajador_id===w.id&&x.semana===s;
  ctx.PLATINUM_CIERRES={asegurarSemana:async sem=>{ctx.asegurada=sem;}};
  ctx.openImportPago=o=>ctx.importar.push(o);
  const q={filtros:[],select(c){this.cols=c;return this;},eq(k,v){this.filtros.push(['eq',k,v]);return this;},is(k,v){this.filtros.push(['is',k,v]);return this;},gte(k,v){this.filtros.push(['gte',k,v]);return this;}};
@@ -73,6 +74,13 @@ function contexto({originalesLeidos=originales,error=null}={}){
  eq([conPago.filas.map(f=>f.estado),conPago.otrosMedios.length],[['BANCO_PENDIENTE'],0],'sin transferencia esperada, pero con evidencia bancaria: se muestra');
  const todo=api.clasificar({esperados:[{w:A,metodo:'TRANSFERENCIA'}],pagos,originales:[],sem:37,anio:2026,rango});
  eq([todo.faltan.length,todo.totales.REGISTRADO],[0,1],'todos con comprobante: nada falta');
+ // Con todas las faltas del periodo el neto queda en cero: no hay transferencia que comprobar (30/12/2026).
+ const T='TRANSFERENCIA',enCero=esp=>{const r=api.clasificar({esperados:esp,pagos:[],originales:[],sem:37,anio:2026,rango});return [r.filas.map(f=>f.w.id),r.enCero.map(x=>x.w.id)];};
+ eq(enCero([{w:E,metodo:T,monto:0,prevision:0},{w:A,metodo:T,monto:1200,prevision:0}]),[['a'],['e']],'neto en cero: no se le pide comprobante');
+ eq(enCero([{w:E,metodo:T,monto:0,prevision:500}]),[['e'],[]],'si cobra previsión social, sí hay transferencia');
+ eq(enCero([{w:E,metodo:T,monto:0},{w:E,metodo:T,tipo:'AGUINALDO',monto:900}]),[['e'],[]],'nómina en cero con aguinaldo por pagar: se pide');
+ eq([enCero([{w:E,metodo:T,monto:null,revisar:'Sin sueldo'}]),enCero([{w:E,metodo:T,monto:0,revisar:'Sin sueldo'}]),enCero([{w:E,metodo:T}])],[[['e'],[]],[['e'],[]],[['e'],[]]],'un importe sin calcular no se toma como cero');
+ eq(api.clasificar({esperados:[{w:A,metodo:T,monto:0}],pagos,originales:[],sem:37,anio:2026,rango}).totales.REGISTRADO,1,'si aun así hubo pago, se muestra');
 
  /* ---------- Vista ---------- */
  const ctx=contexto();await ctx.PLATINUM_FALTAN_COMPROBANTES.abrir();
@@ -102,6 +110,13 @@ function contexto({originalesLeidos=originales,error=null}={}){
 
  const vacio=contexto({originalesLeidos:[]});vacio.PAGOS=[];await vacio.PLATINUM_FALTAN_COMPROBANTES.abrir(37);
  eq(vacio.document.querySelectorAll('[data-fc-estado]').length,6,'sin originales: todos los de transferencia faltan');
+ const cero=contexto({originalesLeidos:[]});cero.PAGOS=[];cero.ctrlEsperadosPagoSemana=()=>[{w:E,metodo:T,monto:0,prevision:0}];await cero.PLATINUM_FALTAN_COMPROBANTES.abrir(37);
+ ok(cero.document.querySelectorAll('[data-fc-estado]').length===0&&/1 persona\(s\) con neto en cero/.test(cero.document.querySelector('[data-fc-cero]').textContent)&&/nadie tiene una transferencia por comprobar/.test(cero.document.getElementById('fc-out').textContent),'la lista lo explica y no lo deja pendiente');
+ // Sueldo en cero, pero con aguinaldo u horas extra que se pagan en esa nómina: sí hay transferencia que comprobar.
+ const pide=async(ag,he,esp=[{w:E,metodo:T,monto:0,prevision:0}])=>{const c=contexto({originalesLeidos:[]});c.PAGOS=[];c.ctrlEsperadosPagoSemana=()=>esp;if(ag instanceof Error)c.aguinaldoLeerLineas=async()=>{throw ag;};else c.aguinaldoLeerLineas=async()=>ag;c.jornadaLeerEventos=async()=>he;await c.PLATINUM_FALTAN_COMPROBANTES.abrir(37);return c.document.querySelectorAll('[data-fc-estado]').length;};
+ const linea=(x={})=>({trabajador_id:'e',semana:'S37',estado:'APLICADO',...x});
+ eq([await pide([linea()],[]),await pide([],[linea()]),await pide([linea({estado:'CANCELADO'})],[linea({semana:'S36'})]),await pide([linea({trabajador_id:'a'})],[])],[1,1,0,0],'sólo si es suyo, está aplicado y se paga esa semana');
+ eq(await pide(Error('sin conexión'),[]),1,'si no se pudo consultar, se pide');eq(await pide([linea()],[],[{w:E,metodo:T,monto:0,prevision:0,cierre:{id:'c'}}]),0,'con la nómina autorizada vale su fotografía');
  const falla=contexto({error:'sin permiso'});await falla.PLATINUM_FALTAN_COMPROBANTES.abrir(37);
  ok(/No se pudo revisar: sin permiso/.test(falla.document.getElementById('fc-out').innerHTML)&&!falla.document.getElementById('fc-btn').disabled,'error visible y el botón vuelve a habilitarse');
  const semMala=contexto();await semMala.PLATINUM_FALTAN_COMPROBANTES.abrir();semMala.document.getElementById('fc-sem').value='';await semMala.document.getElementById('fc-btn').onclick();

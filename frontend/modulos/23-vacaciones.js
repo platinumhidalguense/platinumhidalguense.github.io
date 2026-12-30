@@ -280,8 +280,23 @@ async function vacAnulados(trabId){
 }
 /* guardarNuevo y guardarCambio ya devuelven frases completas; el prefijo es para lo que contesta la base. */
 function vacFallo(e,prefijo){return e.code?textoNoGuardado(e,prefijo):e.message;}
+/* Días laborables del periodo con falta ya descontada en la nómina; null si no se pudo leer. */
+async function vacDiasConFalta(trabId,d1,d2){
+  const f=await sb.from('incidencias_empleados').select('fecha_aplicacion').eq('empleado_id',trabId).eq('clase','AUSENCIA').eq('estado','APLICADO').gte('fecha_aplicacion',d1).lte('fecha_aplicacion',d2);
+  if(f.error||!Array.isArray(f.data))return null;
+  const no=new Set(detalleDiasVac(d1,d2).excluidos.map(x=>x.fecha));
+  return [...new Set(f.data.map(x=>x.fecha_aplicacion))].filter(x=>!no.has(x)).sort();
+}
 async function vacRecuperar(tabla,id,trabId){
   if(!esAdmin()||!confirm('¿Recuperar este registro? Volverá a contar en el saldo o en la prima.'))return;
+  if(tabla==='vacaciones'){
+    const v=await sb.from('vacaciones').select('*').eq('id',id).maybeSingle(),x=v.data;
+    if(v.error||!x){toast('Sigue anulado: no se pudo leer el registro. Intenta de nuevo.','err');return;}
+    if(['VACACIONES','PERMISO CON GOCE'].includes(x.tipo)&&!vacEsAjuste(x)){
+      const caen=await vacDiasConFalta(trabId,String(x.fecha_inicio).slice(0,10),String(x.fecha_fin).slice(0,10));
+      if(!caen||caen.length){toast(caen?`Sigue anulado. Ya tiene falta descontada el ${caen.map(fmtD).join(', ')}. Anúlala primero en el calendario de su ficha.`:'Sigue anulado: no se pudo revisar si esos días ya tienen falta. Intenta de nuevo.','err');return;}
+    }
+  }
   markWrite();
   const r=await guardarCambio(tabla,id,{activo:true,motivo_anulacion:null,actualizado_por:USER.email},null,{filtro:q=>q.eq('activo',false)});
   if(r.error){toast(vacFallo(r.error,'Sigue anulado: '),'err');return;}
@@ -289,7 +304,7 @@ async function vacRecuperar(tabla,id,trabId){
 }
 function vacEditar(id){
   const v=VAC.find(x=>x.id===id);if(!v||!$('vc-tipo'))return;
-  window._VACED={id:v.id,updated_at:v.updated_at,ajuste:vacEsAjuste(v),d1:String(v.fecha_inicio).slice(0,10),d2:String(v.fecha_fin).slice(0,10),dias:v.dias};
+  window._VACED={id:v.id,updated_at:v.updated_at,ajuste:vacEsAjuste(v),d1:String(v.fecha_inicio).slice(0,10),d2:String(v.fecha_fin).slice(0,10),dias:v.dias,tipo:v.tipo};
   $('vc-tipo').value=v.tipo;$('vc-tipo').disabled=vacEsAjuste(v);$('vc-d1').value=String(v.fecha_inicio).slice(0,10);$('vc-d2').value=String(v.fecha_fin).slice(0,10);vcDias();
   $('vc-dias').value=v.dias;$('vc-notas').value=v.notas||'';
   $('vc-titulo').textContent=`Editar ${vacEsAjuste(v)?'ajuste de saldo':v.tipo} del ${fmtD(v.fecha_inicio)}`;$('vc-btn').textContent='Guardar cambios';$('vc-cancelar').classList.remove('hide');
@@ -328,6 +343,11 @@ async function saveVac(trabId){
   if(lectura.error||!Array.isArray(lectura.data)){toast('No se guardó: no se pudo revisar lo que esta persona ya tiene registrado. Intenta de nuevo.','err');return;}
   VAC=VAC.filter(v=>v.trabajador_id!==trabId).concat(lectura.data.filter(v=>v.id!==op.id));
   const otros=VAC.filter(v=>v.trabajador_id===trabId&&v.activo&&v.id!==ed?.id),encima=v=>v.fecha_inicio<=d2&&v.fecha_fin>=d1&&!vacEsAjuste(v);
+  if(['VACACIONES','PERMISO CON GOCE'].includes(tipo)&&!ed?.ajuste&&!(ed&&d1===ed.d1&&d2===ed.d2&&tipo===ed.tipo)){
+    const caen=await vacDiasConFalta(trabId,d1,d2);
+    if(!caen){toast('No se guardó: no se pudo revisar si esos días ya tienen falta. Intenta de nuevo.','err');return;}
+    if(caen.length){toast(`No se guardó. Ya tiene falta descontada el ${caen.map(fmtD).join(', ')}. Anúlala primero en el calendario de su ficha; si no, perdería la falta y el día de ${tipo==='VACACIONES'?'vacaciones':'permiso'}.`,'err');return;}
+  }
   if(tipo==='VACACIONES'){
     const s=saldoVac(w),propio=ed?VAC.find(v=>v.id===ed.id&&v.activo&&v.tipo==='VACACIONES'&&v.fecha_inicio>=s.aniv&&v.fecha_inicio<s.vigencia):null,saldo=s.saldo+(propio?.dias||0);
     if(s.vigencia&&d1>=s.vigencia){
