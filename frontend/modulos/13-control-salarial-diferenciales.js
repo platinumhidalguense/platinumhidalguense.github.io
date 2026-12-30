@@ -377,32 +377,59 @@ async function pcDatosFrescos(codigo){
   const ingresos=(rs[0].data||[]).some(w=>w.periodo_pago==='QUINCENAL')?await proyLeerIngresosParciales(ids):[];
   return {all:rs[0].data||[],desc:rs[1].data||[],difs:rs[2].data||[],altas:rs[3].data||[],fintrans:rs[4].data||[],historicos,aguinaldos,jornadas,ingresos};
 }
+/* Contratistas con gente en el centro elegido (o en toda la empresa) para esas fechas: la misma vigencia que usa el archivo,
+   más las bajas del periodo por su finiquito. El catálogo no cuenta: quien no tiene personal ahí no genera nada. */
+function pcConPresencia(all,oid,d1,d2){
+  const esta=w=>{const [a,b]=rangoPropioDe(w,d1,d2);return asVigenteSemana(w,a,b)||(w.fecha_baja>=a&&w.fecha_baja<=b);};
+  return [...new Set(all.filter(w=>(!oid||w.obra_id===oid)&&['ACTIVO','BAJA'].includes(w.estatus)&&String(w.contratista||'').trim()&&esta(w))
+    .map(w=>String(w.contratista).trim()))].sort((a,b)=>a.localeCompare(b,'es'));
+}
+/* Contratistas que sólo están en una nómina ya autorizada de ese centro: su gente pudo cambiar después de centro o de contratista. */
+function pcSellados(versiones,periodo){
+  const filas=(versiones?.cierres||[]).filter(c=>['AUTORIZADO','TIMBRADO','PAGADO'].includes(c.estado)).flatMap(c=>c.snapshot?.modelo?.filas||[]);
+  return [...new Set(filas.filter(f=>periodo==='TODOS'||f.fin||(f.w.periodo_pago||'SEMANAL')===periodo).map(f=>String(f.w.contratista||'').trim()).filter(Boolean))];
+}
+/* Pinta las casillas, siempre vacías al abrir o al cambiar de centro. Al mover las fechas se conserva lo ya marcado. Ningún botón
+   de aquí dice «marcar»: CAPTURA lo tomaría por uno que guarda y preguntaría al cerrar. */
+function pcContratistas(deCero=false){
+  const caja=$('pc-cts');if(!caja)return;
+  const marcados=window._PCSEL||(window._PCSEL=new Set());
+  if(deCero===true)marcados.clear();
+  else (window._PCCT||[]).forEach((c,i)=>{const x=$('pc-ct-'+i);if(x)x.checked?marcados.add(c):marcados.delete(c);});
+  const d1=$('pc-d1').value,d2=$('pc-d2').value,oid=$('pc-obra').value,bien=d1&&d2&&d1<=d2;
+  const mas=window._PCMAS?.clave===[oid,d1,d2].join('|')?window._PCMAS.cts:[];
+  const cts=window._PCCT=bien?[...new Set([...pcConPresencia(window._PC||[],oid,d1,d2),...mas])].sort((a,b)=>a.localeCompare(b,'es')):[];
+  const donde=oid?OBRAS.find(o=>o.id===oid)?.nombre||'este centro':'los centros de esta empresa';
+  caja.innerHTML=!bien?'<p class="fhint" role="status">Revisa las fechas para ver a los contratistas.</p>'
+    :!cts.length?`<p class="fhint" role="status">Ningún contratista tiene personal en ${esc(donde)} del ${fmtD(d1)} al ${fmtD(d2)}. Cambia el centro o las fechas.</p>`
+    :`<p class="fhint">Con personal en ${esc(donde)} en estas fechas. Sólo se genera a quienes marques.${cts.length>1?' <button type="button" class="btn" onclick="pcMarcarTodos()">Seleccionar todos</button>':''}</p>`
+      +cts.map((c,i)=>`<label style="display:inline-flex;gap:8px;align-items:center;min-width:220px;padding:5px 6px"><input type="checkbox" id="pc-ct-${i}"${marcados.has(c)?' checked':''} style="width:18px;height:18px;flex:none;margin:0"><span>${esc(c)}</span></label>`).join('');
+}
+function pcMarcarTodos(){(window._PCCT||[]).forEach((c,i)=>{const x=$('pc-ct-'+i);if(x)x.checked=true;});}
 async function openProyContratista(){
   // Desde «Proyección de nómina» conserva la semana, las fechas y el tipo de periodo ya elegidos.
   let previo=null;if($('py-periodo')&&$('py-d1')?.value&&$('py-d2')?.value)try{previo={semana:Number(pySemanaSel('py')),d1:$('py-d1').value,d2:$('py-d2').value,periodo:$('py-periodo').value,destino:$('py-destino')?.value};}catch(e){}
   const [d1,d2]=previo?[previo.d1,previo.d2]:weekBounds(),codigo=EMPRESA_ACTIVA,semana=previo?.semana||isoWeek();
   try{
     const datos=await pcDatosFrescos(codigo);
-    window._PCEMP=codigo;window._PC=datos.all;
-    const cts=[...new Set(datos.all.filter(w=>String(w.contratista||'').trim()).map(w=>String(w.contratista).trim()).concat(CONTRATISTAS.map(x=>x.nombre).filter(Boolean)))].sort();
-    window._PCCT=cts;
+    window._PCEMP=codigo;window._PC=datos.all;window._PCMAS=null;
     modal(`
       <div class="m-head"><h2>Proyección por contratista · ${esc(EMPRESAS[codigo].corto)}</h2><button class="x" onclick="closeModal()">×</button></div>
       <div class="m-body">
         <p class="fhint">Un libro por contratista y por destino seleccionado. Nunca mezcla razones sociales. Mandan las fechas: cada centro se calcula con su propio número de semana para esos días.</p>
         <div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr">
-          ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,valorNumero:semana}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${semana}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2')"></div>`}
-          <div><label>Del día</label><input id="pc-d1" type="date" value="${d1}"></div>
-          <div><label>Al día</label><input id="pc-d2" type="date" value="${d2}"></div>
-          <div><label>Periodo</label><select id="pc-periodo" onchange="periodoSincroniza('pc')"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
+          ${window.PLATINUM_PERIODOS?window.PLATINUM_PERIODOS.campo('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,valorNumero:semana,cb:'pcContratistas'}):`<div><label>No. de semana</label><input id="pc-sem" type="number" value="${semana}" oninput="semSincroniza('pc-sem','pc-d1','pc-d2',pcContratistas)"></div>`}
+          <div><label>Del día</label><input id="pc-d1" type="date" value="${d1}" oninput="pcContratistas()"></div>
+          <div><label>Al día</label><input id="pc-d2" type="date" value="${d2}" oninput="pcContratistas()"></div>
+          <div><label>Periodo</label><select id="pc-periodo" onchange="periodoSincroniza('pc',pcContratistas)"><option value="SEMANAL">Solo semanales</option><option value="QUINCENAL">Solo quincenales</option><option value="TODOS">Todos</option></select></div>
         </div>
-        <div style="margin-top:12px"><label>Centro de trabajo</label><select id="pc-obra" onchange="if(window.PLATINUM_PERIODOS?.estricto(OBRAS.find(o=>o.id===(this.value||OBRA?.id))))window.PLATINUM_PERIODOS.montar('pc',{}).catch(e=>toast(e.message,'err'))">
+        <div style="margin-top:12px"><label>Centro de trabajo</label><select id="pc-obra" onchange="pcContratistas(true);if(window.PLATINUM_PERIODOS?.estricto(OBRAS.find(o=>o.id===(this.value||OBRA?.id))))window.PLATINUM_PERIODOS.montar('pc',{cb:'pcContratistas'}).catch(e=>toast(e.message,'err'))">
           <option value="">Todos los centros de esta empresa</option>
           ${obrasEmpresa(codigo).map(o=>`<option value="${o.id}" ${OBRA?.id===o.id?'selected':''}>${esc(o.nombre)}</option>`).join('')}
         </select></div>
         ${proySelector('pc-destino')}
         <div class="sect" style="margin-top:14px">Contratistas — selecciona los que necesites</div>
-        ${cts.map((c,i)=>`<label style="display:inline-flex;gap:8px;align-items:center;min-width:220px;padding:5px 6px"><input type="checkbox" id="pc-ct-${i}" checked style="width:18px;height:18px;flex:none;margin:0"><span>${esc(c)}</span></label>`).join('')}
+        <div id="pc-cts"></div>
       </div>
       <div class="m-foot">
         <button class="btn" onclick="closeModal()">Cancelar</button>
@@ -413,7 +440,8 @@ async function openProyContratista(){
     // Un centro donde todos cobran por quincena abre en su quincena, no en una semana con 0 personas.
     const suyos=previo||!OBRA||window.PLATINUM_PERIODOS?.estricto(OBRA)?[]:datos.all.filter(w=>w.obra_id===OBRA.id&&w.estatus==='ACTIVO');
     if(suyos.length&&suyos.every(w=>w.periodo_pago==='QUINCENAL')){$('pc-periodo').value='QUINCENAL';periodoSincroniza('pc');}
-    if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null}).catch(e=>toast(e.message,'err'));
+    pcContratistas(true);
+    if(window.PLATINUM_PERIODOS?.estricto(OBRA))window.PLATINUM_PERIODOS.montar('pc',{obra:OBRA,clave:previo?semana:null,fecha:previo?d1:null,cb:'pcContratistas'}).catch(e=>toast(e.message,'err'));
   }catch(e){toast(e.message,'err');}
 }
 /* «Por contratista» abarca varios centros y cada uno numera sus semanas desde su inicio. El periodo elegido se
@@ -457,7 +485,7 @@ function pcSemanasCentros(filas,semDe){
 async function exportProyContratista(eleccion){
   if(window._PROY_EXPORTANDO)return;
   const cts=(window._PCCT||[]).filter((c,i)=>$('pc-ct-'+i)?.checked);
-  if(!cts.length){toast('Selecciona al menos un contratista.','err');return;}
+  if(!cts.length){const a=$('pc-d1').value,b=$('pc-d2').value;toast(!a||!b||a>b?'Revisa las fechas de la proyección.':'Selecciona al menos un contratista.','err');return;}
   const codigo=window._PCEMP;
   if(!codigo||codigo!==EMPRESA_ACTIVA){toast('Abre nuevamente la proyección de esta empresa.','err');return;}
   let semN,rot;try{const p=window.PLATINUM_PERIODOS?.seleccionado('pc');semN=p?String(p.semana):($('pc-sem').value||isoWeek());rot=p?window.PLATINUM_PERIODOS.rotulo(p):'SEMANA '+semN;}catch(e){toast(e.message,'err');return;}
@@ -481,11 +509,14 @@ async function exportProyContratista(eleccion){
     if(!candidatos.length)throw Error('No hay personal para esos contratistas y fechas.');
     if(periodo!=='QUINCENAL')pcExigirMismasFechas(candidatos.flatMap(c=>c.act).filter(w=>periodoPago(w)==='SEMANAL'),d1,d2);
     const versiones=await pcVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,d1,d2,periodo,candidatos.flatMap(c=>[...c.act,...c.fins]));
+    // La lista se armó al abrir: si alguien más tiene nómina en este centro y no se ofreció, se agrega y se avisa antes de generar.
+    const sellados=pcSellados(versiones,periodo),fuera=[...new Set([...pcConPresencia(datos.all,oid,d1,d2),...sellados])].filter(c=>!window._PCCT.includes(c));
+    if(fuera.length){window._PC=datos.all;window._PCMAS={clave:[oid,d1,d2].join('|'),cts:sellados};pcContratistas();throw Error(`la lista no incluía a ${fuera.join(', ')}. ${fuera.length===1?'Ya aparece, sin marcar: márcalo si lo necesitas':'Ya aparecen, sin marcar: márcalos si los necesitas'} y vuelve a generar.`);}
     if(versiones)candidatos.forEach(c=>Object.assign(c,window.PLATINUM_FLOWS.filtrarAbiertos(c.act,c.fins,versiones)));
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
     previo={DESC,DIFS,FINTRANS,INGRESOS:globalThis._PY_INGRESOS_PARCIALES};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;globalThis._PY_INGRESOS_PARCIALES=datos.ingresos;
-    const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[],otraFoto=[];
+    const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[],otraFoto=[],sinGente=[];
     // Cada trabajador con la semana de SU centro para las fechas elegidas (diferenciales, incidencias y créditos).
     const semDe=w=>pcSemanaTrabajador(w,sem,d1);
     const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits,semDe)}));
@@ -499,7 +530,7 @@ async function exportProyContratista(eleccion){
       if(window.__PLATINUM_REQUIERE_FLUJO&&!window.PLATINUM_FLOWS)throw Error('El módulo de coordinación no cargó. Recarga la plataforma.');
       if(window.PLATINUM_FLOWS)m=await window.PLATINUM_FLOWS.versionarModelo(m,{obras:oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,periodo,contratista:c.ct,desde:d1,hasta:d2,versiones});
       aguinaldoExigirCompleto(m,datos.aguinaldos,{periodo,trabajadores:c.ids});jornadaExigirCompleto(m,datos.jornadas,{periodo,trabajadores:c.ids});
-      if(!m.filas.length)continue;
+      if(!m.filas.length){sinGente.push(c.ct);continue;}
       // El libro se rotula con el número del centro cuando es uno solo; con numeraciones distintas mandan las fechas.
       const centros=rot.startsWith('NOI')?[]:pcSemanasCentros(m.filas,semDe),numeros=[...new Set(centros.map(x=>x[1]))];
       const rotulo=numeros.length>1?`DEL ${d1} AL ${d2}`:numeros.length===1?'SEMANA '+numeros[0].replace('S',''):rot;
@@ -518,7 +549,7 @@ async function exportProyContratista(eleccion){
     // Restaurar ANTES de las operaciones asíncronas de auditoría/descarga.
     await registrarBitacoraNomina(registros,{silencioso:false});
     for(const x of libros)await dl(x.wb,x.nombre);
-    closeModal();toast(`${libros.length} archivo(s) generado(s) con detalle de retenciones.`,'ok');
+    closeModal();toast(`${libros.length} archivo(s) generado(s) con detalle de retenciones.${sinGente.length?` Sin nadie que pagar en ese periodo: ${sinGente.join(', ')}.`:''}`,'ok');
   }catch(e){toast('No se generó la proyección: '+e.message,'err');}
   finally{if(previo){DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;}window._PROY_EXPORTANDO=false;for(const id of ['pc-btn','pc-ambas'])if($(id))$(id).disabled=false;}
 }

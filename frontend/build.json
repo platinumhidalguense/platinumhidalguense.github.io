@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29.16",
-  "entry": "assets/platinum-app.3fe7d14e07464d33.js",
-  "sha256": "3fe7d14e07464d33f3780f9face43f7ac756a4553ab7dceb69d42795f6a4da78",
-  "integrity": "sha384-u8mU04zGeIV69gmuA1EwRy3yR28dwLes5FCdhwOJCf/EALT16ZJU3ipzQ5o6nMiP",
+  "version": "2026-12-29.17",
+  "entry": "assets/platinum-app.ff2029005034a6df.js",
+  "sha256": "ff2029005034a6dfbf3949843b6610f55c9f66907cc9cf7c1885f54a124f6ce2",
+  "integrity": "sha384-gmpi5tT5o1CvimQzSAYiuSdLflqnQwDndOAnCqlcxNrBixYNm1jEUP+2BsXd06+e",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "c4eafd56de2b731276d6f30c6f08b7ee3f723d0a4d4ff85ba433a20a4bac67ca",
@@ -17,7 +17,7 @@
     },
     {
       "path": "frontend/modulos/01-sesion-centros-sincronizacion.js",
-      "sha256": "5a8716870bf14e0cb6252484f8926824992eeae5311bd6b35ffd8a138bfafeca"
+      "sha256": "33df79163ef918c95d49d9b918437af4560e020ebca8f55f18fc26ed40d68a0d"
     },
     {
       "path": "frontend/modulos/02-asistente-extractores.js",
@@ -65,7 +65,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "b1d8c78f9f65b3d303314742ea4339116739017ddc12177571d393774945a7e3"
+      "sha256": "4928faceb99d70c4e55985d80daad1bd3aa542277954f9174feb177f00d0c407"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
