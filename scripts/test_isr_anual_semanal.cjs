@@ -60,6 +60,11 @@ const DATA=()=>({ejercicio:2026,ultima:S.ULTIMA,filas:J(filas)});
  // Identidad: número, nombre, salario, quincenal y archivo de otra nómina.
  {const x=datos(w(1));x[2]=380;const y=datos(w(2));y[1]='OTRA PERSONA';const z=[7,nombre(w(7)),450,139800,0,1,S.noi(A,{total:139800,subsidio:0,retenido:1})],q=B.isrAProponer(B.isrALeerLibro(S.libro([x,y,z])),DATA(),modelo(W));eq(q.filas.length,0);ok(/salario diario/.test(q.omitidas[0].motivo)&&/número y nombre/.test(q.omitidas[1].motivo)&&/número y nombre/.test(q.omitidas[2].motivo));}
  falla(()=>B.isrAProponer(B.isrALeerLibro(S.libro([datos(w(1))],{periodo:'Del 21/Dic/26 al 27/Dic/26'})),DATA(),modelo(W)),/la última del año en este centro es del 28\/12\/2026 al 31\/12\/2026/);
+ // Días propios de una persona (Parámetros de nómina): vale el desglose de su grupo, no el del centro; los demás, al revés.
+ {const suyo={...S.PERIODO,hasta:'2027-01-03',parametros:{...S.PERIODO.parametros,dias_pago:7}},P=B.PLATINUM_PERIODOS;B.PLATINUM_PERIODOS={...P,propio:(o,id,q)=>id===w(1).id&&(q.semana===23||q.desde===suyo.desde&&q.hasta===suyo.hasta)?suyo:null};
+  try{const de=periodo=>B.isrAProponer(B.isrALeerLibro(S.libro([datos(w(1)),datos(w(2))],periodo?{periodo}:{})),DATA(),modelo(W)),grupo=de('Del 28/Dic/26 al 03/Ene/27'),centro=de();
+   eq([grupo.filas.map(x=>x.entrada.no_trab),centro.filas.map(x=>x.entrada.no_trab)],[[1],[2]],'cada quien con el desglose de sus días');ok(/es del 28\/12\/2026 al 03\/01\/2027 y su nómina es del 28\/12\/2026 al 31\/12\/2026/.test(grupo.omitidas[0].motivo)&&/es del 28\/12\/2026 al 31\/12\/2026 y su nómina es del 28\/12\/2026 al 03\/01\/2027/.test(centro.omitidas[0].motivo),JSON.stringify([grupo.omitidas,centro.omitidas]));
+   eq(grupo.filas[0].entrada.gravable_acumulado,c2(ACUM[1][0]-B.nominaSemanal(w(1),{dias:7,parametros:{...S.PERIODO.parametros,dias_pago:7},fecha:'2026-12-30'}).bruto),'se le restan sus siete días');falla(()=>de('Del 21/Dic/26 al 27/Dic/26'),/la última del año/);}finally{B.PLATINUM_PERIODOS=P;}}
 
  /* ---------- Aplicación a la proyección ---------- */
  const guardar=q=>{filas=q.filas.map(({entrada:{trabajador_id,...entradas}})=>({id:'r'+entradas.no_trab,trabajador_id,no_trab:entradas.no_trab,desde:S.ULTIMA.desde,hasta:S.ULTIMA.hasta,vigente:true,revision:1,entradas:J(entradas)}));};guardar(p);

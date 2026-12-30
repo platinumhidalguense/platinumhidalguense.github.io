@@ -31,11 +31,12 @@ function contextoArchivoNOI({filas='',nombre='',obras=[]}={}){
 }
 /* Motivos, en palabras, por los que el archivo no parece ser del periodo o centro abiertos. [] = nada que lo contradiga.
    esperado: {desde,hasta,numeros:[números con que se conoce el periodo],obraId,obraNombre,ejercicio} */
-function contradiccionesNOI(ctx,{desde='',hasta='',numeros=[],obraId=null,obraNombre='',ejercicio=null}={}){
+function contradiccionesNOI(ctx,{desde='',hasta='',numeros=[],obraId=null,obraNombre='',ejercicio=null,propios=[]}={}){
   const f=v=>String(v).split('-').reverse().join('/'),m=[];
-  if(ctx.desde&&desde&&hasta){if(ctx.hasta<desde||ctx.desde>hasta)m.push(`el archivo dice del ${f(ctx.desde)} al ${f(ctx.hasta)}, y aquí se trabaja del ${f(desde)} al ${f(hasta)}`);}
+  // propios: días de quienes no siguen al centro en esta nómina. Entonces el archivo debe ser de uno de esos rangos exactos.
+  if(ctx.desde&&desde&&hasta){if(propios.length?![{desde,hasta},...propios].some(p=>p.desde===ctx.desde&&p.hasta===ctx.hasta):ctx.hasta<desde||ctx.desde>hasta)m.push(`el archivo dice del ${f(ctx.desde)} al ${f(ctx.hasta)}, y aquí se trabaja del ${f(desde)} al ${f(hasta)}`);}
   else if(ctx.semanas.length&&numeros.length&&!ctx.semanas.some(s=>numeros.map(Number).includes(s)))m.push(`el archivo dice semana ${ctx.semanas.join(' y ')}, y aquí se trabaja la ${numeros[0]}`);
-  else if(ctx.anios.length&&(ejercicio||desde&&hasta)){const ok=ejercicio?[Number(ejercicio)]:[Number(desde.slice(0,4)),Number(hasta.slice(0,4))];if(!ctx.anios.some(a=>ok.includes(a)))m.push(`el archivo dice ${ctx.anios.join(' y ')}, y aquí se trabaja ${ok[ok.length-1]}`);}
+  else if(ctx.anios.length&&(ejercicio||desde&&hasta)){const ok=ejercicio?[Number(ejercicio)]:[...propios.map(p=>Number(p.hasta.slice(0,4))),Number(desde.slice(0,4)),Number(hasta.slice(0,4))];if(!ctx.anios.some(a=>ok.includes(a)))m.push(`el archivo dice ${ctx.anios.join(' y ')}, y aquí se trabaja ${ok[ok.length-1]}`);}
   if(obraId&&ctx.centros.length&&!ctx.centros.some(c=>c.id===obraId))m.push(`el archivo dice ${ctx.centros.map(c=>c.nombre).join(' y ')}, y aquí está abierto ${obraNombre||'otro centro'}`);
   return m;
 }

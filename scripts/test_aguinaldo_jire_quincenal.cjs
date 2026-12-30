@@ -54,7 +54,7 @@ const today=()=>'2026-12-12';
 `+code.join('\n'),box);
 for(const m of ['98-periodos-noi','72-aguinaldo-nucleo','74-aguinaldo-corrida','75-faltas-historicas','77-aguinaldo-evidencias'])vm.runInContext(fs.readFileSync('frontend/modulos/'+m+'.js','utf8'),box);
 const descargas=[];
-Object.assign(box,{toast:(s,t)=>{(box.avisos=box.avisos||[]).push({s,t});},puedeEditarTrabajador:()=>false,razonSocialEmpresa:()=>'RAZÓN FICTICIA',dl:async(wb,name)=>{descargas.push({wb,name});},esVip:()=>true,
+Object.assign(box,{fechaMexico:require('./soporte_semana_operativa.cjs').fechaMexico,toast:(s,t)=>{(box.avisos=box.avisos||[]).push({s,t});},puedeEditarTrabajador:()=>false,razonSocialEmpresa:()=>'RAZÓN FICTICIA',dl:async(wb,name)=>{descargas.push({wb,name});},esVip:()=>true,
  buildSheet:(rows,styles,widths,merges)=>{const ws={_rows:rows};rows.forEach((row,r)=>row.forEach((v,c)=>ws[box.XLSX.utils.encode_col(c)+(r+1)]={t:typeof v==='number'?'n':'s',v}));return ws;}});
 const UI=box.PLATINUM_AGUINALDO_UI,P=box.PLATINUM_PERIODOS,$=id=>document.getElementById(id);
 const click=el=>{assert(el,'elemento inexistente');el.dispatchEvent(new window.Event('click',{bubbles:true}));};

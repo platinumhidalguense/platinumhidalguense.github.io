@@ -64,6 +64,40 @@ siempre, al centavo.
   aguinaldo ya aplicados con los días anteriores: primero se anulan. Los pagos
   bancarios y los diferenciales guardados sólo se avisan.
 
+### Unos con unos días y otros con otros en la misma nómina
+
+En «¿A quién se aplica?» se elige todo el centro o sólo a quienes se marque, por
+contratista o persona por persona. No hay ninguna regla fija por contratista: se
+guarda la lista de personas elegidas.
+
+- Cada persona elegida lleva sus propias fechas, días, fecha de pago y parámetros
+  en las dos nóminas. Las demás siguen con los del centro. «Que sigan al centro»
+  la regresa, sola o con todo su grupo; quitarle la palomita al editar no basta.
+- La fecha de pago no se mueve al cambiar los días: queda la del centro o la que
+  se escriba.
+- El número de semana, el cierre, la fotografía, la conciliación con NOI y el banco
+  siguen siendo uno por centro: dentro van las dos clases de renglones y cada uno
+  de los elegidos lleva `periodo_propio` con sus fechas.
+- Quien elige días iguales a los del centro también queda fijo: si después cambia
+  el centro, esas personas conservan los suyos.
+- Quien entra después sigue al centro hasta que se le agregue. Los quincenales no
+  usan esta opción.
+- El ISR, el subsidio y los valores fiscales salen de los días y de la fecha de
+  pago de cada persona, con las mismas reglas al centavo de NOI. El INFONAVIT se
+  divide entre los días del bimestre del último día de su nómina, como en NOI: la
+  semana del 28/12 al 03/01 lleva los de enero y febrero.
+- En el código, las fechas de una persona se piden siempre con `periodoPropioDe`,
+  `rangoPropioDe`, `rangoRetencion` o `calendarioNominaDe`; nunca con las del
+  centro.
+- En el Conciliador se pueden elegir a la vez los reportes NOI de cada grupo. Se
+  cruzan juntos y cada archivo se revisa contra las fechas de su gente. Un renglón
+  en ceros no cuenta si esa persona trae su neto en el otro reporte (se dice en
+  pantalla); quien trae neto en los dos detiene la comparación.
+- El desglose anual de ISR de NOI también es uno por grupo: vale el que tiene las
+  fechas de cada persona.
+- Límite conocido: si un grupo cierra el año en una nómina distinta a la de su
+  centro, su ajuste anual de ISR no se puede registrar ahí.
+
 ## ISR de la semana al centavo con NOI
 
 Desde los pagos del 28/12/2026 el ISR ordinario de la semana se calcula como en NOI, con

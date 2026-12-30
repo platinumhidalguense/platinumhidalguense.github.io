@@ -8,7 +8,7 @@ const a={trabajador_id:w.id,obra_id:w.obra_id,periodo:w.fecha_baja,monto_aplicad
 const calls=[],b={DESC:[{trabajador_id:w.id,tipo:'INFONAVIT',activo:true,monto:240.05,excepciones:{S30:'DOBLE'}}],WORKERS:[w],_PY_FINIQUITOS_HISTORICOS:[a],
  redondearCentavos:n=>Math.round(Number(n)*100)/100,fullName:()=> 'PERSONA FICTICIA',asSinServicioSemana:()=>new Set(),asVigenteSemana:()=>false,
  proyLeerFiniquitos:async personal=>{calls.push(personal);return [a];}};
-vm.createContext(b);vm.runInContext(code,b);
+vm.createContext(b);require('./soporte_periodo_propio.cjs')(b);vm.runInContext(code,b);
 const get=(p=[w],h=[a])=>b.proyFiniquitosSemana(p,'2026-10-19','2026-10-25',h);
 assert.equal(get().length,1);
 assert.equal(get([w],[]).length,0);

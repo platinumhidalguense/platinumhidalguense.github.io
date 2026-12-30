@@ -705,4 +705,4 @@ function renunciaOpts(w,monto,fecha){
 /* Último día (domingo) de la semana de un cheque, según la fecha de inicio de la
    obra. Es la fecha con la que se llena el cheque y que DEBE salir igual en la
    carta de renuncia y el recibo de finiquito del legajo. */
-function domingoDeSemana(sem){const W=parseInt(normSem(sem))||0;return W?semRange(W)[1]:null;}
+function domingoDeSemana(sem,w){const W=parseInt(normSem(sem))||0;return W?(w&&periodoPropioDe(w,'S'+W)?.hasta)||semRange(W)[1]:null;}

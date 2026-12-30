@@ -115,6 +115,10 @@ const mapa=srv=>Object.fromEntries(srv.archivo.resoluciones.map(r=>[r.fila,r.est
  const t11=await abrir(s11);await t11.svc.marcarTodas(true);await t11.svc.revisar();const r11=t11.svc.resumenListas();
  eq([r11.listas.map(x=>x.fila),r11.vinculo_pendiente,(r11.excluidas.REVISION||[]).map(x=>x.fila),(r11.excluidas.PERIODO||[]).map(x=>x.fila)],[[3],1,[1],[2]],'sólo nombre → revisión; obligación cercana → periodo; obligación lejana → vinculación registrable');
  const pv11=t11.svc.estado().previa.filas;eq(pv11.map(p=>t11.svc.bloqueoVinculo(p)?.categoria||null),['REVISION','PERIODO',null],'el pie («Confirmar importación») aplica la misma regla que el lote');
+ // 9d bis. A quien lleva días propios (Parámetros de nómina) se le paga antes de que terminen: su obligación cuenta aunque acabe después; la de los demás, como siempre.
+ {const s=servidor(2,{1:'VINCULACION_PENDIENTE',2:'VINCULACION_PENDIENTE'}),f=s.archivo.propuesta.records[0].fecha,mas=(d,k)=>new Date(Date.parse(d+'T00:00:00Z')+k*864e5).toISOString().slice(0,10),desde=mas(f,-2),hasta=mas(f,4);
+  s.opciones={1:[{id:'P1',trabajador_id:'W1',semana:29,desde,hasta}],2:[{id:'P2',trabajador_id:'W2',semana:29,desde,hasta}]};globalThis.PLATINUM_PERIODOS={propio:(o,t,{semana})=>t==='W1'&&semana===29?{desde,hasta}:null};
+  try{const t=await abrir(s);await t.svc.marcarTodas(true);await t.svc.revisar();const r=t.svc.resumenListas();eq([r.listas.map(x=>x.fila),(r.excluidas.PERIODO||[]).map(x=>x.fila)],[[2],[1]],'sólo cambia para quien lleva días propios');}finally{delete globalThis.PLATINUM_PERIODOS;}}
  // 9e. (R3) Motivo: identidad débil se explica como identidad aunque la obligación sea de la misma semana; identidad
  //     fuerte con obligación de la misma semana no vinculada → revisión; de otra semana → periodo.
  const s12=servidor(3,{1:'VINCULACION_PENDIENTE',2:'VINCULACION_PENDIENTE',3:'VINCULACION_PENDIENTE'});s12.archivo.propuesta.records[0].asociacion={metodo:'NOMBRE_UNICO',estado:'ASOCIADO'};

@@ -11,7 +11,7 @@ const box={_uuid:()=>'nuevo',window:{_CTRLALT:[caso]},WORKERS:[w],OBRA:{id:'obra
  $:k=>els[k],semRange:()=>['2026-10-19','2026-10-25'],toast:m=>mensajes.push(m),confirm:()=>confirmar,markWrite:()=>{},ctrlFaltaScript:e=>e?.message||String(e),
  ctrlAuditar:async()=>{},loadObraData:async()=>{},openCtrlAltasCortas:()=>{},modal:()=>{},ctrlNav:()=>'',esc:String,fullName:()=>'',fmtD:String,
  sb:{from:tabla=>({insert:obj=>({select:async()=>{writes.push({tabla,obj});return{data:[{id:'caso'}],error};}}),update(obj){writes.push({tabla,obj});return {eq(){return this;},select(){return this;},then(resolve){return Promise.resolve(resolve({data:error?null:filas,error}));}};},select:()=>({eq(){return this;},maybeSingle:async()=>({data:caso,error:null})})})}};
-vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));vm.runInContext(guarda+parte,box);
+vm.createContext(Object.assign(box,require('./soporte_semana_operativa.cjs')));require('./soporte_periodo_propio.cjs')(box);box.rangoRetencion=()=>box.semRange();vm.runInContext(guarda+parte,box);
 (async()=>{
  assert.equal(box.ctrlDatosCasoNOI('','', 'PENDIENTE').dias,null);
  assert.equal(box.ctrlDatosCasoNOI('0','0','SIN_SERVICIO_CONFIRMADO').dias,0);

@@ -261,17 +261,17 @@ async function dl(wb,name){
 
 /* ---------- REQUISICIÓN DE TARJETAS (con VERIFICAR) ---------- */
 function reqCandidatos(d1,d2,sem,incluirRezago){
-  const enSemana=w=>{
+  const enSemana=(w,d1,d2)=>{ // los días de esa persona, no los del centro
     const reingreso=String(w.fecha_reingreso||'').slice(0,10);
     const ingreso=(reingreso&&reingreso<=d2?reingreso:String(w.fecha_alta||'')).slice(0,10);
     if(ingreso)return !!d1&&!!d2&&ingreso>=d1&&ingreso<=d2;
     return w.semana_ingreso&&String(w.semana_ingreso).replace(/\D/g,'')===String(sem);
   };
   const sinServicio=asSinServicioSemana(d1);
-  const act=WORKERS.filter(w=>asVigenteSemana(w,d1,d2)&&!sinServicio.has(w.id)
-    &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)));
-  const crear=act.filter(w=>String(w.cuenta).toUpperCase()==='CREAR'&&(incluirRezago||enSemana(w)));
-  const verificar=act.filter(w=>enSemana(w)&&String(w.cuenta).toUpperCase()!=='CREAR'&&w.cuenta);
+  const act=WORKERS.filter(w=>{const [a,b]=rangoPropioDe(w,d1,d2);return asVigenteSemana(w,a,b)&&!sinServicio.has(w.id)
+    &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>b));});
+  const crear=act.filter(w=>String(w.cuenta).toUpperCase()==='CREAR'&&(incluirRezago||enSemana(w,...rangoPropioDe(w,d1,d2))));
+  const verificar=act.filter(w=>enSemana(w,...rangoPropioDe(w,d1,d2))&&String(w.cuenta).toUpperCase()!=='CREAR'&&w.cuenta);
   return {crear,verificar};
 }
 function openRequisicion(){

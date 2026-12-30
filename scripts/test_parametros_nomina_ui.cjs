@@ -16,12 +16,20 @@ let datos=centros();
 const previa=q=>({hoy:'2026-12-29',firma:'f1',centros:q.obras.map(o=>({obra_id:o,nombre:datos.find(c=>c.obra_id===o).nombre,activos:1,cambia:true,mueve:true,
  primera:{semana:40,desde:q.fecha,hasta:q.corte||'2027-01-03',dias:4,fecha_pago:'2026-12-30',parametros:q.primera,cambia:true,antes:{desde:'2026-12-28',hasta:'2027-01-03',dias:7,fecha_pago:'2027-01-01'}},segunda:{semana:41,desde:'2027-01-01',hasta:'2027-01-10',dias:10,fecha_pago:'2027-01-08',parametros:q.segunda,cambia:true,antes:{desde:'2027-01-04',hasta:'2027-01-10',dias:7,fecha_pago:'2027-01-08'}},
  imss:o==='o1'?[{caso_id:'c1',numero:1,dias_primera:4,dias_segunda:8,semana_id_primera:'s1',semana_id_segunda:'s2'}]:[],bloqueos:plan?.[o]||[],avisos:[{tipo:'PAGOS',texto:'Aviso <i>de prueba</i>'}]}))});
+/* Días propios por persona: mismo contrato que el servidor. */
+const contr=w=>GENTE.find(g=>g.id===w)?.contratista||'';
+const mitad=(q,k)=>{const x=k==='primera'?[q.fecha,q.corte]:[P.repartir(q.fecha,q.corte).segunda.desde,'2027-01-10'];return {semana:k==='primera'?40:41,desde:x[0],hasta:x[1],fecha_pago:q[k].fecha_pago,parametros:{dias_laborables:q[k].dias_laborables,subsidio:q[k].subsidio,prestamos:q[k].prestamos}};};
+const suyas=(q,o)=>GENTE.filter(w=>w.obra_id===o&&q.personas.includes(w.id));
+const previaPersonas=q=>({hoy:'2026-12-29',firma:'fp',centros:q.obras.map(o=>{const c=datos.find(c=>c.obra_id===o),xs=suyas(q,o);return {obra_id:o,nombre:c.nombre,cambia:true,mueve:true,propios:(c.personas||[]).some(x=>q.personas.includes(x.trabajador_id)),personas:xs.map(w=>({trabajador_id:w.id,numero:w.no_trab,contratista:contr(w.id)})),
+ ...(q.quitar?{primera:null,segunda:null}:Object.fromEntries(['primera','segunda'].map(k=>[k,{...mitad(q,k),dias:P.repartir(q.fecha,q.corte)[k].dias,cambia:true,antes:{desde:'2026-12-28',hasta:'2026-12-31',dias:4,fecha_pago:'2026-12-30'}}]))),imss:[],bloqueos:plan?.[o]||[],avisos:[]};})});
+const guardarPersonas=q=>{datos=datos.map(c=>{if(!q.obras.includes(c.obra_id))return c;const resto=(c.personas||[]).filter(x=>!q.personas.includes(x.trabajador_id));return {...c,personas:q.quitar?resto:[...resto,...suyas(q,c.obra_id).map(w=>({trabajador_id:w.id,numero:w.no_trab,nombre:w.nombres,contratista:contr(w.id),estatus:'ACTIVO',lunes:q.fecha,primera:mitad(q,'primera'),segunda:mitad(q,'segunda')}))]};});};
 Object.assign(box,{today:()=>'2026-12-29',$:id=>document.getElementById(id),esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money:v=>Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),fmtD:f=>f?String(f).slice(0,10).split('-').reverse().join('/'):'',fullName:w=>[w.primer_apellido,w.segundo_apellido,w.nombres].join(' '),
  toast:(m,t)=>avisos.push([t||'',m]),textoError:e=>e.message,markWrite(){},puedeEditarTrabajador:()=>editor,closeModal(){},cargarValoresFiscales:async()=>true,
  modal:h=>{document.getElementById('modals').innerHTML='<div>'+h+'</div>';},fetchAllRows:async f=>f(),loadObraData:async()=>{centroRecargado++;},
- sb:{rpc:async(f,p)=>{assert.equal(f,'control_parametros_nomina');rpcs.push(J([p.p_accion,p.p_datos]));if(fallo)return {data:null,error:{message:fallo}};
+ sb:{rpc:async(f,p)=>{assert.equal(f,'control_parametros_nomina');rpcs.push(J([p.p_accion,p.p_datos]));if(fallo&&(!fallo.solo||fallo.solo===p.p_accion))return {data:null,error:{message:fallo.solo?fallo.texto:fallo}};
    if(p.p_accion==='LEER')return {data:{hoy:'2026-12-29',escritura,centros:J(datos)},error:null};
-   const r=previa(p.p_datos);if(p.p_accion==='PREVER'){if(espera)await espera;return {data:r,error:null};}
+   const r=p.p_datos.personas?previaPersonas(p.p_datos):previa(p.p_datos);if(p.p_accion==='PREVER'){if(espera)await espera;return {data:r,error:null};}
+   if(p.p_datos.personas){guardarPersonas(p.p_datos);return {data:{guardados:r.centros.length,centros:r.centros.map(c=>({...c,personas:c.personas.length,quitar:!!p.p_datos.quitar}))},error:null};}
    datos=datos.map(c=>p.p_datos.obras.includes(c.obra_id)?{...c,configurados:p.p_datos.restablecer?[]:[par('2026-12-28','2026-12-31','2026-12-30',4,'1'),par('2027-01-01','2027-01-10','2027-01-08',10,'2')],imss_pendientes:c.obra_id==='o1'?[40,41].map((s,i)=>({caso_id:'c1',numero:1,semana:s,dias:[4,8][i],movida:true})):[]}:c);return {data:{guardados:r.centros.length,centros:r.centros},error:null};},
   from:t=>{assert.equal(t,'trabajadores');lecturas++;const f=[];const q={select:()=>q,in:(k,v)=>{f.push(w=>v.includes(w[k]));return q;},eq:(k,v)=>{if(k!=='eliminado')f.push(w=>w[k]===v);return q;},then:(r,m)=>Promise.resolve({data:GENTE.filter(w=>f.every(g=>g(w))),error:null}).then(r,m)};return q;}},
  PLATINUM_PERIODOS:{cargar:async(o,a,forzar)=>{assert.equal(forzar,true);recargas.push(o);}}});
@@ -121,6 +129,62 @@ const abrir=async()=>{const p=P.abrir();if(!nativo())conClic();await p;await tur
   await cambiar('[data-pn-campo="prestamos"][data-k="primera"]',{value:'COMPLETO'});await pulsar('[data-pn="prever"]');eq([...document.querySelectorAll('[data-pn-regla]')].map(x=>x.textContent),['Cambia: préstamos en proporción → préstamos completos','Cambia: con subsidio → sin subsidio'],'la vista previa dice qué reglas cambian');box.sb.rpc=antes;}
  datos=centros();datos[0].configurados=[par('2026-12-28','2027-01-03','2026-12-31',7,'1',{subsidio:'NO'})];await abrir();await cambiar('#pn-fecha',{value:'2026-12-21'});
  eq([q('[data-pn-campo="fecha_pago"][data-k="segunda"]').value,q('[data-pn-campo="subsidio"][data-k="segunda"]').value],['2026-12-31','NO'],'desde la semana anterior, la segunda conserva lo guardado');
+
+ /* ---------- Días propios: por contratista o uno por uno ---------- */
+ {const partido=()=>[par('2026-12-28','2026-12-31','2026-12-30',4,'1'),par('2027-01-01','2027-01-10','2027-01-08',10,'2')],antesGente=GENTE.splice(0);
+  GENTE.push(...[[1,'UNO'],[2,'UNO'],[5,'DOS'],[6,'DOS'],[7,'DOS']].map(([no,c])=>persona(no,'o1',{contratista:c})),persona(3,'o2',{contratista:'UNO'}),persona(4,'o1',{periodo_pago:'QUINCENAL',contratista:'UNO'}));
+  datos=centros();datos[0]={...datos[0],activos:5,configurados:partido(),contratistas:[{nombre:'DOS',activos:3},{nombre:'UNO',activos:2}],personas:[]};
+  const marcar=async(s,v)=>{const e=q(s);assert(e,'casilla '+s);Object.defineProperty(e,'checked',{configurable:true,writable:true,value:v});r0().onchange({target:e});await turno();};
+  const radio=async v=>{const e=q('[data-pn-alcance="'+v+'"]');r0().onchange({target:e});await turno();await turno();};
+  await abrir();eq([q('#pn-dias').getAttribute('value'),!!q('[data-pn-contratistas]')],['4',false],'abre en lo que tiene el centro, para todos');
+  await radio('ALGUNAS');
+  eq([q('#pn-dias').getAttribute('value'),texto('#pn-dias2'),...['primera','segunda'].map(k=>q('[data-pn-campo="fecha_pago"][data-k="'+k+'"]').getAttribute('value'))],['7','7','2026-12-30','2027-01-08'],'propone la semana completa con los pagos del centro');
+  ok(/semana completa/.test(texto('[data-pn-propuesta]')));eq([...document.querySelectorAll('[data-pn-contratista]')].map(x=>[x.dataset.pnContratista,x.parentNode.textContent.replace(/\s+/g,' ').trim()]),[['DOS','DOS (3)'],['UNO','UNO (2)']],'los contratistas del centro y cuántos semanales tienen');
+  eq(document.querySelectorAll('[data-pn-persona]').length,5,'sin los quincenales');
+  const antes=rpcs.length;await pulsar('[data-pn="prever"]');eq(rpcs.length,antes,'sin elegir a nadie no consulta');ok(/un contratista o una persona/.test(avisos.at(-1)[1]));
+  await marcar('[data-pn-contratista="UNO"]',true);eq(texto('[data-pn-elegidos]'),'2 personas elegidas');
+  await marcar('[data-pn-persona="w5"]',true);eq([texto('[data-pn-elegidos]'),q('[data-pn-contratista="DOS"]').parentNode.textContent.includes('(1 de 3)')],['3 personas elegidas',true],'un contratista y además una persona suelta');
+  {const b=q('#pn-buscar');b.value='persona 6';r0().oninput({target:b});eq([...document.querySelectorAll('[data-pn-persona]')].map(x=>x.dataset.pnPersona),['w6'],'busca por nombre');b.value='';r0().oninput({target:b});eq(document.querySelectorAll('[data-pn-persona]').length,5);}
+  await pulsar('[data-pn="prever"]');
+  eq(rpcs.at(-1),['PREVER',{obras:['o1'],fecha:'2026-12-28',personas:['w1','w2','w5'],filtro:'UNO (2), DOS (1 de 3)',corte:'2027-01-03',primera:{fecha_pago:'2026-12-30',dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO'},segunda:{fecha_pago:'2027-01-08',dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO'}}],'lo que se envía');
+  ok(/3 personas: UNO \(2\), DOS \(1\)/.test(texto('#pn-previa')),texto('#pn-previa').slice(0,400));ok(/3Personas elegidas/.test(texto('#pn-previa .stats').replace(/\s/g,'').replace('Personaselegidas','Personas elegidas')),'calcula sólo a los elegidos');
+  ok(/Días de pago 7/.test(texto('#pn-previa'))&&/elige los dos archivos a la vez/.test(texto('[data-pn-noi-aparte]')),'qué hacer en NOI');ok(!/NOI_CONCILIA/.test(texto('#pn-previa')));
+  await marcar('[data-pn-persona="w5"]',false);eq(texto('#pn-previa'),'','cambiar la selección borra la vista previa');await marcar('[data-pn-persona="w5"]',true);await pulsar('[data-pn="prever"]');
+  q('#pn-ref').value='Se les paga la semana completa';await cambiar('#pn-ok',{checked:true});eq(q('#pn-guardar').textContent,'Guardar para 3 personas');recargas=[];await pulsar('#pn-guardar');await turno();await turno();
+  eq([rpcs.filter(x=>x[0]==='GUARDAR').at(-1)[1].personas,recargas],[['w1','w2','w5'],['o1']]);ok(/Guardado\. 3 personas de CENTRO UNO/.test(texto('[data-pn-hecho]')),texto('[data-pn-hecho]'));
+  const fila=texto('[data-pn-propios]');ok(/CENTRO UNO3 personas: UNO \(2\), DOS \(1 de 3\)/.test(fila)&&/2 de DOS/.test(fila),'dice quiénes son y cuántos del contratista siguen al centro: '+fila);ok(/7 días · se paga 30\/12\/2026/.test(fila));
+  eq([q('#pn-dias').getAttribute('value'),!!q('[data-pn-contratistas]')],['4',false],'el centro conserva sus cuatro días');
+  // Dos reglas distintas en la misma nómina.
+  await radio('ALGUNAS');await marcar('[data-pn-persona="w6"]',true);await cambiar('#pn-dias',{value:'5'});await cambiar('[data-pn-campo="subsidio"][data-k="primera"]',{value:'NO'});await pulsar('[data-pn="prever"]');q('#pn-ref').value='Otro acuerdo';await cambiar('#pn-ok',{checked:true});await pulsar('#pn-guardar');await turno();await turno();
+  eq(document.querySelectorAll('[data-pn="editar-grupo"]').length,2,'dos grupos con lo suyo');ok(/5 días · se paga .*sin subsidio/.test(texto('[data-pn-propios]')),texto('[data-pn-propios]'));
+  // «Todo el centro» no toca a quien tiene lo suyo y así lo calcula.
+  await pulsar('[data-pn="prever"]');eq([rpcs.at(-1)[1].personas,q('#pn-previa .stats .n').textContent],[undefined,'1'],'en el cálculo del centro sólo queda quien lo sigue');
+  // Editar y quitar un grupo.
+  await pulsar(document.querySelectorAll('[data-pn="editar-grupo"]')[0]);await turno();eq([texto('[data-pn-elegidos]'),q('#pn-dias').getAttribute('value')],['3 personas elegidas','7']);
+  const orden=()=>[...document.querySelectorAll('[data-pn-persona]')].map(x=>x.dataset.pnPersona);
+  // Quitarle la palomita a una no la regresa al centro: se dice y se puede regresar sólo a ésa.
+  {const antes=orden(),nodo=q('[data-pn-persona="w5"]');await marcar('[data-pn-persona="w5"]',false);eq([orden(),q('[data-pn-persona="w5"]')===nodo,texto('[data-pn-elegidos]')],[antes,true,'2 personas elegidas'],'marcar no reordena ni sustituye la lista');
+   ok(/#5 .*conserva sus días propios/.test(texto('[data-pn-fuera]')),texto('[data-pn-fuera]'));await pulsar('[data-pn="regresar"]');await turno();eq(rpcs.at(-1),['PREVER',{obras:['o1'],fecha:'2026-12-28',personas:['w5'],filtro:'DOS (1 de 3)',quitar:true}]);eq(q('#pn-guardar').textContent,'Que sigan al centro');}
+  // En «Que sigan al centro» se puede dejar fuera a alguno y sigue siendo quitar.
+  await pulsar(document.querySelectorAll('[data-pn="quitar-grupo"]')[0]);await turno();await turno();eq(orden().sort(),['w1','w2','w5'],'sólo la gente del grupo');await marcar('[data-pn-persona="w5"]',false);await pulsar('[data-pn="prever"]');
+  eq([rpcs.at(-1)[1].personas,rpcs.at(-1)[1].quitar,q('#pn-guardar').textContent],[['w1','w2'],true,'Que sigan al centro']);await pulsar('[data-pn="ninguno"]');{const antes=rpcs.length;await pulsar('[data-pn="prever"]');eq(rpcs.length,antes,'sin nadie no se pide');}
+  // La fecha de pago no se mueve al viernes al volver a siete días.
+  await radio('TODO');await radio('ALGUNAS');await cambiar('#pn-dias',{value:'5'});await cambiar('#pn-dias',{value:'7'});await marcar('[data-pn-persona="w7"]',true);await pulsar('[data-pn="prever"]');eq([rpcs.at(-1)[1].corte,rpcs.at(-1)[1].primera.fecha_pago,rpcs.at(-1)[1].segunda.fecha_pago],['2027-01-03','2026-12-30','2027-01-08'],'sigue el pago del 30/12');
+  await cambiar('[data-pn-campo="fecha_pago"][data-k="primera"]',{value:'2026-12-29'});await cambiar('#pn-dias',{value:'1'});await cambiar('#pn-dias',{value:'7'});await pulsar('[data-pn="prever"]');eq(rpcs.at(-1)[1].primera.fecha_pago,'2026-12-29','la que se escribió vuelve con los días');
+  // Si se corta la red al guardar a alguien nuevo, no se dice que quedó; la lista vuelve a leerse y se puede reintentar.
+  q('#pn-ref').value='Se corta la red';await cambiar('#pn-ok',{checked:true});avisos=[];fallo={solo:'GUARDAR',texto:'Failed to fetch'};await pulsar('#pn-guardar');for(let i=0;i<6;i++)await turno();fallo=null;
+  ok(!avisos.some(a=>/sí quedaron/.test(a[1]))&&avisos.some(a=>a[0]==='err'),JSON.stringify(avisos));ok(!q('[data-pn-hecho]'));eq([orden().length,q('[data-pn-persona="w7"]').hasAttribute('checked')],[5,true],'la lista vuelve con lo elegido');
+  await pulsar('[data-pn="prever"]');ok(q('#pn-guardar'),'se puede reintentar');
+  // Se perdió sólo la respuesta: sí quedó y lo dice con la cuenta correcta.
+  q('#pn-ref').value='Se pierde la respuesta';await cambiar('#pn-ok',{checked:true});avisos=[];fallo={solo:'GUARDAR',texto:'Failed to fetch'};guardarPersonas({...rpcs.at(-1)[1]});await pulsar('#pn-guardar');for(let i=0;i<6;i++)await turno();fallo=null;
+  ok(avisos.some(a=>/sí quedaron guardados/.test(a[1])),JSON.stringify(avisos));ok(/1 persona de CENTRO UNO/.test(texto('[data-pn-hecho]')),texto('[data-pn-hecho]'));datos[0].personas=datos[0].personas.filter(x=>x.trabajador_id!=='w7');await abrir();
+  // Un grupo que ya sólo tiene bajas se ve mientras sus nóminas sigan vigentes.
+  {const guarda=J(datos[0].personas);datos[0].personas.push({...guarda[0],trabajador_id:'w99',numero:99,estatus:'BAJA',lunes:'2026-12-21'});await abrir();ok(/1 persona dada de baja/.test(texto('[data-pn-propios]')),texto('[data-pn-propios]'));datos[0].personas=guarda;await abrir();}
+  await pulsar(document.querySelectorAll('[data-pn="quitar-grupo"]')[0]);await turno();await turno();eq(rpcs.at(-1),['PREVER',{obras:['o1'],fecha:'2026-12-28',personas:['w1','w2','w5'],filtro:'UNO (2), DOS (1 de 3)',quitar:true}]);ok(/vuelven a llevar lo mismo que su centro/.test(texto('#pn-previa')));
+  q('#pn-ref').value='Siguen al centro';await cambiar('#pn-ok',{checked:true});await pulsar('#pn-guardar');await turno();await turno();eq(document.querySelectorAll('[data-pn="editar-grupo"]').length,1);ok(/vuelven a llevar lo mismo que su centro/.test(texto('[data-pn-hecho]')));
+  // Un bloqueo del servidor detiene también a los grupos.
+  plan={o1:[{tipo:'CIERRE',texto:'La semana 40 ya está en autorizado.'}]};await radio('ALGUNAS');await marcar('[data-pn-contratista="UNO"]',true);await pulsar('[data-pn="prever"]');ok(!q('#pn-guardar')&&/ya está en autorizado/.test(texto('#pn-previa')));plan=null;
+  GENTE.splice(0,GENTE.length,...antesGente);}
 
  /* ---------- Cuenta de consulta ---------- */
  escritura=false;await abrir();ok(!q('[data-pn="prever"]')&&!q('[data-pn="restablecer"]')&&!q('[data-pn="anio"]'),'sin acciones');ok([...document.querySelectorAll('#pn-form input,#pn-form select')].every(e=>e.hasAttribute('disabled')),'campos apagados');escritura=true;

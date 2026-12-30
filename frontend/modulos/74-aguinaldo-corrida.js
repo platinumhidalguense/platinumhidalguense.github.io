@@ -272,7 +272,7 @@
   const periodoDe=f=>{
    if(memo.has(f))return memo.get(f);let p=null;
    if(quincenal){const c=calendarioNominaQuincenal(f,f);p={desde:c.desde,hasta:c.hasta};}
-   else{const r=semRangeCentro(o,f,'SEMANAL');p={desde:r[0],hasta:r[1]};}
+   else{const q=periodoPropioDe(w,'S'+semanaNominaDe(w,f)),r=q?[q.desde,q.hasta]:semRangeCentro(o,f,'SEMANAL');p={desde:r[0],hasta:r[1]};}
    memo.set(f,p);return p;
   };
   return {factor_falta:factor,periodoDe,aviso};
@@ -343,6 +343,8 @@
   return window.PLATINUM_AGUINALDO_EVIDENCIAS.evidenciasDe(x,tramos,ej);
  }
  function destinoDe(w,fecha){
+  const suyo=periodoPago(w)==='QUINCENAL'?null:periodoPropioDe(w,'S'+semanaNominaDe(w,fecha));
+  if(suyo){const c=calendarioNominaSemanal(suyo.desde,suyo.hasta,suyo);return {semana:suyo.semana,periodicidad:periodoPago(w),obra_id:w.obra_id,desde:c.desde,hasta:c.hasta,fecha_pago:c.fecha_pago,dias:c.dias};}
   const o=OBRAS.find(o=>o.id===w.obra_id)||{fecha_inicio:SEMANA1},[d,h,semana]=semRangeCentro(o,fecha,periodoPago(w));
   const c=periodoPago(w)==='QUINCENAL'?calendarioNominaQuincenal(d,h):calendarioSemanalFechas(w.obra_id,d,h);
   return {semana,periodicidad:periodoPago(w),obra_id:w.obra_id,desde:c.desde,hasta:c.hasta,fecha_pago:c.fecha_pago,dias:c.dias};

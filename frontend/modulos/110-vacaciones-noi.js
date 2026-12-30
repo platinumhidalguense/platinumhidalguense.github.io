@@ -130,10 +130,10 @@
  }
  /* vacaciones: registros del último año de cada persona (activos y quitados), con sus incapacidades y permisos. ocupados: Map
     'id|fecha' → 'FALTA' o 'INCAPACIDAD'. Un renglón por día laborable: domingos y descansos obligatorios no cuentan. */
- function construir({obraId,semana,vacaciones=[],fichas=[],pagos=[],finiquitos=null,ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
+ function construir({obraId,semana:centro,vacaciones=[],fichas=[],pagos=[],finiquitos=null,ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
   const F=root.PLATINUM_FALTAS_NOI,ficha=new Map(fichas.map(w=>[w.id,w])),filas=[],excluidas=[],{personas,ocupado,libre}=agrupar(vacaciones,obraId,festivo,ocupados);
-  const enNomina=f=>f>=semana.desde&&f<=semana.hasta;
   for(const [id,regs] of personas){
+   const semana=F.suya(ficha.get(id),centro),enNomina=f=>f>=semana.desde&&f<=semana.hasta;
    if(!regs.some(r=>r.h>=semana.desde&&r.d<=semana.hasta))continue;
    const w=ficha.get(id),re=iso(w?.fecha_reingreso),no=F.impedimento(w,obraId,semana),persona={trabajador_id:id,nombre:F.nombreDe(w)||'Sin ficha',no:w?.no_trab??null,clase:'VACACIONES',concepto:'Vacaciones'};
    const fuera=(r,xs,motivo)=>{if(!r.anterior)for(const t of tramos(xs))excluidas.push({...persona,desde:t[0],hasta:t[t.length-1],motivo,creada:r.v.created_at||null});};
@@ -182,9 +182,10 @@
     en esta nómina (vigente: la del último año cumplido, que su finiquito propone; si no, la del que venció, que ahí se decide); SE_FUE, su
     baja es de una nómina reciente y pudo capturarse cuando ese archivo ya estaba hecho; INCLUIDA, su finiquito aplicado ya la lleva. Lo de antes de un reingreso terminó con su baja.
     quitada: con días que ya no cuentan (se quitaron, o tienen falta o incapacidad) había llegado en otra nómina, y NOI pudo pagársela. */
- function primas({obraId,semana,vacaciones=[],fichas=[],pagos=[],finiquitos=null,siguen=new Set(),propios=[],ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
+ function primas({obraId,semana:centro,vacaciones=[],fichas=[],pagos=[],finiquitos=null,siguen=new Set(),propios=[],ocupados=new Map(),festivo=()=>false,derecho=a=>diasVacaciones(a)}){
   const F=root.PLATINUM_FALTAS_NOI,{personas,libre}=agrupar(vacaciones,obraId,festivo,ocupados),r=[];
   for(const w of new Map(fichas.map(w=>[w.id,w])).values()){
+   const semana=F.suya(w,centro);
    if(['SIN_FICHA','OTRO_CENTRO','PERIODICIDAD'].includes(F.impedimento(w,obraId,semana)))continue;
    const regs=personas.get(w.id)||[],anios=contar(w,regs,derecho,undefined,libre(w,w.id)).anios,vistos=new Set();
    for(const {ini,fin,ultimo:tope,incierto} of ciclos(w))for(const f of tope<semana.desde?[tope]:[ini>semana.desde?ini:semana.desde,tope<semana.hasta?tope:semana.hasta]){
@@ -266,7 +267,8 @@
     revisados: de quiénes se leyó todo su año; de los demás no se puede decir nada. ausentes: días de otras nóminas en que tuvieron falta o
     certificado, que no cuentan para llegar a su prima ('id|fecha' → causa). salud: el usuario puede ver incapacidades. finiquitos: lo que
     pagó el de su registro anterior a quien conserva su antigüedad. */
- async function leer(consulta,obra,semana,salud=true){
+ async function leer(consulta,obra,centro,salud=true){
+  const semana={...centro,...root.PLATINUM_FALTAS_NOI.abarca(obra.id,centro)};
   const desde=dia(semana.desde,-366-AVISO),hasta=dia(semana.hasta,AVISO);
   const base=(q,mas='')=>q.select('id,trabajador_id,obra_id,tipo,fecha_inicio,fecha_fin,dias,notas,origen,activo,created_at,updated_at'+mas).in('tipo',['VACACIONES',...Object.keys(OCUPA)]).lte('fecha_inicio',hasta).gte('fecha_fin',desde);
   const [propias,previas,veteranos,traslado]=await Promise.all([
@@ -288,7 +290,9 @@
    porLotes((veteranos||[]).filter(w=>w.estatus==='BAJA').map(w=>w.id),'auditoria_calculos_vigentes','finiquitospropios',(q,l)=>q.select('id,trabajador_id,periodo,created_at,prima:entradas->prima_pendiente,anteriores:entradas->vacaciones_anteriores').eq('tipo_calculo','FINIQUITO_APLICADO').in('trabajador_id',l)).catch(()=>[])
   ]);
   // Los de esta nómina los decide «ocupados» (109), que revisa cada captura.
-  const ausente=(id,f,causa)=>{if(f<semana.desde||f>semana.hasta)ausentes.set(id+'|'+f,causa);};
+  // «Esta nómina» son los días de esa persona, que pueden no ser los del centro.
+  const suyas=new Map(),suya=id=>{if(!suyas.has(id))suyas.set(id,root.PLATINUM_FALTAS_NOI.suya({id,obra_id:obra.id},centro));return suyas.get(id);};
+  const ausente=(id,f,causa)=>{const s=suya(id);if(f<s.desde||f>s.hasta)ausentes.set(id+'|'+f,causa);};
   for(const x of faltas)ausente(x.empleado_id,iso(x.fecha_aplicacion),'FALTA');
   for(const c of casos)if(c.estado!=='DESCARTADO'&&!c.eliminado_en)for(const f of dias(iso(c.certificado_desde),iso(c.certificado_hasta)))ausente(c.trabajador_id,f,'INCAPACIDAD');
   const de=new Set(todos),previos=pagos&&suma(pagos,(traslado?.prima_pagos||[]).filter(p=>de.has(p.trabajador_id)));

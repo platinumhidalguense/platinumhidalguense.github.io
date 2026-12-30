@@ -3,7 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const extract=(file,names)=>{const s=fs.readFileSync(file,'utf8');return acorn.parse(s,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>s.slice(n.start,n.end)).join('\n');};
 const w={id:'w',obra_id:'o',no_trab:1,estatus:'BAJA',fecha_alta:'2026-08-10',fecha_baja:'2026-10-19',fecha_reingreso:'2026-10-12',monto_finiquito:221.32};
 const b={WORKERS:[w],_PY_BAJAS_HISTORICAS:[],asSinServicioSemana:()=>new Set(),sb:{from:()=>({select(){return this;},eq(){return this;},order(){return this;}})},fetchAllRows:async()=>({data:[{id:'h',obra_id:'o',trabajador_id:'w',estado:'BAJA',baja:'2026-10-05',monto:'1638.29'}]})};
-vm.createContext(b);vm.runInContext(extract('frontend/modulos/22-asistencia-directorio.js',['asVigenteSemana']),b);vm.runInContext(extract('frontend/modulos/10-proyeccion-nomina.js',['proyFiniquitosSemana','proyLeerBajasHistoricas','pyCandidatos']),b);
+vm.createContext(b);require('./soporte_periodo_propio.cjs')(b);vm.runInContext(extract('frontend/modulos/22-asistencia-directorio.js',['asVigenteSemana']),b);vm.runInContext(extract('frontend/modulos/10-proyeccion-nomina.js',['proyFiniquitosSemana','proyLeerBajasHistoricas','pyCandidatos']),b);
 (async()=>{
  const original=JSON.stringify(w);b._PY_BAJAS_HISTORICAS=await b.proyLeerBajasHistoricas([w],'o');
  assert.equal(b.pyCandidatos('2026-10-05','2026-10-11','SEMANAL').fins[0].monto_finiquito,1638.29);

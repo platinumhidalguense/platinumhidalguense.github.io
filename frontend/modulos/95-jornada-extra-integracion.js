@@ -95,7 +95,7 @@ function jornadaSinFila(m,eventos,alcance){
   return (eventos||[]).filter(e=>e&&e.estado==='APLICADO'&&!enModelo.has(e.id)
     &&(!a.trabajadores||a.trabajadores.has(e.trabajador_id))
     &&(!a.periodo||a.periodo==='TODOS'||String(e.periodicidad).toUpperCase()===a.periodo)
-    &&(()=>{const w={obra_id:e.obra_id,periodo_pago:e.periodicidad},p=calendarioNominaDe(w,m.semDe?.(w)||m.sem);return p.desde===e.desde_aplicacion&&p.hasta===e.hasta_aplicacion;})());
+    &&(()=>{const w={obra_id:e.obra_id,periodo_pago:e.periodicidad},suyo={...w,id:e.trabajador_id},s=m.semDe?.(suyo)||m.sem;return [w,suyo].some(x=>{const p=calendarioNominaDe(x,s);return p.desde===e.desde_aplicacion&&p.hasta===e.hasta_aplicacion;});})());
 }
 function jornadaExigirCompleto(m,eventos,alcance){
   const faltan=jornadaSinFila(m,eventos,alcance);

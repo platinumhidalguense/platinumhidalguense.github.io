@@ -192,9 +192,9 @@ function smAssist(extra){
 const MOTIVOS_BAJA=['RENUNCIA VOLUNTARIA','TERMINO DE CONTRATO U OBRA','MUTUO ACUERDO','ABANDONO DE TRABAJO','DESPIDO JUSTIFICADO (ART. 47 LFT)','DEFUNCION','OTRO'];
 function altaBajaMismaSemana(w,fechaBaja){
   if(!w?.fecha_alta||!fechaBaja||fechaBaja<w.fecha_alta||!OBRA||w.obra_id!==OBRA.id)return false;
-  const sem=isoWeekDe(OBRA,new Date(fechaBaja+'T12:00'));
+  const sem=semanaNominaDe(w,fechaBaja);
   if(!semanaValida(sem))return false;
-  const [inicio,fin]=semRange(sem);
+  const [inicio,fin]=rangoRetencion(w,'S'+sem);
   return w.fecha_alta>=inicio&&w.fecha_alta<=fin;
 }
 function bajaCortaPreview(id){
@@ -446,7 +446,7 @@ function dsCalc(){
   }
   if(esFon){
     const calendario=$('ds-fonacot-metodo').value==='DIAS_CALENDARIO';
-    const [desde,hasta]=rangoRetencion(w,'S'+isoWeek());
+    const [desde,hasta]=rangoRetencion(w,'S'+(w?.id?semanaNominaDe(w,today()):isoWeek()));
     const c=calendario?cuotaFonacotCalendario(men,desde,hasta):redondearCentavos(men/(P.cve==='QUINCENAL'?2:30/P.dias));
     $('ds-monto').value=c.toFixed(2);
     $('ds-hint').innerHTML=calendario

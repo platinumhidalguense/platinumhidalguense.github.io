@@ -1,7 +1,7 @@
 // Importador real en VM: datos enteramente ficticios, sin navegador ni red.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
 const src=fs.readFileSync('frontend/modulos/35-centro-control.js','utf8');
-const names=['ctrlNormHdr','ctrlPeriodoEsperadoNOI','ctrlAvisoDescartadasNOI','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI','ctrlRenderConciliacion','ctrlActualizarFotoNOI'];
+const names=['ctrlNormHdr','ctrlPeriodoEsperadoNOI','ctrlAvisoDescartadasNOI','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlOrigenHojasNOI','ctrlSepararGruposNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI','ctrlRenderConciliacion','ctrlActualizarFotoNOI'];
 const code=acorn.parse(src,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>src.slice(n.start,n.end)).join('\n');
 const messages=[],elements={'noi-preview':{innerHTML:''}},w={id:'w',obra_id:'o',no_trab:1,nombres:'ANA',primer_apellido:'PRUEBA',estatus:'BAJA',fecha_baja:'2026-10-20',monto_finiquito:0};
 const matrix=[['Clave','Nombre del trabajador','Neto pagado'],[9,'ANA PRUEBA',0]],file={name:'FICTICIO.xlsx',arrayBuffer:async()=>new ArrayBuffer(0)};

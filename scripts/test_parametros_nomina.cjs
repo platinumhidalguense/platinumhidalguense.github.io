@@ -65,7 +65,7 @@ eq(box.sueldoPeriodoSemanal(gente[4],cal(c4)),0,'sin sueldo registrado no se inv
 
 /* ---------- Retenciones e incidencias del periodo ---------- */
 const lista=[{...c4,semana:40},{...c10,semana:41}],sin=[];let activos=lista;
-box.PLATINUM_PERIODOS={resolver:(o,q)=>o!==O?null:activos.find(p=>q.fecha?p.desde<=q.fecha&&p.hasta>=q.fecha:p.semana===Number(q.semana))||null,porRango:(o,a,b)=>activos.find(p=>p.desde===a&&p.hasta===b)||null,de:(o,q)=>activos.find(p=>p.semana===Number(q.semana))||null,estricto:()=>false};
+box.PLATINUM_PERIODOS={resolver:(o,q)=>o!==O?null:activos.find(p=>q.fecha?p.desde<=q.fecha&&p.hasta>=q.fecha:p.semana===Number(q.semana))||null,porRango:(o,a,b)=>activos.find(p=>p.desde===a&&p.hasta===b)||null,de:(o,q)=>activos.find(p=>p.semana===Number(q.semana))||null,estricto:()=>false,fechaLocal:d=>box.fechaMexico(d.toISOString())};
 const w=gente[1];
 eq(box.sueldoDelPeriodo(w,'S40'),box.sueldoPeriodoSemanal(w,cal(c4)));activos=sin;eq(box.sueldoDelPeriodo(w,'S40'),box.nominaSemanal(w,{fecha:'2027-01-01'}).neto,'sin parámetros, la semana completa se paga el viernes 1 de enero');activos=lista;
 eq(box.sueldoDelPeriodo({...w,obra_id:'otro'},'S40'),box.nominaSemanal(w,{fecha:box.calendarioNominaDe({...w,obra_id:'otro'},'S40').fecha_pago}).neto,'otro centro no se parte');eq(box.calendarioConParametros({...w,periodo_pago:'QUINCENAL'},'S40'),null,'la quincena no cambia');

@@ -87,8 +87,10 @@ async function isrAAplicarModelo(modelo,op={}){
   const pendientes=[];let ultimo=null;
   const filas=modelo.filas.map(f=>{
     const c=f.fin?null:isrAPeriodo(f.w,semF(f.w)),d=c&&grupos.get(f.w.obra_id+'|'+c.fecha_pago.slice(0,4)).data;
-    if(!d||d.ultima?.desde!==c.desde||d.ultima.hasta!==c.hasta)return f;
-    ultimo=ultimo||{desde:c.desde,hasta:c.hasta};const s=d.filas.find(x=>x.trabajador_id===f.w.id);if(!s||f.ingreso_por_confirmar)return f;
+    // Con días propios la última del año es la del mismo número; el ajuste se guarda con las fechas del centro.
+    const suyo=c&&periodoPropioDe(f.w,semF(f.w));
+    if(!d?.ultima||(suyo?Number(suyo.semana)!==Number(d.ultima.semana):d.ultima.desde!==c.desde||d.ultima.hasta!==c.hasta))return f;
+    ultimo=ultimo||{desde:d.ultima.desde,hasta:d.ultima.hasta};const s=d.filas.find(x=>x.trabajador_id===f.w.id);if(!s||f.ingreso_por_confirmar)return f;
     try{
       if(s.vigente!==true)throw Error(`su ajuste ${isrMEs(s.entradas)?'del mes se guardó':'anual se importó'} para la nómina del ${isrQFecha(s.desde)} al ${isrQFecha(s.hasta)} y ahora la última del año es otra: ${isrMEs(s.entradas)?'calcúlalo':'impórtalo'} otra vez o quítalo`);
       return isrAAplicarFila(f,s,c,semF(f.w));
@@ -221,8 +223,10 @@ function isrACuentaNOI(x){return isrQCentavos(Math.max(0,Math.max(0,x.tabla.cuot
 function isrAProponer(d,data,modelo){
   const u=data.ultima,r=redondearCentavos,filas=[],omitidas=[],vienen=new Set();
   if(!u)throw Error(`Este centro no tiene en su calendario la última nómina semanal de ${data.ejercicio}.`);
-  if(d.desde!==u.desde||d.hasta!==u.hasta)throw Error(`El archivo es de la nómina del ${isrQFecha(d.desde)} al ${isrQFecha(d.hasta)}; la última del año en este centro es del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)}.`);
   const oficial=FISC(u.fecha_pago,true).tarifa_anual,sem='S'+u.semana;
+  // Quien lleva días propios en esta nómina (Parámetros de nómina) viene en el desglose de su grupo, con sus fechas.
+  const suya=c=>!!c&&d.desde===c.desde&&d.hasta===c.hasta;
+  if(!suya(u)&&!modelo.filas.some(f=>!f.fin&&suya(periodoPropioDe(f.w,sem))))throw Error(`El archivo es de la nómina del ${isrQFecha(d.desde)} al ${isrQFecha(d.hasta)}; la última del año en este centro es del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)}.`);
   for(const x of d.filas){
     const quien=`#${x.no_trab} ${x.nombre}`,fuera=motivo=>omitidas.push({quien,motivo});
     const f=modelo.filas.find(f=>Number(f.w.no_trab)===x.no_trab&&isrQPalabras(fullName(f.w))===isrQPalabras(x.nombre));
@@ -230,7 +234,8 @@ function isrAProponer(d,data,modelo){
     // Desglose corregido después de un aumento: vale el salario que ya tenía guardado para esta nómina, con el gravable de entonces.
     vienen.add(f.w.id);const antes=Number(f.w.sd)===x.sd||u.fecha_pago>today()?null:data.filas.find(q=>q.trabajador_id===f.w.id&&q.vigente===true&&Number(q.entradas.sd)===x.sd);if(Number(f.w.sd)!==x.sd&&!antes){fuera(`su salario diario es $${money(x.sd)} en NOI y $${money(f.w.sd)} en PLATINUM`);continue;}
     try{
-      const c=isrAPeriodo(f.w,sem);if(!c||c.desde!==u.desde||c.hasta!==u.hasta||c.fecha_pago!==u.fecha_pago)throw Error('los días de esta nómina no están cargados: recarga la plataforma');
+      const c=isrAPeriodo(f.w,sem);if(!c||c.fecha_pago.slice(0,4)!==u.fecha_pago.slice(0,4)||!periodoPropioDe(f.w,sem)&&(c.desde!==u.desde||c.hasta!==u.hasta||c.fecha_pago!==u.fecha_pago))throw Error('los días de esta nómina no están cargados: recarga la plataforma');
+      if(!suya(c)){fuera(`el archivo es del ${isrQFecha(d.desde)} al ${isrQFecha(d.hasta)} y su nómina es del ${isrQFecha(c.desde)} al ${isrQFecha(c.hasta)}`);continue;}
       const b=antes?isrAGravableDeEntonces(f,c,sem,x.sd):isrABase(f.w,c,sueldoDelPeriodo(f.w,sem),r(f.sueldo-f.incidencias)),previo=r(x.gravable_total-b.gravable);if(previo<0){fuera('su gravable del año es menor que el de esta nómina');continue;}
       const e={no_trab:x.no_trab,nombre:x.nombre,sd:x.sd,gravable_total:x.gravable_total,gravable_acumulado:previo,impuesto_local:x.impuesto_local,subsidio_acumulado:x.subsidio_acumulado,isr_acumulado:x.isr_acumulado,isr_noi_raw:x.isr_noi_raw},noi=r(Math.max(0,x.isr_noi_raw));
       let a=null;for(const criterio of ['NOI_SUPERIOR_ANTERIOR','TARIFA_SAT']){const z=isrACalcular({...e,criterio_limite_inferior:criterio},b.gravable,u.fecha_pago);if(!a||Math.abs(z.isr_periodo-noi)<=.0101){a=z;e.criterio_limite_inferior=criterio;if(Math.abs(z.isr_periodo-noi)<=.0101)break;}}

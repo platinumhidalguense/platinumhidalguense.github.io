@@ -3,7 +3,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),S=require('./soporte_isr_anual_semanal.cjs');
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'supabase/migrations'),base=path.join(root,'work/parametros_nomina_base.sql'),isr=path.join(root,'work/isr_automatico_base.sql');
-const lista=r=>fs.existsSync(dir)?fs.readdirSync(dir).filter(n=>r.test(n)&&!/_ceav_2027\.sql$/.test(n)).sort():[],par=lista(/_parametros_nomina.*\.sql$/),mig=lista(/_isr_anual_semanal.*\.sql$/);
+const lista=r=>fs.existsSync(dir)?fs.readdirSync(dir).filter(n=>r.test(n)&&!/_ceav_2027\.sql$/.test(n)).sort():[],par=lista(/_parametros_nomina(?!_personas).*\.sql$/),mig=lista(/_isr_anual_semanal.*\.sql$/);
 if(!par.length||!mig.length||!fs.existsSync(base)||!fs.existsSync(isr)){console.log('ALCANCE PÚBLICO: la prueba PostgreSQL del ajuste anual de ISR semanal requiere las definiciones privadas; no se cuenta como ejecutada.');process.exit(0);}
 let PGlite;try{({PGlite}=require('@electric-sql/pglite'));}catch{({PGlite}=require('../work/integracion_global_20261016/runtime/node_modules/@electric-sql/pglite'));}
 const {J,O,id:W}=S,O2='0b000000-0000-0000-0000-000000000001',B=S.crear();let n=0;

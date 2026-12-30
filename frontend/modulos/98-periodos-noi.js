@@ -16,7 +16,7 @@
  const SEMANA_TOPE=520,claveQ=f=>{const [y,m,d]=f.split('-').map(Number);return (y-2000)*100+(m-1)*2+(d<=15?1:2);},esClaveQ=n=>n>=2701&&n<=9924&&n%100>=1&&n%100<=24;
  const MINIMO_PERIODOS=8;
  function crear(dep){
-  const memorias=new Map(),pendientes=new Map(),estados=new Map();let generacion=0;
+  const memorias=new Map(),pendientes=new Map(),estados=new Map(),indices=new WeakMap();let generacion=0;
   const key=(o,an)=>[dep.usuario(),o,an||'todos'].join('|');
   async function cargar(o,an=null,forzar=false){
    const k=key(o,an),g=generacion;if(!forzar&&memorias.has(k))return memorias.get(k);
@@ -54,6 +54,17 @@
    // Por clave: conserva la clave pedida (alias histórico) y la principal; por NOI, id o fecha: la clave principal.
    return p&&k!=null&&k!==''&&solicitud.numero_noi==null&&!solicitud.periodo_id&&!solicitud.fecha?{...p,clave_principal:p.semana,semana:Number(k)}:p;
   }
+  /* Periodo propio de una persona (Parámetros de nómina para unos sí y otros no): por número de semana, por una fecha o por sus fechas
+     exactas. null = lleva el del centro. El número es el mismo del centro; cambian los días, el pago o las reglas. */
+  function propio(o,t,{semana,fecha,desde,hasta}={}){
+   if(!o||!t)return null;const k=key(o,null),d=memorias.get(k);if(!d?.personas?.length)return null;
+   let m=indices.get(d);if(!m){m=new Map();for(const x of d.personas){if(!m.has(x.trabajador_id))m.set(x.trabajador_id,[]);m.get(x.trabajador_id).push(x);}indices.set(d,m);}
+   const q=(m.get(t)||[]).find(x=>desde&&hasta?x.desde===desde&&x.hasta===hasta:fecha?x.desde<=fecha&&x.hasta>=fecha:Number(x.semana)===Number(semana));if(!q)return null;
+   const c=candidatos(o,{semana:q.semana,periodicidad:'SEMANAL'})[0]||{};
+   return contrato({...c,anio:c.anio??Number(q.hasta.slice(0,4)),periodicidad:'SEMANAL',clase:'ORDINARIO',semana:Number(q.semana),desde:q.desde,hasta:q.hasta,fecha_pago:q.fecha_pago,parametros:q.parametros||undefined,propio:true},o);
+  }
+  /* Personas con periodo propio en un centro; con número de semana, sólo las de esa nómina. */
+  function personas(o,semana){const xs=memorias.get(key(o,null))?.personas||[];return semana==null?xs:xs.filter(x=>Number(x.semana)===Number(semana));}
   /* Periodo cuyo rango coincide exactamente con las fechas capturadas (edición manual de Del/Al). */
   function porRango(o,desde,hasta,periodicidad){
    const f=lista(o).filter(p=>p.clase==='ORDINARIO'&&p.desde===desde&&p.hasta===hasta&&(!periodicidad||periodicidad==='TODOS'||p.periodicidad===periodicidad));
@@ -99,7 +110,7 @@
   /* Consulta qué número interno recibiría un periodo, sin guardarlo. */
   async function previsar(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'INCORPORAR',p_datos:{obra_id:o,...datos,previsar:true}});if(r.error)throw Error(r.error.message);return r.data;}
   async function incorporar(o,datos){const r=await dep.rpc('control_periodos_nomina',{p_accion:'INCORPORAR',p_datos:{obra_id:o,...datos}});if(r.error)throw Error(r.error.message);memorias.delete(key(o,null));await cargar(o,null,true);return r.data;}
-  return Object.freeze({cargar,lista,estado,candidatos,resolver,porRango,propuesta,porAgotarse,especiales,siguientes,agregarSiguientes,previsar,incorporar,invalidar:()=>{generacion++;memorias.clear();pendientes.clear();estados.clear();}});
+  return Object.freeze({cargar,lista,estado,candidatos,resolver,porRango,propio,personas,propuesta,porAgotarse,especiales,siguientes,agregarSiguientes,previsar,incorporar,invalidar:()=>{generacion++;memorias.clear();pendientes.clear();estados.clear();}});
  }
  const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
  const rango=(d,h)=>{const [a,m,x]=String(d).split('-').map(Number),[b,n,y]=String(h).split('-').map(Number);

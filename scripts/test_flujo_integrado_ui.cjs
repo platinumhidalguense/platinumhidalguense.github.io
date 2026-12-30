@@ -24,6 +24,13 @@ const flow=box.PLATINUM_FLOWS;flow.configure({context:()=>ctx,$:id=>elements[id]
  const model=await flow.versionarModelo({filas:[{w:{id:'w',obra_id:'o'},neto:9999,costo:9999,items:[]}]},{obras:['o'],sem:'S29',periodo:'SEMANAL',versiones:{cierres:[{obra_id:'o',estado:'AUTORIZADO',periodo:'SEMANAL',version_id:'v',snapshot:{modelo:frozen}}]}});
  assert.equal(model.neto,2000);assert.equal(model.costo,2200);checks++;
  await assert.rejects(flow.versionarModelo({filas:[]},{obras:['o'],sem:'S29',versiones:{cierres:[{obra_id:'o',estado:'AUTORIZADO',periodo:'SEMANAL',version_id:null}]}}),/sin desglose sellado/);checks++;
+ // Parámetros de nómina por persona: un grupo con días propios se exporta desde el cierre sellado con sus fechas; mezclado o con otras fechas, no.
+ {const fila=(id,contratista,propio)=>({w:{id,obra_id:'o',contratista},neto:10,costo:10,items:[],...(propio?{periodo_propio:{desde:'2026-12-28',hasta:'2027-01-03'}}:{})}),v={cierres:[{obra_id:'o',estado:'AUTORIZADO',periodo:'SEMANAL',version_id:'v',snapshot:{desde:'2026-12-28',hasta:'2026-12-31',modelo:{filas:[fila('a','UNO',true),fila('b','OTRO',false)]}}}]};
+  const pide=(contratista,desde,hasta)=>flow.versionarModelo({filas:[]},{obras:['o'],sem:'S40',periodo:'SEMANAL',contratista,desde,hasta,versiones:v});
+  assert.deepEqual((await pide('UNO','2026-12-28','2027-01-03')).filas.map(f=>f.w.id),['a']);assert.deepEqual((await pide('OTRO','2026-12-28','2026-12-31')).filas.map(f=>f.w.id),['b']);assert.equal((await pide(null,'2026-12-28','2026-12-31')).filas.length,2);
+  for(const x of [[null,'2026-12-28','2027-01-03'],['OTRO','2026-12-28','2027-01-03'],['UNO','2026-12-21','2026-12-27'],['NADIE','2026-12-21','2026-12-27']])await assert.rejects(pide(...x),/no corresponden al cierre autorizado/);
+  // Un contratista sin nadie, o sólo con finiquito, no impide el libro de los demás con las fechas del grupo.
+  v.cierres[0].snapshot.modelo.filas.push({...fila('c','TRES',false),fin:true});assert.equal((await pide('NADIE','2026-12-28','2027-01-03')).filas.length,0);assert.deepEqual((await pide('TRES','2026-12-28','2027-01-03')).filas.map(f=>f.w.id),['c']);checks+=9;}
  assert.equal(flow.filtrarAbiertos([{id:'w',obra_id:'o'}],[],{cierres:[{obra_id:'o',estado:'AUTORIZADO',periodo:'TODOS'}]}).act.length,0);checks++;
  const pay={id:'a',obra_id:'o',trabajador_id:'w',semana:'S29',banco:'BBVA',folio_lote:'12345',fecha_pago:'2026-10-16',importe:2000};
  assert.equal(flow.pagosUnicos([pay,{...pay,id:'b',origen:'INDIVIDUAL'}]).length,1);assert.equal(flow.pagosUnicos([pay,{...pay,id:'c',folio_lote:'67890'}]).length,2);checks++;

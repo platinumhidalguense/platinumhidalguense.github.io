@@ -775,6 +775,6 @@ function rfPasarFaltas(){
   const desde=l.toISOString().slice(0,10),propuestas=h.flatMap(x=>x.faltas),dudas=h.flatMap(x=>x.dudas);
   // Hoja con días de dos nóminas (semana partida): se abre la primera y se avisa cuáles van en la otra.
   const p=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{fecha:desde,periodicidad:'SEMANAL'}),fuera=p?.parametros?[...new Set([...propuestas,...dudas].map(x=>x.fecha).filter(f=>f>p.hasta))].sort():[];
-  if(fuera.length)toast(`Esta hoja también tiene marcas del ${fuera.map(fmtD).join(', ')}: van en la nómina siguiente. Guarda éstas y márcalas ahí con la flecha ›.`);
+  if(fuera.length)toast(`Esta hoja también tiene marcas del ${fuera.map(fmtD).join(', ')}: van en la cuadrícula siguiente. Guarda éstas y márcalas ahí con la flecha ›; a cada persona se le descuentan en su propia nómina.`);
   return window.PLATINUM_CALENDARIO.faltasSemana({desde,propuestas,dudas});
 }

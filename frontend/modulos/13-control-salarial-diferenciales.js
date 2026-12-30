@@ -304,10 +304,11 @@ async function exportProyeccion(eleccion){
     const codigo=empresaDeObra(obra);
     const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''};
     const destinos=destino==='AMBAS'?['CONTRATISTA','DISPERSION']:[destino];
+    const propias=proyFechasPropias(m.filas,d1,d2);
     const meta={codigo,colB:'CONTRATISTA',
-      titulo:`PROYECCIÓN DE NÓMINA · ${rot.replace(/ QUINCENAL$/,'')} · ${rangoTexto(d1,d2)}${periodo==='QUINCENAL'?' (QUINCENAL)':''}`,
-      sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${obra.nombre}`,
-      pie:`${rot.replace(/ QUINCENAL$/,'').replace(/^SEMANA/,'Semana')} · ${fmtD(d1)} – ${fmtD(d2)} · ${new Date().toLocaleDateString('es-MX')}`};
+      titulo:`PROYECCIÓN DE NÓMINA · ${rot.replace(/ QUINCENAL$/,'')} · ${rangoTexto(...propias.rango)}${periodo==='QUINCENAL'?' (QUINCENAL)':''}`,
+      sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${obra.nombre}${propias.nota}`,
+      pie:`${rot.replace(/ QUINCENAL$/,'').replace(/^SEMANA/,'Semana')} · ${propias.rango.map(fmtD).join(' – ')} · ${new Date().toLocaleDateString('es-MX')}`};
     // Centros con varios SIROC: un libro por nómina seleccionada (SIROC o global) y por destino.
     const sels=typeof pySirocsSeleccion==='function'?pySirocsSeleccion():['GLOBAL'],conSiroc=typeof sirocsObra==='function'&&sirocsObra(obra).length>0;
     if(!sels.length)throw Error('Selecciona qué nómina generar: un SIROC, la global o varias.');
@@ -331,11 +332,27 @@ async function calendariosDeCentros(ids){
   const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
   if(P?.cargar)await Promise.all([...new Set(ids)].map(id=>P.cargar(id,null,true)));
 }
+/* Fechas del título y nota de quienes llevan días propios: si todos llevan los mismos, el título dice los suyos. */
+function proyFechasPropias(filas,d1,d2){
+  const m=new Map();let centro=0;
+  for(const f of filas){const p=f.periodo_propio;if(!p){if(!f.fin)centro++;continue;}const k=p.desde+'|'+p.hasta;if(!m.has(k))m.set(k,{...p,n:0});m.get(k).n++;}
+  const xs=[...m.values()].sort((a,b)=>b.n-a.n);
+  if(xs.length===1&&!centro)return {rango:[xs[0].desde,xs[0].hasta],nota:''};
+  return {rango:[d1,d2],nota:xs.map(p=>` · ${p.n} persona${p.n===1?'':'s'} con ${p.dias} días, del ${fmtD(p.desde)} al ${fmtD(p.hasta)}`).join('')};
+}
 /* Un libro no mezcla nóminas de distintos días: si algún centro tiene parámetros para esas fechas, todos deben tener las mismas. */
-function pcExigirMismasFechas(ids,desde,hasta){
+function pcExigirMismasFechas(personal,desde,hasta){
   const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;if(!P?.resolver)return;
+  // Quien tiene días propios entra con los suyos: basta con que se haya elegido su nómina, por sus fechas o por las de su centro.
+  const propias=personal.filter(w=>periodoPropioDe(w,pcSemanaTrabajador(w,null,desde))),ids=personal.filter(w=>!propias.includes(w)).map(w=>w.obra_id);
+  for(const w of propias){
+    const q=periodoPropioDe(w,pcSemanaTrabajador(w,null,desde)),c=P.resolver(w.obra_id,{fecha:desde,periodicidad:'SEMANAL'});
+    const suyas=q.desde===desde&&q.hasta===hasta,centro=c?c.desde===desde&&c.hasta===hasta:retSumarDias(desde,6)===hasta;
+    if(!suyas&&!centro)throw Error(`La nómina de #${w.no_trab} ${fullName(w)} es del ${fmtD(q.desde)} al ${fmtD(q.hasta)} (Parámetros de nómina). Usa esas fechas o las de su centro.`);
+  }
   const xs=[...new Set(ids)].map(id=>{const o=OBRAS.find(x=>x.id===id),p=P.resolver(id,{fecha:desde,periodicidad:'SEMANAL'});return {o,p};});
-  const esp=xs.filter(x=>x.p?.parametros);if(!esp.length)return;
+  const esp=xs.filter(x=>x.p?.parametros);
+  if(!esp.length){const n=propias.length&&retSumarDias(desde,6)!==hasta?xs[0]:null;if(n)throw Error(`En ${n.o?.nombre||'un centro'} hay personas con la semana completa. Elige del ${fmtD(desde)} al ${fmtD(retSumarDias(desde,6))} o genera aparte a quienes tienen otros días.`);return;}
   const mal=esp.find(x=>x.p.desde!==desde||x.p.hasta!==hasta);
   if(mal)throw Error(`En ${mal.o?.nombre||'un centro'} la nómina es del ${fmtD(mal.p.desde)} al ${fmtD(mal.p.hasta)} (Parámetros de nómina). Usa esas fechas.`);
   const sin=xs.find(x=>!x.p?.parametros);
@@ -408,17 +425,20 @@ function pcSemanaTrabajador(w,sem,desde){
   // Quincenales de un centro PLATINUM con nóminas quincenales documentadas: la nómina de su centro para esa fecha.
   if((w?.periodo_pago||'SEMANAL')==='QUINCENAL'){try{const q=typeof window!=='undefined'&&!window.PLATINUM_PERIODOS?.estricto(obra)&&window.PLATINUM_PERIODOS?.resolver(obra.id,{fecha:desde,periodicidad:'QUINCENAL'});return q?'S'+q.semana:sem;}catch(e){return sem;}}
   if((w?.periodo_pago||'SEMANAL')!=='SEMANAL')return sem;
+  // Con días propios: la nómina que empieza ese día para esa persona; si no, la de su centro (de ahí se toman luego los suyos).
+  const suya=w.id&&typeof window!=='undefined'?window.PLATINUM_PERIODOS?.personas?.(obra.id)?.find(x=>x.trabajador_id===w.id&&x.desde===desde):null;if(suya)return 'S'+suya.semana;
   try{const n=isoWeekDe(obra,new Date(desde+'T12:00'));return Number.isInteger(n)&&n>0?'S'+n:sem;}catch(e){return sem;}
 }
 /* Cierres sellados de cada centro con SU número de semana (o de quincena) para las fechas elegidas. Un cierre con el
    mismo número pero de otras fechas pertenece a otro periodo y no se toma. */
-async function pcVersiones(obras,sem,desde,hasta,periodo){
+async function pcVersiones(obras,sem,desde,hasta,periodo,personal=[]){
   if(!window.PLATINUM_FLOWS)return null;
   const porClave=new Map();
   for(const o of obras)for(const per of ['SEMANAL','QUINCENAL']){
     if(periodo!=='TODOS'&&periodo!==per)continue;
-    const s=pcSemanaTrabajador({obra_id:o,periodo_pago:per},sem,desde);
-    if(!porClave.has(s))porClave.set(s,new Set());porClave.get(s).add(o);
+    // La semana de quienes se exportan: con días propios, sus fechas pueden ser de otra nómina que las del centro.
+    const suyas=new Set(personal.filter(w=>w.obra_id===o&&periodoPago(w)===per).map(w=>pcSemanaTrabajador(w,sem,desde)));
+    for(const s of suyas.size?suyas:[pcSemanaTrabajador({obra_id:o,periodo_pago:per},sem,desde)]){if(!porClave.has(s))porClave.set(s,new Set());porClave.get(s).add(o);}
   }
   const cierres=new Map();
   for(const [s,ids] of porClave)for(const c of (await window.PLATINUM_FLOWS.obtenerVersiones([...ids],s))?.cierres||[]){
@@ -449,16 +469,18 @@ async function exportProyContratista(eleccion){
     if(!d1||!d2||d1>d2)throw Error('Revisa las fechas de la proyección.');
     const datos=await pcDatosFrescos(codigo),all=datos.all.filter(w=>!oid||w.obra_id===oid);
     const candidatos=cts.map(ct=>{
-      const personal=all.filter(w=>String(w.contratista||'').trim()===ct&&!asSinServicioSemana(d1,OBRAS.find(o=>o.id===w.obra_id),datos.altas).has(w.id));
-      let act=personal.filter(w=>asVigenteSemana(w,d1,d2)&&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)));
+      // «Sin servicio» se guarda con la semana del centro, también para quien lleva días propios.
+      const inicioCentro=w=>{const s=pcSemanaTrabajador(w,sem,d1);return periodoPropioDe(w,s)?calendarioNominaDe({...w,id:null},s).desde:d1;};
+      const personal=all.filter(w=>String(w.contratista||'').trim()===ct&&!asSinServicioSemana(inicioCentro(w),OBRAS.find(o=>o.id===w.obra_id),datos.altas).has(w.id));
+      let act=personal.filter(w=>{const [a,b]=rangoPropioDe(w,d1,d2);return asVigenteSemana(w,a,b)&&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>b));});
       if(periodo!=='TODOS')act=act.filter(w=>(w.periodo_pago||'SEMANAL')===periodo&&(periodo!=='QUINCENAL'||!proyQuincenaDeOtroCiclo(w,{desde:d1,hasta:d2})));
       else act=act.filter(w=>proyQuincenasDeLaSemana([w],pcSemanaTrabajador(w,sem,d1),d1,d2).act.length>0);
-      const fins=proyFiniquitosSemana(personal,d1,d2,datos.historicos);
+      const fins=personal.flatMap(w=>proyFiniquitosSemana([w],...rangoPropioDe(w,d1,d2),datos.historicos));
       return {ct,act,fins,ids:new Set(personal.map(w=>w.id))};
     });
     if(!candidatos.length)throw Error('No hay personal para esos contratistas y fechas.');
-    if(periodo!=='QUINCENAL')pcExigirMismasFechas(candidatos.flatMap(c=>c.act).filter(w=>periodoPago(w)==='SEMANAL').map(w=>w.obra_id),d1,d2);
-    const versiones=await pcVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,d1,d2,periodo);
+    if(periodo!=='QUINCENAL')pcExigirMismasFechas(candidatos.flatMap(c=>c.act).filter(w=>periodoPago(w)==='SEMANAL'),d1,d2);
+    const versiones=await pcVersiones(oid?[oid]:obrasEmpresa(codigo).map(o=>o.id),sem,d1,d2,periodo,candidatos.flatMap(c=>[...c.act,...c.fins]));
     if(versiones)candidatos.forEach(c=>Object.assign(c,window.PLATINUM_FLOWS.filtrarAbiertos(c.act,c.fins,versiones)));
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
@@ -483,9 +505,10 @@ async function exportProyContratista(eleccion){
       const rotulo=numeros.length>1?`DEL ${d1} AL ${d2}`:numeros.length===1?'SEMANA '+numeros[0].replace('S',''):rot;
       const detalle=numeros.length>1?' · '+centros.map(([n,s])=>`${n}: ${s}`).join(' · '):'';
       if(rot.startsWith('NOI'))m.rotulo=rot;else if(rotulo!==rot)m.rotulo=rotulo;
-      const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${numeros.length>1?'':rotulo+' · '}${rangoTexto(d1,d2)}`,
-        sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}${detalle}`,
-        pie:`${numeros.length>1?'':rotulo.replace(/^SEMANA/,'Semana')+' · '}${fmtD(d1)} – ${fmtD(d2)} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
+      const propias=proyFechasPropias(m.filas,d1,d2);
+      const meta={codigo,colB:'OBRA',titulo:`PROYECCIÓN DE NÓMINA · ${c.ct} · ${numeros.length>1?'':rotulo+' · '}${rangoTexto(...propias.rango)}`,
+        sub:`${emp.razon||''}${emp.rfc?' · RFC: '+emp.rfc:''} · ${oid?(OBRAS.find(o=>o.id===oid)?.nombre||''):'TODOS LOS CENTROS'} · ${c.ct}${detalle}${propias.nota}`,
+        pie:`${numeros.length>1?'':rotulo.replace(/^SEMANA/,'Semana')+' · '}${propias.rango.map(fmtD).join(' – ')} · ${c.ct} · ${new Date().toLocaleDateString('es-MX')}`};
       for(const f of m.filas){const a=f.isr_compensacion;if(a?.con_datos_de_hoy!=null)otraFoto.push(`#${f.w.no_trab} ${fullName(f.w)}: $${money(a.importe)} en la fotografía, $${money(a.con_datos_de_hoy)} hoy`);}
       for(const d of destinos)libros.push({wb:proyLibro(m,d,meta),nombre:`PROYECCION_${d}_${codigo}_${c.ct.replace(/[^A-ZÑ0-9]+/gi,'_')}_${rotulo.replace(/\s+/g,'_').replace(/^SEMANA_/,'SEMANA').replace(/^NOI_/,'NOI')}${periodo==='QUINCENAL'?'_QUINCENAL':''}.xlsx`});
       registros.push(...proyAuditoria(m,destinos));

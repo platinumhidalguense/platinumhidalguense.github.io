@@ -47,7 +47,7 @@
   const empresa=o=>String(o.empresa_codigo||empresaDeObra(o)||'');
   // Desde la baja: abre el centro de la ficha (su razón social) en el periodo que contiene la fecha del pago anterior.
   const fechaInicial=/^\d{4}-\d{2}-\d{2}$/.test(opciones.fecha||'')?opciones.fecha:null;
-  const semanaFecha=()=>{try{const n=isoWeekDe(inicial,new Date(fechaInicial+'T12:00'));return n>0?n:null;}catch(e){return null;}};
+  const semanaFecha=()=>{try{const suyo=opciones.trabajador_id&&root.PLATINUM_PERIODOS?.propio?.(inicial.id,opciones.trabajador_id,{fecha:fechaInicial});if(suyo)return suyo.semana;const n=isoWeekDe(inicial,new Date(fechaInicial+'T12:00'));return n>0?n:null;}catch(e){return null;}};
   const semanaInicial=Number(opciones.semana)||(fechaInicial&&semanaFecha())||semObra();
   // El año sale de la semana (la numeración sigue corriendo: 53, 54, 55…); no hay que adivinarlo ni escribir el anterior.
   const anioInicial=Number(opciones.anio)||(opciones.periodicidad!=='QUINCENAL'&&!root.PLATINUM_PERIODOS?.estricto(inicial)&&semanaInicial>0?ejercicioSemana(inicial,semanaInicial):fechaInicial?Number(fechaInicial.slice(0,4)):new Date().getFullYear());
@@ -174,7 +174,10 @@
     // El servidor ubica el original en el periodo de sus fechas: se compara contra el periodo del original, no contra el selector.
     // Con la lectura pendiente (interrumpida) el servidor aún no conoce las fechas: se relee y él ubica el periodo.
     const pendiente=f.lectura_interrumpida||['RECIBIENDO','PENDIENTE'].includes(f.estado);
-    const fuera=!pendiente&&!f.documento_id&&f.id&&fechas&&cf?.desde&&(d.desde<cf.desde||d.hasta>cf.hasta);
+    const obraDe=cf?.obra_id||s.obra_id||q('[data-rl-obra]')?.value,quien=r.trabajador_id||f.trabajador_id,P=cf?.periodicidad==='SEMANAL'?root.PLATINUM_PERIODOS:null;
+    // Sin persona todavía (la lectura no termina de validarse): basta con que sean los días propios de alguien en esa nómina.
+    const suyo=quien?P?.propio?.(obraDe,quien,{semana:Number(cf.semana)}):P?.personas?.(obraDe,cf.semana).find(x=>d.desde>=x.desde&&d.hasta<=x.hasta); // días propios de la persona en esa nómina
+    const fuera=!pendiente&&!f.documento_id&&f.id&&fechas&&cf?.desde&&(d.desde<(suyo||cf).desde||d.hasta>(suyo||cf).hasta);
     const ubicado=!pendiente&&f.id&&fechas&&!fuera&&cf!==s.contexto&&s.contexto?.desde&&cf.desde!==s.contexto.desde;
     const sug=(f.contexto_sugerido||r.contexto_sugerido);
     return `<tr><td>${esc(d.nombre||f.file?.name||'Original')}<br><button class="btn" data-rl="original" data-id="${esc(f.id||'')}" ${!f.id?'disabled':''}>Ver original</button></td>

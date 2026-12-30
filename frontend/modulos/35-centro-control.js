@@ -222,7 +222,8 @@ function ctrlPeriodoEsperadoNOI(c,obra=OBRA){
   }catch(e){}
   // El reporte puede traer el número de semana del año en vez del de la obra.
   if(c?.periodo!=='QUINCENAL')for(const f of [desde,hasta])if(f){const d=new Date(f+'T12:00Z');d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));numeros.push(Math.ceil(((d-Date.UTC(d.getUTCFullYear(),0,1))/86400000+1)/7));}
-  return {desde,hasta,numeros:[...new Set(numeros)].filter(n=>n>0),obraId:obra?.id,obraNombre:obra?.nombre};
+  const propios=c?.periodo==='QUINCENAL'?[]:[...new Map((P?.personas?.(obra?.id,Number(c?.semana))||[]).map(x=>[x.desde+'|'+x.hasta,{desde:x.desde,hasta:x.hasta}])).values()];
+  return {desde,hasta,numeros:[...new Set(numeros)].filter(n=>n>0),obraId:obra?.id,obraNombre:obra?.nombre,propios};
 }
 /* La clave NOI es una referencia del archivo, no una identidad. Se conserva
    junto con el UUID y la clave de la fotografía, incluso si se renumera la ficha. */
@@ -302,7 +303,8 @@ async function ctrlRespaldosCeroNOI(cruces,items,cierre){
   const sinServicio=new Map(data.map(x=>[x.trabajador_id,x]));
   const personal=fuera.filter(x=>!sinServicio.has(x.w.id)).map(x=>x.w);
   const historicos=await proyCargarHistoricos(personal);
-  const fins=proyFiniquitosSemana(personal,cierre.snapshot?.desde,cierre.snapshot?.hasta,historicos);
+  const suyo=w=>typeof rangoPropioDe==='function'?rangoPropioDe(w,cierre.snapshot?.desde,cierre.snapshot?.hasta):[cierre.snapshot?.desde,cierre.snapshot?.hasta];
+  const fins=personal.flatMap(w=>proyFiniquitosSemana([w],...suyo(w),historicos));
   return {sinServicio,finiquitos:new Set(fins.filter(w=>w.monto_finiquito!=null&&Number(w.monto_finiquito)===0).map(w=>w.id))};
 }
 /* Preparar reabre el cierre: la pantalla se arma otra vez con otro objeto de cierre y sin lectura. Por eso el archivo y sus
@@ -330,6 +332,47 @@ async function ctrlActualizarFotoNOI(){
   }catch(e){toast(e.message,'err');}finally{window._CTRLNOI_FOTO=false;if($('noi-foto')===btn&&btn)btn.disabled=false;}
   if(lista)return window.PLATINUM_CONCILIADOR.releerNOI(st.file,st.hash);
 }
+/* Quienes tienen días propios se calculan en NOI aparte del resto: son dos reportes de la misma nómina. Se reúnen en un solo libro, cada
+   uno en su hoja y sin cambiar ninguna celda, y ese libro es el original que se archiva y se compara. El libro recuerda de qué archivo salió
+   cada hoja, para que al volver a leerlo se sepa lo mismo. */
+async function ctrlUnirArchivosNOI(files){
+  const wb=XLSX.utils.book_new(),usados=new Set(),hojas=[],distintos=[];
+  for(const f of files){
+    const b=new Uint8Array(await f.arrayBuffer());if(!b.length)throw Error(`«${f.name}» está vacío.`);
+    if(!distintos.some(x=>x.b.length===b.length&&x.b.every((v,i)=>v===b[i])))distintos.push({f,b});
+  }
+  if(distintos.length===1)return distintos[0].f;
+  distintos.forEach(({f,b},a)=>{
+    let origen;try{origen=XLSX.read(b,{type:'array'});}catch(e){throw Error(`«${f.name}» no se pudo abrir: ${e.message}`);}
+    const nombre=String(f.name||'NOI'),base=nombre.replace(/\.[a-z0-9]{2,5}$/i,'');
+    if(!origen.SheetNames.some(h=>XLSX.utils.sheet_to_json(origen.Sheets[h],{header:1}).length))throw Error(`«${nombre}» no tiene renglones.`);
+    origen.SheetNames.forEach(h=>{
+      let n=(origen.SheetNames.length>1?base.slice(0,14)+' '+h:base).replace(/[\[\]:*?\/\\]/g,' ').trim().slice(0,28)||'NOI',k=2;const raiz=n;
+      while(usados.has(n.toUpperCase()))n=raiz.slice(0,26)+' '+(k++);
+      usados.add(n.toUpperCase());XLSX.utils.book_append_sheet(wb,origen.Sheets[h],n);hojas.push({hoja:n,archivo:a,nombre});
+    });
+  });
+  wb.Custprops={PLATINUM_NOI:encodeURIComponent(JSON.stringify(hojas))};
+  return new File([XLSX.write(wb,{bookType:'xlsx',type:'array'})],distintos.map(({f})=>String(f.name||'NOI').replace(/\.[a-z0-9]{2,5}$/i,'')).join(' + ').slice(0,140)+'.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+/* De qué archivo salió cada hoja de un libro reunido; null si es un reporte solo. */
+function ctrlOrigenHojasNOI(wb){
+  let xs=null;try{xs=JSON.parse(decodeURIComponent(wb?.Custprops?.PLATINUM_NOI||'null'));}catch(e){}
+  return Array.isArray(xs)&&new Set(xs.map(x=>x.archivo)).size>1?new Map(xs.map(x=>[x.hoja,x])):null;
+}
+/* Cada grupo se calcula aparte y el reporte de uno puede traer en ceros a quien se pagó en el otro: ese renglón no cuenta y se dice en
+   pantalla. Quien trae neto en los dos se pagaría dos veces, aunque sea el mismo importe: no se elige ninguno. */
+function ctrlSepararGruposNOI(leidas,{origen=null,propios=[]}={}){
+  const llave=n=>JSON.stringify([n.no,ctrlNombreIdentidadNOI(n.nombre),...['rfc','curp','nss'].map(k=>ctrlIdentificadorNOI(k,n[k]))]),de=n=>origen?origen.get(n.hoja)?.archivo:n.hoja,pagos=new Map();
+  for(const n of leidas)if(n.m!==0){const k=llave(n);if(!pagos.has(k))pagos.set(k,new Map());if(!pagos.get(k).has(de(n)))pagos.get(k).set(de(n),n);}
+  const dobles=origen?[...pagos.values()].filter(m=>m.size>1):[];
+  if(dobles.length){
+    const e=Error('Hay personas con neto en los dos reportes.');
+    e.conflictosNOI=dobles.map(m=>{const xs=[...m.values()],n=xs[1];return {hoja:n.hoja,fila:n.fila,numero:n.no,nombre:n.nombre,mensaje:`Trae neto en los dos reportes: ${xs.map(x=>`$${money(x.m)} en «${origen.get(x.hoja).nombre}»`).join(' y ')}. Déjalo sólo en el de sus días.`};});throw e;
+  }
+  const fuera=propios.length?leidas.filter(n=>n.m===0&&[...(pagos.get(llave(n))?.keys()||[])].some(k=>k!==de(n))):[],filas=leidas.filter(n=>!fuera.includes(n));
+  filas.fuera=fuera;return filas;
+}
 async function ctrlLeerArchivoNOI(inp){
   const file=inp.files&&inp.files[0];if(!file)return;
   const contexto={obra:OBRA.id,cierre:window._CTRL_CIERRE,preview:$('noi-preview')},pasado=inp.pasado===true,corrige=inp.corrige===true;// periodo pasado: sólo se guarda la comparación; corrige: además su fotografía se puede preparar otra vez
@@ -338,20 +381,29 @@ async function ctrlLeerArchivoNOI(inp){
     const buf=await file.arrayBuffer(),wb=XLSX.read(buf,{type:'array'});
     const hojas=wb.SheetNames.map(nombre=>({nombre,matriz:XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,defval:'',raw:true,blankrows:true})}));
     if(!hojas.some(h=>h.matriz.length))throw new Error('El archivo no contiene filas.');
-    let detectadas=hojas.map(hoja=>({hoja,layout:ctrlDetectarLayoutNOI(hoja.matriz)})).filter(x=>x.layout),porIA=false;
-    const leer=()=>detectadas.map(x=>ctrlExtraerFilasNOI(x.hoja.matriz,x.layout,x.hoja.nombre));
-    let lecturas=leer();
-    if(!detectadas.length||!lecturas.flat().length){detectadas=[await ctrlLayoutNOIConIA(hojas)];porIA=true;lecturas=leer();}
+    // Cada archivo reunido se lee por su cuenta: el que no trae encabezados reconocibles también pasa por la lectura asistida, y si no se puede se dice cuál.
+    const origen=ctrlOrigenHojasNOI(wb),grupos=origen?[...new Set([...origen.values()].map(x=>x.archivo))].map(a=>hojas.filter(h=>origen.get(h.nombre)?.archivo===a)):[hojas],archivoDe=g=>origen.get(g[0].nombre).nombre;
+    const detectadas=[],lecturas=[],leer=ds=>ds.map(x=>ctrlExtraerFilasNOI(x.hoja.matriz,x.layout,x.hoja.nombre));let porIA=false;
+    for(const g of grupos){
+      let ds=g.map(hoja=>({hoja,layout:ctrlDetectarLayoutNOI(hoja.matriz)})).filter(x=>x.layout),ls=leer(ds);
+      if(!ds.length||!ls.flat().length){
+        try{ds=[await ctrlLayoutNOIConIA(g)];ls=leer(ds);if(origen&&!ls.flat().length)throw Error('no trae trabajadores con un neto válido.');}
+        catch(e){throw origen?Error(`«${archivoDe(g)}»: ${e.message}`):e;}
+        porIA=true;
+      }
+      detectadas.push(...ds);lecturas.push(...ls);
+    }
     const leidas=lecturas.flat(),descartadas=lecturas.flatMap(x=>x.descartadas);
     if(!leidas.length)throw new Error('Se localizaron encabezados, pero no se encontraron trabajadores con un neto válido.'+(descartadas.length?` No se pudo leer, por ejemplo, la fila ${descartadas[0].fila}: ${descartadas[0].texto}.`:''));
     // Lo que el archivo dice de sí mismo se compara con el periodo y el centro abiertos; el aviso queda también en lo guardado.
-    const avisos=contradiccionesNOI(contextoArchivoNOI({filas:detectadas.flatMap(d=>d.hoja.matriz.slice(0,d.layout.fila)),nombre:file.name,obras:OBRAS}),ctrlPeriodoEsperadoNOI(contexto.cierre)),aviso=avisos.length?{aviso_archivo:avisos}:{};
+    const esperado=ctrlPeriodoEsperadoNOI(contexto.cierre),revisar=(ds,nombre)=>contradiccionesNOI(contextoArchivoNOI({filas:ds.flatMap(d=>d.hoja.matriz.slice(0,d.layout.fila)),nombre,obras:OBRAS}),esperado),
+      avisos=origen?[...new Set(grupos.flatMap(g=>revisar(detectadas.filter(d=>g.includes(d.hoja)),archivoDe(g))))]:revisar(detectadas,file.name),aviso=avisos.length?{aviso_archivo:avisos}:{};
     if(OBRA.id!==contexto.obra||window._CTRL_CIERRE!==contexto.cierre||$('noi-preview')!==contexto.preview||inp.files[0]!==file)throw Error('Cambió el centro, el cierre o el archivo durante la lectura. Vuelve a seleccionar el archivo.');
     const exp=(window._CTRL_CIERRE.snapshot&&window._CTRL_CIERRE.snapshot.items)||[],out=[],usados=new Set();
     const hash=await ctrlSha(buf);
     const {data:resueltas,error:errorResueltas}=await sb.rpc('control_identidades_noi_resueltas',{p_cierre:contexto.cierre.id,p_sha:hash});
     if(errorResueltas||!Array.isArray(resueltas))throw Error('No se pudieron verificar las resoluciones de identidad del archivo: '+(errorResueltas?.message||'respuesta incompleta'));
-    const cruces=ctrlCruzarIdentidadNOI(leidas,exp,WORKERS,OBRA.id,resueltas),noi=new Map(cruces.filter(x=>x.w).map(x=>[x.w.id,x]));
+    const separadas=ctrlSepararGruposNOI(leidas,{origen,propios:esperado.propios}),cruces=ctrlCruzarIdentidadNOI(separadas,exp,WORKERS,OBRA.id,resueltas),noi=new Map(cruces.filter(x=>x.w).map(x=>[x.w.id,x]));
     const ceros=cruces.some(x=>x.n.m===0)?await ctrlRespaldosCeroNOI(cruces,exp,contexto.cierre):{sinServicio:new Map(),finiquitos:new Set()};
     if(exp.some(x=>noi.has(x.trabajador_id)&&exp.filter(z=>z.trabajador_id===x.trabajador_id).length>1))throw Error('Una persona tiene varios conceptos en la fotografía. Se requiere un desglose NOI por concepto; no se reutilizará el mismo neto.');
     exp.forEach(x=>{const cruce=noi.get(x.trabajador_id),n=cruce?.n,w=WORKERS.find(z=>z.id===x.trabajador_id);if(n)usados.add(cruce);out.push({obra_id:OBRA.id,cierre_id:window._CTRL_CIERRE.id,trabajador_id:x.trabajador_id,
@@ -372,7 +424,7 @@ async function ctrlLeerArchivoNOI(inp){
       const m=aplica?Number(e.finiquito_efectivo):x.monto_noi;
       return {...x,_i:i,monto_noi:m,detalle:{...x.detalle,...(aplica?{excepcion_noi:e}:{})},diferencia:redondearCentavos((x.monto_platinum||0)-(m||0)),estatus:x.monto_platinum==null?'SIN_PLATINUM':m==null?'SIN_NOI':redondearCentavos(x.monto_platinum-m)===0?'COINCIDE':'DIFERENCIA'};});
     window._CTRLNOI.porRevisar=prev.filter(x=>x.estatus!=='COINCIDE').length;
-    const resumen=`<div style="background:var(--blue-bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin-bottom:10px;font-size:12px"><b>Lectura por identidad:</b> ${cruces.length} trabajador(es) · ${detectadas.map(d=>`${esc(d.hoja.nombre)}, encabezados fila ${d.layout.fila+1}`).join(' · ')}. Se conservan las claves de NOI y de la fotografía.</div>`+ctrlAvisoDescartadasNOI(descartadas);
+    const resumen=`<div style="background:var(--blue-bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin-bottom:10px;font-size:12px"><b>Lectura por identidad:</b> ${cruces.length} trabajador(es) · ${detectadas.map(d=>`${esc(d.hoja.nombre)}, encabezados fila ${d.layout.fila+1}`).join(' · ')}. Se conservan las claves de NOI y de la fotografía.${separadas.fuera.length?`<div data-noi-otro-grupo style="margin-top:4px">${separadas.fuera.length===1?'1 renglón en $0.00 no cuenta porque su neto viene':separadas.fuera.length+' renglones en $0.00 no cuentan porque su neto viene'} en el otro reporte: ${esc(separadas.fuera.slice(0,12).map(n=>`#${n.no} ${n.nombre}`).join(', '))}${separadas.fuera.length>12?` y ${separadas.fuera.length-12} más`:''}.</div>`:''}</div>`+ctrlAvisoDescartadasNOI(descartadas);
     const otro=avisos.length?`<div role="alert" data-noi-contexto style="background:var(--red-bg);border:1px solid var(--red);border-radius:9px;padding:10px 12px;margin-bottom:10px;font-size:13px"><b style="color:var(--red)">Este archivo parece de otro periodo o de otro centro.</b><ul style="margin:6px 0 6px 18px">${avisos.map(a=>`<li>${esc(a.charAt(0).toUpperCase()+a.slice(1))}.</li>`).join('')}</ul>Ábrelo y compruébalo antes de guardar. Si te equivocaste de archivo, elige el correcto.</div>`:'';
     const identidades=resueltas.length?`<div role="status" class="fhint">Identidad histórica documentada: ${resueltas.map(r=>`RFC del reporte ${esc(r.rfc_origen)} · RFC vigente ${esc(r.rfc_validado)}`).join('; ')}. Se conserva el RFC original del archivo; la resolución sólo aplica a este periodo, trabajador y huella.</div>`:'';
     const foto=identidades+(ceros.finiquitos.size?`<div role="alert" style="padding:10px;border:1px solid var(--amber);border-radius:9px;margin-bottom:8px">${ceros.finiquitos.size} finiquito(s) cero confirmado(s) aún no está(n) en la fotografía guardada. ${corrige?'Guarda esta conciliación y después pulsa «Preparar fotografía actual» para incluirlo(s).':pasado?'La fotografía de un periodo pasado no se actualiza desde aquí: quedará(n) como diferencia por revisar.':'No se omitirá su desglose de retenciones. <button class="btn" id="noi-foto" onclick="ctrlActualizarFotoNOI()">Preparar fotografía y volver a comparar</button>'}</div>`:'');

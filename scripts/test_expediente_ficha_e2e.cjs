@@ -342,7 +342,7 @@ async function guardas(){
    {semana:34,estado:'CANCELADO',resumen:{hasta:'2026-11-22',trabajadores:['w'],numeros:[]}},{semana:33,estado:'AUTORIZADO',resumen:{hasta:'2026-11-15',trabajadores:['w'],numeros:[]}}],
   $:id=>id==='alert-badge'||id==='sb-alert-badge'?badge:null,computeAlertas:()=>{llamadas.push('alertas');return [{k:'RECIB',items:[1,2]},{k:'NUMDUP',items:[1]}];},fullName:w=>w.id,recSetGlobal:()=>new Set(['w|33']),
   conCentroCompleto:async accion=>{llamadas.push('centro');return g.cargaOk?accion():undefined;},cargaOk:false};
- vm.createContext(g);
+ vm.createContext(g);require('./soporte_periodo_propio.cjs')(g);
  vm.runInContext(tomar('32-legajos.js',['faltantesReciboDe','lunesDe','cierresSinRecibo','recibosPeriodoIndice'])+'\n'+tomar('30-contratistas-alertas.js',['updateAlertas','ALERTAS_PADRON'])+'\n'+tomar('02-asistente-extractores.js',['iaConCentroCompleto'])+
   '\nvar IA=(function(){'+tomar('02-asistente-extractores.js',['IA_CALCULOS'])+';return IA_CALCULOS;})();',g);
  const f=g.faltantesReciboDe(g.WORKERS[0],new Set(['w|33']));

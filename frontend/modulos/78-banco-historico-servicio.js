@@ -353,7 +353,9 @@
   // Obligación plausible para la transferencia: termina entre 16 días antes y 3 días después de la fecha bancaria
   // (o sin fechas para juzgar: se trata como plausible). Una obligación lejana (ya liquidada) no bloquea.
   const dias=(a,b)=>(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/864e5;
-  const obligacionesCercanas=(p,r)=>(Array.isArray(p.opciones)?p.opciones:[]).filter(o=>o.trabajador_id===p.trabajador_id&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.fecha||'')||!/^\d{4}-\d{2}-\d{2}$/.test(String(o.hasta||''))||(d=>d>=-3&&d<=16)(dias(r.fecha,String(o.hasta)))));
+  // A quien lleva días propios (Parámetros de nómina) se le puede pagar antes de que terminen: vale una fecha bancaria dentro de sus días.
+  const enSusDias=(p,r,o)=>{const q=globalThis.PLATINUM_PERIODOS?.propio?.(o.obra_id||estado?.obra_id,p.trabajador_id,{semana:Number(o.semana)});return !!q&&r.fecha>=q.desde&&r.fecha<=q.hasta;};
+  const obligacionesCercanas=(p,r)=>(Array.isArray(p.opciones)?p.opciones:[]).filter(o=>o.trabajador_id===p.trabajador_id&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.fecha||'')||!/^\d{4}-\d{2}-\d{2}$/.test(String(o.hasta||''))||enSusDias(p,r,o)||(d=>d>=-3&&d<=16)(dias(r.fecha,String(o.hasta)))));
   // 11/12/2026: periodo de la transferencia sin fuente. Ninguna opción de la persona cubre la semana del original (o, en
   // «Varios periodos», la fecha bancaria): no hay conciliación NOI guardada, nómina autorizada ni recibo timbrado verificado
   // de ese periodo. 23/12/2026: el orden real es conciliar NOI → dispersar → subir comprobantes → timbrar; con la conciliación

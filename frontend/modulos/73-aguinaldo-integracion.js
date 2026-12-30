@@ -64,7 +64,7 @@ function aguinaldoSinFila(m,lineas,alcance){
   return (lineas||[]).filter(l=>l&&l.estado==='APLICADO'&&!enModelo.has(l.id)
     &&(!a.trabajadores||a.trabajadores.has(l.trabajador_id))
     &&(!a.periodo||a.periodo==='TODOS'||String(l.periodicidad).toUpperCase()===a.periodo)
-    &&(()=>{const w={obra_id:l.obra_id,periodo_pago:l.periodicidad},p=calendarioNominaDe(w,m.semDe?.(w)||m.sem);return p.desde===l.periodo_desde&&p.hasta===l.periodo_hasta;})());
+    &&(()=>{const w={obra_id:l.obra_id,periodo_pago:l.periodicidad},suyo={...w,id:l.trabajador_id},s=m.semDe?.(suyo)||m.sem;return [w,suyo].some(x=>{const p=calendarioNominaDe(x,s);return p.desde===l.periodo_desde&&p.hasta===l.periodo_hasta;});})());
 }
 function aguinaldoExigirCompleto(m,lineas,alcance){
   const faltan=aguinaldoSinFila(m,lineas,alcance);

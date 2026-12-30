@@ -1,7 +1,16 @@
 /* Entradas históricas de cierres: no escribe fichas, créditos, pagos ni fórmulas.
    El flujo conserva vista previa y aprobación de cada regularización. */
-async function proyLeerContextoHistorico(personal,descuentos,obraId,hasta){
+async function proyLeerContextoHistorico(personal,descuentos,obraId,hasta,hastaDe){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(hasta||'')||!obraId)throw Error('Periodo histórico inválido.');
+  // Quien tiene días propios se lee al último día de SU nómina; si todavía no termina, vale lo de hoy.
+  const cortes=hastaDe?new Map(personal.map(w=>[w.id,w.obra_id===obraId?hastaDe(w):hasta])):null,distintos=cortes?[...new Set(cortes.values())]:[];
+  if(distintos.some(x=>x!==hasta)){
+    const partes=await Promise.all(distintos.map(x=>{const ws=personal.filter(w=>cortes.get(w.id)===x),ds=descuentos.filter(d=>(cortes.get(d.trabajador_id)||hasta)===x);
+      return x<today()?proyLeerContextoHistorico(ws,ds,obraId,x):{personal:ws,descuentos:ds,trazabilidad:{referencias:[],cambios:[]}};}));
+    const w=new Map(partes.flatMap(p=>p.personal).map(x=>[x.id,x])),d=new Map(partes.flatMap(p=>p.descuentos).map(x=>[x.id,x]));
+    return {personal:personal.map(x=>w.get(x.id)||x),descuentos:descuentos.map(x=>d.get(x.id)||x),trazabilidad:{version:1,obra_id:obraId,hasta,corte:new Date(hasta+'T23:59:59.999-06:00').toISOString(),
+      referencias:partes.flatMap(p=>p.trazabilidad.referencias),cambios:partes.flatMap(p=>p.trazabilidad.cambios)}};
+  }
   const corte=new Date(hasta+'T23:59:59.999-06:00').toISOString();
   const semanales=new Set(personal.filter(w=>w.obra_id===obraId&&(w.periodo_pago||'SEMANAL')==='SEMANAL').map(w=>w.id));
   const futuros=personal.filter(w=>semanales.has(w.id)&&w.fecha_alta<=hasta&&w.fecha_reingreso>hasta);

@@ -559,11 +559,12 @@ function ctrlEsperadosPagoSemana(sem){
     }).filter(Boolean);
   }
   const [d1,d2]=_semRango(n),sinServicio=asSinServicioSemana(d1);
-  const normales=WORKERS.filter(w=>String(w.periodo_pago||'SEMANAL')!=='QUINCENAL'
-    &&asVigenteSemana(w,d1,d2)&&!sinServicio.has(w.id)
-    &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)))
+  const suyo=w=>typeof rangoPropioDe==='function'?rangoPropioDe(w,d1,d2):[d1,d2]; // quien tiene días propios entra y sale según los suyos
+  const normales=WORKERS.filter(w=>{const [a,b]=suyo(w);return String(w.periodo_pago||'SEMANAL')!=='QUINCENAL'
+    &&asVigenteSemana(w,a,b)&&!sinServicio.has(w.id)
+    &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>b));})
     .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA'),...nominaEsperadaPersona(w,sem),prevision:typeof difDe==='function'?difDe(w.id,'S'+n):0,cierre:null}));
-  const fin=WORKERS.filter(w=>w.estatus==='BAJA'&&w.fecha_baja&&w.fecha_baja>=d1&&w.fecha_baja<=d2&&Number(w.monto_finiquito)>0&&!sinServicio.has(w.id))
+  const fin=WORKERS.filter(w=>w.estatus==='BAJA'&&w.fecha_baja&&w.fecha_baja>=suyo(w)[0]&&w.fecha_baja<=suyo(w)[1]&&Number(w.monto_finiquito)>0&&!sinServicio.has(w.id))
     .map(w=>{const finTrans=finTransDe(w,n);return {w,tipo:'FINIQUITO',metodo:finTrans?'TRANSFERENCIA':'CHEQUE',monto:Number(w.monto_finiquito),cierre:null,finTrans};});
   return normales.concat(fin);
 }

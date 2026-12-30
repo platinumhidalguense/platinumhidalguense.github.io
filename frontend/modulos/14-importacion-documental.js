@@ -3,7 +3,8 @@
    Así, aunque subas un lote de varias semanas, cada recibo se archiva en su
    semana correcta (antes se usaba una sola semana escrita a mano para todo). */
 const _MABREV={ENE:0,FEB:1,MAR:2,ABR:3,MAY:4,JUN:5,JUL:6,AGO:7,SEP:8,OCT:9,NOV:10,DIC:11};
-function detectaSemanaRecibo(txt){
+/* w: con la persona, la semana es la de sus días en la nómina, que pueden no ser los de su centro. */
+function detectaSemanaRecibo(txt,w){
   const t=String(txt||'');
   // recibo individual NOI: "Número de Nómina: 17" (pdf.js mete espacios en las palabras)
   const mn=t.match(/N[uú]m\s*ero\s+de\s+N[oó]m\s*ina[:\s]+(\d{1,3})/i);
@@ -14,7 +15,7 @@ function detectaSemanaRecibo(txt){
   const mo=_MABREV[m[2].toUpperCase().slice(0,3)]; if(mo==null)return null;
   const yy=+m[3], y=yy<100?2000+yy:yy;
   const d=new Date(y,mo,+m[1],12,0,0); if(isNaN(d.getTime()))return null;
-  const wk=isoWeekDe(OBRA,d); return wk>0?('S'+wk):null;
+  const wk=w?semanaNominaDe(w,[y,String(mo+1).padStart(2,'0'),m[1].padStart(2,'0')].join('-')):isoWeekDe(OBRA,d); return wk>0?('S'+wk):null;
 }
 /* Lee un recibo de nómina NOI (texto pdf.js): neto pagado, tipo (SUELDO normal
    vs FINIQUITO si trae AGUINALDO/PRIMA VACACIONAL) y la semana. */
@@ -415,6 +416,8 @@ async function archivarPdfs(sel,{cat,sub,sem,fd,tipoDe,fechaDe,mismaCaptura,boto
       x._subido=true;
     }
     if(!mismaCaptura()){toast('Cambió el centro o la sesión después de subir el archivo. Revisa los documentos antes de reintentar.','err');return null;}
+    // La lectura ubicó el recibo con el calendario del centro: a quien lleva días propios se le ubica con los suyos.
+    if(cat==='RECIBO_NOMINA'&&!sem&&x.sem&&w&&window.PLATINUM_PERIODOS?.personas?.(w.obra_id).some(p=>p.trabajador_id===w.id))try{x.sem=detectaSemanaRecibo(await pdfBytesToText(x.bytes.slice(0)),w)||x.sem;}catch(e){}
     const fila={trabajador_id:x.ownerId,obra_id:w?w.obra_id:OBRA.id,categoria:cat,
       subtipo:cat==='ACUSE_IMSS'?subX:'RECIBO',semana:(cat==='RECIBO_NOMINA'?(sem||x.sem||''):sem),fecha_doc:fdX,archivo:path,nombre_archivo:nombreX.slice(0,120),subido_por:USER.email,hash:x.hash||'',mime_type:'application/pdf'};
     if(x._conciliacion_archivo_id)fila.conciliacion_archivo_id=x._conciliacion_archivo_id;

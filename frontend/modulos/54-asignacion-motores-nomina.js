@@ -4,9 +4,34 @@ function motorNominaDe(w){return periodoPago(w)==='QUINCENAL'?'QUINCENAL_V1':'SE
 function motorNominaConfiguracion(w){
   return periodoPago(w)==='QUINCENAL'?perfilNominaQuincenal(w):{codigo:'SEMANAL_V1',dias:7,factor_falta:7/6};
 }
+/* Periodo propio de esa persona en «Parámetros de nómina» (a unos se les parte la semana y a otros no), por sus fechas o por el número de
+   la semana. Si le piden las fechas del centro, responde con las suyas: es la misma nómina. null = lleva las del centro. */
+function periodoPropioDe(w,sem,periodo){
+  if(!w?.id||periodoPago(w)==='QUINCENAL')return null;
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,o=w.obra_id||(typeof OBRA!=='undefined'?OBRA?.id:null);if(!P?.propio||!o)return null;
+  if(periodo?.desde&&periodo?.hasta){const q=P.propio(o,w.id,{desde:periodo.desde,hasta:periodo.hasta});if(q)return q;}
+  const n=parseInt(String(sem??'').replace(/\D/g,''));
+  return n>0?P.propio(o,w.id,{semana:n}):null;
+}
+/* Número de semana al que pertenece una fecha para esa persona: por sus días propios o por el calendario de su centro. A quien es semanal se
+   le busca en el calendario semanal: un centro puede tener además quincenas en las mismas fechas. */
+function semanaNominaDe(w,fecha){
+  const o=(typeof OBRAS!=='undefined'?OBRAS:[]).find(x=>x.id===w?.obra_id)||OBRA,P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
+  const q=w?.id&&o&&periodoPago(w)!=='QUINCENAL'?P?.propio?.(o.id,w.id,{fecha}):null;
+  return q?q.semana:(o&&periodoPago(w)!=='QUINCENAL'&&P?.resolver?.(o.id,{fecha,periodicidad:'SEMANAL'})?.semana)||isoWeekDe(o,new Date(fecha+'T12:00:00'));
+}
+/* Fechas que le tocan a cada quien en la nómina del centro que va de d1 a d2: esas mismas, o las de su periodo propio. */
+function rangoPropioDe(w,d1,d2){
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,o=w?.obra_id||(typeof OBRA!=='undefined'?OBRA?.id:null);
+  if(!d1||!d2||!P?.personas?.(o).length||periodoPago(w)==='QUINCENAL')return [d1,d2];
+  const centro=(typeof OBRAS!=='undefined'?OBRAS:[]).find(x=>x.id===o)||(typeof OBRA!=='undefined'&&OBRA?.id===o?OBRA:null);
+  const n=P.porRango(o,d1,d2,'SEMANAL')?.semana||(centro&&retSumarDias(d1,6)===d2?isoWeekDe(centro,new Date(d1+'T12:00')):0),q=n?P.propio(o,w.id,{semana:n}):null;
+  return q?[q.desde,q.hasta]:[d1,d2];
+}
 function contextoIncidenciaNomina(w,sem,periodo){
   // Semanal: la fecha de pago del periodo decide los valores fiscales (una semana de 2026 se recalcula siempre con 2026).
-  if(periodoPago(w)!=='QUINCENAL'){let c=periodo?.desde?{desde:periodo.desde}:null;if(!c)try{c=calendarioNominaDe(w,sem);}catch(e){}
+  if(periodoPago(w)!=='QUINCENAL'){const suyo=periodoPropioDe(w,sem,periodo);if(suyo)periodo={desde:suyo.desde,hasta:suyo.hasta};
+    let c=periodo?.desde?{desde:periodo.desde}:null;if(!c)try{c=calendarioNominaDe(w,sem);}catch(e){}
     const x=periodo?.desde?calendarioConParametros(w,sem,periodo):c?.parametros?c:null;
     if(x)return {semana:sem,dias:x.dias,motor:'SEMANAL_V1',fecha_pago:x.fecha_pago,desde:x.desde,hasta:x.hasta,parametros:x.parametros};
     contextoSemanalExacto(w,{semana:sem,desde:periodo?.desde,hasta:periodo?.hasta}); // se detiene si esas fechas no son siete días
@@ -20,6 +45,7 @@ function calendarioConParametros(w,sem,periodo){
   if(periodoPago(w)==='QUINCENAL')return null;
   const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,o=w.obra_id||(typeof OBRA!=='undefined'?OBRA?.id:null);
   if(!P||!o)return null;
+  const suyo=periodoPropioDe(w,sem,periodo);if(suyo)return suyo.parametros?calendarioNominaSemanal(suyo.desde,suyo.hasta,suyo):null;
   let p=null;
   if(periodo?.desde&&periodo?.hasta)p=P.porRango?.(o,periodo.desde,periodo.hasta,'SEMANAL');
   else if(sem!=null)p=P.resolver?.(o,{semana:parseInt(String(sem).replace(/\D/g,'')),periodicidad:'SEMANAL'});
@@ -43,12 +69,14 @@ function sueldoDelPeriodo(w,sem){
 /* Contexto de una incidencia capturada por fechas. Nunca calcula siete días para un periodo que tiene otros. */
 function contextoSemanalExacto(w,contexto){
   if(!contexto||contexto.parametros||!contexto.desde||!contexto.hasta)return contexto;
+  const suyo=periodoPropioDe(w,contexto.semana,contexto);if(suyo)contexto={...contexto,desde:suyo.desde,hasta:suyo.hasta};
   const c=calendarioConParametros(w,contexto.semana,contexto);if(c)return {...contexto,dias:c.dias,fecha_pago:c.fecha_pago,parametros:c.parametros};
   const n=Math.round((retFecha(contexto.hasta)-retFecha(contexto.desde))/86400000)+1;
   if(n!==7)throw Error(`La nómina del ${contexto.desde.split('-').reverse().join('/')} al ${contexto.hasta.split('-').reverse().join('/')} es de ${n} días y sus parámetros no están cargados. Recarga la plataforma y vuelve a intentar.`);
   return contexto;
 }
 function calendarioNominaDe(w,sem){
+  const suyo=periodoPropioDe(w,sem);if(suyo)return calendarioNominaSemanal(suyo.desde,suyo.hasta,suyo);
   const o=(typeof OBRAS!=='undefined'?OBRAS:[]).find(o=>o.id===w.obra_id)||(typeof OBRA!=='undefined'?OBRA:null);
   const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(o,{semana:parseInt(String(sem||'').replace(/\D/g,'')),periodicidad:periodoPago(w)});if(central){const p=central;return periodoPago(w)==='QUINCENAL'?calendarioNominaQuincenal(p.desde,p.hasta):calendarioNominaSemanal(p.desde,p.hasta,p);}
   const n=parseInt(String(sem||'').replace(/\D/g,''))||isoWeek();

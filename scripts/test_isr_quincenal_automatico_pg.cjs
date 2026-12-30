@@ -10,7 +10,7 @@ let PGlite;try{({PGlite}=require('@electric-sql/pglite'));}catch{({PGlite}=requi
 const sop=require('./soporte_isr_quincenal.cjs');
 const O='0b000000-0000-0000-0000-000000000001',W=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const perfil={codigo:'FICTICIO',dias_fiscales:15.21,divisor_isr:30.416666666666668,factor_falta:7/6,criterio_limite_inferior:'NOI_SUPERIOR_ANTERIOR'};
-const box=sop.crear({perfiles:{por_obra:{[O]:perfil}},hoy:'2026-12-20'});box.OBRA={id:O};
+const box=sop.crear({perfiles:{por_obra:{[O]:perfil}},hoy:'2026-12-20'});box.OBRA={id:O};box.sinRespuesta=()=>false;
 const ESQUEMA=String.raw`
 create role anon;create role authenticated;create role service_role;create schema auth;create schema platinum_internal;
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('t.uid',true),'')::uuid$$;

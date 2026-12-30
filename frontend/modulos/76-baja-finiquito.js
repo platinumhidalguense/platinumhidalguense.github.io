@@ -51,9 +51,9 @@ function bajaPapelCompatible(p,e){
 /* Días sin pagar que ya no caben en el último periodo (7 en semanal, 16 en quincenal): puede deberse otra semana, pero también ser
    un número de más (22 por 2), y se paga. Devuelve la pregunta, o nada. */
 function bajaDiasDeMas(s,a){
-  const n=Number(a?.entradas?.dias_salario_pendiente)||0,tope=s.c?.periodicidad==='QUINCENAL'?16:7,p=s.c?.dias_semana?.propuestos;
+  const n=Number(a?.entradas?.dias_salario_pendiente)||0,tope=s.c?.periodicidad==='QUINCENAL'?16:s.c?.periodo?.desde&&s.c.periodo.hasta?Math.round((Date.parse(s.c.periodo.hasta)-Date.parse(s.c.periodo.desde))/864e5)+1:7,p=s.c?.dias_semana?.propuestos;
   if(n<=tope)return '';
-  return `Pusiste ${n} días trabajados por pagar ($${money(a.resultado?.salarios_pendientes)}), más de los ${tope} que tiene una ${tope===16?'quincena':'semana'}.${p!=null&&Number(p)!==n?` La plataforma propuso ${Number(p)}.`:''}\n\n¿De verdad se le deben ${n} días?`;
+  return `Pusiste ${n} días trabajados por pagar ($${money(a.resultado?.salarios_pendientes)}), más de los ${tope} que tiene una ${s.c?.periodicidad==='QUINCENAL'?'quincena':tope===7?'semana':'nómina'}.${p!=null&&Number(p)!==n?` La plataforma propuso ${Number(p)}.`:''}\n\n¿De verdad se le deben ${n} días?`;
 }
 function bajaDesgloseRevision(s,a){
   const e=a.entradas,r=a.resultado;if(!r||e.dias_salario_pendiente==null||e.vacaciones_pendientes==null)return '';
@@ -538,7 +538,7 @@ function bajaDocumento(motivo,escenario){
       if(accion==='ver-papel')return await verPapel(s);
       if(accion==='expediente'||accion==='historial'){cerrar();return openDetail(s.w.id,undefined,{seccion:accion});}
       if(accion==='pagos'){
-        const sem=s.resultado?.semana_fecha||(s.fecha?isoWeekDe(OBRA,new Date(s.fecha+'T12:00')):null);
+        const sem=s.resultado?.semana_fecha||(s.fecha?semanaNominaDe(s.w,s.fecha):null);
         let esCheque=s.resultado?.cheque_id||s.resultado?.destino==='CHEQUE';
         // Bajas anteriores, sin la operación ligada: se busca si la persona tiene cheque de finiquito.
         if(!esCheque&&!s.resultado?.destino&&typeof loadChequesRapido==='function'){

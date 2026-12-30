@@ -292,7 +292,7 @@ function periodoBreve(n,obra){
 function rotuloPeriodo(n,w){
   try{
     // A quien cobra por quincena el 24 es la quincena 24 (16 al 31 de diciembre), no la semana 24 de la obra.
-    const R=typeof window!=='undefined'?window.PLATINUM_PERIODOS?.resolver:null,p=(w?.periodo_pago==='QUINCENAL'&&R?.(OBRA?.id,{semana:Number(n),periodicidad:'QUINCENAL'}))||R?.(OBRA?.id,{semana:Number(n)})||null,[d1,d2]=p?[p.desde,p.hasta]:semRange(Number(n));
+    const R=typeof window!=='undefined'?window.PLATINUM_PERIODOS?.resolver:null,p=(w?.periodo_pago==='QUINCENAL'&&R?.(OBRA?.id,{semana:Number(n),periodicidad:'QUINCENAL'}))||R?.(OBRA?.id,{semana:Number(n)})||null,suyo=w?.id&&typeof periodoPropioDe==='function'?periodoPropioDe(w,'S'+n):null,[d1,d2]=suyo?[suyo.desde,suyo.hasta]:p?[p.desde,p.hasta]:semRange(Number(n));
     const a=new Date(d1+'T12:00'),b=new Date(d2+'T12:00'),mes=x=>MES[x.getMonth()].toLowerCase();
     return `${p?.numero_noi?`${p.periodicidad==='QUINCENAL'?'Quincena':'Semana'} NOI ${p.numero_noi}`:`Semana ${n}`} · ${a.getDate()}${a.getMonth()===b.getMonth()?'':' de '+mes(a)} al ${b.getDate()} de ${mes(b)}`;
   }catch(e){return 'S'+n;}

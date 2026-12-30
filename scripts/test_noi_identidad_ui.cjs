@@ -1,7 +1,7 @@
 // Identidades ficticias. Importador real en VM, sin navegador ni escrituras.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),acorn=require('acorn');
 const src=fs.readFileSync('frontend/modulos/35-centro-control.js','utf8');
-const names=['ctrlNormHdr','ctrlPeriodoEsperadoNOI','ctrlAvisoDescartadasNOI','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI'];
+const names=['ctrlNormHdr','ctrlPeriodoEsperadoNOI','ctrlAvisoDescartadasNOI','ctrlNumero','ctrlPuntajeColNOI','ctrlDetectarLayoutNOI','ctrlExtraerFilasNOI','ctrlIdentificadorNOI','ctrlNombreIdentidadNOI','ctrlCruzarIdentidadNOI','ctrlOrigenHojasNOI','ctrlSepararGruposNOI','ctrlRespaldosCeroNOI','ctrlLeerArchivoNOI'];
 const code=acorn.parse(src,{ecmaVersion:'latest'}).body.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name)).map(n=>src.slice(n.start,n.end)).join('\n');
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;},el={innerHTML:''},messages=[];
 const w1={id:'a',obra_id:'o',no_trab:7,rfc:'PRUA900101AB1',nss:'01234567890',nombre:'PRUEBA ALFA ANA'},w2={id:'b',obra_id:'o',no_trab:3,rfc:'PRUB900101AB2',nombre:'PRUEBA BETA LUIS'};

@@ -57,7 +57,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
   if(!await pyDatosFrescos(entradas)||OBRA?.id!==obra.id)throw Error('No se pudo preparar con datos actuales.');
   const [desde,hasta]=semRange(sem);
   const entradasHistoricas={workers:WORKERS,desc:DESC};
-  const historico=periodo==='SEMANAL'&&hasta<today()?await proyLeerContextoHistorico(WORKERS,DESC,obra.id,hasta):null;
+  const historico=periodo==='SEMANAL'&&hasta<today()?await proyLeerContextoHistorico(WORKERS,DESC,obra.id,hasta,w=>typeof rangoPropioDe==='function'?rangoPropioDe(w,desde,hasta)[1]:hasta):null;
   if(OBRA?.id!==obra.id||WORKERS!==entradasHistoricas.workers||DESC!==entradasHistoricas.desc)throw Error('Cambiaron el centro o las fuentes al recuperar el histórico. Vuelve a preparar.');
   let act,fins;
   const padron=WORKERS,ciclos=globalThis._PY_BAJAS_HISTORICAS;

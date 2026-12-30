@@ -9,7 +9,7 @@ const box={
   CIERRES:[],CTRLNOI:[],metodoPagoPredeterminado:()=> 'TRANSFERENCIA',nominaEsperada:()=>100,
   normSem:n=>String(n).replace(/\D/g,''),perDe:()=>({cve:'SEMANAL'}),montoDescuento:()=>50,
 };
-vm.createContext(box);
+vm.createContext(box);require('./soporte_periodo_propio.cjs')(box);
 vm.runInContext(block('function asVigenteSemana(w,d1,d2){','/* Los mismos de arriba'),box);
 vm.runInContext(block('function proyFiniquitosSemana(','/* La proyección usa importes'),box);
 vm.runInContext(block('function reqCandidatos(d1,d2,sem,incluirRezago){','function openRequisicion(){'),box);

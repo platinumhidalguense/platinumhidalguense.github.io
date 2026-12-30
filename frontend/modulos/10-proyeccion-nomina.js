@@ -41,9 +41,10 @@ async function proyLeerBajasHistoricas(personal,obraId){
 function pyCandidatos(d1,d2,periodo){
   // En una semana histórica, el estado actual no sustituye a las fechas de
   // alta, baja y reingreso. Una baja de esa semana va solo a finiquitos.
+  // Quien tiene días propios en Parámetros de nómina entra y sale según esos días, no según los del centro.
   const sinServicio=asSinServicioSemana(d1);
-  let act=WORKERS.filter(w=>asVigenteSemana(w,d1,d2)&&!sinServicio.has(w.id)
-    &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>d2)));
+  let act=WORKERS.filter(w=>{const [a,b]=rangoPropioDe(w,d1,d2);return asVigenteSemana(w,a,b)&&!sinServicio.has(w.id)
+    &&(w.estatus==='ACTIVO'||(w.estatus==='BAJA'&&w.fecha_baja>b));});
   if(periodo!=='TODOS')act=act.filter(w=>(w.periodo_pago||'SEMANAL')===periodo);
   // También en la quincena: quien salió dentro de ella y reingresó después va sólo a finiquitos, como antes de reingresar.
   if(periodo==='QUINCENAL')act=act.filter(w=>!proyQuincenaDeOtroCiclo(w,{desde:d1,hasta:d2}));
@@ -51,7 +52,7 @@ function pyCandidatos(d1,d2,periodo){
   const actuales=new Map(WORKERS.map(w=>[w.id,w.obra_id]));
   const historicas=(globalThis._PY_BAJAS_HISTORICAS||[]).filter(w=>actuales.get(w.id)===w.obra_id);
   const candidatos=WORKERS.concat(historicas).filter(w=>!sinServicio.has(w.id));
-  const fins=proyFiniquitosSemana(candidatos,d1,d2,globalThis._PY_FINIQUITOS_HISTORICOS||[]);
+  const fins=candidatos.flatMap(w=>proyFiniquitosSemana([w],...rangoPropioDe(w,d1,d2),globalThis._PY_FINIQUITOS_HISTORICOS||[]));
   if(new Set(fins.map(w=>w.id)).size!==fins.length)throw Error('Hay varias bajas de una persona en el periodo. Revisa sus ciclos antes de preparar la nómina.');
   fins.sort((a,b)=>(a.no_trab||9e9)-(b.no_trab||9e9));
   return {act,fins};
@@ -249,6 +250,20 @@ function proyPeriodoParametros(sem){
 }
 function proyVistaParametros(sem,act,periodo){
   if(periodo==='QUINCENAL')return '';
+  return proyVistaParametrosCentro(sem,act.filter(w=>!periodoPropioDe(w,sem)))+proyVistaPropios(sem,act);
+}
+/* Quiénes llevan otros días, otro pago u otras reglas que su centro en esta nómina, agrupados por lo que llevan. */
+function proyGruposPropios(sem,act){
+  const g=new Map();
+  for(const w of act){const q=periodoPropioDe(w,sem);if(!q)continue;const x=q.parametros||{},k=[q.desde,q.hasta,q.fecha_pago,x.subsidio,x.prestamos,x.dias_laborables].join('|');if(!g.has(k))g.set(k,{p:q,dias:Math.round((retFecha(q.hasta)-retFecha(q.desde))/86400000)+1,ws:[]});g.get(k).ws.push(w);}
+  return [...g.values()].sort((a,b)=>b.ws.length-a.ws.length);
+}
+function proyVistaPropios(sem,act){
+  const gs=proyGruposPropios(sem,act);if(!gs.length)return '';
+  const de=ws=>{const m=new Map();for(const w of ws){const c=(w.contratista||'').trim()||'Sin contratista';m.set(c,(m.get(c)||0)+1);}return [...m].sort((a,b)=>b[1]-a[1]).map(([c,n])=>`${c} (${n})`).join(', ');};
+  return `<div class="fhint" data-py-propios style="margin-top:8px;color:var(--txt)">${gs.map(({p,dias,ws})=>`<b>${ws.length} persona${ws.length===1?' lleva':'s llevan'} ${dias} días propios</b> (${fmtD(p.desde)} al ${fmtD(p.hasta)}), se paga el ${fmtD(p.fecha_pago)}${p.parametros?.subsidio==='NO'?', sin subsidio al empleo':''}: ${esc(de(ws))}.`).join('<br>')}${typeof PLATINUM_PARAMETROS==='undefined'?'':' <button type="button" class="btn" style="padding:3px 9px" onclick="PLATINUM_PARAMETROS.abrir()">Ver parámetros</button>'}</div>`;
+}
+function proyVistaParametrosCentro(sem,act){
   const p=proyPeriodoParametros(sem),abrir=t=>typeof PLATINUM_PARAMETROS==='undefined'?'':` <button type="button" class="btn" style="padding:3px 9px" onclick="PLATINUM_PARAMETROS.abrir()">${t}</button>`;
   if(!p){
     let r;try{r=semRange(parseInt(String(sem).replace(/\D/g,'')));}catch(e){return '';}
@@ -507,7 +522,7 @@ function proyVistaNoAlcanzo(m){
 /* Bajas del periodo que todavía no tienen finiquito aplicado: no salen en nómina ni como finiquito. */
 function proyVistaBajasSinFiniquito(d1,d2,periodo,fins){
   const ids=new Set(fins.map(w=>w.id)),sin=asSinServicioSemana(d1);
-  const xs=WORKERS.filter(w=>w.estatus==='BAJA'&&w.fecha_baja>=d1&&w.fecha_baja<=d2&&!ids.has(w.id)&&!sin.has(w.id)&&(periodo==='TODOS'||(w.periodo_pago||'SEMANAL')===periodo));
+  const xs=WORKERS.filter(w=>w.estatus==='BAJA'&&(([a,b])=>w.fecha_baja>=a&&w.fecha_baja<=b)(rangoPropioDe(w,d1,d2))&&!ids.has(w.id)&&!sin.has(w.id)&&(periodo==='TODOS'||(w.periodo_pago||'SEMANAL')===periodo));
   return xs.length?`<div class="fhint" data-py-bajas style="color:var(--amber);margin-top:8px"><b>${xs.length} baja${xs.length===1?'':'s'} de este periodo no aparece${xs.length===1?'':'n'}</b> porque falta aplicar su finiquito, que incluye los días trabajados: ${esc(xs.map(w=>`#${w.no_trab??'—'} ${fullName(w)}`).join(', '))}.</div>`:'';
 }
 /* semDe (opcional): semana propia del centro de cada trabajador. Con varios centros («Por contratista») el mismo
@@ -521,13 +536,14 @@ function proyModelo(act,fins,sem,audits=[],semDe=null){
     const incidencias=suma(items.filter(x=>x.clase==='INCIDENCIA')),creditos=suma(items.filter(x=>x.clase==='CREDITO')),
       otras=suma(items.filter(x=>x.clase==='OTRA')),prevision=redondearCentavos(difDe(w.id,sw));
     const tieneCuenta=String(w.cuenta||'').toUpperCase()!=='CREAR'&&String(w.cuenta||'').replace(/\D/g,'').length>=6||String(w.clabe||'').replace(/\D/g,'').length>=10;
-    return proyRepartirRetenciones({w,fin:false,sueldo,...(vigencia?{vigencia}:{}),...(ingreso_por_confirmar?{ingreso_por_confirmar}:{}),incidencias,creditos,otras,prevision,motor_nomina:motorNominaDe(w),motor_config:motorNominaConfiguracion(w),
+    const suyo=periodoPropioDe(w,sw); // días propios de esa persona: la fotografía y la conciliación los conservan
+    return proyRepartirRetenciones({w,fin:false,sueldo,...(suyo?{periodo_propio:{desde:suyo.desde,hasta:suyo.hasta,dias:calendarioNominaDe(w,sw).dias,fecha_pago:suyo.fecha_pago}}:{}),...(vigencia?{vigencia}:{}),...(ingreso_por_confirmar?{ingreso_por_confirmar}:{}),incidencias,creditos,otras,prevision,motor_nomina:motorNominaDe(w),motor_config:motorNominaConfiguracion(w),
       costo:redondearCentavos(Math.max(0,sueldo-incidencias)),
       neto:redondearCentavos(Math.max(0,sueldo+prevision-incidencias-creditos-otras)),items,
       pago:!tieneCuenta?'POR DEFINIR':(w.forma_pago||'TRANSFERENCIA')==='TRANSFERENCIA'?'TRANSFERENCIA':'CHEQUE',sinCuenta:!tieneCuenta});
   });
   const bajas=fins.map(w=>({...proyFiniquito(w,audits),pago:finTransDe(w,(semDe&&semDe(w))||sem)?'TRANSFERENCIA':'CHEQUE'}));
-  const filas=[...normales,...bajas],esp=act.map(w=>calendarioConParametros(w,(semDe&&semDe(w))||sem)).find(Boolean);
+  const filas=[...normales,...bajas],esp=act.filter(w=>!periodoPropioDe(w,(semDe&&semDe(w))||sem)).map(w=>calendarioConParametros(w,(semDe&&semDe(w))||sem)).find(Boolean);
   return {filas,items:filas.flatMap(x=>x.items),act,fins,sem,...(semDe?{semDe}:{}),motores_esquema:1,
     ...(esp?{periodo_nomina:{desde:esp.desde,hasta:esp.hasta,dias:esp.dias,fecha_pago:esp.fecha_pago}}:{}),
     costo:redondearCentavos(filas.reduce((s,x)=>s+x.costo,0)),neto:redondearCentavos(filas.reduce((s,x)=>s+x.neto,0))};

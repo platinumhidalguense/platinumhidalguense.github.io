@@ -48,8 +48,8 @@ function ppfModelo(e){
    está partida (Parámetros de nómina). En otro día los cubre la última nómina. Lo usan el cálculo individual y el papel. */
 function diasInfonavitBaja(w,fecha){
   const fin=new Date(fecha+'T12:00');if(fin.getDay()!==1)return 0;
-  const p=periodoPago(w)!=='QUINCENAL'&&typeof window!=='undefined'?window.PLATINUM_PERIODOS?.resolver?.(w.obra_id,{fecha,periodicidad:'SEMANAL'}):null;
-  return p?.parametros?Math.round((fin-new Date(p.desde+'T12:00'))/86400000)+1:1;
+  const p=periodoPago(w)!=='QUINCENAL'?calendarioConParametros(w,'S'+semanaNominaDe(w,fecha)):null;
+  return p?Math.round((fin-new Date(p.desde+'T12:00'))/86400000)+1:1;
 }
 function ppfEntradas(w,fecha,audit=null,validacion=null){
  const fuente=window.PLATINUM_PRESTACIONES_FUENTES?.obtener(w,fecha);
@@ -102,16 +102,17 @@ async function openPapelesFiniquito(semana=null){
 async function ppfCargarSemana(){
  const token=++PPF.token,obra=OBRA.id,n=Number($('ppf-sem')?.value||PPF.semana);
  if(!Number.isInteger(n)||n<1||n>999)return toast('Semana inválida.','err');
- const ej=Number(semRange(n)[0].slice(0,4));
+ // El papel se guarda con el año de la baja: una nómina que empieza en diciembre puede traer bajas de enero.
+ const [ini,fin]=semRange(n),ej=Number(ini.slice(0,4)),tope=[fin,...(window.PLATINUM_PERIODOS?.personas?.(obra,n)||[]).map(x=>x.hasta)].sort().pop(),anios=[...new Set([ej,Number(tope.slice(0,4))])];
  $('ppf-lista').textContent='Consultando papeles…';$('ppf-export').disabled=true;$('ppf-historico').disabled=true;
  try{
   const [a,b]=await Promise.all([
-   fetchAllRows(()=>sb.from('prestaciones_papeles_estado').select('*').eq('obra_id',obra).eq('semana',n).eq('ejercicio',ej),'created_at'),
+   fetchAllRows(()=>sb.from('prestaciones_papeles_estado').select('*').eq('obra_id',obra).eq('semana',n).in('ejercicio',anios),'created_at'),
    sb.from('prestaciones_archivos_historicos').select('id,hoja,fuente_sha256').eq('obra_id',obra).eq('semana',n).eq('ejercicio',ej).maybeSingle()
   ]);
   if(token!==PPF.token||OBRA.id!==obra||!$('ppf-lista'))return;
   if(a.error||b.error)throw Error((a.error||b.error).message);
-  PPF={...PPF,obra,semana:n,ejercicio:ej,filas:a.data||[],archivo:b.data};ppfPintar();
+  PPF={...PPF,obra,semana:n,ejercicio:ej,filas:(a.data||[]).filter(r=>Number(r.ejercicio)===ej||String(r.fecha_baja||'')<=tope),archivo:b.data};ppfPintar();
  }catch(e){if(token===PPF.token&&$('ppf-lista'))$('ppf-lista').textContent='No se pudo consultar: '+(typeof textoError==='function'?textoError(e):e.message);}
 }
 function ppfActuales(){
@@ -249,7 +250,8 @@ async function ppfPrepararSemana(){
   if(!await pyDatosFrescos())throw Error('No fue posible actualizar las fuentes');
   if(OBRA.id!==obra||!$('ppf-lista'))return;
   const [d1,d2]=semRange(n),sin=asSinServicioSemana(d1),ya=new Set(ppfActuales().map(r=>r.trabajador_id+'|'+r.fecha_baja));
-  const candidatos=WORKERS.filter(w=>w.obra_id===obra&&w.fecha_baja>=d1&&w.fecha_baja<=d2&&!sin.has(w.id)&&!ya.has(w.id+'|'+w.fecha_baja)).sort((a,b)=>a.no_trab-b.no_trab);
+  // Cada baja en la nómina de sus días: los propios de la persona o los del centro.
+  const candidatos=WORKERS.filter(w=>{if(w.obra_id!==obra||!w.fecha_baja)return false;const [a,b]=rangoPropioDe(w,d1,d2);return w.fecha_baja>=a&&w.fecha_baja<=b;}).filter(w=>!sin.has(w.id)&&!ya.has(w.id+'|'+w.fecha_baja)).sort((a,b)=>a.no_trab-b.no_trab);
   if(!candidatos.length)return toast('No hay bajas nuevas para preparar. Los casos sin servicio se excluyen.');
   if(!confirm('¿Preparar '+candidatos.length+' papeles de consulta para S'+n+'?\nNo aplicará D001 propuesto ni modificará finiquitos/pagos. Los datos dudosos se dejarán para revisión.'))return;
   let ok=0;const errores=[];

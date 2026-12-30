@@ -61,15 +61,25 @@
   const unica=x=>duenos.get(x.clave).size===1;
   return {filas:filas.filter(unica).sort(orden),excluidas:[...excluidas,...filas.filter(x=>!unica(x)).map(x=>({...x,motivo:'NUMERO_REPETIDO'}))].sort(orden)};
  }
- function construir({obraId,semana,faltas=[],casos=[],fichas=[]}){
+ /* La misma nómina con los días de cada quien, si los tiene propios en Parámetros de nómina. */
+ function suya(w,semana){
+  const q=w&&semana.clave!=null&&(semana.periodicidad||'SEMANAL')==='SEMANAL'&&typeof periodoPropioDe==='function'?periodoPropioDe(w,'S'+semana.clave):null;
+  return q?{...semana,desde:q.desde,hasta:q.hasta}:semana;
+ }
+ /* Del primer al último día de esa nómina, contando a quienes tienen los suyos: es lo que hay que leer. */
+ function abarca(obraId,semana){
+  const xs=semana.clave!=null&&(semana.periodicidad||'SEMANAL')==='SEMANAL'&&root.PLATINUM_PERIODOS?.personas?.(obraId,semana.clave)||[];
+  return {desde:[semana.desde,...xs.map(x=>x.desde)].sort()[0],hasta:[semana.hasta,...xs.map(x=>x.hasta)].sort().pop()};
+ }
+ function construir({obraId,semana:centro,faltas=[],casos=[],fichas=[]}){
   const ficha=new Map(fichas.map(w=>[w.id,w])),filas=[],excluidas=[],cubiertos=new Set();
   const persona=id=>{const w=ficha.get(id);return {trabajador_id:id,nombre:nombreDe(w)||'Sin ficha',no:w?.no_trab??null};};
-  const impide=id=>impedimento(ficha.get(id),obraId,semana);
+  const impide=id=>impedimento(ficha.get(id),obraId,centro),de=id=>suya(ficha.get(id),centro);
   const diasDe=s=>Array.isArray(s.detalle_dias)?s.detalle_dias:[];
   const ajeno=x=>!!x.obra_id&&x.obra_id!==obraId;
   const fuera=(base,motivo)=>excluidas.push({...base,motivo}),descartado=c=>c.estado==='DESCARTADO'||!!c.eliminado_en;
   for(const c of [...casos].sort((a,b)=>iso(a.certificado_desde).localeCompare(iso(b.certificado_desde))||String(a.id).localeCompare(String(b.id)))){
-   if(descartado(c))continue;
+   if(descartado(c))continue;const semana=de(c.trabajador_id);
    if(!c.certificado_desde||!c.certificado_hasta){
     // Caso abierto que aún espera su certificado: no hay fechas que exportar, pero se dice.
     const w=ficha.get(c.trabajador_id),f=iso(c.fecha_evento);
@@ -97,11 +107,11 @@
   }
   const vistos=new Set();
   for(const i of [...faltas].sort((a,b)=>(a.estado==='ANULADO')-(b.estado==='ANULADO'))){
-   const f=iso(i.fecha_aplicacion),llave=i.empleado_id+'|'+f,aplica=[iso(i.desde_aplicacion),iso(i.hasta_aplicacion)],enSemana=f>=semana.desde&&f<=semana.hasta;
+   const semana=de(i.empleado_id),f=iso(i.fecha_aplicacion),llave=i.empleado_id+'|'+f,aplica=[iso(i.desde_aplicacion),iso(i.hasta_aplicacion)],enSemana=f>=semana.desde&&f<=semana.hasta;
    // Retroactiva: ocurrió en una fecha y se descuenta en otra nómina. Se muestra en las dos, sin exportarla en ninguna.
    const ajuste=!!i.retroactivo&&!!aplica[0]&&!!aplica[1]&&(f<aplica[0]||f>aplica[1]),anulada=i.estado==='ANULADO';
    if(!anulada&&i.estado!=='APLICADO'||i.clase!=='AUSENCIA'||!(enSemana||ajuste&&aplica[0]<=semana.hasta&&aplica[1]>=semana.desde)||vistos.has(llave))continue;
-   const w=ficha.get(i.empleado_id),no=impide(i.empleado_id),tipo=Number(i.id_incidencia),base={...persona(i.empleado_id),clase:'FALTA',concepto:tipo===9?'Falta sin séptimo día':'Falta',desde:f,hasta:f,creada:i.created_at||null,capturada:(anulada?ultima(i):i.created_at)||null,aplica};
+   const w=ficha.get(i.empleado_id),no=impide(i.empleado_id),tipo=Number(i.id_incidencia),base={...persona(i.empleado_id),clase:'FALTA',concepto:tipo===9?'Falta sin séptimo día':'Falta',desde:f,hasta:f,creada:i.created_at||null,capturada:(anulada?ultima(i):i.created_at)||null,aplica,...(semana!==centro?{aqui:aplica[0]<=semana.hasta&&aplica[1]>=semana.desde}:{})};
    if(anulada){
     // Sólo importa si pudo llegar a NOI con la clave de este centro, y si el archivo no la sobrescribe.
     if(no||ajeno(i)||ajuste||!contratado(w,f)||filas.some(x=>x.trabajador_id===i.empleado_id&&x.desde===f))continue;
@@ -114,7 +124,7 @@
   }
   // Certificado que se descartó o retiró: si ya se importó, NOI lo conserva (salvo que otro renglón inicie el mismo día y lo sobrescriba).
   for(const c of casos)if(descartado(c)&&RAMOS[c.ramo_certificado]&&c.tipo_certificado!=='SIN_CERTIFICADO'&&FOLIO.test(String(c.folio_certificado||'').trim().toUpperCase())&&!impide(c.trabajador_id)&&!ajeno(c)){
-   const a=iso(c.certificado_desde),b=iso(c.certificado_hasta),desde=a>semana.desde?a:semana.desde,hasta=b<semana.hasta?b:semana.hasta;
+   const semana=de(c.trabajador_id),a=iso(c.certificado_desde),b=iso(c.certificado_hasta),desde=a>semana.desde?a:semana.desde,hasta=b<semana.hasta?b:semana.hasta;
    if(!a||!b||desde>hasta||[...filas,...excluidas.filter(x=>x.motivo==='ANULADA'&&x.clase==='INCAPACIDAD')].some(x=>x.trabajador_id===c.trabajador_id&&x.desde===desde))continue;
    fuera({...persona(c.trabajador_id),clase:'INCAPACIDAD',concepto:RAMOS[c.ramo_certificado].texto,desde,hasta,folio:String(c.folio_certificado).trim().toUpperCase(),creada:c.created_at||null,capturada:ultima(c,{updated_at:c.eliminado_en})},'ANULADA');
   }
@@ -134,15 +144,18 @@
     Personas que faltaron todos los días hábiles y no tienen el domingo: sin él, en semana con festivo se les pagaría parte.
     En quincena se revisan las semanas de lunes a domingo que caben completas en ella. */
  function sinDomingo({filas,excluidas=[]},fichas,semana,festivo=()=>false){
-  const inicios=[],ficha=new Map(fichas.map(w=>[w.id,w])),faltas=new Map();
-  if(dia(semana.desde,6)===semana.hasta)inicios.push(semana.desde);
-  else for(let f=semana.desde;dia(f,6)<=semana.hasta;f=dia(f,1))if(esDomingo(dia(f,6)))inicios.push(f);
+  const ficha=new Map(fichas.map(w=>[w.id,w])),faltas=new Map(),completas=s=>{
+   const xs=[];if(dia(s.desde,6)===s.hasta)xs.push(s.desde);
+   else for(let f=s.desde;dia(f,6)<=s.hasta;f=dia(f,1))if(esDomingo(dia(f,6)))xs.push(f);
+   return xs;
+  };
   for(const x of filas)if(x.clase==='FALTA'){if(!faltas.has(x.trabajador_id))faltas.set(x.trabajador_id,{clave:x.clave,nombre:x.nombre,dias:new Set()});faltas.get(x.trabajador_id).dias.add(x.desde);}
-  return inicios.flatMap(ini=>{
+  const suyas=new Map([...faltas.keys()].map(id=>[id,completas(suya(ficha.get(id),semana))]));
+  return [...new Set([...suyas.values()].flat())].sort().flatMap(ini=>{
    const dias=[0,1,2,3,4,5,6].map(n=>dia(ini,n)),domingo=dias.find(esDomingo),habiles=dias.filter(f=>f!==domingo&&!festivo(f));
    if(festivo(domingo))return [];
    const otra=id=>filas.some(x=>x.trabajador_id===id&&x.clase!=='FALTA'&&x.desde<=dias[6]&&x.hasta>=ini)||excluidas.some(x=>x.trabajador_id===id&&x.motivo!=='ANULADA'&&!x.sinFechas&&x.desde<=domingo&&x.hasta>=domingo);
-   return [...faltas].filter(([id,p])=>!p.dias.has(domingo)&&habiles.every(f=>p.dias.has(f))&&contratado(ficha.get(id),domingo)&&!otra(id)).map(([,p])=>({clave:p.clave,nombre:p.nombre,fecha:domingo}));
+   return [...faltas].filter(([id,p])=>suyas.get(id).includes(ini)&&!p.dias.has(domingo)&&habiles.every(f=>p.dias.has(f))&&contratado(ficha.get(id),domingo)&&!otra(id)).map(([,p])=>({clave:p.clave,nombre:p.nombre,fecha:domingo}));
   });
  }
  /* Qué cambió después de cargar el reporte de NOI de esa nómina. capturadas: no existían, así que NOI pudo pagar completo.
@@ -152,7 +165,7 @@
   const t=Date.parse(cargado),tarde=f=>!!f&&Date.parse(f)>t,r={capturadas:new Map(),editadas:new Map()};let otras=false;
   for(const x of [...filas,...excluidas]){
    const nueva=tarde(x.creada);if(!nueva&&!tarde(x.capturada))continue;
-   if(x.sinFechas||AJENAS.includes(x.motivo)||x.motivo==='AJUSTE'&&!(x.aplica[0]<=semana.hasta&&x.aplica[1]>=semana.desde)){otras=true;continue;}
+   if(x.sinFechas||AJENAS.includes(x.motivo)||x.motivo==='AJUSTE'&&!(x.aqui??(x.aplica[0]<=semana.hasta&&x.aplica[1]>=semana.desde))){otras=true;continue;}
    const m=nueva?r.capturadas:r.editadas;
    if(!m.has(x.trabajador_id))m.set(x.trabajador_id,{clave:x.clave??x.no??'—',nombre:x.nombre,dias:new Set()});
    for(let f=x.desde;f<=x.hasta;f=dia(f,1))m.get(x.trabajador_id).dias.add(f);
@@ -182,7 +195,7 @@
  async function leerSemana(obra,semana,turno){
   const P=root.PLATINUM_PERSONAL,k='faltasnoi:'+obra.id+':'+turno,leer=(t,c,f)=>P.leer(t,k+':'+c,f).then(r=>r.filas);
   const permiso=typeof ctrlPermisoSalud==='function'?await ctrlPermisoSalud():{salud:false,error:'no cargó el control de incapacidades'};
-  const {desde,hasta}=semana,cert=`and(certificado_desde.lte.${hasta},certificado_hasta.gte.${desde})`;
+  const {desde,hasta}=abarca(obra.id,semana),cert=`and(certificado_desde.lte.${hasta},certificado_hasta.gte.${desde})`;
   const ausencias=(q,mas='')=>q.select('id,obra_id,empleado_id,fecha_aplicacion,id_incidencia,clase,estado,retroactivo,desde_aplicacion,hasta_aplicacion,created_at,updated_at'+mas).eq('clase','AUSENCIA').in('estado',['APLICADO','ANULADO'])
    .or(`and(fecha_aplicacion.gte.${desde},fecha_aplicacion.lte.${hasta}),and(retroactivo.is.true,desde_aplicacion.lte.${hasta},hasta_aplicacion.gte.${desde})`);
   const certificados=(q,mas='')=>q.select('id,obra_id,trabajador_id,fecha_evento,ramo_certificado,tipo_certificado,calificacion_rt,certificado_desde,certificado_hasta,folio_certificado,estado,eliminado_en,created_at,updated_at,semanas:control_casos_imss_semanas(detalle_dias,created_at,updated_at)'+mas)
@@ -410,5 +423,5 @@
    aviso('Excel generado: '+plural(filas.length,'renglón','renglones')+'. Impórtalo en NOI con «Agregar información»; si ya habías importado esta nómina, primero con «Actualizar información».','ok');
   }catch(e){aviso('No se pudo generar el Excel: '+(root.textoError?.(e)??e.message),'err');}
  }
- root.PLATINUM_FALTAS_NOI=Object.freeze({abrir,calendario,HOJA,COLUMNAS,MOTIVOS,contratado,nombreDe,impedimento,FICHA,separarRepetidas,ocupados,hoja,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
+ root.PLATINUM_FALTAS_NOI=Object.freeze({suya,abarca,abrir,calendario,HOJA,COLUMNAS,MOTIVOS,contratado,nombreDe,impedimento,FICHA,separarRepetidas,ocupados,hoja,construir,resumen,sinDomingo,posteriores,libro,_estado:()=>st});
 })(typeof window!=='undefined'?window:globalThis);

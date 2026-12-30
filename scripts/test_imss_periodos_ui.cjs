@@ -10,10 +10,10 @@ for(let n=20;n<=31;n++)c.control_casos_imss_semanas.push({semana:n,estado:'PENDI
 const llamadas=[];const box={window:{_CTRLIMSS:[c]},WORKERS:[w],DESC:[],periodoPago:w=>w.periodo_pago,semRange,rangoRetencion:rango,
  redondearCentavos:v=>Math.round(v*100)/100,descuentoFaltasNOI:(...args)=>{llamadas.push(args);return{monto:args[4]*200};},
  perDe:w=>({dias:w.periodo_pago==='QUINCENAL'?15:7,cve:w.periodo_pago}),montoDescuento:d=>d.monto,montoDobleDescuento:d=>d.monto*2,retencionDiasExtra:()=>0};
-box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);
+box.fechaMexico=require('./soporte_semana_operativa.cjs').fechaMexico;vm.createContext(box);require('./soporte_periodo_propio.cjs')(box);
 vm.runInContext(require('./soporte_motores_nomina.cjs').source(),box);
 vm.runInContext(funciones('frontend/modulos/08-retenciones-incidencias.js',['retFecha','retISO','retSumarDias','rangoRetencion']),box);
-vm.runInContext(funciones('frontend/modulos/36-imss-sin-servicio-st7.js',['ctrlFechasIMSS','ctrlTopeIMSS','ctrlImporteIMSSPeriodo','ctrlQuincenaIMSSAplicada'])+'\n'+funciones('frontend/modulos/08-retenciones-incidencias.js',['retencionCapturada','retencionEvaluada','descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesFueraDeCalendario','retencionesDePeriodo','descuentosDe']),box);
+vm.runInContext(funciones('frontend/modulos/36-imss-sin-servicio-st7.js',['ctrlRangoIMSS','ctrlSemanaDeIMSS','ctrlFechasIMSS','ctrlTopeIMSS','ctrlImporteIMSSPeriodo','ctrlQuincenaIMSSAplicada'])+'\n'+funciones('frontend/modulos/08-retenciones-incidencias.js',['retencionCapturada','retencionEvaluada','descuentoVigenteSemana','descuentoCorrespondePeriodo','adaptarRetencionPeriodo','retencionAplicadaPeriodo','retencionesFueraDeCalendario','retencionesDePeriodo','descuentosDe']),box);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,28),7000);assert.equal(llamadas.length,0);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,30),7000);assert.equal(llamadas.length,0);
 assert.equal(box.ctrlImporteIMSSPeriodo(c,31),7000);assert.equal(llamadas.length,0);

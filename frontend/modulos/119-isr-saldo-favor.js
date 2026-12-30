@@ -47,7 +47,7 @@ async function isrSAplicarModelo(modelo,op={}){
   await Promise.all([...grupos.values()].map(async g=>{g.data=await isrSLeer(g.obra,g.anio);}));
   if(![...grupos.values()].some(g=>g.data.filas.length))return modelo;
   const guardar=new Map(),conNomina=new Set(modelo.filas.filter(f=>!f.fin).map(f=>f.w.id)),filas=modelo.filas.map(f=>{
-    const c=isrSPeriodo(f.w,semF(f.w)),g=c&&grupos.get(clave(f.w,c)),s=g?.data.filas.find(x=>x.trabajador_id===f.w.id);if(!s||s.hasta>=c.desde||f.ingreso_por_confirmar||f.fin&&conNomina.has(f.w.id))return f;
+    const c=isrSPeriodo(f.w,semF(f.w)),g=c&&grupos.get(clave(f.w,c)),s=g?.data.filas.find(x=>x.trabajador_id===f.w.id);if(!s||!periodoPropioDe(f.w,semF(f.w))&&s.hasta>=c.desde||f.ingreso_por_confirmar||f.fin&&conNomina.has(f.w.id))return f;
     // Finiquito o ajuste anual nuevo: aquí no compensa, y lo que hubiera apartado para esta nómina se libera.
     const conFoto=!op.fotografia&&(g.data.fotografias||[]).includes(parseInt(String(semF(f.w)).replace(/\D/g,''))),sin=f.fin||!!f.isr_anual,ya=isrSPropia(s,c,semF(f.w)),out=sin?f:isrSAplicarFila(f,s,c,semF(f.w),conFoto),a=sin?{isr_normal:0,importe:0}:out.isr_compensacion;
     const igual=ya&&ya.desde===c.desde&&ya.hasta===c.hasta&&ya.importe===a?.importe&&ya.isr_normal===a.isr_normal&&ya.fecha_pago===c.fecha_pago;

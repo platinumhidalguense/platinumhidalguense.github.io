@@ -61,7 +61,7 @@ function isrMProponer(data,mes,modelo,acumulado){
     if(!motivos.length&&a.dias!==esperados)motivos.push(`no estuvo en todas las nóminas de diciembre (${a.dias} de ${esperados} días)`);
     if(motivos.length){fuera(motivos.join('; '));continue;}
     try{
-      const c=isrAPeriodo(f.w,'S'+u.semana);if(!c||c.desde!==u.desde||c.hasta!==u.hasta)throw Error('los días de esta nómina no están cargados: recarga la plataforma');
+      const c=isrAPeriodo(f.w,'S'+u.semana);if(!c||!periodoPropioDe(f.w,'S'+u.semana)&&(c.desde!==u.desde||c.hasta!==u.hasta))throw Error('los días de esta nómina no están cargados: recarga la plataforma');isrMExigirDiciembre(c);
       const b=isrABase(f.w,c,sueldoDelPeriodo(f.w,'S'+u.semana),redondearCentavos(f.sueldo-f.incidencias)),g=Number(p.aguinaldo_gravado),i=Number(p.aguinaldo_isr);
       const e={metodo:'MES',origen:'PLATAFORMA',no_trab:f.w.no_trab,nombre:fullName(f.w),sd:Number(f.w.sd),gravable_acumulado:r4(a.gravable+g),isr_acumulado:r4(a.isr+i),impuesto_local:0,aguinaldo_gravado:g,aguinaldo_isr:i,criterio_limite_inferior:'NOI_SUPERIOR_ANTERIOR'};
       e.gravable_total=r4(e.gravable_acumulado+b.gravable);
@@ -173,8 +173,9 @@ function isrMProponerNOI(d,data,modelo){
   const u=data.ultima,r=redondearCentavos,r4=v=>Math.round(v*1e4)/1e4,filas=[],omitidas=[],anuales=[];
   if(!u)throw Error(`Este centro no tiene en su calendario la última nómina semanal de ${data.ejercicio}.`);
   // El de una persona sólo dice cuándo termina la nómina y cuántos días le paga.
-  const dias=(Date.parse(u.hasta)-Date.parse(u.desde))/864e5+1;
-  if(!d.individual&&d.desde!==u.desde||d.hasta!==u.hasta)throw Error(`El archivo es de la nómina ${d.individual?'que termina el':`del ${isrQFecha(d.desde)} al`} ${isrQFecha(d.hasta)}; la última del año en este centro es del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)}.`);
+  const diasDe=p=>(Date.parse(p.hasta)-Date.parse(p.desde))/864e5+1,dias=diasDe(u),propioDe=f=>periodoPropioDe(f.w,'S'+u.semana);
+  const suyo=d.individual?modelo.filas.filter(f=>d.filas.some(x=>x.no_trab===Number(f.w.no_trab))).map(propioDe).find(Boolean):null,fin=(suyo||u).hasta;
+  if(!d.individual&&d.desde!==u.desde||d.hasta!==fin)throw Error(`El archivo es de la nómina ${d.individual?'que termina el':`del ${isrQFecha(d.desde)} al`} ${isrQFecha(d.hasta)}; la última del año en este centro es del ${isrQFecha(u.desde)} al ${isrQFecha(u.hasta)}.`);
   isrMExigirDiciembre(u);
   for(const x of d.filas){
     const quien=`#${x.no_trab} ${x.nombre}`,fuera=motivo=>omitidas.push({quien,motivo});
@@ -185,9 +186,9 @@ function isrMProponerNOI(d,data,modelo){
     if(anual){fuera('tiene un ajuste anual importado para otros días: impórtalo otra vez o quítalo');continue;}
     if(Number(f.w.sd)!==x.sd){fuera(`su salario diario es $${money(x.sd)} en NOI y $${money(f.w.sd)} en PLATINUM`);continue;}
     if(x.dias===0){fuera('NOI no le paga días en esta nómina');continue;}
-    if(x.dias>dias){fuera(`NOI le paga ${x.dias} días y esta nómina tiene ${dias}`);continue;}
+    const tope=propioDe(f)?diasDe(propioDe(f)):dias;if(x.dias>tope){fuera(`NOI le paga ${x.dias} días y esta nómina tiene ${tope}`);continue;}
     try{
-      const c=isrAPeriodo(f.w,'S'+u.semana);if(!c||c.desde!==u.desde||c.hasta!==u.hasta)throw Error('los días de esta nómina no están cargados: recarga la plataforma');
+      const c=isrAPeriodo(f.w,'S'+u.semana);if(!c||!periodoPropioDe(f.w,'S'+u.semana)&&(c.desde!==u.desde||c.hasta!==u.hasta))throw Error('los días de esta nómina no están cargados: recarga la plataforma');isrMExigirDiciembre(c);
       const b=isrABase(f.w,c,sueldoDelPeriodo(f.w,'S'+u.semana),r(f.sueldo-f.incidencias)),e={metodo:'MES',origen:'NOI',no_trab:x.no_trab,nombre:x.nombre,sd:x.sd,gravable_acumulado:r4(x.gravable_acumulado),impuesto_local:x.impuesto_local,isr_acumulado:r4(x.isr_acumulado),isr_noi_raw:x.isr_noi_raw,gravable_total:r4(x.gravable_acumulado+x.gravable_actual)},noi=isrQCentavos(Math.max(0,x.isr_noi_raw));
       const z=['NOI_SUPERIOR_ANTERIOR','TARIFA_SAT'].map(k=>[k,isrMCalcular({...e,criterio_limite_inferior:k},x.gravable_actual,u.fecha_pago)]),bien=z.find(([,a])=>Math.abs(a.isr_periodo-noi)<=.0101);
       if(!bien){fuera(`NOI retiene $${money(noi)} y con la tarifa mensual oficial salen $${money(z[0][1].isr_periodo)}`);continue;}

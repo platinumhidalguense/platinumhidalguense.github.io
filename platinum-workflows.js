@@ -647,10 +647,12 @@
    if(!['AUTORIZADO','TIMBRADO','PAGADO'].includes(c.estado))continue;
    if(c.sucio)throw Error('La versión aprobada requiere revisión de sus fuentes. Solicita reapertura antes de exportar otra cifra.');
    if(!c.version_id||!c.snapshot?.modelo?.filas)throw Error(`S${opt.sem}, centro autorizado sin desglose sellado. Revisa el legado o solicita regularización; no se recalculará una semana aprobada.`);
-   if(opt.desde&&c.snapshot.desde&&opt.desde!==c.snapshot.desde||opt.hasta&&c.snapshot.hasta&&opt.hasta!==c.snapshot.hasta)throw Error('Las fechas seleccionadas no corresponden al cierre autorizado.');
    const applies=f=>f.w.obra_id===c.obra_id&&(c.periodo==='TODOS'||f.fin||(f.w.periodo_pago||'SEMANAL')===c.periodo);
-   filas=filas.filter(f=>!applies(f));
    const frozen=c.snapshot.modelo.filas.filter(f=>(!opt.contratista||f.w.contratista===opt.contratista)&&(opt.periodo==='TODOS'||f.fin||(f.w.periodo_pago||'SEMANAL')===opt.periodo));
+   // Un grupo con días propios (Parámetros de nómina) se exporta con sus fechas: valen si alguien del cierre las lleva y nadie de los elegidos lleva otras. Quien sólo tiene finiquito, o nadie, no las contradice.
+   const difiere=(a,b)=>!!(a&&b&&a!==b),suyas=f=>!!f.periodo_propio&&!difiere(opt.desde,f.periodo_propio.desde)&&!difiere(opt.hasta,f.periodo_propio.hasta),delGrupo=c.snapshot.modelo.filas.some(suyas)&&frozen.every(f=>f.fin||suyas(f));
+   if((difiere(opt.desde,c.snapshot.desde)||difiere(opt.hasta,c.snapshot.hasta))&&!delGrupo)throw Error('Las fechas seleccionadas no corresponden al cierre autorizado.');
+   filas=filas.filter(f=>!applies(f));
    filas.push(...frozen.map(f=>({...f,pago:f.fin&&(c.transferencias||[]).includes(f.w.id)?'TRANSFERENCIA':f.pago,w:{...f.w},items:(f.items||[]).map(i=>({...i,w:{...f.w}}))})));notas.push(c.version_id);
   }
   return {...live,filas,items:filas.flatMap(x=>x.items||[]),act:filas.filter(x=>!x.fin).map(x=>x.w),fins:filas.filter(x=>x.fin).map(x=>x.w),

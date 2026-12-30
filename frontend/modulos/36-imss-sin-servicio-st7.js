@@ -301,11 +301,13 @@ function ctrlFechasIMSS(desde,hasta){
    la semana: los días posteriores al corte van con la semana siguiente, la primera de su quincena. Si se quedaran en la anterior, se
    descontarían en la quincena que no es o no se descontarían. El servidor usa la misma regla. */
 function ctrlRangoIMSS(w,sem){
+  const suyo=w?periodoPropioDe(w,'S'+sem):null;if(suyo)return [suyo.desde,suyo.hasta];
   const [ini,fin]=semRange(sem);if(!w||periodoPago(w)!=='QUINCENAL'||fin!==retSumarDias(ini,6))return [ini,fin];
   const [desde,hasta]=rangoRetencion(w,'S'+sem);if(ini<desde||ini>hasta)return [ini,fin];
   return [retSumarDias(ini,-7)<desde?desde:ini,fin<hasta?fin:hasta];
 }
 function ctrlSemanaDeIMSS(w,fecha){
+  if(w&&periodoPropioDe(w,'S'+semanaNominaDe(w,fecha)))return semanaNominaDe(w,fecha);
   const sem=isoWeekDe(OBRA,new Date(fecha+'T12:00:00'));return semanaValida(sem)&&fecha>ctrlRangoIMSS(w,sem)[1]?sem+1:sem;
 }
 const ctrlTrabajadorIMSS=c=>WORKERS.find(x=>x.id===c.trabajador_id);
@@ -330,7 +332,7 @@ function ctrlMarcarDiasIMSS(pagador){
 function openCtrlSemanaIMSS(id,semElegida){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;
   const w=WORKERS.find(x=>x.id===c.trabajador_id),ss=[...(c.control_casos_imss_semanas||[])].sort((a,b)=>b.anio-a.anio||b.semana-a.semana);
-  const semanas=ctrlSemanasIMSS(c),sem=semanas.includes(Number(semElegida))?Number(semElegida):(semanas.includes(semObra())?semObra():semanas[0]);
+  const semanas=ctrlSemanasIMSS(c),sem=semanas.includes(Number(semElegida))?Number(semElegida):(semanas.includes(ctrlSemanaDeIMSS(w,today()))?ctrlSemanaDeIMSS(w,today()):semanas[0]);
   const [inicio,fin]=sem?ctrlRangoIMSS(w,sem):['',''];
   const dias=ctrlFechasIMSS(inicio>c.certificado_desde?inicio:c.certificado_desde,fin<c.certificado_hasta?fin:c.certificado_hasta);
   const vigente=ss.find(s=>s.semana===sem&&s.anio===Number(inicio.slice(0,4)));
@@ -359,7 +361,7 @@ function ctrlImporteIMSSPeriodo(c,sem,edicion=null){
   if(!w)throw Error('Trabajador no encontrado.');
   const semanal=periodoPago(w)!=='QUINCENAL';
   if(semanal){
-    const [desde,hasta]=semRange(Number(sem)),fechas=new Set(),pagadores=new Map();
+    const [desde,hasta]=ctrlRangoIMSS(w,Number(sem)),fechas=new Set(),pagadores=new Map();
     const casos=[...new Map([c,...(window._CTRLIMSS||[])].map(x=>[x.id,x])).values()].filter(x=>x.trabajador_id===w.id&&x.obra_id===c.obra_id&&!x.eliminado_en&&x.certificado_desde&&x.certificado_hasta);
     for(const caso of casos){
       for(const fecha of ctrlFechasIMSS(caso.certificado_desde>desde?caso.certificado_desde:desde,caso.certificado_hasta<hasta?caso.certificado_hasta:hasta))fechas.add(fecha);
@@ -370,7 +372,7 @@ function ctrlImporteIMSSPeriodo(c,sem,edicion=null){
     for(const fecha of fechas){const p=pagadores.get(fecha);if(!p||p.size!==1||![...p].every(v=>['EMPRESA','IMSS','SIN_PAGO'].includes(v)))throw Error('Completa el calendario de la semana; hay fechas pendientes o pagadores contradictorios.');if(!p.has('EMPRESA'))sin++;}
     return sin?descuentoFaltasNOI(w,0,0,undefined,sin,contextoIncidenciaNomina(w,'S'+sem,{desde,hasta})).monto:0;
   }
-  const [desde,hasta]=semanal?semRange(sem):rangoRetencion(w,'S'+sem);
+  const [desde,hasta]=rangoRetencion(w,'S'+sem);
   const casos=(window._CTRLIMSS||[c]).filter(x=>x.trabajador_id===w.id&&x.obra_id===w.obra_id&&!x.eliminado_en&&x.certificado_desde&&x.certificado_hasta);
   const esperadas=new Set(),pagadores=new Map();
   for(const caso of casos){
@@ -461,7 +463,7 @@ async function ctrlAplicarSemanaIMSS(casoId,semanaId){
 }
 /* ---------- El certificado completo de una vez: repartir los días y aplicar todas las semanas abiertas ----------
    Usa el mismo calendario y el mismo cálculo de cada semana; las semanas aplicadas o con nómina autorizada no se tocan. */
-function ctrlSemanaGuardadaIMSS(c,sem){return (c.control_casos_imss_semanas||[]).find(s=>Number(s.semana)===Number(sem)&&Number(s.anio)===Number(semRange(sem)[0].slice(0,4)));}
+function ctrlSemanaGuardadaIMSS(c,sem){return (c.control_casos_imss_semanas||[]).find(s=>Number(s.semana)===Number(sem)&&Number(s.anio)===Number(ctrlRangoIMSS(ctrlTrabajadorIMSS(c),sem)[0].slice(0,4)));}
 function ctrlSinAplicarIMSS(c){return (c.control_casos_imss_semanas||[]).filter(s=>s.estado!=='APLICADO');}
 function ctrlRepartoIMSS(c,empresa,imss){
   const fechas=ctrlFechasIMSS(c.certificado_desde,c.certificado_hasta);
@@ -646,13 +648,14 @@ function ctrlDatosCasoNOI(netoTexto,diasTexto,estado,maximo=7){
   return {neto,dias};
 }
 /* Días de la nómina de esa semana: siete, o los que tenga en Parámetros de nómina. */
-function ctrlDiasNomina(sem){const p=window.PLATINUM_PERIODOS?.resolver?.(OBRA.id,{semana:Number(sem),periodicidad:'SEMANAL'});return p?.parametros?Number(p.parametros.dias_pago):7;}
+function ctrlDiasNomina(sem,w){return calendarioConParametros(w||{obra_id:OBRA.id,periodo_pago:'SEMANAL'},'S'+sem)?.dias||7;}
 async function ctrlGuardarAltaCorta(){
   const w=WORKERS.find(x=>x.id===$('ab-w').value),sem=Number($('ab-sem').value);if(!w||!semanaValida(sem)){toast('Selecciona trabajador y semana válidos.','err');return;}
   const [ini,fin]=semRange(sem);
-  if(w.fecha_alta>fin||w.fecha_baja<ini){toast('El alta y la baja registradas no coinciden con esa semana.','err');return;}
+  const [pi,pf]=rangoRetencion(w,'S'+sem);
+  if(w.fecha_alta>pf||w.fecha_baja<pi){toast('El alta y la baja registradas no coinciden con esa semana.','err');return;}
   const estado=$('ab-est').value,nota=$('ab-nota').value.trim();
-  let noi;try{noi=ctrlDatosCasoNOI($('ab-n').value,$('ab-dias').value,estado,ctrlDiasNomina(sem));}catch(e){toast(e.message,'err');return;}
+  let noi;try{noi=ctrlDatosCasoNOI($('ab-n').value,$('ab-dias').value,estado,ctrlDiasNomina(sem,w));}catch(e){toast(e.message,'err');return;}
   if(estado==='SIN_SERVICIO_CONFIRMADO'&&!confirm('Confirma con evidencia operativa que no hubo ninguna hora de trabajo efectivo. Esta marca no elimina obligaciones legales ni fechas IMSS.'))return;
   const f={obra_id:OBRA.id,trabajador_id:w.id,anio:Number(ini.slice(0,4)),semana:sem,estado_servicio:estado,
     fecha_alta_base:w.fecha_alta,fecha_baja_base:w.fecha_baja,
@@ -685,7 +688,7 @@ function openCtrlEditarAltaCorta(id){
 async function ctrlActualizarAltaCorta(id){
   const x=(window._CTRLALT||[]).find(a=>a.id===id);if(!x)return;
   const estado=$('abe-est').value,ai=$('abe-ai').value||null,bi=$('abe-bi').value||null;
-  let noi;try{noi=ctrlDatosCasoNOI($('abe-net').value,$('abe-dias').value,estado,ctrlDiasNomina(x.semana));}catch(e){toast(e.message,'err');return;}
+  let noi;try{noi=ctrlDatosCasoNOI($('abe-net').value,$('abe-dias').value,estado,ctrlDiasNomina(x.semana,WORKERS.find(t=>t.id===x.trabajador_id)));}catch(e){toast(e.message,'err');return;}
   if(ai&&bi&&bi<ai){toast('La baja IDSE no puede ser anterior al alta IDSE.','err');return;}
   if(estado==='SIN_SERVICIO_CONFIRMADO'&&x.estado_servicio!==estado&&!confirm('Confirma que no hubo trabajo efectivo; conserva evidencia y acuses IMSS.'))return;
   const up={estado_servicio:estado,fecha_alta_idse:ai,fecha_baja_idse:bi,

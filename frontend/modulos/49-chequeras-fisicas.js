@@ -16,6 +16,8 @@ function cqEjercicio(c){
 function cqPeriodo(c,obra){
   const m=String(c.semana??'').trim().match(/^(?:S(?:EMANA)?\s*)?(\d+)$/i),n=m&&cqNumero(m[1]);
   if(!n)throw Error('Semana no válida en el consecutivo '+c.consecutivo+'.');
+  const propio=typeof window!=='undefined'&&c.trabajador_id?window.PLATINUM_PERIODOS?.propio?.(obra.id,c.trabajador_id,{semana:n}):null;
+  if(propio)return{semana:String(n),desde:propio.desde,hasta:propio.hasta,periodo_id:propio.periodo_id};
   const central=typeof window!=='undefined'&&window.PLATINUM_PERIODOS?.de(obra,{semana:n,anio:cqEjercicio(c)});if(central){const p=central;return{semana:String(p.semana),desde:p.desde,hasta:p.hasta,periodo_id:p.periodo_id};}
   const base=String(obra.semana_base||obra.fecha_inicio||SEMANA1).slice(0,10),d=new Date(base+'T12:00:00Z');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(base)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==base||d.getUTCDay()!==1)throw Error('Configura el lunes inicial del calendario de '+obra.nombre+'.');

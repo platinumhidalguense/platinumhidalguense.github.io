@@ -178,10 +178,11 @@ async function parseCfdi(inp){
       const percepciones=Array.from(doc.getElementsByTagName('*')).filter(e=>e.localName==='Percepcion').map(e=>({sat:e.getAttribute('TipoPercepcion'),concepto:e.getAttribute('Concepto'),gravado:e.getAttribute('ImporteGravado'),exento:e.getAttribute('ImporteExento')}));
       const concepto=fiscal.concepto;
       const baseSem=periodoFin||fechaPago||fecha;
-      const semSugerida=baseSem?'S'+isoWeekDe(OBRA,new Date(baseSem+'T12:00')):'';
       const candidatos=(allW||[]).filter(x=>limpio(x.rfc)&&limpio(x.rfc)===rfc||curp&&limpio(x.curp)===curp);
       if(candidatos.length>1)throw Error('La identidad coincide con varios trabajadores del centro; revisa el expediente');
       const w=candidatos[0]||null;
+      // Con días propios (Parámetros de nómina) la semana es la de esa persona: el 3 de enero puede ser S40 para unos y S41 para otros.
+      const semSugerida=baseSem?'S'+(w&&typeof semanaNominaDe==='function'?semanaNominaDe({obra_id:OBRA?.id,...w},baseSem):isoWeekDe(OBRA,new Date(baseSem+'T12:00'))):'';
       if(w&&(rfc&&limpio(w.rfc)&&rfc!==limpio(w.rfc)||curp&&limpio(w.curp)&&curp!==limpio(w.curp)))throw Error('RFC y CURP contradictorios con la ficha; revisa el expediente');
       CFDIIMP.push({name:file.name,txt,rfc,curp,nombre,uuid,fecha,total,fechaPago,periodoInicio,periodoFin,semSugerida,concepto,w,sel:!!(w&&uuid)});
     }catch(e){CFDIIMP.push({name:file.name,error:String(e).slice(0,60),sel:false});}

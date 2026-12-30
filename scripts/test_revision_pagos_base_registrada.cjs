@@ -20,7 +20,7 @@ function context(){
   ST:{title:[],sub:{},head:[],cellC:{},cell:{},money:{}},today:()=> '2026-11-03',
   buildSheet:rows=>({rows}),XLSX:{utils:{encode_range:()=> 'A3:H3',book_new:()=>({}),book_append_sheet:(wb,ws)=>box.exported=ws}},dl:()=>{},
  };
- box.window=box;box.globalThis=box;vm.createContext(box);vm.runInContext(source,box);return box;
+ box.window=box;box.globalThis=box;vm.createContext(box);require('./soporte_periodo_propio.cjs')(box);vm.runInContext(source,box);return box;
 }
 function worker(id,sal=2124.64){return {id,nombre:'PERSONA SINTÉTICA '+id,no_trab:1,obra_id:'centro-sintetico',sal_semanal:sal,estatus:'ACTIVO',fecha_alta:'2026-04-01',periodo_pago:'SEMANAL'};}
 function pago(w,sem,monto,extra={}){return {id:'p-'+w.id+'-'+sem,trabajador_id:w.id,semana:sem,importe:monto,medio:'TRANSFERENCIA',estado:'EXITOSO',...extra};}

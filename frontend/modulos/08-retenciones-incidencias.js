@@ -26,6 +26,7 @@ function retSumarDias(iso,dias){const f=retFecha(iso);f.setUTCDate(f.getUTCDate(
 /* El número de semana es el del centro DEL TRABAJADOR aunque esté abierto otro («Por contratista» de toda la empresa):
    una semanal sin periodo documentado se cuenta desde el inicio de su propio centro, no desde el centro abierto. */
 function rangoRetencion(w,semStr){
+  const suyo=periodoPropioDe(w,semStr);if(suyo)return [suyo.desde,suyo.hasta];
   const n=parseInt(String(semStr||'').replace(/\D/g,''))||0,P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null;
   const otro=n>0&&w.obra_id&&typeof OBRA!=='undefined'&&OBRA&&OBRA.id!==w.obra_id&&periodoPago(w)==='SEMANAL'&&typeof OBRAS!=='undefined'?OBRAS.find(o=>o.id===w.obra_id):null;
   if(otro&&!P?.estricto(otro)&&!P?.resolver(otro.id,{semana:n,periodicidad:'SEMANAL'})){
@@ -152,7 +153,7 @@ function limiteFonacotPeriodo(w,semStr){
   const dias=Math.round((retFecha(fin)-retFecha(inicio))/86400000)+1;
   const sd=Number(w.sd)||0;
   if(!(sd>0))return null;
-  const tope=sd<=(Number(FISC(fin).sm)||0)+.005?.10:.20;
+  const tope=sd<=(Number(FISC(calendarioConParametros(w,semStr)?.fecha_pago||fin).sm)||0)+.005?.10:.20;
   return {monto:redondearCentavos(sd*dias*tope),porcentaje:tope*100,salario:sd*dias};
 }
 function otrosFonacotPeriodo(w,semStr,excluirId){
@@ -173,18 +174,18 @@ function descuentoVigenteSemana(d,semStr,w){
    Una sola forma de elegir el periodo en la ficha, «Suspender/Doble», «Días/importe» y el calendario de retenciones: los
    periodos documentados del centro y de la periodicidad de pago y, donde faltan, los números de semana del centro alrededor
    de la fecha (una misma quincena aparece una sola vez). Un centro JIRE sólo ofrece los documentados. */
-function retPeriodos(o,periodicidad,fecha=today(),antes=11,despues=8){
-  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,w={obra_id:o?.id,periodo_pago:periodicidad},out=new Map(),quincena=periodicidad==='QUINCENAL';
+function retPeriodos(o,periodicidad,fecha=today(),antes=11,despues=8,quien=null){ // quien: con sus días propios, si los tiene
+  const P=typeof window!=='undefined'?window.PLATINUM_PERIODOS:null,w=quien||{obra_id:o?.id,periodo_pago:periodicidad},out=new Map(),quincena=periodicidad==='QUINCENAL';
   const agregar=(semana,desde,hasta,noi)=>{const k=desde+'|'+hasta;
     if(!out.has(k))out.set(k,{semana:Number(semana),desde,hasta,rotulo:noi?'NOI '+noi:quincena?'Quincena':'Semana '+semana});};
-  for(const p of P?P.opciones(o,{periodicidad}):[])agregar(p.semana,p.desde,p.hasta,p.numero_noi);
+  for(const p of P?P.opciones(o,{periodicidad}):[]){const q=quien?periodoPropioDe(quien,'S'+p.semana):null;agregar(p.semana,q?.desde||p.desde,q?.hasta||p.hasta,p.numero_noi);}
   if(!P?.estricto(o)){
     const n0=isoWeekDe(o,new Date(fecha+'T12:00'));
     for(let n=Math.max(1,n0-antes);n<=n0+despues;n++){const [desde,hasta]=rangoRetencion(w,'S'+n);agregar(n,desde,hasta);}
   }
   return [...out.values()].sort((a,b)=>a.desde.localeCompare(b.desde));
 }
-function retPeriodosDe(w,fecha){return retPeriodos((typeof OBRAS!=='undefined'?OBRAS:[]).find(o=>o.id===w.obra_id)||OBRA,periodoPago(w),fecha);}
+function retPeriodosDe(w,fecha){return retPeriodos((typeof OBRAS!=='undefined'?OBRAS:[]).find(o=>o.id===w.obra_id)||OBRA,periodoPago(w),fecha,undefined,undefined,w);}
 /* Periodo de pago del trabajador que contiene la fecha; si no hay, el último anterior. */
 function retPeriodoActual(lista,fecha=today()){
   return lista.find(p=>p.desde<=fecha&&p.hasta>=fecha)||lista.filter(p=>p.hasta<fecha).at(-1)||lista[0]||null;
@@ -286,7 +287,7 @@ function retencionesDePeriodo(w,semStr,opts){
    conservar el importe calculado con otros días: la nómina se detiene hasta volver a aplicarla. Al partir (o volver a unir)
    la semana, el servidor marca las incapacidades movidas (_periodo_movido) y quita la marca cuando se aplican de nuevo. */
 function retencionesFueraDeCalendario(w,semStr){
-  const especial=calendarioConParametros(w,semStr);
+  const especial=calendarioConParametros(w,semStr)||(periodoPropioDe(w,semStr)?calendarioNominaDe(w,semStr):null);
   for(const d of DESC){
     if(especial&&d.trabajador_id===w.id&&d.activo&&d.recurrente){
       // Una suspensión, doble o ajuste con los días anteriores tampoco se pasa por alto: se cobraría lo normal sin aviso.
@@ -642,8 +643,9 @@ function retFilasDe(semStr,periodicidad){
     if(!w||periodicidad&&periodoPago(w)!==periodicidad)return;
     // Alta, baja y reingreso se comparan con las fechas del periodo de pago del trabajador, no con la semana del mismo número.
     const [d1,d2]=rangoRetencion(w,semStr);
-    if(!sinServicio.has(d1))sinServicio.set(d1,asSinServicioSemana(d1));
-    if(!asVigenteSemana(w,d1,d2)||sinServicio.get(d1).has(w.id))return;
+    const dc=periodoPropioDe(w,semStr)?rangoRetencion({...w,id:null},semStr)[0]:d1; // «sin servicio» se guarda con la semana del centro
+    if(!sinServicio.has(dc))sinServicio.set(dc,asSinServicioSemana(dc));
+    if(!asVigenteSemana(w,d1,d2)||sinServicio.get(dc).has(w.id))return;
     // Misma regla que la proyección: una baja posterior al periodo sí entra; la del periodo va a finiquito.
     const enNomina=w.estatus==='ACTIVO'||w.estatus==='BAJA'&&w.fecha_baja>d2;
     // el monto se lleva al periodo del trabajador: el mismo crédito retiene

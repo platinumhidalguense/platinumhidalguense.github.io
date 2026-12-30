@@ -282,7 +282,7 @@ async function generarLegajos(){
       }
     }
     if(motivos&&x.esBaja){
-      const m=motivos.get(x.chq.id),s=separacionDeCheque(m),monto=Number(x.chq.importe)||0,fecha=domingoDeSemana(r.sem);
+      const m=motivos.get(x.chq.id),s=separacionDeCheque(m),monto=Number(x.chq.importe)||0,fecha=domingoDeSemana(r.sem,x.w);
       if(s.falta||!monto)faltan.push(`${nombre} — S${r.sem} (${s.falta||'el cheque de finiquito no tiene importe'})`);
       else{
         separaciones++;
@@ -371,12 +371,12 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   if(cs.length){
     /* Sólo periodos concluidos: la semana en curso (o una futura) todavía no tiene recibo exigible. */
     const concluido=c=>typeof c.concluido==='boolean'?c.concluido
-      :/^\d{4}-\d{2}-\d{2}$/.test(String(c.resumen?.hasta||''))&&String(c.resumen.hasta)<hoyCentro();
+      :(h=>/^\d{4}-\d{2}-\d{2}$/.test(h)&&h<hoyCentro())(String(periodoPropioDe(w,'S'+c.semana)?.hasta||c.resumen?.hasta||''));
     /* Misma regla que el servidor: por fechas cuando el recibo y el cierre las tienen; si no, por número de semana. */
     const propios=canonicos?null:recibosPeriodoIndice().get(w.id+'|'+(w.obra_id||''));
     const tiene=c=>{
       if(typeof c.con_recibo==='boolean')return c.con_recibo;
-      const de=String(c.resumen?.desde||''),ha=String(c.resumen?.hasta||''),fechas=/^\d{4}-\d{2}-\d{2}$/.test(de)&&/^\d{4}-\d{2}-\d{2}$/.test(ha);
+      const suyo=periodoPropioDe(w,'S'+c.semana),de=String(suyo?.desde||c.resumen?.desde||''),ha=String(suyo?.hasta||c.resumen?.hasta||''),fechas=/^\d{4}-\d{2}-\d{2}$/.test(de)&&/^\d{4}-\d{2}-\d{2}$/.test(ha);
       if(propios?.length)return propios.some(r=>r.pi&&fechas?r.pi<=ha&&r.pf>=de:r.s===Number(c.semana));
       return recSet?recSet.has(w.id+'|'+String(Number(c.semana))):recibosDe(w.id,Number(c.semana)).length>0;
     };
@@ -397,7 +397,7 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
   // Una nómina con días propios (Parámetros de nómina) empieza en su fecha, no en lunes.
   const propio=W=>typeof calendarioConParametros==='function'?calendarioConParametros(w,'S'+W)?.desde:null;
   const monISO=W=>{const p=propio(W);if(p)return p;const d=new Date(base);d.setDate(base.getDate()+(W-1)*7);return d.toISOString().slice(0,10);};
-  const sW=Math.max(1,isoWeekDe(OBRA,new Date(w.fecha_alta+'T12:00')));
+  const sW=Math.max(1,semanaNominaDe(w,w.fecha_alta));
   /* BAJAS: se procesan en LUNES. Si la baja cae en el lunes de la semana X, esa
      semana YA NO se le exige —no trabajó ni un día— ni ninguna posterior. Si la
      baja cayó entre martes y domingo, sí trabajó parte de X y ese recibo sí falta.
@@ -405,7 +405,7 @@ function faltantesReciboDe(w,recSet,cierresTrabajador){
      calendario de la obra: así aguanta que una obra tenga mal la fecha de inicio. */
   let eW=hoyW-1;
   if(w.estatus==='BAJA'&&w.fecha_baja){
-    const wB=isoWeekDe(OBRA,new Date(w.fecha_baja+'T12:00'));
+    const wB=semanaNominaDe(w,w.fecha_baja);
     eW=Math.min(eW,(w.fecha_baja===(propio(wB)||lunesDe(w.fecha_baja)))?wB-1:wB);
   }
   const falt=[];

@@ -28,7 +28,7 @@ const box={window,document,console,crypto,Date,Math,Number,String,Object,Array,J
  unaVez:async(b,f)=>f(),weekBounds:()=>['2026-12-21','2026-12-27'],isoWeekDe:()=>39,asActivosSemana:()=>[...box.WORKERS],asVigenteSemana:(w,f)=>w.fecha_alta<=f,asGruposCuadrilla:g=>[{contratista:'C',cuadrilla:'1',gente:g}],asExcluidosEn:()=>['2026-12-25'],
  FISC:()=>({sm:315.04}),retFecha:s=>new Date(s+'T12:00Z'),periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal),perDe:()=>({dias:7}),retencionesDePeriodo:w=>({ds:prestamo&&w.id==='w4'?[{tipo:'PRESTAMO',monto:prestamo,recurrente:false}]:[]}),retencionAplicadaPeriodo:()=>({monto:0}),retencionDiasExtra:()=>0,
  descuentoFaltasNOI:(w,f)=>({monto:300*f+(f>1?0.37:0),normal:{neto:2300},conFaltas:{neto:2300-300*f}}),PLATINUM_JORNADA:require(DIR+'94-jornada-extra-core.js'),sb:{rpc,from:desde}};
-box.window.PLATINUM_CALENDARIO_CORE=core;box.window.PLATINUM_JORNADA=box.PLATINUM_JORNADA;box.window._RF=null;vm.createContext(box);
+box.window.PLATINUM_CALENDARIO_CORE=core;box.window.PLATINUM_JORNADA=box.PLATINUM_JORNADA;box.window._RF=null;vm.createContext(box);require('./soporte_periodo_propio.cjs')(box);
 vm.runInContext(tomar('23-vacaciones.js',['detalleDiasVac','vacEsAjuste'])+'\n'+tomar('22-asistencia-directorio.js',['asFolioImpresion','asGuardarImpresion','rfHojas','rfImpresas','rfUsarImpresa','rfPasarHtml','rfPasarFaltas','asDiasRango','asIso','asDiaCorto']),box);
 vm.runInContext(fs.readFileSync(DIR+'57-calendario-trabajador.js','utf8'),box);
 const $=id=>document.getElementById(id),tick=async(k=30)=>{for(let i=0;i<k;i++)await new Promise(r=>setImmediate(r));},CAL=window.PLATINUM_CALENDARIO;

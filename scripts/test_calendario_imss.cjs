@@ -20,7 +20,7 @@ const box={...require('./soporte_semana_operativa.cjs'),Date,Number,Math,window:
   sb:{rpc:async(name,args)=>{calls.push({name,args});return {error:null};}},
   loadObraData:async()=>{},openCtrlCasosIMSS:async()=>{},openCtrlSemanaIMSS:()=>{},
   periodoPago:()=> 'SEMANAL',descuentoFaltasNOI:()=>({monto:100})};
-vm.createContext(box);
+vm.createContext(box);require('./soporte_periodo_propio.cjs')(box);
 vm.runInContext([
   fn('function ctrlFechasIMSS('),fn('function ctrlRangoIMSS('),fn('function ctrlSemanaDeIMSS('),/const ctrlTrabajadorIMSS=.*/.exec(html)[0],fn('function ctrlSemanasIMSS('),
   fn('function ctrlPreviewDiasIMSS('),fn('function ctrlMarcarDiasIMSS('),
