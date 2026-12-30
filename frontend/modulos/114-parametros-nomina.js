@@ -407,10 +407,10 @@
    let b;try{b=await fetchAllRows(()=>sb.from('trabajadores').select('*').in('id',sinFicha),'id');}catch(e){b={error:e};}
    caja=el('pn-previa');if(!vigente(t)||!caja||JSON.stringify(datos())!==JSON.stringify(q))return;for(const w of b?.data||[])gente.set(w.id,w);
   }
-  st.faltas=new Map(r.data.centros.filter(c=>c.faltas?.length).map(c=>{try{return [c,{xs:recalcularFaltas(c,gente)}];}catch(e){return [c,{error:falla(e)}];}}));
+  const faltas=new Map(r.data.centros.filter(c=>c.faltas?.length).map(c=>{try{return [c,{xs:recalcularFaltas(c,gente)}];}catch(e){return [c,{error:falla(e)}];}}));
   const suyas=q.personas?new Set(q.personas):null,personas=(g.data||[]).filter(w=>periodoPago(w)==='SEMANAL'&&(suyas?suyas.has(w.id):!conPropios(w))),difs=await leerDiferenciales(r.data.centros,personas);
   caja=el('pn-previa');if(!vigente(t)||!caja||JSON.stringify(datos())!==JSON.stringify(q))return;
-  st.enviado=q;st.previa=r.data;st.personas=personas;st.difs=difs;
+  st.enviado=q;st.previa=r.data;st.personas=personas;st.faltas=faltas;st.difs=difs;
   pintarPrevia();caja.scrollIntoView?.({block:'nearest'});
  }
  /* Sólo quien ve el control interno salarial puede saber de dónde salió un diferencial: a los demás se les deja el aviso del servidor (null). */
@@ -501,24 +501,30 @@
   const t=st.turno,ids=st.enviado.obras,difs=[...(st.difs||new Map())].flatMap(([,x])=>x.cambian),b=el('pn-guardar'),texto=b.textContent;st.guardando=true;b.disabled=true;b.textContent='Guardando…';repintarForm();
   const faltas=st.previa.centros.flatMap(c=>c.cambia?(st.faltas.get(c)?.xs||[]).map(({trabajador_id,primera,segunda})=>({trabajador_id,primera,segunda})):[]);
   let r;try{if(typeof markWrite==='function')markWrite();r=await sb.rpc('control_parametros_nomina',{p_accion:'GUARDAR',p_datos:{...st.enviado,...(faltas.length?{faltas}:{}),firma:st.previa.firma,confirmado:true,referencia:ref}});}catch(e){r={error:e};}
-  const dg=r.error?null:await guardarDiferenciales(difs);
+  let dg=r.error?null:await guardarDiferenciales(difs);
   // Las fechas nuevas valen de inmediato en las demás pantallas. Con error también: pudo guardarse y perderse la respuesta.
   const P=root.PLATINUM_PERIODOS,enviado=st.enviado,cuantas=new Map(st.previa.centros.map(c=>[c.obra_id,c.personas?.length]));await Promise.all(ids.map(id=>P?.cargar?.(id,null,true)?.catch?.(()=>null)));
   // Los descuentos se releen con sus fechas: con el calendario nuevo y las faltas anteriores, una que cambió de nómina dejaría de restarse.
-  if(typeof OBRA!=='undefined'&&OBRA&&ids.includes(OBRA.id)&&typeof loadObraData==='function')await loadObraData(OBRA.id,{trasGuardar:difs.length?['descuentos','diferenciales']:['descuentos']}).catch(()=>null);
+  const releer=async tablas=>{if(typeof OBRA!=='undefined'&&OBRA&&ids.includes(OBRA.id)&&typeof loadObraData==='function')await loadObraData(OBRA.id,{trasGuardar:tablas}).catch(()=>null);};
+  await releer(difs.length?['descuentos','diferenciales']:['descuentos']);
   // El formulario sigue apagado hasta terminar de releer: lo que se vea será lo que se envíe.
   if(r.error){
    toast(falla(r.error),'err');if(!vigente(t)){st.guardando=false;return;}
-   await cargar(false);st.guardando=false;if(!el('pn-form'))return;repintarForm();
+   await cargar(false);
+   const quedo=st.datos&&enviado.obras.every(o=>centro(o)&&(enviado.personas||igualQue(centro(o),enviado)))&&(!enviado.personas||igualPersonas(enviado));
+   // Sí se guardó y sólo se perdió la respuesta: faltan los diferenciales que la vista previa prometió recalcular.
+   if(quedo&&difs.length){dg=await guardarDiferenciales(difs);await releer(['diferenciales']);}
+   st.guardando=false;if(!el('pn-form')){avisarFaltan(dg);return;}repintarForm();
    if(b.isConnected){b.textContent=texto;botonGuardar();}
-   if(st.datos&&enviado.obras.every(o=>centro(o)&&(enviado.personas||igualQue(centro(o),enviado)))&&(!enviado.personas||igualPersonas(enviado))){st.hecho={centros:enviado.obras.map(o=>({nombre:centro(o).nombre,imss:[],...(enviado.personas?{personas:cuantas.get(o),quitar:!!enviado.quitar}:{})}))};st.previa=st.enviado=st.personas=null;st.f=vigentes(st.f.fecha,st.f.obras);pintar();toast('Los parámetros sí quedaron guardados.','ok');}
+   if(quedo){st.hecho={difs:dg,centros:enviado.obras.map(o=>({nombre:centro(o).nombre,imss:[],...(enviado.personas?{personas:cuantas.get(o),quitar:!!enviado.quitar}:{})}))};st.previa=st.enviado=st.personas=null;st.f=vigentes(st.f.fecha,st.f.obras);pintar();toast('Los parámetros sí quedaron guardados.','ok');avisarFaltan(dg);}
    return;
   }
   toast(enviado.personas?'Parámetros guardados para '+plural(enviado.personas.length,'persona','personas')+'.':'Parámetros guardados en '+plural(r.data.guardados,'centro','centros')+'.','ok');
+  avisarFaltan(dg);
   if(!vigente(t)){st.guardando=false;return;}
-  if(dg?.faltan.length)toast('Los parámetros sí se guardaron, pero faltó volver a calcular '+plural(dg.faltan.length,'diferencial','diferenciales')+'.','err');
   st.hecho={...r.data,difs:dg};st.previa=st.enviado=st.personas=st.difs=null;st.f=enviado.personas?vigentes(st.f.fecha,st.f.obras):st.f;st.f.tocado=st.f.restablecer=false;el('pn-previa').innerHTML='';await cargar(false);st.guardando=false;repintarForm();alInicio();
  }
+ function avisarFaltan(dg){if(dg?.faltan.length)toast('Los parámetros sí se guardaron, pero faltó volver a calcular '+plural(dg.faltan.length,'diferencial','diferenciales')+'.','err');}
  function alInicio(){el('pn-root')?.closest('.overlay')?.scrollTo?.(0,0);el('pn-cuerpo')?.querySelector('[data-pn-hecho]')?.focus?.({preventScroll:true});}
  /* ¿El centro ya tiene exactamente lo que se envió? */
  function igualQue(c,q){

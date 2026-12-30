@@ -210,6 +210,19 @@ const abrir=async()=>{const p=P.abrir();if(!nativo())conClic();await p;await tur
    // Alguien lo cambió entre la revisión y el guardado, o la base lo rechaza: no se pisa y se dice.
    DIFS=[D(u,c4)];await elige();alGuardar=()=>{DIFS[0].monto=650;};await guarda();alGuardar=null;eq(DIFS[0].monto,650);ok(/#1.*alguien los cambió/.test(texto('[data-pn-difs-faltan]')),texto('[data-pn-hecho]'));
    DIFS=[D(u,c4)];await elige();errorDifs='S40 está autorizada';avisos=[];await guarda();errorDifs=null;ok(/S40 está autorizada/.test(texto('[data-pn-difs-faltan]'))&&avisos.some(a=>a[0]==='err'&&/faltó volver a calcular 1 diferencial/.test(a[1])),JSON.stringify(avisos));
+   // Se perdió la respuesta de GUARDAR: los días sí quedaron, y el diferencial también se mueve y se dice.
+   const enviado=async()=>{q('#pn-ref').value='Se pierde la respuesta';await cambiar('#pn-ok',{checked:true});avisos=[];fallo={solo:'GUARDAR',texto:'Failed to fetch'};guardarPersonas({...rpcs.at(-1)[1]});};
+   DIFS=[D(u,c4),D(v2,777)];await elige();await enviado();{const n=centroRecargado;await pulsar('#pn-guardar');for(let i=0;i<9;i++)await turno();fallo=null;eq([DIFS.map(d=>d.monto),centroRecargado],[[c7,777],n+2],'recalcula y vuelve a leer');}
+   ok(avisos.some(a=>/sí quedaron guardados/.test(a[1]))&&/1 diferencial se volvió a calcular/.test(texto('[data-pn-hecho]')),texto('[data-pn-hecho]'));
+   DIFS=[D(u,c4)];await elige();await enviado();errorDifs='S40 está autorizada';await pulsar('#pn-guardar');for(let i=0;i<9;i++)await turno();fallo=errorDifs=null;ok(/S40 está autorizada/.test(texto('[data-pn-difs-faltan]'))&&/faltó volver a calcular/.test(avisos.at(-1)[1]),JSON.stringify(avisos));
+   // Si de verdad no se guardó, el diferencial tampoco se toca.
+   DIFS=[D(u,c4)];await elige();q('#pn-ref').value='No se guardó';await cambiar('#pn-ok',{checked:true});datos[0].personas=[];fallo={solo:'GUARDAR',texto:'Failed to fetch'};await pulsar('#pn-guardar');for(let i=0;i<9;i++)await turno();fallo=null;eq(DIFS[0].monto,c4);
+   // Se cerró la ventana mientras guardaba y la base rechazó el diferencial: se avisa igual.
+   DIFS=[D(u,c4)];await elige();errorDifs='S40 está autorizada';avisos=[];alGuardar=()=>{document.getElementById('modals').innerHTML='';};await guarda();alGuardar=errorDifs=null;ok(avisos.some(a=>/faltó volver a calcular 1 diferencial/.test(a[1])),JSON.stringify(avisos));
+   // Dos clics seguidos en «Ver cómo queda» y la primera lectura llega al final: las faltas salen en la vista y se envían.
+   DIFS=[D(u,c4)];conFaltas=[{trabajador_id:'w1',numero:1,antes:[{semana:40,monto:300}],eventos:[],primera:['2026-12-28'],segunda:[]}];await abrir();await radio('ALGUNAS');await marcar('[data-pn-contratista="UNO"]',true);
+   {const from=box.sb.from;let lenta=true;box.sb.from=t=>{const x=from(t);if(t!=='diferenciales'||!lenta)return x;lenta=false;const si=x.then.bind(x);x.then=(r,m)=>new Promise(ok=>setTimeout(ok,40)).then(()=>new Promise((a,b)=>si(a,b))).then(r,m);return x;};
+    await pulsar('[data-pn="prever"]');await pulsar('[data-pn="prever"]');await new Promise(r=>setTimeout(r,80));box.sb.from=from;ok(q('[data-pn-faltas]')&&q('[data-pn-difs]'),texto('#pn-previa'));await guarda();ok(rpcs.filter(x=>x[0]==='GUARDAR').at(-1)[1].faltas?.[0].primera>0,'con sus importes');conFaltas=null;}
    box.ES_VIP=false;DIFS=[];INTERNOS=[];box.sb.rpc=rpc0;GENTE.forEach((w,i)=>{w.sal_semanal=antesNet[i];});}
   GENTE.splice(0,GENTE.length,...antesGente);}
 

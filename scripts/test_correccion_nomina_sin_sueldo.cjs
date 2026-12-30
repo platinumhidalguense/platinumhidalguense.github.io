@@ -21,7 +21,11 @@ const BANCA=['_semRango','ctrlSincronizarChequesCierre','finTransDe','ctrlCierre
   // 2. Fotografía: decir que no la detiene sin guardar; decir que sí continúa; sin faltantes no pregunta.
   for(const [act,respuesta,guardar,espera,preguntas] of [[[persona(2,null)],false,true,/No se tomó la fotografía/,1],[[persona(2,null)],true,true,/SIGUE/,1],[[persona(1,1000)],false,true,/SIGUE/,0],[[persona(2,null)],false,false,/SIGUE/,0]]){
    Object.assign(c,{respuesta,preguntas:[],pyDatosFrescos:async()=>true,today:()=>'2026-12-22',pyCandidatos:()=>({act,fins:[]}),proyLeerFiniquitos:async()=>{throw Error('SIGUE');},PLATINUM_FLOWS:{call:async()=>({})}});c.confirm=t=>{c.preguntas.push(t);return c.respuesta;};
-   c.usar(partes('38',['proySnapshotIntegrado']));await assert.rejects(c.proySnapshotIntegrado(39,'SEMANAL',{guardar}),espera);assert.equal(c.preguntas.length,preguntas);if(preguntas)assert.match(c.preguntas[0],/#2 PERSONA 2[\s\S]*\$0\.00/);}}
+   c.usar(partes('13',['difConfirmaDias'])+partes('38',['proySnapshotIntegrado']));c.difDesfasado=()=>null;await assert.rejects(c.proySnapshotIntegrado(39,'SEMANAL',{guardar}),espera);assert.equal(c.preguntas.length,preguntas);if(preguntas)assert.match(c.preguntas[0],/#2 PERSONA 2[\s\S]*\$0\.00/);}
+  // Un diferencial guardado con otros días también se pregunta antes de fotografiar; al consultar o comparar, no.
+  c.difDesfasado=(w,sem)=>w.id==='w1'&&sem==='S39'?525:null;c.difDe=()=>300;c.pyCandidatos=()=>({act:[persona(1,1000),persona(2,900)],fins:[]});
+  for(const [respuesta,op,espera,preguntas] of [[false,{guardar:true},/No se tomó la fotografía\. Corrige los diferenciales/,1],[true,{guardar:true},/SIGUE/,1],[false,{},/SIGUE/,0],[false,{guardar:true,solo:['w1']},/SIGUE/,0]]){
+   Object.assign(c,{respuesta,preguntas:[]});await assert.rejects(c.proySnapshotIntegrado(39,'SEMANAL',op),espera);assert.equal(c.preguntas.length,preguntas);if(preguntas)assert.match(c.preguntas[0],/1 diferencial se guardó con otros días de pago: #1\.[\s\S]*\$300\.00[\s\S]*\$525\.00/);}}
  // 3. Revisión de la semana: los demás se siguen viendo y quien no tiene sueldo nunca queda cubierto, aunque ya haya cobrado.
  {const c=caja();c.usar(partes('15',[...BANCA,'nominaEsperadaPersona']));c.WORKERS=[persona(1,1000),persona(2,null),persona(3,1500),persona(4,0)];
   c.PAGOS=[pago(1,1000),pago(2,900)];await c.conciliarSemana('S39');const de=n=>c._CONC.filas.find(f=>f.w.id==='w'+n);

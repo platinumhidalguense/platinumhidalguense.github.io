@@ -1,8 +1,8 @@
 {
   "version": "2026-12-29.20",
-  "entry": "assets/platinum-app.117accdb13f8a7fc.js",
-  "sha256": "117accdb13f8a7fcf310822f1e68b27afa395adae1cb9cdfcc5f24f05de3245c",
-  "integrity": "sha384-Tp595hIRL4QRn7nWxMzAwSNtkoao2Nhu/3Pe4fFsvmTdJP3PG7SNwx8tHa/W6pI0",
+  "entry": "assets/platinum-app.bf1baf61c7a72d36.js",
+  "sha256": "bf1baf61c7a72d36c64711c098b93267d3ec825602188fe81d8ec941956c442a",
+  "integrity": "sha384-mIyl582q5eEjUbdzCOvWVbCKUFSVEWe+wlHNioP4RgwZ63IJLFo2EA9lNDsjiOOM",
   "sueltos": {
     "platinum-sync.js": "acad4e354e7dd05340091546cdcb1fd840905a72e4868630cb5c8405e5a7f04c",
     "platinum-workflows.js": "c4eafd56de2b731276d6f30c6f08b7ee3f723d0a4d4ff85ba433a20a4bac67ca",
@@ -45,7 +45,7 @@
     },
     {
       "path": "frontend/modulos/08-retenciones-incidencias.js",
-      "sha256": "4e4b4a5d4b7f0555be995edc150c78eb24c550b3ec5ad0699032c25e835557cb"
+      "sha256": "aff6ae368b948a2b2b5cfb5ee2ff6a84582dfe2082d054e017a9c7f0215e82a9"
     },
     {
       "path": "frontend/modulos/09-documentacion-reportes.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "frontend/modulos/10-proyeccion-nomina.js",
-      "sha256": "15e9d4923017d842fd0ab29de3d8f2d4575f2d071108d9b0e65c57f2e8dc4363"
+      "sha256": "b8dc41200fcc7681e865ca4aa754ec8d05bcd318e5def37e08d4ed397c136332"
     },
     {
       "path": "frontend/modulos/11-expedientes-excel.js",
@@ -65,7 +65,7 @@
     },
     {
       "path": "frontend/modulos/13-control-salarial-diferenciales.js",
-      "sha256": "705bff1f31d6e3766a1b604987d843b090df7a086fabbf2e69d2bb91f2368bba"
+      "sha256": "4895b19be17654486bd415f5e03f5968b186cec11308909d5cf6281d477bdcc3"
     },
     {
       "path": "frontend/modulos/14-importacion-documental.js",
@@ -165,7 +165,7 @@
     },
     {
       "path": "frontend/modulos/38-adaptadores-arranque.js",
-      "sha256": "45fd2384c10603b906acebc435872258c144b7989ee1077b57d1dbefeb54b33a"
+      "sha256": "ad9c484992ae4fab8af54b48fe91d9c5bf5b7641f209e5bce20e181257f43f6e"
     },
     {
       "path": "frontend/modulos/39-rrhh-adaptadores.js",
@@ -469,7 +469,7 @@
     },
     {
       "path": "frontend/modulos/114-parametros-nomina.js",
-      "sha256": "c6d30b65e91127cd117f0d005bc15fb29a59b916ab45c0cf4e12175cfdb8dfd4"
+      "sha256": "092591c0e5d1a5c71fdafbb124a2cad59e33bd36c052c156cb455f44540cae5c"
     },
     {
       "path": "frontend/modulos/115-isr-anual-semanal.js",

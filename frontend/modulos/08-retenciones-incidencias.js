@@ -56,8 +56,8 @@ function cuotaFonacotCalendario(mensual,desde,hasta){
    toma las fechas efectivas y el número real de días de cada mes. */
 function montoDescuento(d,P,semStr,w){
   if(String(d?.tipo||'').toUpperCase()==='INFONAVIT'&&d.infonavit_avisos_historial?.length){
-    const fecha=semStr&&w?rangoRetencion(w,semStr)[1]:today();
-    d=infonavitCreditoAFecha(d,fecha);
+    const esp=semStr&&w&&d.recurrente!==false?calendarioConParametros(w,semStr):null;
+    d=esp?infonavitAvisoDelPeriodo(d,esp):infonavitCreditoAFecha(d,semStr&&w?rangoRetencion(w,semStr)[1]:today());
   }
   if(semStr&&w&&String(d?.tipo||'').toUpperCase()==='FONACOT'&&d.fonacot_prorrateo==='DIAS_CALENDARIO'&&Number(d.cuota_mensual)>0){
     const [ini,fin]=rangoRetencion(w,semStr);
@@ -79,22 +79,31 @@ function montoDescuento(d,P,semStr,w){
   return Math.round(m*P.dias/base.dias*100)/100;
 }
 
-/* INFONAVIT por los días exactos del periodo, entre los del bimestre de su fecha de pago: la misma fecha que decide los demás valores
-   fiscales. Así la semana completa que se paga el 30 de diciembre retiene lo mismo que cualquier otra de noviembre y diciembre, aunque
-   termine en enero. El aviso que rige sigue siendo el del último día, como en una semana normal. Sólo si el importe semanal guardado
-   es el que da el factor del aviso; un importe capturado a mano no se sustituye y se reparte por días. */
-function infonavitAvisoDelPeriodo(d,c){return d?.infonavit_avisos_historial?.length?{...infonavitCreditoAFecha(d,c.hasta),infonavit_avisos_historial:null}:d;}
+/* INFONAVIT por los días exactos del periodo, entre los del bimestre de su fecha de pago (o el más cercano de sus días, si se paga antes
+   o después de ellos). Así la semana completa que se paga el 30 de diciembre retiene lo mismo que cualquier otra de noviembre y
+   diciembre, aunque termine en enero. Si el importe semanal guardado no es el que da el factor del aviso, se capturó a mano: no se
+   sustituye y se reparte por días. */
+function infonavitDiaDePago(c){const f=c.fecha_pago||c.hasta;return f<c.desde?c.desde:f>c.hasta?c.hasta:f;}
+/* Rige el aviso del último día, como en una semana normal; un recálculo bimestral posterior al pago no lo cambia: sólo mueve el importe. */
+function infonavitAvisoDelPeriodo(d,c){
+  if(!d?.infonavit_avisos_historial?.length)return d;
+  const pago=infonavitDiaDePago(c),luego=d.infonavit_avisos_historial.filter(x=>x.desde>pago&&x.desde<=c.hasta);
+  return {...infonavitCreditoAFecha(d,luego.length&&luego.every(x=>x.origen==='RECALCULO_BIMESTRAL')?pago:c.hasta),infonavit_avisos_historial:null};
+}
 function infonavitPeriodoParametros(d,w,c){
-  const v=infonavitAvisoDelPeriodo(d,c),pago=c.fecha_pago||c.hasta,exacto=retencionInfonavitDesdeAviso(v,w,c.dias,retFecha(pago));
+  const v=infonavitAvisoDelPeriodo(d,c),pago=infonavitDiaDePago(c),exacto=retencionInfonavitDesdeAviso(v,w,c.dias,retFecha(pago));
   if(exacto==null)return null;
   const base=PERIODOS[String(v.periodicidad||'SEMANAL').toUpperCase()]||PERIODOS.SEMANAL,m=Number(v.monto)||0;
-  return [pago,c.hasta,retSumarDias(c.desde,-1),retSumarDias(c.hasta,7),today()].some(f=>Math.abs((retencionInfonavitDesdeAviso(v,w,base.dias,retFecha(f))??-9)-m)<=.02)?exacto:null;
+  const coincide=f=>Math.abs((retencionInfonavitDesdeAviso(v,w,base.dias,retFecha(f))??-9)-m)<=.02;
+  // Siete días con el importe de ese bimestre: el guardado, igual que en una semana normal, también en sus centavos.
+  if(c.dias===PERIODOS.SEMANAL.dias&&coincide(pago))return Math.round(m*c.dias/base.dias*100)/100;
+  return [c.hasta,pago,retSumarDias(c.desde,-1),retSumarDias(c.hasta,7),today()].some(coincide)?exacto:null;
 }
 function montoDobleDescuento(d,w,P,semStr){
   const normal=montoDescuento(d,P,semStr,w);
   if(String(d&&d.tipo||'').toUpperCase()==='INFONAVIT'){
     const esp=semStr&&w?calendarioConParametros(w,semStr):null;
-    if(esp){const x=retencionInfonavitDesdeAviso(infonavitAvisoDelPeriodo(d,esp),w,esp.dias*2,retFecha(esp.fecha_pago||esp.hasta));return x??redondearCentavos(normal*2);}
+    if(esp){const x=retencionInfonavitDesdeAviso(infonavitAvisoDelPeriodo(d,esp),w,esp.dias*2,retFecha(infonavitDiaDePago(esp)));return x??redondearCentavos(normal*2);}
     // S31 de la obra no es la semana ISO 31. Usar sus fechas efectivas.
     let fecha=semStr&&w?retFecha(rangoRetencion(w,semStr)[1]):fechaFinSemanaISO(semStr);
     if(d.infonavit_avisos_historial?.length){
