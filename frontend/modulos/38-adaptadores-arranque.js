@@ -74,6 +74,7 @@ async function proySnapshotIntegrado(sem,periodo,op={}){
   }finally{WORKERS=padron;globalThis._PY_BAJAS_HISTORICAS=ciclos;}
   // Al crear o volver a tomar la fotografía: un activo sin sueldo quedaría en $0.00 sin que nadie lo notara.
   if(op.guardar===true&&!op.solo&&!(await proyConfirmaSinSueldo(act)))throw Error('No se tomó la fotografía. Captura el sueldo que falta en la ficha y vuelve a intentarlo.');
+  if(op.guardar===true&&!op.solo&&!difConfirmaDias(act.map(w=>({w,sem:'S'+sem})),'Tomar la fotografía'))throw Error('No se tomó la fotografía. Corrige los diferenciales en Proyección de nómina y vuelve a intentarlo.');
   const sources={DESC,DIFS,FINTRANS},audits=await proyLeerFiniquitos(fins);
   if(OBRA?.id!==obra.id||DESC!==sources.DESC||DIFS!==sources.DIFS||FINTRANS!==sources.FINTRANS)throw Error('Cambió el contexto durante el cálculo. Intenta nuevamente.');
   let live,trazabilidad;

@@ -100,14 +100,39 @@ async function siBorrar(id){
    la app y la base no den números distintos. */
 function difSugerido(w,sem){
   if(!w||!esVip())return null;
-  const si=sueldoInternoDe(w.id);
+  const S=sem?'S'+String(sem).replace(/\D/g,''):null;
+  return difDelControl(w,sueldoInternoDe(w.id),S&&periodoPago(w)!=='QUINCENAL'?calendarioConParametros(w,S)||{fecha_pago:calendarioNominaDe(w,S).fecha_pago}:null);
+}
+/* La cuenta, con los días y la fecha de pago que se le indiquen (sin calendario: los sueldos del control interno tal cual).
+   Periodo con parámetros propios: el sueldo real por sus días menos lo que se paga por nómina en esos mismos días.
+   En una semana normal, lo que se paga por nómina es el neto con los valores de su fecha de pago: el total sigue siendo el sueldo real. */
+function difDelControl(w,si,c){
   if(!si||si.sueldo_real==null||si.sueldo_imss==null)return null;
-  // Periodo con parámetros propios: el sueldo real por sus días menos lo que se paga por nómina en esos mismos días.
-  // En una semana normal, lo que se paga por nómina es el neto con los valores de su fecha de pago: el total sigue siendo el sueldo real.
-  const S=sem?'S'+String(sem).replace(/\D/g,''):null,esp=S?calendarioConParametros(w,S):null,imss={...w,sal_semanal:si.sueldo_imss};
-  const dif=esp?Number(si.sueldo_real)*esp.dias/7-sueldoPeriodoSemanal(imss,esp):Number(si.sueldo_real)-(S&&periodoPago(w)!=='QUINCENAL'?sueldoDelPeriodo(imss,S):Number(si.sueldo_imss));
+  const imss={...w,sal_semanal:si.sueldo_imss},real=Number(si.sueldo_real)*(c?.parametros?c.dias/7:1);
+  const dif=real-(c?sueldoPeriodoSemanal(imss,c):Number(si.sueldo_imss));
   if(!(dif>0))return null;                       // sin diferencia, nada que sugerir
   return Math.round(dif*100)/100;
+}
+/* Diferencial guardado con otros días (2026-12-30): se guardó cuando esa persona llevaba otros días y después cambiaron en Parámetros de
+   nómina. Se reconoce porque su importe es, al centavo, el que da el control interno con los días de su centro, con una semana normal o
+   con otro corte de las mismas dos semanas. Devuelve el que corresponde a los de hoy; null si está bien o no sale de esa cuenta. Sólo
+   avisa: alguien pudo escribir a mano ese mismo importe, así que nada lo cambia sin que lo pidan. */
+function difDesfasado(w,sem){
+  const ya=w?.id?difDe(w.id,sem):0;if(!(ya>0)||periodoPago(w)==='QUINCENAL')return null;
+  const hoy=difSugerido(w,sem),igual=(a,b)=>Math.abs((a||0)-b)<.005;if(!hoy||igual(hoy,ya))return null;
+  const S='S'+String(sem).replace(/\D/g,''),c=calendarioNominaDe(w,S),si=sueldoInternoDe(w.id),es=x=>x&&igual(difDelControl(w,si,x),ya);
+  const lunes=[...new Set([c.desde,c.hasta].map(f=>retSumarDias(f,-((retFecha(f).getUTCDay()+6)%7))))];
+  if([calendarioConParametros({...w,id:null},S),{fecha_pago:c.fecha_pago},...lunes.map(l=>({fecha_pago:retSumarDias(l,4)}))].some(es))return hoy;
+  const corte=(desde,dias,fecha_pago)=>calendarioNominaSemanal(desde,retSumarDias(desde,dias-1),{fecha_pago,parametros:{dias_pago:dias,dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO'}});
+  // La semana pudo ser la primera de las dos (empieza en lunes) o la segunda (termina en domingo).
+  for(const l of lunes)for(let n=1;n<=13;n++)
+    if(es(corte(l,n,retSumarDias(l,2)))||es(corte(l,n,retSumarDias(l,4)))||es(corte(retSumarDias(l,7-n),n,retSumarDias(l,4))))return hoy;
+  return null;
+}
+/* Antes de un archivo o una fotografía que ya no pasa por la vista de la proyección. `xs`: persona y semana de su nómina. */
+function difConfirmaDias(xs,accion){
+  const mal=xs.map(({w,sem})=>({w,ya:difDe(w.id,sem),m:difDesfasado(w,sem)})).filter(x=>x.m),suma=k=>'$'+money(redondearCentavos(mal.reduce((s,x)=>s+x[k],0)));
+  return !mal.length||confirm(`${mal.length===1?'1 diferencial se guardó':mal.length+' diferenciales se guardaron'} con otros días de pago: ${mal.slice(0,12).map(x=>'#'+(x.w.no_trab??'—')).join(', ')}${mal.length>12?` y ${mal.length-12} más`:''}.\n\nSuma${mal.length===1?'':'n'} ${suma('ya')} y por los días de hoy ${mal.length===1?'es':'son'} ${suma('m')}.\n\n¿${accion} así? Cancela para corregirlo${mal.length===1?'':'s'} en Proyección de nómina › Diferenciales.`);
 }
 function openDiferenciales(){
   const sem=normSem($('py-sem')?pySemanaSel('py'):semObra())||String(semObra());
@@ -119,16 +144,21 @@ function openDiferenciales(){
   if(!gente.length){toast('No hay trabajadores en esa semana.','err');return;}
   /* `tocado` guarda a quién le movió el usuario el campo. Lo capturado a
      mano SIEMPRE gana sobre lo sugerido — incluso si lo dejó vacío. */
-  window._DF={sem,obra:OBRA.id,gente,tocado:{},inicial:Object.fromEntries(gente.map(w=>[w.id,difDe(w.id,sem)]))};
-  const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w,sem)).length;
+  window._DF={sem,obra:OBRA.id,gente,tocado:{},calculado:{},inicial:Object.fromEntries(gente.map(w=>[w.id,difDe(w.id,sem)]))};
+  const nSug=gente.filter(w=>!difDe(w.id,sem)&&difSugerido(w,sem)).length,otros=gente.map(w=>({w,m:difDesfasado(w,sem)})).filter(x=>x.m),hay=gente.some(w=>difSugerido(w,sem));
+  const pesosDe=f=>'$'+money(redondearCentavos(otros.reduce((s,x)=>s+f(x),0))),recalcular='<button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="dfRecalcular()">↻ Volver a calcular todos</button>';
   modal2(`
     <div class="m-head"><h2>➕ Diferenciales · Semana ${esc(sem)}</h2><button class="x" onclick="closeModal2()">×</button></div>
     <div class="m-body">
       <p style="color:var(--mut);font-size:12.5px;margin-bottom:10px">Monto <b>extra</b> que se le suma a un trabajador <b>solo en esta semana</b>. Déjalo vacío o en cero para quitarlo. No modifica su sueldo del tabulador ni el cálculo de impuestos: únicamente se suma al monto de la proyección.</p>
       ${nSug?`<div class="fhint" style="background:var(--blue-bg);border-radius:8px;padding:8px 12px;margin-bottom:10px;color:var(--txt)">
-        🔒 <b>${nSug} se llenaron solos</b> con la diferencia del control interno (sueldo real − sueldo IMSS). Están marcados con <b style="color:var(--accent)">auto</b>. Puedes corregir o borrar cualquiera: lo que escribas manda.
-        <button class="btn" style="padding:2px 10px;font-size:11px;margin-left:8px" onclick="dfRecalcular()">↻ Volver a calcular todos</button>
+        🔒 <b>${nSug} se llenaron solos</b> con la diferencia del control interno (sueldo real − sueldo IMSS). Están marcados con <b style="color:var(--accent)">auto</b>. Puedes corregir o borrar cualquiera: lo que escribas manda.${recalcular}
       </div>`:''}
+      ${otros.length?`<div class="fhint" data-df-desfasados role="alert" style="border:1px solid var(--amber);border-radius:8px;padding:8px 12px;margin-bottom:10px;color:var(--txt)">
+        <b>${otros.length===1?'1 diferencial se guardó':otros.length+' diferenciales se guardaron'} con otros días de pago</b> (${pesosDe(x=>difDe(x.w.id,sem))}): ${esc(otros.slice(0,12).map(x=>'#'+(x.w.no_trab??'—')).join(', '))}${otros.length>12?` y ${otros.length-12} más`:''}. Por los días de hoy ${otros.length===1?'le toca':'les tocan'} ${pesosDe(x=>x.m)}.
+        <button class="btn" style="padding:2px 10px;font-size:11px" onclick="dfUsarDias()">Poner ${otros.length===1?'el importe':'los importes'} de hoy</button> <span id="df-dias">Si ${otros.length===1?'lo pusiste':'alguno lo pusiste'} así a mano, déjalo.</span>
+      </div>`:''}
+      ${hay&&!nSug?`<div class="fhint" data-df-recalcular style="margin-bottom:10px">Del control interno (sueldo real − sueldo IMSS), con los días de esta semana:${recalcular}</div>`:''}
       <div id="df-choque" role="alert"></div>
       <input id="df-q" placeholder="Buscar por nombre o número..." oninput="dfPinta()" autocomplete="off" style="margin-bottom:10px">
       <div id="df-out" style="max-height:46vh;overflow:auto"></div>
@@ -142,14 +172,16 @@ function openDiferenciales(){
 }
 /* Qué valor le toca al campo de un trabajador, por orden de prioridad:
      1) lo que el usuario haya tecleado (aunque lo haya dejado vacío)
-     2) lo que ya estaba guardado en la base para esa semana
-     3) el sugerido por el control interno
-     4) vacío */
+     2) lo que pidió volver a calcular con un botón
+     3) lo que ya estaba guardado en la base para esa semana
+     4) el sugerido por el control interno
+     5) vacío */
 function dfValor(w){
   const st=window._DF;
   const e=$('df-m-'+w.id);
   if(e)return e.value;                                  // se está repintando: se conserva
   if(st.tocado[w.id]!==undefined)return st.tocado[w.id];
+  if(st.calculado?.[w.id]!==undefined)return st.calculado[w.id];
   const ya=difDe(w.id,st.sem);
   if(ya)return String(ya);
   const sug=difSugerido(w,st.sem);
@@ -163,17 +195,28 @@ function dfMarcaTocado(id){
   dfResumen();
 }
 /* Vuelve a poner el sugerido en TODOS, incluso donde el usuario ya había
-   escrito. Es explícito: solo pasa si le dan al botón. */
-function dfRecalcular(){
-  const st=window._DF; if(!st)return;
-  let n=0;
-  st.gente.forEach(w=>{
+   escrito. Es explícito: solo pasa si le dan al botón. Se recuerda en la
+   ventana: buscar a alguien no lo pierde, ni en quien no está a la vista. */
+function dfPonerSugerido(gente){
+  const st=window._DF;let n=0;
+  gente.forEach(w=>{
     const sug=difSugerido(w,st.sem); if(!sug)return;
-    st.tocado[w.id]=undefined; delete st.tocado[w.id];
+    delete st.tocado[w.id]; (st.calculado||={})[w.id]=String(sug);
     const e=$('df-m-'+w.id); if(e)e.value=String(sug);
     n++;
   });
   dfPinta();
+  return n;
+}
+/* Sólo los que se guardaron con otros días de pago. */
+function dfUsarDias(){
+  const st=window._DF; if(!st)return;
+  dfPonerSugerido(st.gente.filter(w=>st.tocado[w.id]===undefined&&difDesfasado(w,st.sem)));
+  if($('df-dias'))$('df-dias').innerHTML='<b>Listo. Falta darle a «Guardar diferenciales».</b>';
+}
+function dfRecalcular(){
+  const st=window._DF; if(!st)return;
+  const n=dfPonerSugerido(st.gente);
   toast(n?`${n} diferencial(es) recalculados desde el control interno.`:'No hay control interno capturado para calcular.',n?'ok':'err');
 }
 function dfPinta(){
@@ -187,7 +230,7 @@ function dfPinta(){
       vis.map(w=>{
         const v=valor(w), sug=difSugerido(w,st.sem);
         // "auto" solo si el valor que se muestra ES el sugerido y nadie lo tocó
-        const esAuto=!!sug&&!difDe(w.id,st.sem)&&st.tocado[w.id]===undefined&&String(v)===String(sug);
+        const ya=difDe(w.id,st.sem),esAuto=!!sug&&(!ya||Math.abs(ya-sug)>=.005)&&st.tocado[w.id]===undefined&&String(v)===String(sug);
         return `<div class="imp-row" style="grid-template-columns:52px 1.7fr 1fr 1fr">
         <span>${w.no_trab??'—'}</span>
         <span><b>${esc(fullName(w))}</b>${w.estatus==='BAJA'?' <span class="badge BAJA" style="font-size:9.5px">BAJA</span>':''}</span>
@@ -227,7 +270,7 @@ async function dfGuardar(){
   }
   if(!cambios.length){closeModal2();toast('No había cambios por guardar.','ok');return;}
   // Un dígito de más se paga: se pregunta una sola vez por los que superan el sueldo del periodo y no salen del control interno.
-  const altos=cambios.filter(({w,m})=>Number(w.sal_semanal)>0&&m>Number(w.sal_semanal)&&m!==difSugerido(w));
+  const altos=cambios.filter(({w,m})=>Number(w.sal_semanal)>0&&m>Number(w.sal_semanal)&&m!==difSugerido(w,st.sem));
   if(altos.length&&!confirm(`Este diferencial es mayor que el sueldo del periodo:\n${altos.slice(0,8).map(({w,m})=>`#${w.no_trab??'—'} ${fullName(w)}: $${money(m)} (su sueldo es $${money(w.sal_semanal)})`).join('\n')}${altos.length>8?`\n…y ${altos.length-8} más`:''}\n\nRevisa que no sobren dígitos. ¿Guardar así?`))return;
   const semana=Number(st.sem),choques=[],fallas=[];let guardados=0,quitados=0;
   try{
@@ -496,6 +539,8 @@ async function exportProyContratista(eleccion){
   try{
     if(!d1||!d2||d1>d2)throw Error('Revisa las fechas de la proyección.');
     const datos=await pcDatosFrescos(codigo),all=datos.all.filter(w=>!oid||w.obra_id===oid);
+    // Control interno de todos los centros del archivo: sólo le llega a quien puede verlo. Sin él no se revisan los diferenciales.
+    const internos=esVip()?await fetchAllRows(()=>sb.from('sueldos_internos').select('*').in('obra_id',oid?[oid]:obrasEmpresa(codigo).map(o=>o.id)),'trabajador_id',undefined,{desempate:false}).catch(()=>null):null;
     const candidatos=cts.map(ct=>{
       // «Sin servicio» se guarda con la semana del centro, también para quien lleva días propios.
       const inicioCentro=w=>{const s=pcSemanaTrabajador(w,sem,d1);return periodoPropioDe(w,s)?calendarioNominaDe({...w,id:null},s).desde:d1;};
@@ -515,12 +560,13 @@ async function exportProyContratista(eleccion){
     if(versiones)candidatos.forEach(c=>Object.assign(c,window.PLATINUM_FLOWS.filtrarAbiertos(c.act,c.fins,versiones)));
     const audits=await proyLeerFiniquitos(candidatos.flatMap(c=>c.fins));
     if(codigo!==EMPRESA_ACTIVA)throw Error('Cambió la empresa. Abre nuevamente la proyección.');
-    previo={DESC,DIFS,FINTRANS,INGRESOS:globalThis._PY_INGRESOS_PARCIALES};DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;globalThis._PY_INGRESOS_PARCIALES=datos.ingresos;
+    previo={DESC,DIFS,FINTRANS,SUELDOSINT,INGRESOS:globalThis._PY_INGRESOS_PARCIALES};if(Array.isArray(internos?.data))SUELDOSINT=internos.data;DESC=datos.desc;DIFS=datos.difs;FINTRANS=datos.fintrans;globalThis._PY_INGRESOS_PARCIALES=datos.ingresos;
     const emp=CFGEMP['empresa_'+codigo]||{razon:EMPRESAS[codigo].nombre,rfc:''},libros=[],registros=[],otraFoto=[],sinGente=[];
     // Cada trabajador con la semana de SU centro para las fechas elegidas (diferenciales, incidencias y créditos).
     const semDe=w=>pcSemanaTrabajador(w,sem,d1);
     const modelos=candidatos.map(c=>({...c,modelo:proyModelo(c.act,c.fins,sem,audits,semDe)}));
-    DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;previo=null;
+    if(!difConfirmaDias(candidatos.flatMap(c=>c.act.map(w=>({w,sem:semDe(w)}))),'Generar los archivos'))return;
+    DESC=previo.DESC;DIFS=previo.DIFS;SUELDOSINT=previo.SUELDOSINT;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;previo=null;
     modelos.forEach(c=>proyExigirIngresos(c.modelo));
     // Primero validar y construir TODOS; un desglose incompleto no deja un lote parcial.
     for(const c of modelos){
@@ -551,5 +597,5 @@ async function exportProyContratista(eleccion){
     for(const x of libros)await dl(x.wb,x.nombre);
     closeModal();toast(`${libros.length} archivo(s) generado(s) con detalle de retenciones.${sinGente.length?` Sin nadie que pagar en ese periodo: ${sinGente.join(', ')}.`:''}`,'ok');
   }catch(e){toast('No se generó la proyección: '+e.message,'err');}
-  finally{if(previo){DESC=previo.DESC;DIFS=previo.DIFS;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;}window._PROY_EXPORTANDO=false;for(const id of ['pc-btn','pc-ambas'])if($(id))$(id).disabled=false;}
+  finally{if(previo){DESC=previo.DESC;DIFS=previo.DIFS;SUELDOSINT=previo.SUELDOSINT;FINTRANS=previo.FINTRANS;globalThis._PY_INGRESOS_PARCIALES=previo.INGRESOS;}window._PROY_EXPORTANDO=false;for(const id of ['pc-btn','pc-ambas'])if($(id))$(id).disabled=false;}
 }

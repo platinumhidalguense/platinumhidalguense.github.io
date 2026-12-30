@@ -307,13 +307,15 @@ function proyVistaFiscales(act,sem){
     +(g.cortos.length?aviso('menor','red',`<b>${gente(g.cortos.length)} en su ficha un neto menor al que da su salario diario: en este periodo se les pagarían $${money(g.menos)} menos entre todos, sin contar faltas.</b> Pasa cuando se sube el salario y no el neto. Revisa su ficha y elige «Usar ese neto»; si es un sueldo pactado, déjalo: ${quienes(g.cortos)}.`):'')
     +(g.alDia.length?aviso('neto','txt',`<b>${g.alDia.length===1?'El neto de 1 persona se recalculó':'El neto de '+g.alDia.length+' personas se recalculó'} con los valores ${delNeto.length?'capturados hasta hoy':'del '+fmtD(d)}: $${money(Math.abs(g.suma))} ${g.suma<0?'menos':'más'} entre todos por el periodo completo, sin faltas.</b> Ya está en estos importes; no hay que cambiar su ficha. Los netos pactados se pagan como están.${delNeto.length?` Puede volver a cambiar cuando se capture lo que falta (${nombres(delNeto)}).`:''}`):'');}).join('');
 }
-/* Sólo quien ve el control interno salarial puede saber que hay diferenciales sugeridos sin guardar. No bloquea: son
+/* Sólo quien ve el control interno salarial puede saber que hay diferenciales sugeridos sin guardar, o guardados con otros días. No bloquea: son
    opcionales. En la segunda quincena el control interno ya puede entrar con el ajuste de ISR, así que no se avisa. */
 function proyVistaDiferenciales(act,sem){
   if(!esVip())return '';
   const xs=act.filter(w=>!difDe(w.id,sem)&&difSugerido(w,sem)&&!((w.periodo_pago||'SEMANAL')==='QUINCENAL'&&String(calendarioNominaDe(w,sem)?.desde).endsWith('-16')));
-  if(!xs.length)return '';
-  return `<div class="fhint" data-py-diferenciales style="margin-top:8px;color:var(--txt)">Hay <b>${xs.length} diferencial${xs.length===1?'':'es'} sugerido${xs.length===1?'':'s'} sin guardar</b> por $${money(redondearCentavos(xs.reduce((s,w)=>s+difSugerido(w,sem),0)))}; no se incluye${xs.length===1?'':'n'} en estos importes. <button type="button" class="btn" style="padding:3px 9px" onclick="openDiferenciales()">Revisar y guardar</button></div>`;
+  const mal=act.map(w=>({w,m:difDesfasado(w,sem)})).filter(x=>x.m),suma=f=>'$'+money(redondearCentavos(mal.reduce((s,x)=>s+f(x),0)));
+  const otros=mal.length?`<div class="fhint" data-py-diferenciales-dias role="alert" style="margin-top:8px;color:var(--red)"><b>${mal.length===1?'1 diferencial se guardó':mal.length+' diferenciales se guardaron'} con otros días de pago: suma${mal.length===1?'':'n'} ${suma(x=>difDe(x.w.id,sem))} y por los días de hoy ${mal.length===1?'es':'son'} ${suma(x=>x.m)}.</b> Corrígelo${mal.length===1?'':'s'} antes de generar, salvo que ${mal.length===1?'lo hayas':'los hayas'} puesto así a mano: ${esc(mal.slice(0,12).map(x=>'#'+(x.w.no_trab??'—')).join(', '))}${mal.length>12?` y ${mal.length-12} más`:''}. <button type="button" class="btn" style="padding:3px 9px" onclick="openDiferenciales()">Revisar y guardar</button></div>`:'';
+  if(!xs.length)return otros;
+  return otros+`<div class="fhint" data-py-diferenciales style="margin-top:8px;color:var(--txt)">Hay <b>${xs.length} diferencial${xs.length===1?'':'es'} sugerido${xs.length===1?'':'s'} sin guardar</b> por $${money(redondearCentavos(xs.reduce((s,w)=>s+difSugerido(w,sem),0)))}; no se incluye${xs.length===1?'':'n'} en estos importes. <button type="button" class="btn" style="padding:3px 9px" onclick="openDiferenciales()">Revisar y guardar</button></div>`;
 }
 function proyVistaQuincenasFuera(todos){
   const fuera=todos.filter(x=>!x.otro_ciclo),otros=todos.filter(x=>x.otro_ciclo),fechas=xs=>[...new Set(xs.map(x=>`${fmtD(x.desde)} al ${fmtD(x.hasta)}`))].join(', ');

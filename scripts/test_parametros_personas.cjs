@@ -51,9 +51,47 @@ const cent=x=>Math.round((x+1e-9)*100)/100,rango=c=>[c.desde,c.hasta,c.fecha_pag
  // Crédito por día: siete días es el importe semanal de siempre.
  {const cred=(w)=>({id:'c'+w.id,trabajador_id:w.id,obra_id:O,tipo:'INFONAVIT',modalidad:'CUOTA_FIJA',factor:1250,periodicidad:'SEMANAL',activo:true,recurrente:true,monto:300,excepciones:{},ajustes_semana:{}}),m=w=>box.montoDescuento(cred(w),box.perDePeriodo(w,'S40'),'S40',w);
   eq(m(a1),300);ok(m(b1)!==300||box.retencionInfonavitDesdeAviso(cred(b1),b1,4,box.retFecha('2026-12-31'))===300,'los de cuatro días, por días');
-  // Como NOI, entre los días del bimestre del último día: la semana completa que termina el 3 de enero lleva los de enero y febrero (59).
-  const x=box.retencionInfonavitDesdeAviso(cred(a1),a1,7,box.retFecha('2026-12-30')),bien=box.retencionInfonavitDesdeAviso(cred(a1),a1,7,box.retFecha('2027-01-03')),con=w=>box.montoDescuento({...cred(w),monto:x},box.perDePeriodo(w,'S40'),'S40',w);
-  eq([x,bien,con(a1),con(b1)],[288.61,298.39,298.39,box.retencionInfonavitDesdeAviso(cred(b1),b1,4,box.retFecha('2026-12-31'))]);}
+  // Entre los días del bimestre de su fecha de pago (30/12: noviembre y diciembre, 61), aunque la semana termine en enero: lo de siempre.
+  const con=(w,x={},sem='S40')=>box.montoDescuento({...cred(w),monto:288.61,...x},box.perDePeriodo(w,sem),sem,w),aviso=(w,dias,f)=>box.retencionInfonavitDesdeAviso(cred(w),w,dias,box.retFecha(f));
+  eq([aviso(a1,7,'2026-12-30'),aviso(a1,7,'2027-01-03')],[288.61,298.39]);
+  eq([con(a1,{},'S39'),con(a1),con(a1,{},'S41'),con(b1),con(b1,{},'S41')],[288.61,288.61,288.61,aviso(b1,4,'2026-12-31'),aviso(b1,10,'2027-01-08')],'la semana completa retiene lo mismo que la anterior; los partidos, por sus días');
+  eq(box.montoDobleDescuento({...cred(a1),monto:288.61},a1,box.perDePeriodo(a1,'S40'),'S40'),aviso(a1,14,'2026-12-30'),'la retención doble usa el mismo bimestre');
+  // El recálculo de enero rige desde el día 1: la semana pagada el 30/12 se vuelve a consultar y conserva su importe.
+  const base={factor:1250,modalidad:'CUOTA_FIJA',periodicidad:'SEMANAL'},enero={monto:298.39,infonavit_avisos_historial:[{desde:'2027-01-01',origen:'RECALCULO_BIMESTRAL',antes:{...base,monto:288.61},despues:{...base,monto:298.39}}]};
+  eq([con(a1,enero),con(a1,enero,'S41'),con(b1,enero)],[288.61,298.39,aviso(b1,4,'2026-12-31')],'después del recálculo bimestral');
+  // Un aviso nuevo con otra cuota desde el 1 de enero sí entra en la semana que termina el 3, como en cualquier semana normal.
+  const otro={factor:1500,monto:0,infonavit_avisos_historial:[{desde:'2027-01-01',antes:{...base,monto:288.61},despues:{...base,factor:1500}}]};otro.monto=box.retencionInfonavitDesdeAviso({...base,factor:1500},a1,7,box.retFecha('2027-01-03'));
+  eq(con(a1,otro),box.retencionInfonavitDesdeAviso({...base,factor:1500},a1,7,box.retFecha('2026-12-30')),'cuota del aviso vigente al último día, bimestre del pago');
+  eq([con(a1,{monto:310}),con(b1,{monto:310})],[310,cent(310*4/7)],'un importe capturado a mano no se sustituye');
+  // Lo mismo que se retuvo el 30/12 aunque el recálculo de enero haya cambiado un importe a mano, los centavos de NOI o el SDI.
+  const tras=(antes,despues,x={})=>({...x,monto:despues,infonavit_avisos_historial:[{desde:'2027-01-01',origen:'RECALCULO_BIMESTRAL',antes:{...base,...x,monto:antes},despues:{...base,...x,monto:despues}}]});
+  eq([con(a1,tras(310,298.39)),con(b1,tras(310,298.39)),con(a1,tras(310,298.39),'S41')],[310,cent(310*4/7),298.39],'importe a mano, después del recálculo');
+  eq([con(a1,{monto:288.62}),con(a1,tras(288.62,298.39)),con(a1,{monto:288.60},'S39')],[288.62,288.62,288.60],'siete días: el guardado, con sus centavos');
+  {const p={modalidad:'PORCENTAJE',factor:20},viejo=aviso(a1,7,'2026-12-30')&&box.retencionInfonavitDesdeAviso({...cred(a1),...p},{...a1,sdi:400},7,box.retFecha('2026-12-30')),w={...a1,sdi:440},nuevo=box.retencionInfonavitDesdeAviso({...cred(a1),...p},w,7,box.retFecha('2027-01-03'));
+   ok(nuevo>viejo);eq(con(w,tras(viejo,nuevo,p)),viejo,'porcentaje: el salario nuevo no cambia lo ya retenido');}
+  eq(box.montoDobleDescuento({...cred(a1),...tras(288.61,298.39)},a1,box.perDePeriodo(a1,'S40'),'S40'),aviso(a1,14,'2026-12-30'));
+  // Pago fuera de sus días: el bimestre es el de sus días, no el del pago.
+  const c=(desde,hasta,dias,fecha_pago)=>({desde,hasta,dias,fecha_pago}),per=(m,x)=>box.infonavitPeriodoParametros({...cred(a1),monto:m},a1,x);
+  eq([per(288.61,c('2026-12-28','2026-12-31',4,'2027-01-04')),per(298.39,c('2027-02-22','2027-02-28',7,'2027-03-01')),per(288.61,c('2027-03-01','2027-03-07',7,'2027-02-26'))],[aviso(a1,4,'2026-12-31'),298.39,aviso(a1,7,'2027-03-01')],'pago después o antes de sus días');}
+
+ /* ---------- Diferenciales guardados con otros días ---------- */
+ {box.ES_VIP=true;box.SUELDOSINT=[{trabajador_id:'a1',sueldo_imss:a1.sal_semanal,sueldo_real:3200},{trabajador_id:'b1',sueldo_imss:b1.sal_semanal,sueldo_real:3200},{trabajador_id:'a2',sueldo_imss:3000,sueldo_real:3600}];
+  const siete=cent(3200-a1.sal_semanal),cuatro=box.difSugerido(b1,'40'),pone=(...xs)=>box.DIFS=xs.map(([t,s,m])=>({trabajador_id:t,semana:s,monto:m,activo:true}));
+  ok(cuatro>0&&cuatro<siete,'por cuatro días');eq([box.difSugerido(a1,'39'),box.difSugerido(a1,'40')],[siete,siete],'semana completa: el de siempre');
+  pone(['a1',40,cuatro]);eq(box.difDesfasado(a1,'S40'),siete,'se guardó cuando llevaba los cuatro días de su centro');
+  pone(['a1',40,siete]);eq(box.difDesfasado(a1,'S40'),null,'el correcto no se toca');
+  pone(['b1',40,siete]);eq(box.difDesfasado(b1,'S40'),cuatro,'al revés: se guardó con la semana normal y hoy lleva cuatro días');
+  pone(['a1',40,500],['b1',40,150]);eq([box.difDesfasado(a1,'S40'),box.difDesfasado(b1,'S40')],[null,null],'una cantidad puesta a mano no se confunde');
+  // Con otro corte de esas dos semanas, aunque el centro ya no lo tenga: se reconoce por cualquiera de los días posibles.
+  {const con=(s,desde,hasta,dias,pago)=>box.difDelControl(a1,box.sueldoInternoDe('a1'),box.calendarioNominaSemanal(desde,hasta,{fecha_pago:pago,parametros:{dias_pago:dias,dias_laborables:6,subsidio:'NORMAL',prestamos:'COMPLETO'}}));
+   for(const [s,...x] of [[40,'2026-12-28','2027-01-01',5,'2026-12-30'],[41,'2027-01-02','2027-01-10',9,'2027-01-08'],[41,'2027-01-01','2027-01-10',10,'2027-01-08'],[39,'2026-12-21','2026-12-23',3,'2026-12-23']]){const m=con(s,...x);ok(m>0&&m!==siete);pone(['a1',s,m]);eq(box.difDesfasado(a1,'S'+s),box.difSugerido(a1,s),'S'+s+' con '+x[2]+' días');}}
+  // Aviso antes de un archivo o fotografía que no pasa por la vista.
+  {pone(['a1',40,cuatro],['b1',40,cuatro]);const dichos=[];box.confirm=m=>{dichos.push(m);return false;};const xs=[{w:a1,sem:'S40'},{w:b1,sem:'S40'}];
+   eq([box.difConfirmaDias(xs.slice(1),'Generar'),dichos.length],[true,0],'sin desfasados no pregunta');eq(box.difConfirmaDias(xs,'Generar los archivos'),false);ok(/^1 diferencial se guardó con otros días de pago: #1\./.test(dichos[0])&&dichos[0].includes('$'+cuatro.toFixed(2))&&dichos[0].includes('$'+siete.toFixed(2))&&/¿Generar los archivos así\?/.test(dichos[0]),dichos[0]);delete box.confirm;}
+  pone();eq(box.difDesfasado(a1,'S40'),null,'sin guardar no hay nada que corregir');
+  pone(['a1',40,cuatro]);box.ES_VIP=false;box.esAdmin=()=>false;eq([box.difDesfasado(a1,'S40'),box.proyVistaDiferenciales([a1],'S40')],[null,''],'quien no ve el control interno no recibe el aviso');box.ES_VIP=true;
+  const h=box.proyVistaDiferenciales([a1],'S40');ok(h.includes('data-py-diferenciales-dias')&&h.includes('$'+cuatro.toFixed(2))&&h.includes('$'+siete.toFixed(2))&&/#1/.test(h)&&!/sin guardar/.test(h),h);
+  box.DIFS=[];box.SUELDOSINT=[];}
 
  /* ---------- Quién entra en cada nómina ---------- */
  const alta=persona('a1',1,{fecha_alta:'2027-01-02'}),altaB=persona('b1',3,{fecha_alta:'2027-01-02'}),baja=persona('a2',2,{estatus:'BAJA',fecha_baja:'2027-01-02',monto_finiquito:900}),bajaB=persona('b1',3,{estatus:'BAJA',fecha_baja:'2027-01-02',monto_finiquito:900});
