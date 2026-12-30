@@ -78,7 +78,8 @@ function ctrlEstadoCasoIMSS(c,{desde,riesgo,calificacion=c.calificacion_rt}){
   if(riesgo&&!['SI_TRABAJO','NO_TRABAJO'].includes(calificacion))return 'PENDIENTE_CALIFICACION';
   return 'EN_SEGUIMIENTO';
 }
-async function openCtrlNuevoCasoIMSS(incidenteId=''){
+/* previo: persona y fechas ya elegidas en «Faltas de la semana»; se pueden cambiar antes de guardar. */
+async function openCtrlNuevoCasoIMSS(incidenteId='',previo=null){
   const obra=OBRA?.id,usuario=USER?.id,anterior=$('modals')?.lastElementChild,permiso=await ctrlPermisoSalud();
   if(OBRA?.id!==obra||USER?.id!==usuario||$('modals')?.lastElementChild!==anterior)return;
   if(!permiso.salud){toast(ctrlAvisoSinSalud(permiso.error),'err');return;}
@@ -87,12 +88,12 @@ async function openCtrlNuevoCasoIMSS(incidenteId=''){
   modal(ctrlNav('＋ Caso IMSS','openCtrlCasosIMSS')+`<div class="m-body">
     <div style="padding:11px;border:1px solid var(--line);border-radius:9px;margin-bottom:12px"><label>Importar certificado IMSS (imagen o PDF, máximo 8 MB)</label><input id="im-archivo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onchange="ctrlLeerCertificadoIMSS(this)"><div class="fhint">La lectura envía el documento a Gemini únicamente después de tu confirmación. Verifica el original antes de guardar; el archivo quedará privado en el expediente de incapacidad.</div><div id="im-lectura"></div></div>
     <div class="grid" style="grid-template-columns:repeat(2,1fr)">
-      <div style="grid-column:span 2"><label>Trabajador</label><select id="im-w">${ctrlOpcionesTrabajador(inc?.trabajador_id||window._CTRLSALUD_DE)}</select></div>
+      <div style="grid-column:span 2"><label>Trabajador</label><select id="im-w">${ctrlOpcionesTrabajador(inc?.trabajador_id||previo?.trabajador_id||window._CTRLSALUD_DE)}</select></div>
       <div><label>Tipo de caso</label><select id="im-t"><option>INCAPACIDAD</option><option>ACCIDENTE</option><option>ENFERMEDAD</option></select></div>
       <div><label>Fecha del evento (si se conoce)</label><input id="im-e" type="date" value="${inc?.fecha_hora?fechaMexico(inc.fecha_hora):''}"></div>
       <div><label>Ramo del certificado</label><select id="im-r"><option value="ENFERMEDAD_GENERAL">ENFERMEDAD GENERAL</option><option value="RIESGO_TRABAJO">RIESGO DE TRABAJO</option><option>MATERNIDAD</option><option value="SIN_CERTIFICADO">SIN CERTIFICADO</option></select></div>
       <div><label>Tipo de certificado</label><select id="im-tc"><option>INICIAL</option><option>SUBSECUENTE</option><option>ENLACE</option><option>RECAIDA</option><option value="SIN_CERTIFICADO">SIN CERTIFICADO</option></select></div>
-      <div><label>Desde (certificado)</label><input id="im-d" type="date" value="${inc?.incapacidad_desde||''}"></div><div><label>Hasta (certificado)</label><input id="im-h" type="date" value="${inc?.incapacidad_hasta||''}"></div>
+      <div><label>Desde (certificado)</label><input id="im-d" type="date" value="${esc(inc?.incapacidad_desde||previo?.desde||'')}"></div><div><label>Hasta (certificado)</label><input id="im-h" type="date" value="${esc(inc?.incapacidad_hasta||previo?.hasta||'')}"></div>
       <div><label>Folio del certificado</label><input id="im-f" maxlength="80" value="${esc(inc?.folio_imss||'')}"></div><div><label>Folio ST-7 / ST-9</label><input id="im-st" maxlength="80" value="${esc(inc?.folio_st7||'')}"></div>
       <div style="grid-column:span 2"><label><input id="im-prt" type="checkbox" ${inc?.posible_riesgo_trabajo?'checked':''}> El documento indica probable riesgo de trabajo (pendiente de calificación)</label></div>
       <div style="grid-column:span 2"><label>Referencia interna del expediente (sin diagnóstico ni URL pública)</label><input id="im-ref" maxlength="200"></div>
@@ -278,6 +279,9 @@ async function ctrlArchivarCasoIMSS(id){
   if(!esAdmin()){toast('Sólo el administrador puede eliminar un caso IMSS.','err');return;}
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;
   const w=WORKERS.find(x=>x.id===c.trabajador_id);
+  // Dos certificados de la misma nómina comparten un solo descuento: al retirar uno, el servidor desactiva también el del otro.
+  const mios=new Set((c.control_casos_imss_semanas||[]).map(s=>s.descuento_id).filter(Boolean)),otro=(window._CTRLIMSS||[]).find(x=>x.id!==id&&(x.control_casos_imss_semanas||[]).some(s=>mios.has(s.descuento_id)));
+  if(otro&&!confirm(`Esta incapacidad comparte su descuento de nómina con otra${otro.folio_certificado?` (certificado ${otro.folio_certificado})`:''}, del ${fmtD(otro.certificado_desde)} al ${fmtD(otro.certificado_hasta)}.\n\nSi la retiras, el descuento de las dos se quita. Para que la otra se vuelva a descontar tendrás que retirarla también, registrarla de nuevo y aplicarla.\n\n¿Continuar?`))return;
   if(!confirm(`Primera confirmación: ¿retirar la incapacidad de ${w?fullName(w):'este trabajador'}?\n\nSe conservará una copia auditada y se desactivarán únicamente las incidencias vinculadas. Un cierre existente debe retirarse primero.`))return;
   const clave=prompt('Segunda confirmación: escribe exactamente ELIMINAR INCAPACIDAD','');
   if(clave!=='ELIMINAR INCAPACIDAD'){if(clave!==null)toast('La confirmación no coincide.','err');return;}
@@ -351,7 +355,7 @@ function openCtrlSemanaIMSS(id,semElegida){
       <div id="ims-resumen" class="fhint" style="margin-top:8px"></div>
       <div style="margin-top:10px"><label>Nota de conciliación</label><input id="ims-nota" value="${esc(vigente?.nota||'')}" maxlength="500" placeholder="Razón del pago patronal o comprobante IMSS"></div>
       <p class="fhint" style="margin-top:8px">En enfermedad general, IMSS normalmente subsidia desde el cuarto día si se cumplen las semanas cotizadas; los primeros tres no se asignan a la empresa por ley. Riesgo de trabajo exige calificación del IMSS. Si ya existe cierre de esta semana, deberá retirarse y recrearse antes de cambiar importes.</p>`:'<p class="fhint">Completa primero las fechas del certificado.</p>'}
-    </div><div class="m-foot"><button class="btn" onclick="openCtrlCasosIMSS()">Volver</button>${semanas.length?`<button class="btn dark" onclick="unaVez(this,()=>ctrlGuardarSemanaIMSS('${id}'))">Guardar calendario ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}</button>`:''}</div>`,'lg');
+    </div><div class="m-foot"><button class="btn" onclick="openCtrlCasosIMSS()">Volver</button>${semanas.length&&window.PLATINUM_CALENDARIO?.faltasSemana?`<button class="btn" onclick="PLATINUM_CALENDARIO.faltasSemana({desde:'${dias[0]||inicio}',lunes:true})">Faltas de la semana</button>`:''}${semanas.length?`<button class="btn dark" onclick="unaVez(this,()=>ctrlGuardarSemanaIMSS('${id}'))">Guardar calendario ${typeof periodoBreve==='function'?periodoBreve(sem):'S'+sem}</button>`:''}</div>`,'lg');
   ctrlPreviewDiasIMSS();
 }
 /* El calendario se captura por semana, pero la nómina quincenal debe leer
@@ -443,11 +447,19 @@ async function ctrlPreviaSemanaIMSS(c,s){
   if(OBRA?.id!==obraActual)return {cambio:true};
   if(ePrevia)return {motivo:ctrlFaltaScript(ePrevia)};
   if(!previa||previa.obra_id!==obraActual||previa.trabajador_id!==w.id||!previa.firma||!Array.isArray(previa.certificados))return {motivo:'No se pudo confirmar el calendario del periodo.'};
-  if(previa.incidencias_ajenas?.length)return {motivo:'Hay faltas o incidencias activas ajenas al calendario IMSS. Revisa esas incidencias; las de incapacidad se consolidarán sin duplicarse.'};
+  if(previa.incidencias_ajenas?.length){
+    const faltas=(DESC||[]).filter(d=>d.trabajador_id===w.id&&d.activo&&!d.recurrente&&d.ajustes_semana?._grupo_calendario&&d.ajustes_semana._periodo_nomina?.desde===previa.desde&&d.ajustes_semana._periodo_nomina?.hasta===previa.hasta).reduce((n,d)=>n+(Number(d.ajustes_semana._calculo_incidencia?.faltas)||0),0);
+    return {motivo:faltas?`Ya tiene ${faltas} falta(s) guardada(s) en la nómina del ${fmtD(previa.desde)} al ${fmtD(previa.hasta)}, y la incapacidad va primero. Anula esas faltas en el calendario de su ficha, aplica la incapacidad y vuelve a poner en «Faltas de la semana» las que no cubra el certificado.`:'Hay faltas o incidencias activas ajenas al calendario IMSS. Revisa esas incidencias; las de incapacidad se consolidarán sin duplicarse.'};
+  }
   let monto;
   try{const actual={...w,...previa.trabajador};monto=Number(previa.sin_salario)===0?0:previa.quincenal&&previa.total_sin_salario?Number(previa.sueldo):ctrlTopeIMSS(descuentoFaltasNOI(actual,0,0,undefined,Number(previa.sin_salario),contextoIncidenciaNomina(actual,'S'+s.semana,{desde:previa.desde,hasta:previa.hasta})).monto,previa.sueldo,previa.sin_salario);}catch(e){return {motivo:e.message};}
   if(!Number.isFinite(monto)||monto<0||Number(previa.sin_salario)>0&&monto<=0)return {motivo:'No fue posible calcular un importe válido.'};
   return {previa,monto,w};
+}
+/* ¿El descuento de la incapacidad ya está en la nómina que se acaba de volver a leer, con el importe que se confirmó? */
+function ctrlQuedoIMSS(w,previa,monto){
+  const suyos=(DESC||[]).filter(d=>d.trabajador_id===w.id&&d.activo&&!d.recurrente&&d.ajustes_semana?._imss_certificados&&d.ajustes_semana._periodo_nomina?.desde===previa.desde&&d.ajustes_semana._periodo_nomina?.hasta===previa.hasta);
+  return Math.round(suyos.reduce((a,d)=>a+Number(d.monto),0)*100)===Math.round(monto*100);
 }
 async function ctrlAplicarSemanaIMSS(casoId,semanaId){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===casoId),s=(c?.control_casos_imss_semanas||[]).find(x=>x.id===semanaId);
@@ -459,7 +471,10 @@ async function ctrlAplicarSemanaIMSS(casoId,semanaId){
   if(OBRA?.id!==obraActual)return;
   markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:s.id,p_monto:monto,p_firma:previa.firma});
   if(error){toast(ctrlNoGuardado(error,'la aplicación a nómina'),'err');return;}
-  toast('Incidencia IMSS aplicada y vinculada al caso.','ok');await loadObraData(OBRA.id,{trasGuardar:['descuentos']});if(await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))openCtrlSemanaIMSS(casoId);
+  await loadObraData(OBRA.id,{trasGuardar:['descuentos']});if(OBRA?.id!==obraActual)return;
+  // La nómina se vuelve a leer: se confirma lo que de verdad quedó, no sólo que el servidor respondió.
+  const bien=ctrlQuedoIMSS(w,previa,monto);
+  toast(`Incapacidad aplicada y vinculada al caso: ${previa.sin_salario} día(s), $${money(monto)} en la nómina del ${fmtD(previa.desde)} al ${fmtD(previa.hasta)}. `+(bien?'Comprobada en la nómina.':'Falta comprobarla: actualiza la página y revisa Movimientos de la semana.'),bien?'ok':'err');if(await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))openCtrlSemanaIMSS(casoId);
 }
 /* ---------- El certificado completo de una vez: repartir los días y aplicar todas las semanas abiertas ----------
    Usa el mismo calendario y el mismo cálculo de cada semana; las semanas aplicadas o con nómina autorizada no se tocan. */
@@ -542,22 +557,30 @@ function ctrlTotalTodasIMSS(){
   b.disabled=!e.length;b.textContent=e.length?`Aplicar ${e.length} semana(s)`:'Aplicar a nómina';
   if($('ict-total'))$('ict-total').innerHTML=e.length?`Descuento total: <b>$${money(ctrlSumaPeriodosIMSS(e))}</b> en ${e.length} semana(s).`:'';
 }
+/* Aplica una semana cuyo importe ya se revisó y confirmó. Se vuelve a consultar: si algo cambió desde la vista previa, no se aplica
+   un importe que nadie revisó. La usan «Repartir y aplicar todo» y «Faltas de la semana». */
+async function ctrlAplicarRevisadaIMSS(c,s,monto,obra){
+  const r=await ctrlPreviaSemanaIMSS(c,s);if(r.cambio||OBRA?.id!==obra)return {cambio:true};
+  if(r.motivo)return {motivo:r.motivo};
+  if(Math.abs(r.monto-monto)>0.004)return {motivo:`el importe cambió de $${money(monto)} a $${money(r.monto)}. Revísalo y confirma de nuevo.`};
+  markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:s.id,p_monto:r.monto,p_firma:r.previa.firma}).then(x=>x,e=>({error:e}));
+  return error?{motivo:ctrlNoGuardado(error,'la aplicación de esa semana')}:{previa:r.previa,monto:r.monto};
+}
 async function ctrlAplicarTodasIMSS(id){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id),elegidas=ctrlElegidasIMSS(),ventana=ctrlVentana(),obra=OBRA.id;
   if(!c||!elegidas.length)return;
   if(!confirm(`¿Aplicar a nómina ${elegidas.length} semana(s) de ${fullName(elegidas[0].w)}?\n\n${elegidas.map(f=>`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem} (${fmtD(f.previa.desde)} a ${fmtD(f.previa.hasta)}): ${f.previa.sin_salario} día(s) sin salario · $${money(f.monto)}`).join('\n')}\n\nTotal: $${money(ctrlSumaPeriodosIMSS(elegidas))}. Se guarda una sola incidencia IMSS por periodo y se conservan los certificados. Verifica después contra NOI.`))return;
   const hechas=[];let fallo='';
   for(const f of elegidas){
-    // Se vuelve a consultar cada semana: si algo cambió desde la vista previa, no se aplica un importe que no se revisó.
-    const r=await ctrlPreviaSemanaIMSS(c,f.s);if(r.cambio||OBRA?.id!==obra)return;
+    const r=await ctrlAplicarRevisadaIMSS(c,f.s,f.monto,obra);if(r.cambio)return;
     if(r.motivo){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: ${r.motivo}`;break;}
-    if(Math.abs(r.monto-f.monto)>0.004){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: el importe cambió de $${money(f.monto)} a $${money(r.monto)}. Revísalo y confirma de nuevo.`;break;}
-    markWrite();const {error}=await sb.rpc('control_aplicar_incapacidad_periodo_confirmado',{p_semana_id:f.s.id,p_monto:r.monto,p_firma:r.previa.firma}).then(x=>x,e=>({error:e}));
-    if(error){fallo=`${typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem}: ${ctrlNoGuardado(error,'la aplicación de esa semana')}`;break;}
-    hechas.push(f.sem);
+    hechas.push(f);
   }
-  toast((hechas.length?`Aplicadas: ${hechas.map(s=>(typeof periodoBreve==='function'?periodoBreve(s):'S'+s)).join(', ')}. `:'')+(fallo?'Se detuvo en '+fallo:'Las semanas quedaron vinculadas al caso.'),fallo?'err':'ok');
-  await loadObraData(OBRA.id);if(!await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))return;if(ctrlSinAplicarIMSS((window._CTRLIMSS||[]).find(x=>x.id===id)||{}).length||fallo)await openCtrlTodasSemanasIMSS(id);
+  const breve=f=>typeof periodoBreve==='function'?periodoBreve(f.sem):'S'+f.sem;
+  await loadObraData(OBRA.id);if(OBRA?.id!==obra)return;
+  const duda=hechas.filter(f=>!ctrlQuedoIMSS(f.w,f.previa,f.monto));
+  toast((hechas.length?`Aplicadas: ${hechas.map(breve).join(', ')}. `:'')+(duda.length?`Falta comprobar en la nómina: ${duda.map(breve).join(', ')}; actualiza la página y revisa Movimientos de la semana. `:hechas.length?'Comprobadas en la nómina. ':'')+(fallo?'Se detuvo en '+fallo:'Las semanas quedaron vinculadas al caso.'),fallo||duda.length?'err':'ok');
+  if(!await ctrlTrasGuardar(ventana,openCtrlCasosIMSS))return;if(ctrlSinAplicarIMSS((window._CTRLIMSS||[]).find(x=>x.id===id)||{}).length||fallo)await openCtrlTodasSemanasIMSS(id);
 }
 function openCtrlActualizarCasoIMSS(id){
   const c=(window._CTRLIMSS||[]).find(x=>x.id===id);if(!c)return;

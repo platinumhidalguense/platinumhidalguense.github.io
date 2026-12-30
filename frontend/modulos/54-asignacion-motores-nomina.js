@@ -31,11 +31,11 @@ function rangoPropioDe(w,d1,d2){
 function contextoIncidenciaNomina(w,sem,periodo){
   // Semanal: la fecha de pago del periodo decide los valores fiscales (una semana de 2026 se recalcula siempre con 2026).
   if(periodoPago(w)!=='QUINCENAL'){const suyo=periodoPropioDe(w,sem,periodo);if(suyo)periodo={desde:suyo.desde,hasta:suyo.hasta};
-    let c=periodo?.desde?{desde:periodo.desde}:null;if(!c)try{c=calendarioNominaDe(w,sem);}catch(e){}
+    let c=periodo?.desde?{desde:periodo.desde,hasta:periodo.hasta}:null;if(!c)try{c=calendarioNominaDe(w,sem);}catch(e){}
     const x=periodo?.desde?calendarioConParametros(w,sem,periodo):c?.parametros?c:null;
     if(x)return {semana:sem,dias:x.dias,motor:'SEMANAL_V1',fecha_pago:x.fecha_pago,desde:x.desde,hasta:x.hasta,parametros:x.parametros};
     contextoSemanalExacto(w,{semana:sem,desde:periodo?.desde,hasta:periodo?.hasta}); // se detiene si esas fechas no son siete días
-    return {semana:sem,dias:7,motor:'SEMANAL_V1',...(fechaFiscalSemanal(c)?{fecha_pago:fechaFiscalSemanal(c)}:{})};}
+    return {semana:sem,dias:7,motor:'SEMANAL_V1',...(fechaFiscalSemanal(c)?{fecha_pago:fechaFiscalSemanal(c)}:{}),...(c?.desde&&c?.hasta?{desde:c.desde,hasta:c.hasta}:{})};}
   const p=periodo?.desde&&periodo?.hasta?periodo:calendarioNominaDe(w,sem);
   return {...p,semana:sem,dias:Math.round((retFecha(p.hasta)-retFecha(p.desde))/86400000)+1,motor:'QUINCENAL_V1'};
 }
@@ -74,6 +74,16 @@ function contextoSemanalExacto(w,contexto){
   const n=Math.round((retFecha(contexto.hasta)-retFecha(contexto.desde))/86400000)+1;
   if(n!==7)throw Error(`La nómina del ${contexto.desde.split('-').reverse().join('/')} al ${contexto.hasta.split('-').reverse().join('/')} es de ${n} días y sus parámetros no están cargados. Recarga la plataforma y vuelve a intentar.`);
   return contexto;
+}
+/* Quien entró o reingresó a medio periodo: la proyección ya le paga sólo desde su ingreso (proySueldoPeriodo). Sus faltas se valúan sobre
+   ese sueldo, no sobre la semana completa; así, si falta todos sus días, su nómina queda en cero. El motor semanal no cambia. */
+function descuentoFaltasDesdeIngreso(w,faltas,premios,dias,incapacidadIMSS,c){
+  const r=descuentoFaltasSemanal(w,faltas,premios,dias,incapacidadIMSS,c),ini=c?.desde&&c?.hasta?proyInicioVigencia(w,c.desde,c.hasta):'';
+  if(!ini)return r;
+  const previos=Math.round((retFecha(ini)-retFecha(c.desde))/86400000),V=descuentoFaltasSemanal(w,0,premios,dias,previos,c);
+  const F=descuentoFaltasSemanal(w,faltas,premios,dias,(Number(incapacidadIMSS)||0)+previos,c),completo=V.sueldo??(Number(w.sal_semanal)||V.normal.neto);
+  const sueldo=redondearCentavos(Math.max(0,completo-(V.normal.neto-V.conFaltas.neto))),menos=k=>redondearCentavos(F[k]-V[k]);
+  return {...F,monto:redondearCentavos(sueldo-F.conFaltas.neto),sueldo,normal:V.conFaltas,dBruto:menos('dBruto'),dIsr:menos('dIsr'),dImss:menos('dImss')};
 }
 function calendarioNominaDe(w,sem){
   const suyo=periodoPropioDe(w,sem);if(suyo)return calendarioNominaSemanal(suyo.desde,suyo.hasta,suyo);

@@ -119,7 +119,7 @@
  function isrEstimado(w,q){
   try{
    if(typeof jornadaIsrDe!=='function')throw Error('Motor no disponible');
-   const ctx=jornadaIsrDe({w,aguinaldo:null},'S'+q.destino.semana),x=J().efectoIsr(Number(q.evento.gravado),ctx.isr);
+   const ctx=jornadaIsrDe({w,aguinaldo:null,vigencia:proySueldoPeriodo(w,'S'+q.destino.semana).vigencia},'S'+q.destino.semana),x=J().efectoIsr(Number(q.evento.gravado),ctx.isr);
    return {ok:true,metodo:ctx.metodo,...x};
   }catch(e){return {ok:false,motivo:'ISR: se calculará en la prenómina ('+e.message+')'};}
  }

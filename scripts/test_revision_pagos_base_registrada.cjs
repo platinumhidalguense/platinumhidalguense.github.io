@@ -10,7 +10,7 @@ for(const file of ['15-banca-conciliacion','08-retenciones-incidencias']){
 function context(){
  const box={Date,Math,Number,Set,console,SEMANA1:'2026-03-30',OBRA:{id:'centro-sintetico',nombre:'CENTRO SINTÉTICO'},CIERRES:[],CTRLNOI:[],FINTRANS:[],WORKERS:[],PAGOS:[],CHEQUES:[],DESC:[],DIFS:[],
   normSem:x=>String(x??'').replace(/^S/i,''),redondearCentavos:x=>Math.round((x+Number.EPSILON)*100)/100,
-  money:x=>Number(x).toFixed(2),esc:x=>String(x??''),fullName:w=>w.nombre||w.id,perDe:()=>({cve:'SEMANAL',dias:7}),perDePeriodo:()=>({cve:'SEMANAL',dias:7}),calendarioConParametros:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal)||0,
+  money:x=>Number(x).toFixed(2),esc:x=>String(x??''),fullName:w=>w.nombre||w.id,perDe:()=>({cve:'SEMANAL',dias:7}),perDePeriodo:()=>({cve:'SEMANAL',dias:7}),calendarioConParametros:()=>null,periodoPago:w=>w.periodo_pago||'SEMANAL',sueldoDelPeriodo:w=>Number(w.sal_semanal)||0,proySueldoPeriodo:w=>({sueldo:Number(w.sal_semanal)||0}),
   metodoPagoPredeterminado:()=> 'TRANSFERENCIA',asSinServicioSemana:()=>new Set(),
   asVigenteSemana:(w,a,b)=>w.fecha_alta<=b&&(!w.fecha_baja||w.fecha_baja>=a),semRange:()=>['2026-10-26','2026-11-01'],
   nominaPeriodo:()=>{throw Error('La revisión bancaria no debe recalcular impuestos');},

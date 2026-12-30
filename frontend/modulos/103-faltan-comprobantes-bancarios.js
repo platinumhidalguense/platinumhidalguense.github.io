@@ -23,7 +23,7 @@
  function esperadosDe(sem,rango){
   const xs=ctrlEsperadosPagoSemana(sem);if(!esQuincena(rango)||xs.some(e=>e.cierre))return xs;const [d1,d2]=rango;
   return xs.filter(e=>up(e.w.periodo_pago)==='QUINCENAL').concat((WORKERS||[]).filter(w=>up(w.periodo_pago)==='QUINCENAL'&&asVigenteSemana(w,d1,d2)&&(w.estatus==='ACTIVO'||w.estatus==='BAJA'&&w.fecha_baja>d2))
-   .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA')})));}
+   .map(w=>({w,tipo:'NOMINA',metodo:metodoPagoPredeterminado(w,'NOMINA'),...(typeof nominaEsperadaPersona==='function'?{...nominaEsperadaPersona(w,'S'+sem),prevision:typeof difDe==='function'?difDe(w.id,'S'+sem):0}:{})})));}
  // Operaciones de los originales que pertenecen a la semana: el original de la semana completo; el de «Varios periodos»
  // (sin semana) sólo con fecha bancaria dentro del periodo. Los fragmentos completan a su original y no cuentan aparte.
  function operacionesDeSemana(originales,sem,anio,rango){
@@ -39,7 +39,9 @@
  // Núcleo puro: una fila por persona esperada por transferencia, con su mejor evidencia.
  function clasificar({esperados,pagos,originales,sem,anio,rango}){
   sem=num(sem);const porW=new Map();
-  for(const e of esperados||[]){const w=e?.w;if(!w?.id)continue;const x=porW.get(w.id)||{w,metodos:new Set(),tipos:new Set()};x.metodos.add(up(e.metodo||'POR DEFINIR'));x.tipos.add(up(e.tipo||'NOMINA'));porW.set(w.id,x);}
+  for(const e of esperados||[]){const w=e?.w;if(!w?.id)continue;const x=porW.get(w.id)||{w,metodos:new Set(),tipos:new Set(),cero:true};
+   // Con todas las faltas del periodo el neto queda en cero. Un importe que no se pudo calcular no es cero: se sigue pidiendo.
+   x.cero=x.cero&&e.monto!=null&&!e.revisar&&Number(e.monto)+(Number(e.prevision)||0)<=0;x.metodos.add(up(e.metodo||'POR DEFINIR'));x.tipos.add(up(e.tipo||'NOMINA'));porW.set(w.id,x);}
   const ops=operacionesDeSemana(originales,sem,anio,rango);
   const mejor=new Map(),evidencia=(id,estado,origen)=>{const a=mejor.get(id);if(!a||ORDEN[estado]>ORDEN[a.estado])mejor.set(id,{estado,origen});};
   for(const p of pagos||[]){if(!p?.trabajador_id||num(p.semana)!==sem||up(p.medio||'TRANSFERENCIA')==='CHEQUE')continue;
@@ -47,14 +49,16 @@
   const sinTrabajador=[];
   for(const r of ops){const e=up(r.estado);if(!r.trabajador_id){if(e!=='RECHAZADO')sinTrabajador.push({titular:r.titular||'Beneficiario sin leer',cuenta:ult4(r.cuenta||r.mask),importe:r.importe??null,fecha:r.fecha||null,archivo:r.archivo,archivo_id:r.archivo_id,fila:r.fila});continue;}
    evidencia(r.trabajador_id,e==='EXITOSO'?'LEIDO':e==='RECHAZADO'?'RECHAZADO':'BANCO_PENDIENTE',{tipo:'ORIGINAL',archivo:r.archivo,archivo_id:r.archivo_id,fila:r.fila,fecha:r.fecha||null});}
-  const filas=[],otrosMedios=[];
+  const filas=[],otrosMedios=[],enCero=[];
   for(const x of porW.values()){const m=mejor.get(x.w.id);
    // Sin transferencia esperada (cheque, efectivo o sin cuenta) no se exige comprobante bancario, salvo que ya exista uno.
    if(!x.metodos.has('TRANSFERENCIA')&&!m){otrosMedios.push({w:x.w,metodo:[...x.metodos].join(' / ')});continue;}
+   // Neto en cero (faltas o incapacidad de todo el periodo): no hubo transferencia, así que no existe un comprobante que pedir.
+   if(x.cero&&!m){enCero.push({w:x.w});continue;}
    filas.push({w:x.w,estado:m?m.estado:'FALTA',origen:m?.origen||null,tipos:[...x.tipos],cuenta:ult4(x.w.cuenta)||ult4(x.w.clabe)});}
   filas.sort((a,b)=>ORDEN[a.estado]-ORDEN[b.estado]||(Number(a.w.no_trab)||9e9)-(Number(b.w.no_trab)||9e9)||nombreDe(a.w).localeCompare(nombreDe(b.w)));
   const t={esperados:filas.length,REGISTRADO:0,LEIDO:0,BANCO_PENDIENTE:0,RECHAZADO:0,FALTA:0};for(const f of filas)t[f.estado]++;
-  return{filas,faltan:filas.filter(f=>f.estado!=='REGISTRADO'&&f.estado!=='LEIDO'),otrosMedios,sinTrabajador,totales:t,operaciones:ops.length};}
+  return{filas,faltan:filas.filter(f=>f.estado!=='REGISTRADO'&&f.estado!=='LEIDO'),otrosMedios,enCero,sinTrabajador,totales:t,operaciones:ops.length};}
  // Ejercicio propio del periodo, no el año de su primer día (NOI 54, del 28/12/2026 al 03/01/2027, es de 2027 en su calendario).
  function anioPeriodo(sem,rango){
   try{const p=globalThis.PLATINUM_PERIODOS?.resolver?.(OBRA?.id,{semana:sem});if(p?.anio)return Number(p.anio);
@@ -64,13 +68,20 @@
  async function leerOriginales(obraId,d1){
   const q=()=>sb.from('control_importaciones_bancarias').select('id,nombre,estado,padre_id,contexto,created_at,records:propuesta->records').eq('obra_id',obraId).is('padre_id',null).gte('created_at',d1+'T00:00:00');
   const {data,error}=typeof fetchAllRows==='function'?await fetchAllRows(q,'id',null,{pagina:50}):await q();if(error)throw Error(error.message);return data||[];}
+ /* Sin sueldo en la semana, pero con aguinaldo u horas extra que se pagan en esa nómina: sí se le deposita, así que se le pide
+    comprobante sin comparar el importe. Si no se pudo consultar, también se pide: es preferible a dejar de avisar. */
+ async function conPagoAparte(esperados,obra,sem){
+  const cero=esperados.filter(e=>!e.cierre&&up(e.tipo)!=='FINIQUITO'&&e.monto!=null&&Number(e.monto)+(Number(e.prevision)||0)<=0);if(!cero.length)return esperados;
+  let cobran=null;try{const [ag,he]=await Promise.all([aguinaldoLeerLineas([obra]),jornadaLeerEventos([obra])]);
+   cobran=new Set(cero.filter(e=>ag.some(l=>l.estado==='APLICADO'&&aguinaldoEnPeriodo(l,e.w,'S'+sem))||he.some(x=>x.estado==='APLICADO'&&jornadaEnPeriodo(x,e.w,'S'+sem))));}catch(e){}
+  return esperados.map(e=>cero.includes(e)&&(!cobran||cobran.has(e))?{...e,monto:null}:e);}
  async function revisar(){
   const sem=num($('fc-sem')?.value);if(!sem){toast('Indica una semana válida.','err');return;}
   const out=$('fc-out'),btn=$('fc-btn'),turno=++st.turno,obra=OBRA?.id;if(btn)btn.disabled=true;
   if(out)out.innerHTML=typeof skeletonRows==='function'?skeletonRows(6,'1.6fr .7fr .9fr','Verificando comprobantes bancarios...'):'<p>Verificando comprobantes bancarios...</p>';
   try{
    if(window.PLATINUM_CIERRES?.asegurarSemana)await window.PLATINUM_CIERRES.asegurarSemana(sem);
-   const rango=semRange(sem),esperados=esperadosDe(sem,rango),anio=anioPeriodo(sem,rango);
+   const rango=semRange(sem),esperados=await conPagoAparte(esperadosDe(sem,rango),obra,sem),anio=anioPeriodo(sem,rango);
    const originales=await leerOriginales(obra,rango[0]);
    if(turno!==st.turno||OBRA?.id!==obra)return;
    const res=clasificar({esperados,pagos:PAGOS||[],originales,sem,anio,rango});st.sem=sem;st.res=res;pintar(res,sem,rango);
@@ -84,9 +95,10 @@
   out.innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap" data-fc-totales><span class="imp-tag imp-ASIGNAR">${t.esperados} por transferencia</span><span class="imp-tag imp-COINCIDE">${t.REGISTRADO} con pago registrado</span><span class="imp-tag imp-ASIGNAR">${t.LEIDO} leído(s) sin registrar</span><span class="imp-tag ${t.FALTA?'imp-CONFLICTO':'imp-COINCIDE'}">${t.FALTA} faltante(s)</span>${t.RECHAZADO+t.BANCO_PENDIENTE?`<span class="imp-tag imp-CONFLICTO">${t.RECHAZADO+t.BANCO_PENDIENTE} rechazada(s) o pendiente(s) en el banco</span>`:''}${res.sinTrabajador.length?`<span class="imp-tag imp-CONFLICTO">${res.sinTrabajador.length} operación(es) leída(s) sin trabajador</span>`:''}</div>
    <p class="fhint" style="margin:0 0 8px">${periodoBreve(sem)} · ${esc(fechaClara(rango[0]||''))} al ${esc(fechaClara(rango[1]||''))} · ${res.operaciones} operación(es) bancaria(s) leída(s) del periodo.</p>
    ${res.sinTrabajador.length?`<details data-fc-sin-trabajador style="margin:0 0 10px" open><summary><b>Operaciones leídas sin trabajador asociado (${res.sinTrabajador.length})</b> · pueden ser de las personas faltantes: asígnalas en «Resolver operación».</summary><ul>${res.sinTrabajador.map(x=>`<li>${esc(x.titular)} · cuenta …${esc(x.cuenta||'—')} · ${x.importe!=null&&typeof money==='function'?'$'+money(x.importe):esc(x.importe??'')} · ${esc(fechaClara(x.fecha||''))} · ${esc(x.archivo)} (operación ${x.fila})${abrirOp(x,x.titular)}</li>`).join('')}</ul></details>`:''}
-   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:t.esperados?`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`:`<div class="empty">En ${periodoBreve(sem)} ${res.otrosMedios.length?'nadie de este centro cobra por transferencia: no hay comprobantes que revisar':'no hay personal vigente en este centro: revisa que el periodo sea el correcto'}.</div>`}
+   ${res.faltan.length?`<div class="imp-row head" style="grid-template-columns:1.6fr .7fr .9fr"><span>Trabajador</span><span>Cuenta</span><span>Comprobante ${periodoBreve(sem)}</span></div>${res.faltan.map(fila).join('')}`:t.esperados?`<div class="empty">✔ Los ${t.esperados} trabajadores por transferencia de ${periodoBreve(sem)} tienen su comprobante bancario importado y leído.</div>`:`<div class="empty">En ${periodoBreve(sem)} ${res.enCero.length?'nadie tiene una transferencia por comprobar':res.otrosMedios.length?'nadie de este centro cobra por transferencia: no hay comprobantes que revisar':'no hay personal vigente en este centro: revisa que el periodo sea el correcto'}.</div>`}
    ${leidos.length?`<details data-fc-leidos style="margin-top:8px"><summary>Leídos sin registrar (${leidos.length}) · el pago aparece en la ficha al registrarse con «Registrar lo listo»</summary><ul>${leidos.map(f=>`<li>${esc(nombreDe(f.w))} · ${esc(f.origen?.archivo||'')}${abrirOp(f.origen,nombreDe(f.w))}</li>`).join('')}</ul></details>`:''}
-   ${res.otrosMedios.length?`<p class="fhint" data-fc-otros style="margin-top:8px">${res.otrosMedios.length} persona(s) del periodo no cobran por transferencia (cheque, efectivo o sin cuenta): no requieren comprobante bancario.</p>`:''}`;}
+   ${res.otrosMedios.length?`<p class="fhint" data-fc-otros style="margin-top:8px">${res.otrosMedios.length} persona(s) del periodo no cobran por transferencia (cheque, efectivo o sin cuenta): no requieren comprobante bancario.</p>`:''}
+   ${res.enCero.length?`<p class="fhint" data-fc-cero style="margin-top:8px">${res.enCero.length} persona(s) con neto en cero en este periodo, por sus faltas o descuentos: no hay pago que comprobar. ${res.enCero.map(x=>esc(nombreDe(x.w)+' #'+(x.w.no_trab??'—'))).join(', ')}.</p>`:''}`;}
  function exportar(){
   const r=st.res;if(!r||!(r.faltan.length||r.sinTrabajador.length))return;const sem=st.sem,rows=[],styles=[];
   rows.push([`COMPROBANTES BANCARIOS FALTANTES S${sem} — ${OBRA.nombre} — ${new Date().toLocaleDateString('es-MX')}`]);styles.push(ST.title);

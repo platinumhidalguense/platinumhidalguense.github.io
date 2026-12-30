@@ -52,7 +52,7 @@
    const r={trabajador_id:x.trabajador_id,w,antes:x.antes,fechas:{primera:x.primera,segunda:x.segunda},primera:null,segunda:null};
    for(const k of ['primera','segunda']){
     const n=x[k].length,p=plan[k];if(!n)continue;
-    const q=descuentoFaltasSemanal(w,n,0,undefined,0,{semana:p.semana,...(p.parametros?calendarioNominaSemanal(p.desde,p.hasta,p):{desde:p.desde,hasta:p.hasta})});
+    const q=descuentoFaltasDesdeIngreso(w,n,0,undefined,0,{semana:p.semana,...(p.parametros?calendarioNominaSemanal(p.desde,p.hasta,p):{desde:p.desde,hasta:p.hasta})});
     if(!(q.monto>=0))throw Error(`El sueldo registrado de ${quien} es menor que el neto que le corresponde aun con sus faltas. Actualiza su ficha antes de guardar.`);
     r[k]=q.monto;
    }
